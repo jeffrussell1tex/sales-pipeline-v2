@@ -141,19 +141,15 @@ test('AUDIT: audit-log.mjs refuses an entry not on the list before anything is w
 
 // ── RECLOG ───────────────────────────────────────────────────────────────────
 
-test('RECLOG: a caller who cannot see the whole org reads, writes and sweeps only their own log', () => {
+test('RECLOG: a caller who cannot see the whole org reads only their own log, and no request writes it', () => {
     const s = read('netlify/functions/recommendation-log.mjs');
     const scope = between(s, 'async function repScopeOf(auth, requested) {', '\n}\n');
     assert.ok(scope.includes('if (canSeeAll(auth.userRole)) return { repName: requested || null };'), 'Admin / Manager: any rep, or the org');
     assert.ok(/const \{ name: own \} = await resolveCaller\(auth\.userId, auth\.orgId, \{ fresh: true \}\);[^\n]*\n    return own \? \{ repName: own \} : \{ none: true \};/.test(scope), 'everyone else: their own name, or nothing — read past the cache (§0.365)');
-    const get = between(s, "if (event.httpMethod === 'GET') {", "if (event.httpMethod === 'POST') {");
+    const get = between(s, "if (event.httpMethod === 'GET') {", 'return { statusCode: 405');
     assert.ok(get.includes('const scope   = await repScopeOf(auth, event.queryStringParameters?.rep);\n            const repName = scope.repName;'));
     assert.ok(get.includes('const logs = scope.none ? [] : await query;'), 'no roster name: no rows');
-    const post = between(s, "if (event.httpMethod === 'POST') {", "if (event.httpMethod === 'PUT') {");
-    assert.ok(post.includes('const scope = await repScopeOf(auth, data.repName);\n            if (scope.none) {'));
-    assert.ok(post.includes('repName:       scope.repName,') && !post.includes('repName:       data.repName'), 'the row names the scoped rep');
-    const put = between(s, "if (event.httpMethod === 'PUT') {", 'return { statusCode: 405');
-    assert.ok(put.includes("if (scope.none) return { statusCode: 200, headers, body: JSON.stringify({ evaluated: [] }) };\n            const repName = scope.repName;"));
+    assert.ok(!/httpMethod === '(POST|PUT)'/.test(s), 'no request writes the log (state §0.419)');
     assert.ok(!/queryStringParameters\?\.rep;/.test(s), 'no branch reads ?rep= raw');
 });
 

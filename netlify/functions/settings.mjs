@@ -2,6 +2,7 @@ import { db } from '../../db/index.js';
 import { settings, users, opportunities, dispatchTechnicians, dispatchJobs } from '../../db/schema.js';
 import { eq, desc, and, inArray, notInArray } from 'drizzle-orm';
 import { verifyAuth, requireRole, isAdmin } from './auth.mjs';
+import { fitRefusal } from './_inputs.mjs';   // an id that is an id, values their columns hold (state §0.419)
 import { validateSlackWebhookUrl } from './_slackWebhook.mjs';
 import { cleanSlackAlerts } from '../../src/utils/slackAlerts.js';
 import { cleanCustomerNotifications } from '../../src/utils/customerNotifications.js';
@@ -646,6 +647,8 @@ const handle = async (event, retry) => {
                 extra,
                 updatedAt:       new Date(),
             };
+            const misfit = fitRefusal(settings, dbRow, headers);
+            if (misfit) return misfit;
             // What this save writes (state §0.224 — B1): the keys it sent, and what the PUT derives from them (the approvals
             // pair's other half, the key set, cleared or moved, the AI blob's scrub) — never the rest of the row, which
             // another save may have changed since this read. Each key written gets a new token, but the scrub's (state §0.409):

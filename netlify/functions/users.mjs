@@ -2,6 +2,7 @@ import { db } from '../../db/index.js';
 import { users, opportunities, settings as settingsTable } from '../../db/schema.js';
 import { eq, asc, and, sql, inArray, isNull } from 'drizzle-orm';
 import { verifyAuth, requireRole, isAppRole, APP_ROLES } from './auth.mjs';
+import { isRecordId, fitRefusal } from './_inputs.mjs';   // an id that is an id, values their columns hold (state §0.419)
 import { auditLog } from '../../db/schema.js';
 import { serverErrorBody, resolveCaller, invalidateRoster, getCallerName, ensureRosterRow, isOpenInvitationRow, memberNamesOf, membersAt, clerkAddressesOf, keepQuotaPlans, profileWith } from './_lib.mjs';
 import { EMAIL_TAKEN, EMAIL_IS_SIGN_IN, EMAIL_IS_THEIRS, namesNewEmail, erasedAddresses, addressRefusal } from './_memberAddress.mjs';   // the address a member may hold (state §0.406)
@@ -341,6 +342,8 @@ export const handler = async (event) => {
     // reads first, are cleared with it. The quota plans and the forecast calls are the stored ones — PUT ?quotas=true and
     // ?forecast=true are their one writers — and on another member's save what is the member's own (OWN_KEYS), never by
     // dropping the key from the body, which would make { id, active, pinnedReports } a Deactivate.
+    // A name that is a list or an object is refused, before it is joined as "[object Object]" (state §0.419).
+    const nameNotText = (data) => ['name', 'firstName', 'lastName', 'email'].map((k) => (data[k] && typeof data[k] === 'object' ? fitRefusal(users, { [k === 'email' ? k : 'name']: data[k] }, headers) : null)).find(Boolean);
     const mergeForUpdate = (data, existing, { own = false } = {}) => {
         const alone = 'firstName' in data || 'lastName' in data ? '' : String(data.name ?? '').trim();
         const kept = ['quotaPlans', 'forecastCalls', ...(own ? [] : OWN_KEYS)];
@@ -489,7 +492,7 @@ export const handler = async (event) => {
     if (event.httpMethod === 'PUT' && event.queryStringParameters?.me === 'true') {
         try {
             const data = JSON.parse(event.body || '{}');
-            if (!data.id) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id is required' }) };
+            if (!isRecordId(data?.id)) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id is required' }) };
             // Security: only allow a user to update their own row.
             //
             // This compared data.id against the CLERK id, which worked only while
@@ -518,6 +521,8 @@ export const handler = async (event) => {
                 if (!address || namesNewEmail(data, address)) return { statusCode: 409, headers, body: JSON.stringify({ error: EMAIL_IS_SIGN_IN, field: 'email' }) };
                 own.email = address;
             }
+            const unnamed = nameNotText(own);
+            if (unnamed) return unnamed;
             const held  = asRead(mine, own);
             const clean = sanitize(mergeForUpdate(own, mine, { own: true }));
             // A pin names a saved report of this org (state §0.205 — "Any of this org's, refuse"; any of them, a
@@ -1020,6 +1025,8 @@ export const handler = async (event) => {
             // address names only the id, so their mail would land here — or probe
             // another org's (it answered 500 when the id was held there). An id
             // naming this org's member is refused above (§0.164); any other is ignored.
+            const unnamed = nameNotText(data);
+            if (unnamed) return unnamed;
             const newAddress = await addressRefused(data);
             if (newAddress) return newAddress;
             try {
@@ -1051,6 +1058,8 @@ export const handler = async (event) => {
                 // 404 naming the field. The row's own id is the one minted for it — the body's, if it names one, never is.
                 const managed = await checkLinks(MANAGER_LINK, data, { id: clean.id, managerId: null }, orgId);
                 if (managed.error) return { statusCode: managed.status, headers, body: JSON.stringify({ error: managed.status === 404 ? MANAGER_GONE : managed.error, field: managed.field }) };
+                const misfit = fitRefusal(users, clean, headers);
+                if (misfit) return misfit;
                 const result = await upsertUser(clean);
                 if (!result) {
                     return { statusCode: 500, headers, body: JSON.stringify({ error: 'Insert returned no row' }) };
@@ -1182,7 +1191,7 @@ export const handler = async (event) => {
         // calls of one figure stands.
         if (event.httpMethod === 'PUT' && event.queryStringParameters?.forecast === 'true') {
             const body = JSON.parse(event.body || '{}');
-            if (!body || typeof body.id !== 'string' || !body.id) {
+            if (!isRecordId(body?.id)) {
                 return { statusCode: 400, headers, body: JSON.stringify({ error: 'id is required' }) };
             }
             const asked = forecastCallRequest(body);
@@ -1234,7 +1243,7 @@ export const handler = async (event) => {
         // ── PUT (update) ──────────────────────────────────────────────────────
         if (event.httpMethod === 'PUT') {
             const data = JSON.parse(event.body || '{}');
-            if (!data.id || typeof data.id !== 'string') {
+            if (!isRecordId(data?.id)) {
                 return { statusCode: 400, headers, body: JSON.stringify({ error: 'id is required' }) };
             }
             // A forecast call is saved one figure at a time (state §0.315): PUT ?forecast=true. A tab loaded before it sends
@@ -1273,6 +1282,8 @@ export const handler = async (event) => {
             try {
                 // The member as stored, and as this save leaves them: what differs is all it writes (memberSet, state §0.406).
                 // The role is never taken from the body: user-role.mjs is the one path that changes it (state §0.163).
+                const unnamed = nameNotText(data);
+                if (unnamed) return unnamed;
                 const held  = asRead(before, data);
                 const clean = sanitize(mergeForUpdate(data, before));
                 // A save naming only what no member holds is said (state §0.406): it was dropped with a 200.
@@ -1331,6 +1342,8 @@ export const handler = async (event) => {
                 // Leaving a team clears it; an unchanged team leaves the column alone.
                 const nextTeam = clean.profile.teamId;
                 if (nextTeam !== held.profile.teamId) set.teamJoinedAt = nextTeam ? new Date() : null;
+                const misfit = fitRefusal(users, set, headers);
+                if (misfit) return misfit;
                 const result = await saveMember(data.id, set);
                 if (!result) {
                     return { statusCode: 404, headers, body: JSON.stringify({ error: 'That member is not in your organization — they may have been removed. Reload and try again.' }) };

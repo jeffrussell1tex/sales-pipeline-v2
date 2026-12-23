@@ -271,13 +271,13 @@ const DEAL = { id: 'd1', orgId: 'org_a', opportunityName: 'Acme renewal', accoun
 // Whether a statement's own WHERE matches the deal as it stands: each column it compares, read from its SQL. A read and an
 // update must name the deal and its org — with either left out, every deal of the org, or of the database, is theirs too.
 const NEVER = Symbol('no row');
-const matches = ({ text, params }, row, kind) => {
+const matches = ({ text, params }, row) => {
     const where = text.slice(text.indexOf(' where '));
     const of = (col) => (new RegExp(`"opportunities"\\."${col}" is null`).test(where) ? [null] : []);
     const given = (col) => [...where.matchAll(new RegExp(`"opportunities"\\."${col}" = \\$(\\d+)`, 'g'))].map((m) => params[Number(m[1]) - 1] ?? NEVER);   // `= null` is never true
     const ids = given('contact_ids').map((p) => (p === NEVER ? p : JSON.stringify(JSON.parse(p))));
     const holds = (asked, stored) => !asked.length || asked.includes(stored);
-    const mustHold = (asked, stored) => asked.includes(stored) || (kind === 'insert' && !asked.length);   // an insert names its deal in its values
+    const mustHold = (asked, stored) => asked.includes(stored);
     const owner = /btrim\("opportunities"\."owner_id"\) = \$(\d+)/.exec(where);   // ownerWriteFilter: the caller's or nobody's
     // Nobody's only where the statement says so (ownerMayWrite's unassigned arm): narrowed to the caller's own where the read
     // rule hides unassigned deals from her (readHeldWrite, §0.365's review), it is not — changed in that review, the fake
@@ -292,13 +292,8 @@ const named = (op, rows) => {
     const by = /"(?:id|clerk_user_id)" (?:=|in) /.test(where);
     return rows.filter((r) => r.orgId === 'org_a' && (!by || params.includes(r.id) || params.includes(r.clerkUserId)));
 };
-// What a write leaves the deal as: an update's values; of an insert that met the stored deal, the columns its DO UPDATE SET names.
-const written = (op) => {
-    if (op.kind === 'update') return op.given;
-    const set = op.sql().text.split(' do update set ')[1].split(' where ')[0];
-    const named = [...set.matchAll(/(?:^|, )"(\w+)" = /g)].map((m) => m[1].replace(/_(\w)/g, (_, c) => c.toUpperCase()));
-    return Object.fromEntries(Object.entries(op.given).filter(([k]) => named.includes(k)));
-};
+// What a write leaves the deal as: an update's values (one its SQL works out left as it was). Every write is an update since §0.419.
+const written = (op) => { assert.equal(op.kind, 'update'); return Object.fromEntries(Object.entries(op.given).filter(([, v]) => !v?.queryChunks)); };
 // One request. `deal`: as stored; `between`: what each of the deal's writes meets — changes by others, one a write.
 const ask = async (body, { deal = DEAL, between = [], role = 'Admin', user = 'rae', directory = PEOPLE, shown = false } = {}) => {
     const at = { deal: deal && { ...deal }, writes: 0 }, mails = [], was = [globalThis.fetch, process.env.RESEND_API_KEY];
@@ -310,10 +305,10 @@ const ask = async (body, { deal = DEAL, between = [], role = 'Admin', user = 'ra
         // The Admin's switch (§0.365's read rule): unassigned deals shown to reps where `shown`, else hidden (none stored).
         if (op.table === 'settings') return shown ? [{ orgId: 'org_a', extra: { unassignedDealsVisibleToReps: true } }] : [];
         if (op.table !== 'opportunities') return [];
-        if (op.kind === 'select') return at.deal && matches(op.sql(), at.deal, 'select') ? [at.deal] : [];
+        if (op.kind === 'select') return at.deal && matches(op.sql(), at.deal) ? [at.deal] : [];
         const race = between[at.writes++];
         if (race) at.deal = race(at.deal);
-        if (!at.deal || !matches(op.sql(), at.deal, op.kind)) return [];
+        if (!at.deal || !matches(op.sql(), at.deal)) return [];
         return [(at.deal = { ...at.deal, ...written(op) })];
     };
     process.env.RESEND_API_KEY = 'test';
@@ -456,6 +451,6 @@ test("RUN, the endpoint: the change is alone in its body and says what it does; 
     assert.deepEqual([shapeless.status, shapeless.body.error, shapeless.writes], [400, PEOPLE_WORDS.shape, 0]);
     const older = await ask({ contactIds: ['c_bob', 'c_ann'], contacts: 'Bob Low, Ann Lee' });
     assert.equal(older.status, 200);
-    const given = older.ops.find((o) => o.kind === 'insert' && o.table === 'opportunities').given;
+    const given = older.ops.find((o) => o.kind === 'update' && o.table === 'opportunities').given;
     assert.deepEqual([given.contactIds, given.contacts], [['c_bob', 'c_ann'], 'Bob Low, Ann Lee']);
 });

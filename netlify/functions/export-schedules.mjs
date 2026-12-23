@@ -2,6 +2,7 @@ import { db }              from '../../db/index.js';
 import { exportSchedules } from '../../db/schema.js';
 import { eq, and, isNull, sql } from 'drizzle-orm';
 import { verifyAuth, requireRole } from './auth.mjs';
+import { isRecordId } from './_inputs.mjs';   // an id that is an id, values their columns hold (state §0.419)
 import { serverErrorBody, auditAs, getCallerName } from './_lib.mjs';
 import { ownIdTaken } from './_lib.mjs';   // a create's taken id, this org's (state §0.261)
 // A schedule runs (state §0.342; OPEN_ITEMS §1 item 7.4 part 4e; Jeff, 8 Dec: "Picked Admins", "Stored, emailed link",
@@ -88,7 +89,7 @@ export const handler = async (event) => {
             if (!isObject(data)) return refusedAs({ status: 400, field: 'id', error: 'A Run now names its schedule and its run id.' });
             const extra = Object.keys(data).filter((k) => k !== 'id' && k !== 'runId');
             if (extra.length) return refusedAs({ status: 400, field: extra[0], error: `A Run now names its schedule and its run id alone — not "${extra[0]}".` });
-            if (typeof data.id !== 'string' || !data.id) return refusedAs({ status: 400, field: 'id', error: 'id is required' });
+            if (!isRecordId(data?.id)) return refusedAs({ status: 400, field: 'id', error: 'id is required' });
             const started = Date.now();
             let byName = null;
             try { byName = await getCallerName(userId, orgId); } catch { byName = null; }   // a label (§0.292)
@@ -114,7 +115,7 @@ export const handler = async (event) => {
             let data;
             try { data = JSON.parse(event.body || '{}'); } catch { return refusedAs(NOT_AN_OBJECT); }
             if (!isObject(data)) return refusedAs(NOT_AN_OBJECT);
-            if (!data.id)   return { statusCode: 400, headers: HEADERS, body: JSON.stringify({ error: 'id is required' }) };
+            if (!isRecordId(data?.id))   return { statusCode: 400, headers: HEADERS, body: JSON.stringify({ error: 'id is required' }) };
             const { id: _id, ...body } = data;
             const roster = await rosterFor(orgId, { ids: idsOf(body.recipientIds), clerkIds: [userId] });
             const decided = scheduleSaveDecided({ method: 'POST', body, stored: null, caller: { clerkId: userId }, roster });
@@ -122,7 +123,7 @@ export const handler = async (event) => {
 
             const [inserted] = await db
                 .insert(exportSchedules)
-                .values({ ...decided.values, id: String(data.id), orgId, createdBy: userId, status: 'ok', ...(decided.activate ? { activeSince: sql`localtimestamp` } : {}) })
+                .values({ ...decided.values, id: data.id, orgId, createdBy: userId, status: 'ok', ...(decided.activate ? { activeSince: sql`localtimestamp` } : {}) })
                 // A taken id writes nothing and is answered 409 (state §0.261, Part 6): it was a primary-key 500.
                 .onConflictDoNothing({ target: exportSchedules.id })
                 .returning({ id: exportSchedules.id, name: exportSchedules.name });
@@ -136,7 +137,7 @@ export const handler = async (event) => {
             let data;
             try { data = JSON.parse(event.body || '{}'); } catch { return refusedAs(NOT_AN_OBJECT); }
             if (!isObject(data)) return refusedAs(NOT_AN_OBJECT);
-            if (!data.id) return { statusCode: 400, headers: HEADERS, body: JSON.stringify({ error: 'id is required' }) };
+            if (!isRecordId(data?.id)) return { statusCode: 400, headers: HEADERS, body: JSON.stringify({ error: 'id is required' }) };
 
             // The schedule as stored, in this org (state §0.242, guide §18b125 rule 1): a save names what it changes, and
             // a field it leaves out keeps its value — written as an update of only what it names (scheduleSaveDecided:

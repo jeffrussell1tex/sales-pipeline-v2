@@ -721,8 +721,8 @@ test("accounts.mjs: a parent is checked against THIS org's rows when a create na
     assert.ok(put.includes('            } else {\n                clean.accountTier = sanitize(prior).accountTier;\n            }'), "the parent as stored: the tier as stored, whatever the body says (a screen loaded before another session's move)");
     // Moved pin (§0.275): a rep's batch opens with its owner claim, the account's write after it.
     const batch = between(put, 'wrote = await db.batch([', ']);');
-    assert.ok(batch.startsWith('wrote = await db.batch([\n                    ...placeHeld,\n                    ...nameHeld,\n                    ...claim,\n                    db.insert(accounts)'), "the owner claim first (state §0.275): a rep's account reassigned since the check aborts the whole batch");   // repointed §0.378: a name asked anew first
-    assert.ok(batch.includes('db.insert(accounts).values({ ...mergedPut, orgId })'), 'one write: the account,');
+    assert.ok(batch.startsWith('wrote = await db.batch([\n                    ...placeHeld,\n                    ...nameHeld,\n                    ...claim,\n                    db.update(accounts)'), "the owner claim first (state §0.275): a rep's account reassigned since the check aborts the whole batch");   // repointed §0.378: a name asked anew first
+    assert.ok(batch.includes('db.update(accounts).set({ ...updateDataMerged, updatedAt: new Date() })'), 'one write: the account,');
     assert.ok(batch.includes('...dealLifts(orgId, made),\n'), 'the deals moved up (D22),');
     assert.ok(batch.includes('...tierWrites(orgId, retiered),\n'), 'and the tiers re-fitted under it — all or nothing');
     assert.ok(put.includes('const [[upserted], ...lifts] = wrote.slice(placeHeld.length + nameHeld.length + claim.length);'), 'the claim\'s answer set aside (§0.275), a name\'s (§0.378) and a place\'s (§0.395)');

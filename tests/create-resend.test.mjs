@@ -28,6 +28,7 @@ import { blockTypeTooLong, blockTypeUnstorable } from '../src/utils/blockTypes.j
 import { licenseLevelsOf, levelRefused } from '../src/utils/licenseRank.js';   // a level a create names, asked after its held look (state §0.325)
 import { listLinksDecided } from '../src/utils/listLinks.js';   // the org's lists a create names (state §0.410): none saved here, none asked
 import { defaultPropertyTypeOf } from '../src/utils/propertyTypes.js';
+import { isRecordId } from '../netlify/functions/_inputs.mjs';
 import { accountLinkOf } from '../src/utils/dispatchCustomer.js';   // the customer create's blank account (state §0.318)
 
 const ROOT = new URL('../', import.meta.url);
@@ -709,25 +710,25 @@ const BLOCKS = sourceOf('dispatch-schedule-blocks.mjs'), PLANS = sourceOf('dispa
 // own — the file's own helpers the block reads, taken from the source; after — what its held answer reads besides the row.
 const CREATES = [
     { what: 'job', src: JOBS, ast: JOBS_AST, held: 'heldJob', table: 'dispatchJobs', key: 'job', normalise: 'normaliseJob', made: 'written', links: 'const linked = await checkLinks(JOB_LINKS, data, null, orgId);',
-        asks: 'if (!data.id ||', list: 'JOB_LINKS', number: 'await nextJobNumber(orgId)', words: 'That job id is already in use.', first: "await recordStatusChange(orgId, data.id, null, row.status, userId, 'Job created');" },
+        asks: 'if (!isRecordId(data?.id) ||', list: 'JOB_LINKS', number: 'await nextJobNumber(orgId)', words: 'That job id is already in use.', first: "await recordStatusChange(orgId, data.id, null, row.status, userId, 'Job created');" },
     { what: 'customer', src: CUSTOMERS, ast: CUSTOMERS_AST, held: 'heldCustomer', table: 'dispatchCustomers', key: 'customer', normalise: 'normaliseCust', made: 'inserted', links: 'const linked = await checkLinks(CUSTOMER_LINKS, data, null, orgId);',
-        asks: 'if (!data.id ||', list: 'CUSTOMER_LINKS', number: 'await nextCustomerNumber(orgId)', words: 'That customer id is already in use.', first: "await auditAs(orgId, auth.userId, { action: 'dispatch_customer.created'" },
+        asks: 'if (!isRecordId(data?.id) ||', list: 'CUSTOMER_LINKS', number: 'await nextCustomerNumber(orgId)', words: 'That customer id is already in use.', first: "await auditAs(orgId, auth.userId, { action: 'dispatch_customer.created'" },
     { what: 'location', src: CUSTOMERS, ast: CUSTOMERS_AST, held: 'heldLocation', table: 'dispatchServiceLocations', key: 'location', normalise: 'normaliseLoc', made: 'inserted',
         links: 'const [ownCust] = await db.select({ id: dispatchCustomers.id }).from(dispatchCustomers) .where(and(eq(dispatchCustomers.id, data.customerId), eq(dispatchCustomers.orgId, orgId)));',
-        asks: 'if (!data.id ||', list: null, number: null, words: 'That location id is already in use.', first: "await auditAs(orgId, auth.userId, { action: 'dispatch_location.created'" },
+        asks: 'if (!isRecordId(data?.id) ||', list: null, number: null, words: 'That location id is already in use.', first: "await auditAs(orgId, auth.userId, { action: 'dispatch_location.created'" },
     // §0.291's five.
     { what: 'technician', ...TECHS, held: 'heldTechnician', table: 'dispatchTechnicians', key: 'technician', normalise: 'normalise', made: 'inserted', links: 'const linked = await checkLinks(TECH_LINKS, data, null, orgId);',
-        asks: 'if (!data.id) return { statusCode: 400,', list: 'TECH_LINKS', own: ['techName', 'loginOf', 'memberIdOf'], after: ['read'],
+        asks: 'if (!isRecordId(data?.id)) return { statusCode: 400,', list: 'TECH_LINKS', own: ['techName', 'loginOf', 'memberIdOf'], after: ['read'],
         between: ['const login = await loginOf(orgId, data.id, data, null);', 'if (login.status) return { statusCode: login.status, headers, body: JSON.stringify({ error: login.error, field: login.field }) };', 'const memberId = await memberIdOf(orgId, row.userId);'],
         number: null, words: 'That technician id is already in use.', first: "await auditAs(orgId, userId, { action: 'dispatch_technician.created'," },
     { what: 'vehicle', ...VEHICLES, held: 'heldVehicle', table: 'dispatchVehicles', key: 'vehicle', normalise: 'normalise', made: 'inserted', links: 'const linked = await checkLinks(VEHICLE_LINKS, data, null, orgId);',
-        asks: 'if (!data.id) return { statusCode: 400,', list: 'VEHICLE_LINKS', number: null, words: 'That vehicle id is already in use.', first: "await auditAs(orgId, auth.userId, { action: 'dispatch_vehicle.created'," },
+        asks: 'if (!isRecordId(data?.id)) return { statusCode: 400,', list: 'VEHICLE_LINKS', number: null, words: 'That vehicle id is already in use.', first: "await auditAs(orgId, auth.userId, { action: 'dispatch_vehicle.created'," },
     { what: 'equipment', ...EQUIPMENT, held: 'heldEquipment', table: 'dispatchEquipment', key: 'item', normalise: 'normalise', made: 'inserted', links: 'const linked = await checkLinks(EQUIPMENT_LINKS, data, null, orgId);',
-        asks: 'if (!data.id) return { statusCode: 400,', list: 'EQUIPMENT_LINKS', number: null, words: 'That equipment id is already in use.', first: "await auditAs(orgId, auth.userId, { action: 'dispatch_equipment.created'," },
+        asks: 'if (!isRecordId(data?.id)) return { statusCode: 400,', list: 'EQUIPMENT_LINKS', number: null, words: 'That equipment id is already in use.', first: "await auditAs(orgId, auth.userId, { action: 'dispatch_equipment.created'," },
     { what: 'block', ...BLOCKS, held: 'heldBlock', table: 'dispatchScheduleBlocks', key: 'block', normalise: 'normalise', made: 'inserted', links: 'const linked = await checkLinks(BLOCK_LINKS, data, null, orgId);',
-        asks: 'if (!data.id) return { statusCode: 400,', list: 'BLOCK_LINKS', own: ['noType', 'typeRequired', 'typeUnstorable'], number: null, words: 'That block id is already in use.', first: "await auditAs(orgId, userId, { action: 'dispatch_block.created'," },
+        asks: 'if (!isRecordId(data?.id)) return { statusCode: 400,', list: 'BLOCK_LINKS', own: ['noType', 'typeRequired', 'typeUnstorable'], number: null, words: 'That block id is already in use.', first: "await auditAs(orgId, userId, { action: 'dispatch_block.created'," },
     { what: 'plan', ...PLANS, held: 'heldPlan', table: 'dispatchServicePlans', key: 'plan', normalise: 'normalise', made: 'inserted', links: 'const linked = await checkLinks(PLAN_LINKS, data, null, orgId);',
-        asks: 'if (!data.id) return { statusCode: 400,', list: 'PLAN_LINKS', own: ['DISCOUNT_REFUSED', 'CADENCE_DAYS', 'CADENCE_VISITS', 'deriveInterval', 'deriveVisits'],
+        asks: 'if (!isRecordId(data?.id)) return { statusCode: 400,', list: 'PLAN_LINKS', own: ['DISCOUNT_REFUSED', 'CADENCE_DAYS', 'CADENCE_VISITS', 'deriveInterval', 'deriveVisits'],
         between: ["if (percentRefused(data.discountPercent, null)) return { statusCode: 400, headers, body: JSON.stringify({ error: DISCOUNT_REFUSED, field: 'discountPercent' }) };"],
         number: null, words: 'That plan id is already in use.', first: "await auditAs(orgId, auth.userId, { action: 'dispatch_plan.created'," },
 ];
@@ -903,6 +904,7 @@ const runPost = async (c, { body, heldReads = [], madeRows, linksAnswer = { set:
         // Moved (§0.335): a location's name is cut to its column at the create. This file's tables are names, not columns,
         // so the cut passes the value through here; the cut itself is held by tests/column-fit.test.mjs (SITES, LOCATIONS).
         fitColumn: (column, value) => value,
+        isRecordId, fitRefusal: () => null,   // likewise (state §0.419): what a row may hold is tests/create-inputs.test.mjs's, over the real tables
         checkLinks: async (l, d, stored, org) => { log.push(['links', l, stored, org]); return linksAnswer; },
         accountTaken: async (org, acc) => { log.push(['account', acc]); return null; }, takenReply: () => ({ statusCode: 409, taken: true }),
         accountLinkOf, accountTakenAfter: async (err) => { throw err; },   // since §0.318: a blank account is none; the index's refusal (not met here)

@@ -2,6 +2,7 @@ import { db } from '../../db/index.js';
 import { leads } from '../../db/schema.js';
 import { eq, asc, and, sql } from 'drizzle-orm';
 import { verifyAuth, canSeeAll, isReadOnly, requireRole, requireWrite } from './auth.mjs';
+import { isRecordId, fitRefusal, repeatRefusal } from './_inputs.mjs';   // an id that is an id, values their columns hold (state §0.419)
 import { crmReadScope } from '../../src/utils/roles.js';
 import { dispatchWebhook } from './webhooks.mjs';
 import { dispatchAutomations } from './dispatch-automations.mjs';
@@ -124,7 +125,10 @@ export const handler = async (event) => {
             // contacts POST branches (18b8).
             if (Array.isArray(data)) {
                 if (data.length === 0) return { statusCode: 200, headers, body: JSON.stringify(checking ? { checked: 0 } : { leads: [], inserted: 0, failed: [] }) };
-                if (data.some(d => !d.id)) return { statusCode: 400, headers, body: JSON.stringify({ error: 'every row requires an id' }) };
+                if (data.some(d => !isRecordId(d?.id))) return { statusCode: 400, headers, body: JSON.stringify({ error: 'every row requires an id' }) };
+                // One id twice is refused, as accounts and deals refuse it (state §0.419): the owner is decided by row id, so the row that landed could carry the other's.
+                const twice = repeatRefusal(data, headers);
+                if (twice) return twice;
                 // A lead's converted date is the server's (state §0.343): a batch naming one is refused whole, naming its rows.
                 const dated = data.filter(d => convertedAtRefused(d, null));
                 if (dated.length) return { statusCode: 400, headers, body: JSON.stringify({ ...convertedAtRefused(dated[0], null), ids: dated.map(d => d.id) }) };
@@ -170,7 +174,7 @@ export const handler = async (event) => {
             }
 
             // Single insert
-            if (!data.id) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id is required' }) };
+            if (!isRecordId(data?.id)) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id is required' }) };
 
             // §0.58 on CREATE, by the one owner rule (state §0.365, gate 'lead'): creating is not assigning — but NAMING
             // someone else on create is. A non-canSeeAll caller may create leads that are blank (→ caller-owned) or that
@@ -190,6 +194,8 @@ export const handler = async (event) => {
             const cfgPost = await getLeadScoring(orgId);
             const scoredPost = await scoreColumns(orgId, { ...cleanPost, createdAt: new Date().toISOString() }, cfgPost);
             const newRow = { ...cleanPost, ...scoredPost, ...owner.write };
+            const misfit = fitRefusal(leads, newRow, headers);
+            if (misfit) return misfit;
             // A taken id writes nothing and is answered 409 (state §0.261, the unknown-save rule's Part 6): it was a primary-key
             // 500. Held in THIS org — an earlier press of this create landed — it says code 'idInUse', read by the screen as landed.
             const [inserted] = await db.insert(leads).values({ ...newRow, orgId }).onConflictDoNothing({ target: leads.id }).returning();
@@ -217,7 +223,7 @@ export const handler = async (event) => {
         }
         if (event.httpMethod === 'PUT') {
             const data = JSON.parse(event.body);
-            if (!data.id) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id is required' }) };
+            if (!isRecordId(data?.id)) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id is required' }) };
 
             // Fetch existing so we can detect first-time conversion and first touch
             const [existing] = await db.select().from(leads).where(and(eq(leads.id, data.id), eq(leads.orgId, orgId)));
@@ -294,9 +300,13 @@ export const handler = async (event) => {
             Object.assign(clean, await scoreColumns(orgId, clean, cfgPut));
 
             const { id, ...updateData } = clean;
+            const misfit = fitRefusal(leads, updateData, headers);
+            if (misfit) return misfit;
             const mine = await ownerWriteFilter({ table: leads, entity: 'lead', orgId, userId, userRole });   // only while still the caller's or nobody's (state §0.275)
-            const write = db.insert(leads).values({ ...clean, orgId })
-                .onConflictDoUpdate({ target: leads.id, setWhere: and(eq(leads.orgId, orgId), mine), set: { ...updateData, convertedAt: sql`coalesce(nullif(btrim(${leads.convertedAt}), ''), ${updateData.convertedAt ?? null})`, updatedAt: new Date() } })
+            // An update alone (state §0.419): a lead deleted since the read was written again by the insert that stood here.
+            const write = db.update(leads)
+                .set({ ...updateData, convertedAt: sql`coalesce(nullif(btrim(${leads.convertedAt}), ''), ${updateData.convertedAt ?? null})`, updatedAt: new Date() })
+                .where(and(eq(leads.id, data.id), eq(leads.orgId, orgId), mine))
                 .returning();
             // The first conversion claimed in the write's own batch (state §0.343; Jeff, 8 Dec: "Close it now"): the row, in this
             // org and still the caller's or nobody's, holding no converted date and not Converted — stamped now. Two saves
@@ -315,9 +325,8 @@ export const handler = async (event) => {
                 [upserted] = await write;
             }
 
-            // Org-scoped upsert returns nothing if the row isn't in this org
-            // (e.g. a cross-tenant id) — treat as not-found instead of crashing. Nor, since §0.275, for a rep's
-            // write on a lead reassigned since the check: still here, the ownership refusal.
+            // Nothing written: the lead was deleted since the read — not found; or, since §0.275, a rep's write on a
+            // lead reassigned since the check: still here, the ownership refusal.
             if (!upserted) return await missedWrite({ table: leads, id: data.id, orgId, headers, gone: { statusCode: 404, headers, body: JSON.stringify({ error: 'Lead not found in your organization' }) } });
 
             // What it changed (state §0.416), before the rules, so they never lose it.

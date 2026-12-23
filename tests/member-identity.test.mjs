@@ -74,7 +74,7 @@ test('every sanitize() in users.mjs is one of those known — each says where it
 test('the PUT asks for its member first: none in this org is a 404, and a Manager reaches only a Sales Rep\'s row (403) — before anything is merged or written', () => {
     const put = between(U(), "        if (event.httpMethod === 'PUT') {", "        if (event.httpMethod === 'DELETE') {");
     order(put,
-        "            if (!data.id || typeof data.id !== 'string') {",
+        "            if (!isRecordId(data?.id)) {",
         "                return { statusCode: 400, headers, body: JSON.stringify({ error: 'id is required' }) };",
         "            if ('active' in data && typeof data.active !== 'boolean') {",
         "                return { statusCode: 400, headers, body: JSON.stringify({ error: 'active must be true or false.' }) };",

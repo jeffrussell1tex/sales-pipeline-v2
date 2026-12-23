@@ -32,7 +32,7 @@ const convert = (body = {}, { lead = LEAD(ME), role, fail = null } = {}) => run(
         if (op.table === 'leads' && fail) throw fail;
         if (op.table === 'users') return users;
         if (op.table === 'opportunities') return op.kind === 'insert' ? [{ ...op.given }] : [];
-        if (op.table === 'leads') return op.kind === 'insert' ? [{ ...op.given }] : lead ? [lead] : [];
+        if (op.table === 'leads') return op.kind === 'select' ? (lead ? [lead] : []) : [{ ...lead, ...Object.fromEntries(Object.entries(op.given || {}).filter(([, v]) => !v?.queryChunks)) }];   // an update alone since §0.419; what its own SQL works out is no value here
         return [];
     } }, role);
 const leadWrites = (r) => r.ops.filter((o) => o.table === 'leads' && o.kind !== 'select');

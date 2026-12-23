@@ -3,6 +3,7 @@ import { dispatchCustomers, dispatchServiceLocations } from '../../db/schema.js'
 import { fitColumn } from '../../src/utils/columnFit.js';
 import { eq, and, ne, sql } from 'drizzle-orm';
 import { verifyAuth } from './auth.mjs';
+import { isRecordId, fitRefusal } from './_inputs.mjs';   // an id that is an id, values their columns hold (state §0.419)
 import { dispatchGate } from './_dispatchGate.mjs';
 import { serverErrorBody, withNumberRetry, auditAs, CUSTOMER_ACCOUNT_INDEX, violatesIndex } from './_lib.mjs';
 import { techScopeOf } from './_techScope.mjs';
@@ -198,7 +199,7 @@ export const handler = async (event) => {
 
             if (event.httpMethod === 'POST') {
                 const data = JSON.parse(event.body || '{}');
-                if (!data.id || !data.customerId || !data.name || !data.address || !data.city) {
+                if (!isRecordId(data?.id) || !data.customerId || !data.name || !data.address || !data.city) {
                     return { statusCode: 400, headers, body: JSON.stringify({ error: 'id, customerId, name, address, city required' }) };
                 }
                 // A create only (state §0.290): an id this org holds is answered with its location before its customer is asked.
@@ -230,6 +231,8 @@ export const handler = async (event) => {
                     createdAt:     new Date(),
                     updatedAt:     new Date(),
                 };
+                const misfit = fitRefusal(dispatchServiceLocations, row, headers);
+                if (misfit) return misfit;
                 // Answered from its own write (state §0.268): a read after it could fail with the write landed, a 500 over a save that
                 // took (census-D §2C).
                 const [inserted] = await db.insert(dispatchServiceLocations).values(row)
@@ -254,6 +257,8 @@ export const handler = async (event) => {
                  'squareFeet','floors','isDefault','gateCode','contactOnSite','contactPhone','notes',
                 ].forEach(f => { if (f in data) updates[f] = data[f]; });
                 if ('name' in updates) updates.name = fitColumn(dispatchServiceLocations.name, updates.name);   // as the create's (state §0.335)
+                const misfit = fitRefusal(dispatchServiceLocations, updates, headers);
+                if (misfit) return misfit;
                 // Answered from its own write (state §0.268): a read after it could fail with the write landed, a 500 over a save that
                 // took (census-D §2C).
                 const [updated] = await db.update(dispatchServiceLocations).set(updates)
@@ -286,7 +291,7 @@ export const handler = async (event) => {
 
         if (event.httpMethod === 'POST') {
             const data = JSON.parse(event.body || '{}');
-            if (!data.id || !data.name) {
+            if (!isRecordId(data?.id) || !data.name) {
                 return { statusCode: 400, headers, body: JSON.stringify({ error: 'id and name required' }) };
             }
             // A create only (state §0.290): an id this org holds is answered with its customer before any link is asked — its own
@@ -345,6 +350,8 @@ export const handler = async (event) => {
 
             // Answered from its own write (state §0.268): a read after it could fail with the write landed, a 500 over a save that
             // took (census-D §2C).
+            const misfit = fitRefusal(dispatchCustomers, buildRow(''), headers);
+            if (misfit) return misfit;
             let inserted;
             try {
                 inserted = await withNumberRetry(async () => {
@@ -398,6 +405,8 @@ export const handler = async (event) => {
             if ('tags' in data) updates.tags = JSON.stringify(data.tags);
             // Answered from its own write (state §0.268): a read after it could fail with the write landed, a 500 over a save that
             // took (census-D §2C).
+            const misfit = fitRefusal(dispatchCustomers, updates, headers);
+            if (misfit) return misfit;
             let updated;
             try {
                 [updated] = await db.update(dispatchCustomers).set(updates)

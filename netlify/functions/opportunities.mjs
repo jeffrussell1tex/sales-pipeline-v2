@@ -2,6 +2,7 @@ import { db } from '../../db/index.js';
 import { opportunities, users, accounts, contacts } from '../../db/schema.js';
 import { eq, asc, and, inArray, isNull, sql } from 'drizzle-orm';
 import { verifyAuth, canSeeAll, isReadOnly, requireRole, requireWrite } from './auth.mjs';
+import { isRecordId, fitRefusal, batchRefusal } from './_inputs.mjs';   // an id that is an id, values their columns hold (state §0.419)
 // The read rule, imported directly so a suite that mocks auth.mjs still runs it.
 import { dealVisibleTo } from '../../src/utils/roles.js';
 import { dealReadContext, ownerAsWritten, readHeldWrite, missedDealWrite } from './_dealAccess.mjs';
@@ -101,10 +102,11 @@ const createdDayOf = (d) => (isDay(d?.createdDate) ? d.createdDate : new Date().
 // stored at that moment is not the one written — a date set where there was none and a date cleared included — its
 // entry is appended to the history as stored; else the history stays. In ON CONFLICT DO UPDATE a column names the row
 // as stored and `excluded` the row written, so neither the move nor its "from" can come from an older read: two saves
-// at once each record the date they replaced. One expression serves a single save and a whole import batch.
+// at once each record the date they replaced. One expression serves a single save and a whole import batch: the save is a
+// plain update since §0.419, where `excluded` is no name at all, so it hands in the date it writes (`to`).
 // stands (state §0.376): the rows of an import whose stored date, or stage, stands — no move of theirs.
 const noneOf = (ids) => (ids?.length ? sql`NOT ${amongRows(ids)} AND ` : sql``);
-const closeDatesWith = ({ day, author, authorId, now, source, stands }) => sql`CASE WHEN ${noneOf(stands)}${opportunities.forecastedCloseDate} IS DISTINCT FROM excluded.forecasted_close_date THEN ${listOf(opportunities.closeDateHistory)} || jsonb_build_array(jsonb_build_object('from', ${opportunities.forecastedCloseDate}, 'to', excluded.forecasted_close_date, 'date', ${day}::text, 'timestamp', ${now}::text, 'author', ${author}::text, 'authorId', ${authorId}::text, 'source', ${source}::text)) ELSE ${opportunities.closeDateHistory} END`;
+const closeDatesWith = ({ day, author, authorId, now, source, stands, to = sql`excluded.forecasted_close_date` }) => sql`CASE WHEN ${noneOf(stands)}${opportunities.forecastedCloseDate} IS DISTINCT FROM ${to} THEN ${listOf(opportunities.closeDateHistory)} || jsonb_build_array(jsonb_build_object('from', ${opportunities.forecastedCloseDate}, 'to', ${to}, 'date', ${day}::text, 'timestamp', ${now}::text, 'author', ${author}::text, 'authorId', ${authorId}::text, 'source', ${source}::text)) ELSE ${opportunities.closeDateHistory} END`;
 // An import's stage move, appended in the write the same way (state §0.239, Jeff's Q4 — it was the list as read, written
 // whole): where the stage as stored is set and is not the one written, dated the stage clock the import derived
 // (applyStageChanges), else the import's day.
@@ -419,7 +421,7 @@ export const handler = async (event) => {
             // Bulk insert — body is an array
             if (Array.isArray(data)) {
                 if (data.length === 0) return { statusCode: 200, headers, body: JSON.stringify(checking ? { checked: 0 } : { opportunities: [], inserted: 0, failed: [] }) };
-                if (data.some(d => !d.id)) return { statusCode: 400, headers, body: JSON.stringify({ error: 'every row requires an id' }) };
+                if (data.some(d => !isRecordId(d?.id))) return { statusCode: 400, headers, body: JSON.stringify({ error: 'every row requires an id' }) };
                 // One row per deal: a row sent twice could land either copy (state §0.216, as the accounts bulk create).
                 if (new Set(data.map(d => d.id)).size !== data.length) return { statusCode: 400, headers, body: JSON.stringify({ error: 'A row id is sent twice in one batch.' }) };
                 // A new deal's lists start empty (state §0.252; guide §18b119 rule 2): a row naming an entry in its notes,
@@ -465,7 +467,7 @@ export const handler = async (event) => {
                 return { statusCode: 201, headers, body: JSON.stringify(result) };
             }
             // Single insert
-            if (!data.id) {
+            if (!isRecordId(data?.id)) {
                 return { statusCode: 400, headers, body: JSON.stringify({ error: 'id is required' }) };
             }
             // Nor a single create (state §0.252): the deal window and the Closed Lost dialog send the lists empty.
@@ -495,6 +497,8 @@ export const handler = async (event) => {
             // insert — never a body's; none when the caller is no member of this org.
             const { id: creatorId, name: creatorName } = await resolveCaller(userId, orgId, { fresh: true });   // decided on below: a failed read throws (state §0.292)
             Object.assign(newRow, { createdBy: creatorName || null });
+            const misfit = fitRefusal(opportunities, newRow, headers);
+            if (misfit) return misfit;
             // An id another org holds writes nothing — answered, not crashed on the key (state §0.199).
             const [inserted] = await underStages(orgId, inStage.asRead, db.insert(opportunities).values({ ...newRow, orgId }).onConflictDoNothing({ target: opportunities.id }).returning());
             // Held in THIS org: an earlier press of this create landed (state §0.261, the unknown-save rule's Part 6) — said
@@ -571,7 +575,7 @@ export const handler = async (event) => {
             // opportunities by import has never once worked.
             if (Array.isArray(data)) {
                 if (data.length === 0) return { statusCode: 200, headers, body: JSON.stringify(checking ? { checked: 0 } : { updated: 0, notFound: [], forbidden: [] }) };
-                if (data.some(d => !d.id)) return { statusCode: 400, headers, body: JSON.stringify({ error: 'every row requires an id' }) };
+                if (data.some(d => !isRecordId(d?.id))) return { statusCode: 400, headers, body: JSON.stringify({ error: 'every row requires an id' }) };
                 // No row writes a deal's notes or its stage history (state §0.236): the notes go one at a time
                 // (below), the history is the server's (applyStageChanges). An import's overwrite sends neither.
                 if (data.some(d => d && ('comments' in d || 'stageHistory' in d))) return { statusCode: 400, headers, body: JSON.stringify({ error: NOTE_WORDS.wholeList }) };
@@ -649,7 +653,6 @@ export const handler = async (event) => {
                 const people = await checkBulkLinks(DEAL_LINKS, data, orgId, { held: seen });
                 if (people.error) return { statusCode: people.status, headers, body: JSON.stringify({ error: people.error, field: people.field, ids: people.ids }) };
                 data.splice(0, data.length, ...people.rows);   // the rows as checked: a merged-away contact, its survivor
-                if (checking) return checkPassed(data, headers);   // every refusal asked, nothing written (state §0.366)
                 // A move of a pipeline's open deals (state §0.375) names the pipeline each was counted in: one moved or closed
                 // since that screen read it is left as it is, answered as not found. The word is no column.
                 const leaving = data.filter(r => r.fromPipeline && mayNameSeen(r));
@@ -686,6 +689,10 @@ export const handler = async (event) => {
                 const readAs = (key, ids) => sql`(${JSON.stringify(Object.fromEntries(ids.map((id) => [id, priors.get(id)?.[key] == null ? null : String(priors.get(id)[key])])))}::jsonb ->> excluded.id)`;
                 const importer = await resolveCaller(userId, orgId, { fresh: true });   // the author stored: read past the cache (§0.365)
                 const movedAt = { day: importDate, author: importer.name || '', authorId: importer.id ?? null, now: new Date().toISOString() };
+                // Asked of the rows it may write alone (state §0.419): one deleted since, or another rep's, is bulkUpsert's to answer.
+                const misfit = batchRefusal(opportunities, keyed.rows.filter(mayNameSeen), headers);
+                if (misfit) return misfit;
+                if (checking) return checkPassed(data, headers);   // every refusal asked, nothing written (state §0.366)
                 const result = await bulkUpsert({
                     table: opportunities,
                     rows: keyed.rows.filter(r => !hidden.has(r.id)),
@@ -759,7 +766,7 @@ export const handler = async (event) => {
                 return { statusCode: 200, headers, body: JSON.stringify({ ...result, stageChanged: movedRows.length, ambiguousOwners: keyed.ambiguousOwners, unmatchedOwners: keyed.unmatchedOwners }) };
             }
 
-            if (!data.id) {
+            if (!isRecordId(data?.id)) {
                 return { statusCode: 400, headers, body: JSON.stringify({ error: 'id is required' }) };
             }
 
@@ -974,19 +981,18 @@ export const handler = async (event) => {
             // Nor its contacts, where the body names none (state §0.364): one added or taken off since the read stands.
             for (const k of ['contactIds', 'contacts']) if (!(k in data)) delete updateData[k];
             if (!closeNamed) { delete updateData.forecastedCloseDate; if (!('closeQuarter' in data)) delete updateData.closeQuarter; }
-            // §0.250: a save that lands as an insert (the deal deleted between its read and its write) keeps the maker it read; the body never names it.
+            const misfit = fitRefusal(opportunities, updateData, headers);
+            if (misfit) return misfit;
+            // An update alone (state §0.419): a deal deleted between its read and its write was written again, with no owner, by the insert that stood here.
             const mine = await readHeldWrite(auth, await ownerWriteFilter({ table: opportunities, entity: 'opportunity', orgId, userId, userRole }));   // only while still the caller's or nobody's (state §0.275), and one she may read (§0.365)
-            const [upserted] = await underStages(orgId, move ? inStage.asRead : undefined, db.insert(opportunities)
-                .values({ ...clean, createdBy: existing.createdBy ?? null, orgId })
-                .onConflictDoUpdate({
-                    target: opportunities.id, setWhere: and(eq(opportunities.orgId, orgId), mine),
-                    set: {
-                        ...updateData,
-                        ...(move ? { stageHistory: historyWith(move) } : {}),
-                        ...(closeNamed ? { closeDateHistory: closeDatesWith({ day: moveDayOf(sentCloseDay, serverDay), author: me.name || '', authorId: me.id ?? null, now, source: 'deal' }) } : {}),
-                        updatedAt: new Date(),
-                    }
+            const [upserted] = await underStages(orgId, move ? inStage.asRead : undefined, db.update(opportunities)
+                .set({
+                    ...updateData,
+                    ...(move ? { stageHistory: historyWith(move) } : {}),
+                    ...(closeNamed ? { closeDateHistory: closeDatesWith({ day: moveDayOf(sentCloseDay, serverDay), author: me.name || '', authorId: me.id ?? null, now, source: 'deal', to: sql`${updateData.forecastedCloseDate ?? null}::text` }) } : {}),
+                    updatedAt: new Date(),
                 })
+                .where(and(eq(opportunities.id, data.id), eq(opportunities.orgId, orgId), mine))
                 .returning());
             // A rep's save on a deal reassigned since the check wrote nothing (state §0.275): the ownership refusal — or, its
             // owner taken off where she may not read it, not found (§0.365).

@@ -2,6 +2,7 @@ import { db }         from '../../db/index.js';
 import { dsrQueue, users, contacts, leads, dispatchTechnicians, dispatchCustomers } from '../../db/schema.js';
 import { eq, and, desc, not } from 'drizzle-orm';
 import { verifyAuth, requireRole } from './auth.mjs';
+import { isRecordId } from './_inputs.mjs';   // an id that is an id, values their columns hold (state §0.419)
 import { serverErrorBody, auditAs } from './_lib.mjs';
 import { ownIdTaken } from './_lib.mjs';   // a create's taken id, this org's (state §0.261)
 import { moveDayOf } from './_stage.mjs';
@@ -86,7 +87,7 @@ export const handler = async (event) => {
         // ── POST — create a new DSR request ───────────────────────────────
         if (event.httpMethod === 'POST') {
             const data = JSON.parse(event.body);
-            if (!data.id)      return { statusCode: 400, headers: HEADERS, body: JSON.stringify({ error: 'id is required' }) };
+            if (!isRecordId(data?.id))      return { statusCode: 400, headers: HEADERS, body: JSON.stringify({ error: 'id is required' }) };
             if (!data.subject) return { statusCode: 400, headers: HEADERS, body: JSON.stringify({ error: 'subject is required' }) };
             if (!['access', 'erasure'].includes(data.type)) {
                 return { statusCode: 400, headers: HEADERS, body: JSON.stringify({ error: 'type must be access or erasure' }) };
@@ -128,7 +129,7 @@ export const handler = async (event) => {
         // ── PUT — update DSR status (e.g. mark completed) ─────────────────
         if (event.httpMethod === 'PUT') {
             const data = JSON.parse(event.body);
-            if (!data || typeof data !== 'object' || !data.id) return { statusCode: 400, headers: HEADERS, body: JSON.stringify({ error: 'id is required' }) };
+            if (!data || typeof data !== 'object' || !isRecordId(data.id)) return { statusCode: 400, headers: HEADERS, body: JSON.stringify({ error: 'id is required' }) };
 
             // The request as stored, in this org (state §0.242, guide §18b125 rule 1): a save names what it changes, and
             // a field it leaves out keeps its value — merged over the stored row, written as an update. It was an upsert

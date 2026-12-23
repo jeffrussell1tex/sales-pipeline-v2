@@ -249,5 +249,5 @@ test('TU9 the deals a move takes up are named as both accounts stand when it wri
     const name = '\\(select "accounts"\\."name" from "accounts" where "accounts"\\."id" = \\$(\\d+) and "accounts"\\."org_id" = \\$(\\d+)\\)';
     const at = (col) => { const m = new RegExp(`"${col}" = ${name}`).exec(lift.text); assert.ok(m, lift.text); return [lift.params[m[1] - 1], lift.params[m[2] - 1]]; };
     assert.deepEqual([at('account'), at('site')], [['p1', 'org_a'], ['z1', 'org_a']], 'REGRESSION: deals left under the name an account had before it was renamed');
-    assert.deepEqual(r.batches[0].filter((s) => s === lift || /^insert into "accounts"/.test(s.text)).map((s) => s.text.split(' ')[0]), ['insert', 'update'], "after the save: the account's own new name");
+    assert.deepEqual(r.batches[0].filter((s) => s === lift || /^update "accounts" .*"parent_account_id"/.test(s.text)).map((s) => s.text.split(' ')[1]), ['"accounts"', '"opportunities"'], "after the save: the account's own new name");
 });

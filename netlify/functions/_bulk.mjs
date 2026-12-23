@@ -14,6 +14,7 @@ import { and, eq, inArray, sql } from 'drizzle-orm';
 // are pure, so importing costs nothing and removes the possibility of the bulk
 // path and the single-record path disagreeing -- which is exactly what happened.
 import { mayMutate, isAppUserId } from './_ownership.mjs';
+import { misfitOf } from '../../src/utils/columnFit.js';
 
 export const BULK_CHUNK = 400;
 
@@ -98,7 +99,13 @@ export async function bulkInsert({ table, rows, orgId, budgetMs = BULK_INSERT_BU
 
     // orgId is stamped here and never taken from the payload, so a caller cannot
     // write into another tenant by putting an orgId in the CSV.
-    const stamped = rows.map(r => ({ ...r, orgId }));
+    // A row its table cannot hold is said in words and never sent (state §0.419): the rest land, as they did.
+    const stamped = [];
+    for (const r of rows) {
+        const misfit = misfitOf(table, r);
+        if (misfit) failed.push({ id: r.id ?? null, error: misfit.error, field: misfit.field });
+        else stamped.push({ ...r, orgId });
+    }
 
     const attempt = async (slice) => {
         if (slice.length === 0) return;
@@ -117,10 +124,10 @@ export async function bulkInsert({ table, rows, orgId, budgetMs = BULK_INSERT_BU
                 return;
             }
             if (slice.length === 1) {
-                // The message is the driver's own and can carry column values, so
-                // it is logged in full and only the first line is returned.
+                // The message is the driver's own and can carry column values: logged in full, and
+                // answered in the app's words alone (state §0.419).
                 console.error('bulkInsert row failed', slice[0]?.id, err?.message);
-                failed.push({ id: slice[0]?.id ?? null, error: String(err?.message || 'Insert failed').split('\n')[0].slice(0, 200) });
+                failed.push({ id: slice[0]?.id ?? null, error: String(err?.cause?.code || err?.code || '') === '23505' ? 'That id is already in use.' : 'This row could not be saved.' });
                 return;
             }
             const mid = Math.floor(slice.length / 2);

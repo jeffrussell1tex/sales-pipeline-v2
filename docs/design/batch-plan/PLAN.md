@@ -1403,7 +1403,7 @@ From Jeff: Clerk token v2 (auth-org-id-fallback).
 
 ### 71. Server create input checks: foreign and non-text ids, typed names
 
-*server endpoints (create checks) · L · medium*
+*server endpoints (create checks) · L · medium* · **the server half built 22 Dec (§0.419; harness deferred; not pushed)**; its second half: limits in the forms, the imports' own check and words, and the vehicle and equipment forms sending only what changed ("Left by §0.419" (b))
 
 Create input checks (n=18): the creates that 500 on a client id another org holds (coaching notes, lead requests, recommendation log, audit log, export-dsr, export-schedules) with a scan test; quotes and export-runs taking a non-text id; stored ids taken as given; typed names over their column (saved reports, deal names, export run names) cut or refused on the server.
 
@@ -1416,7 +1416,7 @@ After: Server role gates: shared helpers, shadow names and gate residue.
 
 ### 72. Single PUTs never re-create a deleted row
 
-*server endpoints (single PUTs) · L · medium*
+*server endpoints (single PUTs) · L · medium* · **built 22 Dec (§0.419; harness deferred; not pushed)**
 
 One class (n=18): the CRM single PUTs still write through insert ... onConflictDoUpdate, so a row deleted between the read and the write is written again (a deal with no owner); every PUT refuses it as the accounts PUT does, under tests/put-upserts.test.mjs and owner-race.itest.mjs.
 
@@ -1511,7 +1511,7 @@ Before the digest batch if possible (4xx ledger, renewal pref-off, whose day, ti
 
 *jobs/days · L · medium*
 
-The alert job's texts (mention-sms), the digest and alert job, and the server's day counts - the texts are the alert job's sends. The screens' day fixes went to 'Days on screens' (n=17).
+The alert job's texts (mention-sms), the digest and alert job, and the server's day counts - the texts are the alert job's sends. The screens' day fixes went to 'Days on screens' (n=17). Added 22 Dec: the digest prints a raw deal id as the deal's name (digest.mjs:234, :275 read `relatedTo`, where Quick log and the meeting panel store the id) — name it by its id, in the org.
 
 After: AI calls, lead scoring and the recommendation log; Decisions: automations, mail and Slack.
 

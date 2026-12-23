@@ -12,6 +12,7 @@
 // web lead is handled the way every other unowned lead is, and nothing about
 // who-may-write changes for a public caller: it never names an owner.
 import { escapeHtml } from './escapeMarkup.js';
+import { withoutNul } from './columnFit.js';
 
 export const WEB_LEAD_SOURCE = 'Web Form';
 
@@ -42,7 +43,7 @@ export const INTAKE_FIELDS = Object.freeze([
 // INTAKE_FIELDS — it is not data.
 export const HONEYPOT_FIELD = 'website';
 
-const str = (v, max) => (typeof v === 'string' ? v : v == null ? '' : String(v)).trim().slice(0, max);
+const str = (v, max) => withoutNul(typeof v === 'string' ? v : v == null ? '' : String(v)).trim().slice(0, max);
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /**

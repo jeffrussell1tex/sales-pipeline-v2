@@ -2,6 +2,7 @@ import { db } from '../../db/index.js';
 import { dispatchTechnicians, users } from '../../db/schema.js';
 import { eq, and, ne, inArray } from 'drizzle-orm';
 import { verifyAuth, isTechnician } from './auth.mjs';
+import { isRecordId, fitRefusal } from './_inputs.mjs';   // an id that is an id, values their columns hold (state §0.419)
 import { dispatchGate } from './_dispatchGate.mjs';
 import { serverErrorBody, auditAs } from './_lib.mjs';
 import { checkLinks } from './_links.mjs';
@@ -130,7 +131,7 @@ export const handler = async (event) => {
         // ── POST: create technician ───────────────────────────────────────────
         if (event.httpMethod === 'POST') {
             const data = JSON.parse(event.body || '{}');
-            if (!data.id)        return { statusCode: 400, headers, body: JSON.stringify({ error: 'id required' }) };
+            if (!isRecordId(data?.id))        return { statusCode: 400, headers, body: JSON.stringify({ error: 'id required' }) };
             if (!data.firstName) return { statusCode: 400, headers, body: JSON.stringify({ error: 'firstName required' }) };
             if (!data.lastName)  return { statusCode: 400, headers, body: JSON.stringify({ error: 'lastName required' }) };
 
@@ -174,6 +175,8 @@ export const handler = async (event) => {
                 createdAt:        new Date(),
                 updatedAt:        new Date(),
             };
+            const misfit = fitRefusal(dispatchTechnicians, row, headers);
+            if (misfit) return misfit;
             // The member its login names, read before the write (state §0.268): nothing read after it.
             const memberId = await memberIdOf(orgId, row.userId);
 
@@ -226,6 +229,8 @@ export const handler = async (event) => {
 
             const jsonFields = ['serviceZones','skills','certifications','workingHours'];
             jsonFields.forEach(f => { if (f in data) updates[f] = JSON.stringify(data[f]); });
+            const misfit = fitRefusal(dispatchTechnicians, updates, headers);
+            if (misfit) return misfit;
             // The member its login names, read before the write (state §0.268): nothing read after it.
             const memberId = await memberIdOf(orgId, 'userId' in updates ? updates.userId : current.userId);
 

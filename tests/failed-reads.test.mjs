@@ -155,7 +155,7 @@ const EXPECT_THREW = [
     'accounts DELETE GET POST PUT', 'activities DELETE GET POST PUT', 'ai-score POST', 'contacts DELETE GET POST PUT',
     'dispatch-plan-visits POST', 'documents DELETE GET PATCH POST PUT', 'duplicates GET', 'email-inbound GET',
     'lead-requests DELETE GET POST PUT', 'leads DELETE GET POST PUT', 'mention-sms POST', 'opportunities DELETE GET POST PUT',
-    'quote-email POST', 'quote-pdf POST', 'quote-to-job GET POST', 'quotes GET POST PUT', 'recommendation-log GET POST PUT',
+    'quote-email POST', 'quote-pdf POST', 'quote-to-job GET POST', 'quotes GET POST PUT', 'recommendation-log GET',
     'spiff-claims GET POST PUT', 'tasks DELETE GET POST PUT', 'users PUT',
 ];
 const EXPECT_NAMED = [
@@ -165,7 +165,7 @@ const EXPECT_NAMED = [
     'dispatch-equipment DELETE POST PUT', 'dispatch-jobs DELETE POST PUT', 'dispatch-plan-visits DELETE',
     'dispatch-schedule-blocks DELETE POST PUT', 'dispatch-service-plans DELETE POST PUT', 'dispatch-technicians DELETE POST PUT',
     'dispatch-vehicles DELETE POST PUT', 'export-runs GET POST', 'export-schedules POST PUT', 'invoices DELETE POST PUT', 'merge POST', 'opportunities DELETE POST', 'quote-to-job POST',
-    'quotes POST PUT', 'recommendation-log POST', 'saved-reports DELETE POST PUT', 'settings PUT', 'spiff-claims POST PUT',
+    'quotes POST PUT', 'saved-reports DELETE POST PUT', 'settings PUT', 'spiff-claims POST PUT',
     'train-deal-model POST', 'train-lead-model POST', 'user-role PUT', 'users DELETE POST PUT',
 ];
 

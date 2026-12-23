@@ -23,10 +23,10 @@ const run = async ({ method = 'POST', body, stored = null, role = 'Admin', qs, s
         if (op.table === 'users') return [ME];
         if (op.table !== 'leads') return [];
         if (op.kind === 'insert') return Array.isArray(op.given) ? op.given.map((g) => ({ ...g })) : [{ ...op.given }];
-        return stored ? [stored] : [];
+        return stored ? [op.kind === 'update' ? { ...stored, ...Object.fromEntries(Object.entries(op.given).filter(([, v]) => !v?.queryChunks)) } : stored] : [];
     };
     const x = await ask(async (e, c) => (res = await handler(e, c)), 'leads', { method, body, rows, ...(qs ? { qs } : {}) }, role);
-    return { status: x.status, body: JSON.parse(res.body), wrote: x.wrote, given: G.ops.find((o) => o.kind === 'insert' && o.table === 'leads')?.given };
+    return { status: x.status, body: JSON.parse(res.body), wrote: x.wrote, given: G.ops.find((o) => o.kind === (method === 'PUT' ? 'update' : 'insert') && o.table === 'leads')?.given };
 };
 const LEAD = (more = {}) => ({ id: 'l1', orgId: 'org_a', firstName: 'Lu', lastName: 'Lead', status: 'New', ownerId: null, assignedTo: null, score: 50, ...more });
 

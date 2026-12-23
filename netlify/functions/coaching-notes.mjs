@@ -25,6 +25,7 @@ import { db } from '../../db/index.js';
 import { coachingNotes, users, settings } from '../../db/schema.js';
 import { eq, and, desc, sql } from 'drizzle-orm';
 import { verifyAuth, requireRole, requireWrite } from './auth.mjs';
+import { isRecordId, fitRefusal } from './_inputs.mjs';   // an id that is an id, values their columns hold (state §0.419)
 import { serverErrorBody, writeAudit } from './_lib.mjs';
 import { ownIdTaken } from './_lib.mjs';   // a create's taken id, this org's (state §0.261)
 import { noteVisibleTo, canDeleteNote, audienceOf, isDay } from './_coaching.mjs';
@@ -93,7 +94,8 @@ export const handler = async (event) => {
             if (forbiddenRole) return forbiddenRole;
             if (!me) return reply(403, { error: 'Your account is not in this organization\'s roster.' });
 
-            if (!data.id || typeof data.id !== 'string') return reply(400, { error: 'id is required' });
+            if (!isRecordId(data?.id)) return reply(400, { error: 'id is required' });
+            if (data.text != null && typeof data.text !== 'string') return reply(400, { error: 'The note must be text.' });
             const text = String(data.text ?? '').trim();
             if (!text) return reply(400, { error: 'The note is empty.' });
             if (!isDay(data.date)) return reply(400, { error: 'date must be yyyy-mm-dd (the author\'s local day)' });
@@ -123,6 +125,8 @@ export const handler = async (event) => {
                 teamId:       audience.teamId,
                 readBy:       {},
             };
+            const misfit = fitRefusal(coachingNotes, values, headers);
+            if (misfit) return misfit;
             // A taken id writes nothing and is answered 409 (state §0.261, the unknown-save rule's Part 6): it was a primary-key
             // 500. Held in THIS org — an earlier press of this create landed — it says code 'idInUse', read by the screen as landed.
             const [inserted] = await db.insert(coachingNotes).values(values).onConflictDoNothing({ target: coachingNotes.id }).returning();
@@ -139,7 +143,7 @@ export const handler = async (event) => {
 
         if (event.httpMethod === 'PUT') {
             const data = JSON.parse(event.body || '{}');
-            if (!data.id || data.action !== 'read') return reply(400, { error: 'id and action "read" are required' });
+            if (!isRecordId(data?.id) || data.action !== 'read') return reply(400, { error: 'id and action "read" are required' });
             if (!me) return reply(403, { error: 'Your account is not in this organization\'s roster.' });
             const [note] = await db.select().from(coachingNotes)
                 .where(and(eq(coachingNotes.id, data.id), eq(coachingNotes.orgId, orgId)));

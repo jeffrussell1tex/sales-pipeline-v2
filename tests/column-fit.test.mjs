@@ -319,7 +319,7 @@ test('SITES: the server cuts what it builds, at the write, by the column itself'
     assert.ok(spiff.includes('set.approvedBy = fitColumn(spiffClaims.approvedBy, await getCallerName(auth.userId, orgId, { fresh: true }));'));
     for (const [f, imp] of [
         ['dispatch-automations', "import { fitColumn } from '../../src/utils/columnFit.js';"], ['merge', "import { fitColumn } from '../../src/utils/columnFit.js';"],
-        ['documents', "import { fitColumn } from '../../src/utils/columnFit.js';"], ['email-inbound', "import { fitColumn } from '../../src/utils/columnFit.js';"],
+        ['documents', "import { fitColumn } from '../../src/utils/columnFit.js';"], ['email-inbound', "import { fitColumn, withoutNul } from '../../src/utils/columnFit.js';"],
         ['spiff-claims', "import { fitColumn } from '../../src/utils/columnFit.js';"],
         ['accounts', "import { fitColumn } from '../../src/utils/columnFit.js';"],
         ['contacts', "import { fitColumn } from '../../src/utils/columnFit.js';"],

@@ -7,8 +7,9 @@ import {
 } from '../../db/schema.js';
 import { eq, and, desc, sql, getTableColumns } from 'drizzle-orm';
 import { verifyAuth, isTechnician } from './auth.mjs';
+import { isRecordId, fitRefusal } from './_inputs.mjs';   // an id that is an id, values their columns hold (state §0.419)
 import { dispatchGate } from './_dispatchGate.mjs';
-import { serverErrorBody, withNumberRetry, getCallerName, auditAs } from './_lib.mjs';
+import { serverErrorBody, withNumberRetry, getCallerName, auditAs, ownIdTaken } from './_lib.mjs';
 // Customer-facing notifications (state §0.111): decided and sent AFTER the row
 // is written, from the stored before/after rows; never changes the response.
 import { notifyCustomer } from './_customerNotify.mjs';
@@ -339,7 +340,7 @@ export const handler = async (event) => {
 
             if (event.httpMethod === 'POST') {
                 const data = JSON.parse(event.body || '{}');
-                if (!data.id || !data.jobId || !data.description) {
+                if (!isRecordId(data?.id) || !data.jobId || !data.description) {
                     return { statusCode: 400, headers, body: JSON.stringify({ error: 'id, jobId, description required' }) };
                 }
                 // A line item belongs to one of this org's jobs (state §0.166) — the
@@ -364,10 +365,12 @@ export const handler = async (event) => {
                 };
                 // Answered from its own write (state §0.268): a read after it could fail with the write landed, a 500 over a save that
                 // took (census-D §2C).
+                const misfit = fitRefusal(dispatchJobLineItems, row, headers);
+                if (misfit) return misfit;
                 const [inserted] = await db.insert(dispatchJobLineItems).values(row)
-                    .onConflictDoUpdate({ target: dispatchJobLineItems.id, setWhere: eq(dispatchJobLineItems.orgId, orgId), set: { ...row, createdAt: undefined } }).returning();
-                // An id another org holds: the upsert wrote nothing, and this crashed (§0.166).
-                if (!inserted) return { statusCode: 409, headers, body: JSON.stringify({ error: 'That line item id is already in use.' }) };
+                    .onConflictDoNothing({ target: dispatchJobLineItems.id }).returning();
+                // A create alone (state §0.419): an id this org held was written over whole, and its line moved to the job the body named.
+                if (!inserted) return { statusCode: 409, headers, body: JSON.stringify({ error: 'That line item id is already in use.', ...(await ownIdTaken(dispatchJobLineItems, row.id, orgId) ? { code: 'idInUse' } : {}) }) };
                 await auditAs(orgId, userId, { action: 'dispatch_job.line_item_added', entityType: 'dispatch_job', entityId: data.jobId, entityName: inserted.description, detail: `${inserted.itemType} · qty ${inserted.quantity} · $${Number(inserted.totalPrice || 0).toLocaleString()}` });
                 return { statusCode: 201, headers, body: JSON.stringify({ lineItem: normaliseLineItem(inserted) }) };
             }
@@ -423,7 +426,7 @@ export const handler = async (event) => {
 
         if (event.httpMethod === 'POST') {
             const data = JSON.parse(event.body || '{}');
-            if (!data.id || !data.customerId || !data.title) {
+            if (!isRecordId(data?.id) || !data.customerId || !data.title) {
                 return { statusCode: 400, headers, body: JSON.stringify({ error: 'id, customerId, title required' }) };
             }
             // A status is one of the job's (state §0.286, the review): one stored outside them made every later move a 400 —
@@ -513,6 +516,8 @@ export const handler = async (event) => {
                 updatedAt:        new Date(),
             });
 
+            const misfit = fitRefusal(dispatchJobs, buildRow(''), headers);
+            if (misfit) return misfit;
             const { row, written } = await withNumberRetry(async () => {
                 const r = buildRow(await nextJobNumber(orgId));
                 // On its id alone: a number taken meanwhile is the retry's, never a create that wrote nothing.
@@ -587,6 +592,8 @@ export const handler = async (event) => {
                     return { statusCode: 409, headers, body: JSON.stringify({ error: `This job is ${kept} already — it changed since you opened it. Nothing was saved.`, code: 'stale', job: currentJob }) };
                 }
                 TECH_WRITABLE.forEach(f => { if (f in data) updates[f] = data[f]; });
+                const misfit = fitRefusal(dispatchJobs, updates, headers);
+                if (misfit) return misfit;
 
                 // Answered from its own write (state §0.268): a read after it could fail with the write landed, a 500 over a save that
                 // took (census-D §2C). It lands only on the job as its check read it (state §0.278): that they are on it, the
@@ -671,6 +678,8 @@ export const handler = async (event) => {
             else if (data.status === 'unscheduled') updates.assignedEquipmentIds = JSON.stringify([]);
             if ('tags'         in data) updates.tags         = JSON.stringify(data.tags);
             if ('customFields' in data) updates.customFields = JSON.stringify(data.customFields);
+            const misfit = fitRefusal(dispatchJobs, updates, headers);
+            if (misfit) return misfit;
 
             // Answered from its own write (state §0.268): a read after it could fail with the write landed, a 500 over a save that
             // took (census-D §2C). Written with the job it replaced, read under the write's own lock (state §0.285).

@@ -2,6 +2,7 @@ import { db } from '../../db/index.js';
 import { activities, leads, settings as settingsTable } from '../../db/schema.js';
 import { eq, asc, and, getTableColumns } from 'drizzle-orm';
 import { verifyAuth, requireRole, canSeeAll, isReadOnly, requireWrite } from './auth.mjs';
+import { isRecordId, fitRefusal } from './_inputs.mjs';   // an id that is an id, values their columns hold (state §0.419)
 import { crmReadScope, roleLabelOf } from '../../src/utils/roles.js';
 import { restoredCreated } from '../../src/utils/restoredCreated.js';
 import { emailEnvelopeOf } from '../../src/utils/activityView.js';
@@ -129,7 +130,7 @@ export const handler = async (event) => {
         }
         if (event.httpMethod === 'POST') {
             const data = JSON.parse(event.body);
-            if (!data.id) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id is required' }) };
+            if (!isRecordId(data?.id)) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id is required' }) };
             // A restore's created date (state §0.317; Jeff, 1 Dec: "Yes, all three"): a POST marked a restore reads the text
             // its delete answered (`createdAtText`), as Postgres prints the column — any role that may delete an activity may Undo it; a forged one dates a row it makes no later than now; any other shape refused
             // here, before anything is read or written; none named, the column's default (the Undo). A create not marked a
@@ -156,6 +157,8 @@ export const handler = async (event) => {
             });
             if (owner.refused) return { statusCode: owner.refused.status, headers, body: JSON.stringify({ error: owner.refused.error, field: owner.refused.field }) };
             const newRow = { ...sanitize({ ...data, ...linked.set }), ...owner.write, ...(restoring ? envelopeBack(data) : {}) };
+            const misfit = fitRefusal(activities, newRow, headers);
+            if (misfit) return misfit;
             // An id another org holds writes nothing — answered, not crashed on the key (state §0.199).
             const [inserted] = await db.insert(activities).values({ ...newRow, orgId, ...createdAtWrite(created) }).onConflictDoNothing({ target: activities.id }).returning();
             // Held in THIS org: an earlier press of this create landed (state §0.261, the unknown-save rule's Part 6) — said
@@ -169,7 +172,7 @@ export const handler = async (event) => {
         }
         if (event.httpMethod === 'PUT') {
             const data = JSON.parse(event.body);
-            if (!data.id) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id is required' }) };
+            if (!isRecordId(data?.id)) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id is required' }) };
             blankContacts(data);
             // PUT is strictly an update: unknown ids 404 instead of silently creating.
             // The stored row is read whole and the update built over it (state
@@ -208,6 +211,8 @@ export const handler = async (event) => {
             const written = new Set(Object.keys(data));
             if (written.has('contactIds') || written.has('contactId')) written.add('contactIds').add('contactId');
             const fields = Object.fromEntries(Object.entries(clean).filter(([k]) => k !== 'id' && k !== 'author' && written.has(k)));
+            const misfit = fitRefusal(activities, fields, headers);
+            if (misfit) return misfit;
             const mine = await ownerWriteFilter({ table: activities, entity: 'activity', orgId, userId, userRole });   // only while still the caller's or nobody's (state §0.275)
             const [upserted] = await db.update(activities).set({ ...fields, updatedAt: new Date() })
                 .where(and(eq(activities.id, data.id), eq(activities.orgId, orgId), mine)).returning();

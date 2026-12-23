@@ -98,7 +98,7 @@ test('§0.316 the source: the date read off a body in one place — after the id
     assert.ok(src.includes("import { eq, asc, and, or, isNull, inArray, sql, getTableColumns } from 'drizzle-orm';"));
     assert.ok(src.includes("import { restoredCreated } from '../../src/utils/restoredCreated.js';\n"));
     const post = src.slice(src.indexOf('// Single insert'), src.indexOf("if (event.httpMethod === 'PUT') {"));
-    const ID = "            if (!data.id) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id is required' }) };\n";
+    const ID = "            if (!isRecordId(data?.id)) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id is required' }) };\n";
     const CHECK = '            const created = data.restore === true && mayRestore ? restoredCreated(data.createdAtText) : null;\n';
     const REFUSE = "            if (created?.error) return { statusCode: 400, headers, body: JSON.stringify({ error: created.error, field: 'createdAtText' }) };\n";
     const PLACED = 'const placed = data.restore === true && mayRestore';
@@ -192,7 +192,7 @@ test('§0.317 the source: each of the three reads the date off a restore once �
         assert.ok(src.includes("import { restoredCreated } from '../../src/utils/restoredCreated.js';\n"), name);
         assert.ok(src.includes("import { createdAtTextOf, createdAtWrite } from './_restoredAt.mjs';"), name);
         const post = src.slice(src.indexOf("if (event.httpMethod === 'POST') {"), src.indexOf("if (event.httpMethod === 'PUT') {"));
-        const ID = "            if (!data.id) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id is required' }) };\n";
+        const ID = "            if (!isRecordId(data?.id)) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id is required' }) };\n";
         const CHECK = '            const created = data.restore === true ? restoredCreated(data.createdAtText) : null;\n';
         const REFUSE = "            if (created?.error) return { statusCode: 400, headers, body: JSON.stringify({ error: created.error, field: 'createdAtText' }) };\n";
         assert.ok(post.includes(ID) && post.lastIndexOf(ID) < post.indexOf(CHECK), `${name}: read after the single create's id check`);

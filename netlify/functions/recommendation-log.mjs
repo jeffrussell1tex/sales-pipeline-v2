@@ -1,27 +1,27 @@
 import { db } from '../../db/index.js';
 import { recommendationLog, opportunities, activities, tasks } from '../../db/schema.js';
 import { eq, and, desc, gte, lte, notLike } from 'drizzle-orm';
-import { verifyAuth, requireWrite, canSeeAll } from './auth.mjs';
-import { serverErrorBody, auditAs, resolveCaller } from './_lib.mjs';
+import { verifyAuth, canSeeAll } from './auth.mjs';
+import { serverErrorBody, resolveCaller } from './_lib.mjs';
 // A next step's window, an alert's wait, a stage day within a window (AI scoring batch 3 — src/utils/nextSteps.js).
 import { NEXT_STEP_DAYS, ALERT_WAIT_DAYS, stageMovedWithin } from '../../src/utils/nextSteps.js';
 
 const headers = {
     'Content-Type': 'application/json',
     'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Methods': 'GET, POST, PUT, OPTIONS',
+    'Access-Control-Allow-Methods': 'GET, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type, Authorization',
 };
 
-// ── Whose log a call reads or writes (state §0.191) ─────────────────────────
+// ── Whose log a call reads (state §0.191) ─────────────────────────
 // An Admin or Manager names any rep (or none: the whole org); everyone else is
 // held to their own. The log's rows name their rep (repName, the deal's
 // salesRep) and carry no owner id, so "their own" is the caller's roster name.
-// Before this, `?rep=` read any teammate's log, and a POST could write a row in
-// a teammate's name — which pipeline-alerts reads as "already alerted", and
-// stays quiet on that deal. Returns { repName } (null: every rep) or { none }
-// when the caller has no roster name: they own no row, so they read and write
-// none (fail closed, guide 18b19).
+// Before this, `?rep=` read any teammate's log. Returns { repName } (null: every
+// rep) or { none } when the caller has no roster name: they own no row, so they
+// read none (fail closed, guide 18b19). No request writes the log since §0.419:
+// ai-score.mjs, the alerts and the nightly pass (judgePending) do — a POST took
+// any row at all, which the alerts read as "already alerted".
 async function repScopeOf(auth, requested) {
     if (canSeeAll(auth.userRole)) return { repName: requested || null };
     const { name: own } = await resolveCaller(auth.userId, auth.orgId, { fresh: true });   // decided on: a failed read throws (state §0.292)
@@ -170,15 +170,13 @@ export const handler = async (event) => {
     if (auth.error) return { statusCode: auth.status || 401, headers, body: JSON.stringify({ error: auth.error }) };
     const { orgId } = auth;
 
-    const forbidden = requireWrite(auth, event, headers);
-    if (forbidden) return forbidden;
-
     try {
         // ── GET: fetch logs + summary stats for a rep ─────────────────────────
         if (event.httpMethod === 'GET') {
             const scope   = await repScopeOf(auth, event.queryStringParameters?.rep);
             const repName = scope.repName;
-            const days    = parseInt(event.queryStringParameters?.days || '90');
+            const asked   = Number(event.queryStringParameters?.days);
+            const days    = Number.isInteger(asked) && asked > 0 && asked <= 3660 ? asked : 90;   // anything else was no date: a 500
             const since   = new Date(); since.setDate(since.getDate() - days);
 
             // Agreement-renewal alerts (state §0.110) dedupe through this ledger
@@ -217,44 +215,6 @@ export const handler = async (event) => {
                 logs,
                 summary: { total, resolved, ignored, pending, resolveRate, avgDays, byType }
             })};
-        }
-
-        // ── POST: log a dismissed recommendation ──────────────────────────────
-        if (event.httpMethod === 'POST') {
-            const data = JSON.parse(event.body);
-            if (!data.id || !data.repName || !data.actionType) {
-                return { statusCode: 400, headers, body: JSON.stringify({ error: 'id, repName, actionType required' }) };
-            }
-            const scope = await repScopeOf(auth, data.repName);
-            if (scope.none) {
-                return { statusCode: 403, headers, body: JSON.stringify({ error: "Your account is not in this organization's roster." }) };
-            }
-            const [inserted] = await db.insert(recommendationLog).values({
-                id:            data.id,
-                orgId,
-                repName:       scope.repName,
-                actionType:    data.actionType,
-                opportunityId: data.opportunityId || null,
-                dealName:      data.dealName      || null,
-                arrAtRisk:     data.arrAtRisk      ?? null,
-                stage:         data.stage         || null,
-                signal:        data.signal        || null,
-                outcome:       'pending',
-                dismissedAt:   new Date(),
-            }).returning();
-            await auditAs(orgId, auth.userId, { action: 'recommendation.dismissed', entityType: 'recommendation', entityId: inserted.id, entityName: inserted.dealName || inserted.actionType, detail: `${inserted.actionType}${inserted.signal ? ' · ' + inserted.signal : ''}${inserted.stage ? ' · ' + inserted.stage : ''}` });
-            return { statusCode: 201, headers, body: JSON.stringify({ log: inserted }) };
-        }
-
-        // ── PUT: evaluate pending items and mark resolved/ignored ─────────────
-        // Called on home tab load — evaluates items older than 3 days that are still pending
-        if (event.httpMethod === 'PUT') {
-            const scope   = await repScopeOf(auth, event.queryStringParameters?.rep);
-            if (scope.none) return { statusCode: 200, headers, body: JSON.stringify({ evaluated: [] }) };
-            const repName = scope.repName;
-            // The pass (judgePending, above) — the same the nightly deal-scoring pass runs for each org (AI scoring batch 3, Q5).
-            const evaluated = await judgePending(orgId, repName);
-            return { statusCode: 200, headers, body: JSON.stringify({ evaluated }) };
         }
 
         return { statusCode: 405, headers, body: JSON.stringify({ error: 'Method not allowed' }) };

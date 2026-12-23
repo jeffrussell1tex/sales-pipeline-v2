@@ -2,6 +2,7 @@ import { db } from '../../db/index.js';
 import { accounts, settings as settingsTable, opportunities, contacts } from '../../db/schema.js';
 import { eq, asc, and, or, isNull, inArray, sql, getTableColumns } from 'drizzle-orm';
 import { verifyAuth, requireRole, canSeeAll, isReadOnly, requireWrite } from './auth.mjs';
+import { isRecordId, fitRefusal, batchRefusal } from './_inputs.mjs';   // an id that is an id, values their columns hold (state §0.419)
 import { crmReadScope } from '../../src/utils/roles.js';
 import { dealVisibleTo } from '../../src/utils/roles.js';   // the deals read rule, as the deals GET reads it (state §0.384)
 import { dealReadContext } from './_dealAccess.mjs';   // what a move answers, by the deals read rule (state §0.384)
@@ -62,7 +63,7 @@ const BULK_RENAME = 'An overwrite never renames an account — rename each one o
 // untouched. Keeps the website field clean for display AND for domain-based
 // duplicate detection (see duplicates.mjs domainOf).
 const cleanWebsite = (w) => {
-    if (!w) return null;
+    if (!w || typeof w === 'object') return w || null;   // a list is no address: its column refuses it (state §0.419)
     let s = String(w).trim();
     const md = s.match(/\]\(([^)]+)\)/);   // markdown [text](href) -> href
     if (md) s = md[1].trim();
@@ -300,7 +301,7 @@ export const handler = async (event) => {
             // Bulk insert — body is an array
             if (Array.isArray(data)) {
                 if (data.length === 0) return { statusCode: 200, headers, body: JSON.stringify(checking ? { checked: 0 } : { accounts: [], inserted: 0, failed: [] }) };
-                if (data.some(d => !d.id)) return { statusCode: 400, headers, body: JSON.stringify({ error: 'every row requires an id' }) };
+                if (data.some(d => !isRecordId(d?.id))) return { statusCode: 400, headers, body: JSON.stringify({ error: 'every row requires an id' }) };
                 // Every row's owner by the single create's rule, first (state §0.369; PLAN step 31; Jeff, 18 Dec: "All four
                 // imports", "Refuse whole file"): an Account Owner named, or an owner by id, is an active, joined member of this
                 // org that one member holds. A blank goes where the import's "Rows with no Account Owner go to:" says — the
@@ -360,7 +361,7 @@ export const handler = async (event) => {
                 return { statusCode: 201, headers, body: JSON.stringify(result) };
             }
             // Single insert
-            if (!data.id) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id is required' }) };
+            if (!isRecordId(data?.id)) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id is required' }) };
             // A LinkedIn address that is no web address (state §0.334) — a create holds none, so every one is asked; an
             // Admin's restore (a delete's Undo, the stored row back) keeps what it files, as a backup restore does (the
             // review: an account holding one could not come back).
@@ -422,6 +423,8 @@ export const handler = async (event) => {
                     ...(created ? { createdAt: sql`least(${created.text}::timestamp, localtimestamp)` } : {}), ...owner.write,
                     ...mergeMarkBack('account', data, orgId) }   // one merged away comes back merged away, while that merge stands (state §0.389)
                 : { ...sanitize(data), accountTier: placed.tiers.get(asked.id), ...(territoryAssign || {}), ...owner.write };
+            const misfit = fitRefusal(accounts, newRow, headers);
+            if (misfit) return misfit;
             // An id another org holds writes nothing — answered, not crashed on the key (state §0.199).
             // A name asked rides the write's batch behind its lock and check (accountNameStill): one taken meanwhile aborts it.
             const insertRow = db.insert(accounts).values({ ...newRow, orgId }).onConflictDoNothing({ target: accounts.id }).returning();
@@ -447,7 +450,7 @@ export const handler = async (event) => {
             // See bulkUpsert in _bulk.mjs for the chunking and safety notes.
             if (Array.isArray(data)) {
                 if (data.length === 0) return { statusCode: 200, headers, body: JSON.stringify({ updated: 0, notFound: [], forbidden: [] }) };
-                if (data.some(d => !d.id)) return { statusCode: 400, headers, body: JSON.stringify({ error: 'every row requires an id' }) };
+                if (data.some(d => !isRecordId(d?.id))) return { statusCode: 400, headers, body: JSON.stringify({ error: 'every row requires an id' }) };
                 // Reps may only overwrite their own or unassigned records,
                 // resolved once here rather than per row.
                 //
@@ -497,6 +500,8 @@ export const handler = async (event) => {
                 const anyName = data.some(d => 'name' in d);
                 const asSent = data.filter(d => !merged.includes(d.id)).map(({ accountTier: _tier, ...d }) => (anyName && storedName.has(d.id) ? { ...d, name: storedName.get(d.id) } : d));
                 const keyed = await rekeyBulkOwners(partialRows(asSent, sanitize, new Map(stored.map(r => [r.id, r]))), 'account', { table: accounts, orgId });
+                const misfit = batchRefusal(accounts, keyed.rows.filter(r => storedName.has(r.id)), headers);
+                if (misfit) return misfit;
                 const result = await bulkUpsert({
                     table: accounts,
                     rows: keyed.rows,
@@ -517,7 +522,7 @@ export const handler = async (event) => {
                     skip: ['name', 'parentAccountId', 'accountTier'], role: userRole, userId })]);   // it writes none of the three (state §0.416)
                 return { statusCode: 200, headers, body: JSON.stringify({ ...(await mergedApart('account', result, merged, orgId, may)), ambiguousOwners: keyed.ambiguousOwners, unmatchedOwners: keyed.unmatchedOwners }) };
             }
-            if (!data.id) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id is required' }) };
+            if (!isRecordId(data?.id)) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id is required' }) };
             // Read the stored row first: a rename is detected and cascaded below, and
             // the update is built over it (state §0.169). sanitize() builds a FULL
             // row, so a body naming three fields blanked the rest — and an unset
@@ -624,6 +629,8 @@ export const handler = async (event) => {
             const placeKeys = ['parentAccountId', 'accountTier'];
             const written = new Set([...Object.keys(data), ...Object.keys(territoryAssignPut || {}), ...Object.keys(owner.write || {})].filter((k) => !placeKeys.includes(k)));
             const updateDataMerged = Object.fromEntries(Object.entries(mergedPut).filter(([k]) => k !== 'id' && (written.has(k) || (moving && placeKeys.includes(k)))));
+            const misfit = fitRefusal(accounts, updateDataMerged, headers);
+            if (misfit) return misfit;
             // One write: the account; the deals of any account the move made a site, moved up
             // (D22); the accounts under a moved one, with the tiers the move gave them (D17, D21).
             // Only while still the caller's or nobody's (state §0.275), and not merged away (state §0.389): every role's batch
@@ -647,8 +654,8 @@ export const handler = async (event) => {
                     ...placeHeld,
                     ...nameHeld,
                     ...claim,
-                    db.insert(accounts).values({ ...mergedPut, orgId })
-                        .onConflictDoUpdate({ target: accounts.id, setWhere: eq(accounts.orgId, orgId), set: { ...updateDataMerged, updatedAt: new Date() } })   // the claim holds the row for the batch (§0.275)
+                    db.update(accounts).set({ ...updateDataMerged, updatedAt: new Date() })
+                        .where(and(eq(accounts.id, data.id), eq(accounts.orgId, orgId)))   // the claim holds the row for the batch (§0.275); an update alone since §0.419
                         .returning(),
                     ...dealLifts(orgId, made),
                     ...tierWrites(orgId, retiered),

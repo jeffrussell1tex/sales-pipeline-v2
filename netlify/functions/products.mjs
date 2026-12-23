@@ -2,6 +2,7 @@ import { db } from '../../db/index.js';
 import { products, settings } from '../../db/schema.js';
 import { eq, asc, and, sql } from 'drizzle-orm';
 import { verifyAuth, requireRole, isAdmin } from './auth.mjs';
+import { isRecordId, fitRefusal } from './_inputs.mjs';   // an id that is an id, values their columns hold (state §0.419)
 import { serverErrorBody, auditAs, getCallerName } from './_lib.mjs';
 import { ownIdTaken } from './_lib.mjs';   // a create's taken id, this org's (state §0.261)
 import { listLinksDecided } from '../../src/utils/listLinks.js';
@@ -105,7 +106,7 @@ export const handler = async (event) => {
             const forbidden = requireRole(auth, ['Admin'], headers);
             if (forbidden) return forbidden;
             const data = JSON.parse(event.body || '{}');
-            if (!data.id) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id is required' }) };
+            if (!isRecordId(data?.id)) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id is required' }) };
             if (blank(data.name)) return { statusCode: 400, headers, body: JSON.stringify({ error: 'name is required', field: 'name' }) };
             if (data.listPrice == null && data.customPrice !== true) return { statusCode: 400, headers, body: JSON.stringify({ error: 'listPrice is required', field: 'listPrice' }) };
             if (taxableOf(data.taxable) === undefined) return { statusCode: 400, headers, body: JSON.stringify({ error: TAXABLE_REFUSAL, field: 'taxable' }) };
@@ -129,6 +130,8 @@ export const handler = async (event) => {
             };
             // A taken id — this org's or another's — writes nothing and is answered 409 (state §0.242, as accounts
             // §0.199): it was a primary-key 500.
+            const misfit = fitRefusal(products, payload, headers);
+            if (misfit) return misfit;
             const [inserted] = await db.insert(products).values(payload).onConflictDoNothing({ target: products.id }).returning();
             // Held in THIS org: an earlier press of this create landed (state §0.261, the unknown-save rule's Part 6) — said
             // with code 'idInUse', which the screen reads as landed. Another org's id: the words alone, below.
@@ -143,7 +146,7 @@ export const handler = async (event) => {
             const forbidden = requireRole(auth, ['Admin'], headers);
             if (forbidden) return forbidden;
             const data = JSON.parse(event.body || '{}');
-            if (!data.id) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id is required' }) };
+            if (!isRecordId(data?.id)) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id is required' }) };
             // The product as stored, in this org (state §0.242 — Jeff, 10 Nov: "404, write nothing"). A PUT changes a
             // product and never makes one — a create is the POST, past its checks: an id this org does not hold (none,
             // or another org's) is a 404 and nothing is written. It was an upsert: a body naming no name or list price
@@ -164,6 +167,8 @@ export const handler = async (event) => {
             const { id: _id, ...named } = sanitize(data);
             if (!Object.keys(named).length) return { statusCode: 200, headers, body: JSON.stringify({ product: stored }) };
             const changes = { ...named, ...pricesOf(data, stored.customPrice), ...typed.set, updatedAt: new Date() };
+            const misfit = fitRefusal(products, changes, headers);
+            if (misfit) return misfit;
             const [updated] = await db.update(products).set(changes)
                 .where(and(eq(products.id, stored.id), eq(products.orgId, orgId)))
                 .returning();

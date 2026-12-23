@@ -2,6 +2,7 @@ import { db } from '../../db/index.js';
 import { apiKeys } from '../../db/schema.js';
 import { eq, and } from 'drizzle-orm';
 import { verifyAuth, requireRole } from './auth.mjs';
+import { fitRefusal } from './_inputs.mjs';   // an id that is an id, values their columns hold (state §0.419)
 import { createHash, randomBytes } from 'crypto';
 import { serverErrorBody, auditAs } from './_lib.mjs';
 
@@ -58,10 +59,12 @@ export const handler = async (event) => {
         // ── POST — generate a new API key ─────────────────────────────────────
         if (event.httpMethod === 'POST') {
             const data = JSON.parse(event.body || '{}');
-            if (!data.name || !data.name.trim()) {
+            if (typeof data?.name !== 'string' || !data.name.trim()) {
                 return { statusCode: 400, headers, body: JSON.stringify({ error: 'Key name is required.' }) };
             }
 
+            const misfit = fitRefusal(apiKeys, { name: data.name.trim() }, headers);
+            if (misfit) return misfit;
             const plaintext = generateKey();
             const hash      = sha256(plaintext);
             const prefix    = plaintext.slice(0, 16);   // "spt_live_a1b2c3d" — safe to show

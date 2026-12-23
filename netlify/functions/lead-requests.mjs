@@ -31,6 +31,7 @@ import { db } from '../../db/index.js';
 import { leadClaimRequests, leads, users } from '../../db/schema.js';
 import { eq, and, ne, desc, sql } from 'drizzle-orm';
 import { verifyAuth, canSeeAll, requireRole, requireWrite } from './auth.mjs';
+import { isRecordId, fitRefusal } from './_inputs.mjs';   // an id that is an id, values their columns hold (state §0.419)
 import { serverErrorBody, writeAudit, getCallerId, ownerClaim, claimRefused, isOpenInvitationRow } from './_lib.mjs';
 // An Approve gives the lead to an ACTIVE member (state §0.365; Jeff, 17 Dec, F7(a): "Fix it now") — the owner rule's words.
 import { OWNER_WORDS } from '../../src/utils/ownerDecide.js';
@@ -111,9 +112,11 @@ export const handler = async (event) => {
         // ── POST: a rep requests an unassigned lead for THEMSELVES ───────────
         if (event.httpMethod === 'POST') {
             const data = JSON.parse(event.body);
-            if (!data.id || !data.leadId) {
+            if (!isRecordId(data?.id) || !isRecordId(data.leadId)) {
                 return { statusCode: 400, headers, body: JSON.stringify({ error: 'id and leadId are required' }) };
             }
+            const misfit = fitRefusal(leadClaimRequests, { note: data.note || null }, headers);
+            if (misfit) return misfit;
             const callerId = await getCallerId(userId, orgId);
             if (!callerId) {
                 return { statusCode: 403, headers, body: JSON.stringify({ error: 'Your account is not in this organization\'s roster.' }) };
@@ -163,7 +166,7 @@ export const handler = async (event) => {
             if (forbiddenRole) return forbiddenRole;
 
             const data = JSON.parse(event.body);
-            if (!data.id || !['approve', 'deny'].includes(data.action)) {
+            if (!isRecordId(data?.id) || !['approve', 'deny'].includes(data.action)) {
                 return { statusCode: 400, headers, body: JSON.stringify({ error: 'id and action ("approve" | "deny") are required' }) };
             }
             const [request] = await db.select().from(leadClaimRequests)
@@ -178,6 +181,8 @@ export const handler = async (event) => {
             const resolution = { resolvedBy: resolverId, resolvedAt: new Date(), updatedAt: new Date() };
 
             if (data.action === 'deny') {
+                const misfit = fitRefusal(leadClaimRequests, { note: data.note }, headers);
+                if (misfit) return misfit;
                 // Only while still pending (state §0.279): an approve landing since its read is never written over.
                 const [denied] = await db.update(leadClaimRequests)
                     .set({ status: 'denied', note: data.note ?? request.note, ...resolution })

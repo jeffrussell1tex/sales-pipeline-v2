@@ -2,6 +2,7 @@ import { db } from '../../db/index.js';
 import { quotes, opportunities, auditLog, users, settings as settingsTable, accounts, dispatchCustomers } from '../../db/schema.js';
 import { eq, ne, asc, and, desc, sql, inArray, gte, getTableColumns } from 'drizzle-orm';
 import { verifyAuth, requireWrite, requireRole } from './auth.mjs';
+import { isRecordId, fitRefusal } from './_inputs.mjs';   // an id that is an id, values their columns hold (state §0.419)
 import { serverErrorBody, withNumberRetry, auditAs, getCallerName, getCallerId, resolveCaller, ownerWriteFilter, ownerClaim, claimRefused, rowAsRead } from './_lib.mjs';
 import { rescoreDeals, withDealScore } from './_dealScore.mjs';
 import { ownIdTaken } from './_lib.mjs';   // a create's taken id, this org's (state §0.261)
@@ -354,7 +355,7 @@ export const handler = async (event) => {
         // ── POST — create a quote, on a deal the caller may change ───────────
         if (event.httpMethod === 'POST') {
             const data = JSON.parse(event.body || '{}');
-            if (!data.id) return refuse(400, 'id is required');
+            if (!isRecordId(data?.id)) return refuse(400, 'id is required');
             if (!data.opportunityId) return refuse(400, 'opportunityId is required');
             // quoteNumber is no longer required from the client — it is issued here.
 
@@ -418,6 +419,8 @@ export const handler = async (event) => {
                 createdBy: (await getCallerName(auth.userId, orgId, { fresh: true })) || null,
             };
 
+            const misfit = fitRefusal(quotes, basePayload, headers);
+            if (misfit) return misfit;
             // Resolved inside the retry so a collision re-reads the maximum. Note a
             // NEW VERSION reuses its predecessor's number by design, and the unique
             // index is on (org, number, version) — so versioning cannot trip it.
@@ -454,7 +457,7 @@ export const handler = async (event) => {
         // ── PUT — change a quote the caller may change, by the rules ─────────
         if (event.httpMethod === 'PUT') {
             const data = JSON.parse(event.body || '{}');
-            if (!data.id) return refuse(400, 'id is required');
+            if (!isRecordId(data?.id)) return refuse(400, 'id is required');
 
             // The stored quote, in this org. A PUT no longer CREATES one: it was an
             // upsert, so a PUT could make a quote in any status and skip the POST's
@@ -605,6 +608,8 @@ export const handler = async (event) => {
                 ...stamps,
                 updatedAt: new Date(),
             };
+            const misfit = fitRefusal(quotes, payload, headers);
+            if (misfit) return misfit;
             // Who hears of it (Jeff, 2 Oct — §0.158): a submission tells the tier's
             // approver(s); an approval or a send-back tells the person who submitted
             // it — instant, by each person's own switch. WHO did it is read before the

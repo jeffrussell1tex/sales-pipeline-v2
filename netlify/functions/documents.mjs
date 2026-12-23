@@ -39,6 +39,7 @@ import { db } from '../../db/index.js';
 import { documents, documentLinks, documentVersions, users, accounts, contacts, opportunities, tasks, activities } from '../../db/schema.js';
 import { eq, and, inArray, desc } from 'drizzle-orm';
 import { verifyAuth, requireWrite } from './auth.mjs';
+import { isRecordId, fitRefusal } from './_inputs.mjs';   // an id that is an id, values their columns hold (state §0.419)
 import { serverErrorBody, allowOrigin, auditAs, getCallerName, getCallerId } from './_lib.mjs';
 import { ownIdTaken } from './_lib.mjs';   // a create's taken id, this org's (state §0.261)
 import { fitColumn } from '../../src/utils/columnFit.js';   // text the app builds, cut to its column (state §0.335)
@@ -112,6 +113,20 @@ const fileExt = (key, fallback, storedAs) => {
 const KEY_SHAPE = /^[^/]+\/[^/]+\/v\d+\/[A-Za-z0-9._-]+$/;
 const keyIs = (key, orgId, docId, v) =>
   typeof key === 'string' && key.startsWith(`${orgId}/${docId}/v${v}/`) && KEY_SHAPE.test(key);
+
+// A document's own id is part of its files' key: letters, digits, _ and - alone, as the app makes one (state §0.419). A list, or
+// an id holding a slash, named another document's file — an upload address over it.
+const isDocId = (id) => typeof id === 'string' && /^[A-Za-z0-9_-]{1,100}$/.test(id);
+// The size the caller states: whole kilobytes up to the limit, none read as 0. The limit was asked of the upload address alone,
+// and a size that was no number passed it.
+const statedSize = (kb) => kb ?? 0;
+const sizeRefusal = (kb, headers) => {
+  const size = statedSize(kb);
+  if (!Number.isInteger(size) || size < 0) return { statusCode: 400, headers, body: JSON.stringify({ error: 'File size must be a whole number.', field: 'sizeKb' }) };
+  return size > MAX_SIZE_KB ? { statusCode: 413, headers, body: JSON.stringify({ error: 'File exceeds the 50 MB limit' }) } : null;
+};
+// A version's number as asked for: a whole number from 1, or 0 — which no version has, so it is "Version not found".
+const versionOf = (v) => (/^[1-9][0-9]{0,8}$/.test(String(v)) ? Number(v) : 0);
 
 async function presignPut(key) {
   return getSignedUrl(r2(), new PutObjectCommand({ Bucket: BUCKET(), Key: key, ContentType: typeOf(extOf(key)) }), { expiresIn: PUT_TTL });
@@ -282,7 +297,7 @@ export const handler = async (event) => {
         let fname = doc.name;
         if (qs.v) {
           const [ver] = await db.select().from(documentVersions)
-            .where(and(eq(documentVersions.orgId, orgId), eq(documentVersions.documentId, doc.id), eq(documentVersions.v, Number(qs.v))));
+            .where(and(eq(documentVersions.orgId, orgId), eq(documentVersions.documentId, doc.id), eq(documentVersions.v, versionOf(qs.v))));
           if (!ver) return { statusCode: 404, headers, body: JSON.stringify({ error: 'Version not found' }) };
           key = ver.storageKey; storedAs = ver.contentType;
           fname = `${doc.name}-v${ver.v}`;
@@ -339,10 +354,11 @@ export const handler = async (event) => {
       // 1) Mint a presigned PUT URL (client uploads bytes straight to R2)
       if (action === 'upload-url') {
         const { documentId, filename, sizeKb, kind = 'new' } = data;
-        if (!documentId || !filename) return { statusCode: 400, headers, body: JSON.stringify({ error: 'documentId and filename required' }) };
+        if (!isDocId(documentId) || typeof filename !== 'string' || !filename) return { statusCode: 400, headers, body: JSON.stringify({ error: 'documentId and filename required' }) };
         const ext = extOf(filename);
         if (!ALLOWED_EXT.has(ext)) return { statusCode: 415, headers, body: JSON.stringify({ error: `Unsupported file type: .${ext}` }) };
-        if (Number(sizeKb) > MAX_SIZE_KB) return { statusCode: 413, headers, body: JSON.stringify({ error: 'File exceeds the 50 MB limit' }) };
+        const size = sizeRefusal(sizeKb, headers);
+        if (size) return size;
 
         let v = 1;
         if (kind === 'version') {
@@ -366,7 +382,9 @@ export const handler = async (event) => {
       // 2) Create the document row (after bytes are uploaded to storageKey)
       if (!action || action === 'create') {
         const { id, name, ext, category, sizeKb, storageKey, visibility, visibilityUserIds, note, links: asked } = data;
-        if (!id || !name) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id and name required' }) };
+        if (!isDocId(id) || typeof name !== 'string' || !name.trim()) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id and name required' }) };
+        const size = sizeRefusal(sizeKb, headers);
+        if (size) return size;
         if (!keyIs(storageKey, orgId, id, 1)) return { statusCode: 400, headers, body: JSON.stringify({ error: 'storageKey/org mismatch' }) };
         if (ext && !ALLOWED_EXT.has(String(ext).toLowerCase())) return { statusCode: 415, headers, body: JSON.stringify({ error: 'Unsupported file type' }) };
         // Who sees it, and what it is linked to, are checked before anything is written
@@ -384,11 +402,13 @@ export const handler = async (event) => {
           // The caller's roster name (state §0.166). verifyAuth has never carried a
           // userName, so every document and version read "Unknown"; a name the
           // client sends is not taken for who did it.
-          sizeKb: Number(sizeKb) || 0, ownerId: userId, ownerName: (await getCallerName(userId, orgId, { fresh: true })) || 'Unknown',
+          sizeKb: statedSize(sizeKb), ownerId: userId, ownerName: (await getCallerName(userId, orgId, { fresh: true })) || 'Unknown',
           visibilityKind: visibility || 'team', visibilityUserIds: who.ids,
           version: 1, storageKey, contentType: typeOf(own), note: note || null,
           uploadedAt: now, modifiedAt: now, createdAt: now, updatedAt: now,
         };
+        const misfit = fitRefusal(documents, row, headers);
+        if (misfit) return misfit;
         // A create never takes over an id (state §0.166): an id a document holds — another org's, or this org's (a create
         // resets a document to version 1; changing one is PUT, a new file is new-version) — is refused before anything is
         // written. Held in THIS org: an earlier press of this create landed (state §0.261, the unknown-save rule's Part 6) —
@@ -402,15 +422,21 @@ export const handler = async (event) => {
         // retry was refused "already in use" over the half-made row (census-D §2B-C). A plain insert: an id taken between
         // the read and the batch fails the whole batch, nothing written — never the version and links of another's row.
         const linkRows = linkRowsOf(orgId, id, links);
-        const made = await db.batch([
+        let made;
+        try { made = await db.batch([
           db.insert(documents).values(row),
           db.insert(documentVersions).values({
             id: 'dvr_' + crypto.randomUUID(), orgId, documentId: id, v: 1,
-            storageKey, sizeKb: Number(sizeKb) || 0, contentType: row.contentType,
+            storageKey, sizeKb: statedSize(sizeKb), contentType: row.contentType,
             byId: userId, byName: row.ownerName, note: 'Initial upload', createdAt: now,
           }),
           ...(linkRows.length ? [insertLinkRows(linkRows)] : []),
         ]);
+        } catch (err) {
+          // Two presses of one create at once (state §0.419): the second met the first's row — nothing written, answered as the read above answers it.
+          if ((err?.cause?.code || err?.code) !== '23505' || !(await ownIdTaken(documents, row.id, orgId))) throw err;
+          return { statusCode: 409, headers, body: JSON.stringify({ error: 'That document id is already in use.', code: 'idInUse' }) };
+        }
         const inserted = linkRows.length ? linksAnswered(made[2]) : [];
         await auditAs(orgId, userId, { action: 'document.created', entityType: 'document', entityId: id, entityName: name, detail: `${row.category} · ${row.ext || 'file'} · ${row.sizeKb} KB · ${row.visibilityKind}${inserted.length ? ` · linked to ${inserted.length}` : ''}` });
         return { statusCode: 201, headers, body: JSON.stringify({ document: { ...shown(row), visibility: row.visibilityKind, canManage: mayManage(row, viewer), links: inserted } }) };
@@ -419,6 +445,11 @@ export const handler = async (event) => {
       // 3) Append a new version
       if (action === 'new-version') {
         const { id, storageKey, sizeKb, note } = data;
+        const size = sizeRefusal(sizeKb, headers);
+        if (size) return size;
+        if (!isRecordId(id)) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id required' }) };
+        const misfit = fitRefusal(documentVersions, { note: note || null }, headers);
+        if (misfit) return misfit;
         const { doc, refusal } = await writableDoc(id, orgId, viewer, headers);
         if (refusal) return refusal;
         const v = (doc.version || 1) + 1;
@@ -433,11 +464,11 @@ export const handler = async (event) => {
         await db.batch([
           db.insert(documentVersions).values({
             id: 'dvr_' + crypto.randomUUID(), orgId, documentId: id, v,
-            storageKey, sizeKb: Number(sizeKb) || 0, contentType: typeOf(ext),
+            storageKey, sizeKb: statedSize(sizeKb), contentType: typeOf(ext),
             byId: userId, byName, note: note || null, createdAt: now,
           }),
           db.update(documents)
-            .set({ version: v, storageKey, ext, sizeKb: Number(sizeKb) || 0, contentType: typeOf(ext), modifiedAt: now, updatedAt: now })
+            .set({ version: v, storageKey, ext, sizeKb: statedSize(sizeKb), contentType: typeOf(ext), modifiedAt: now, updatedAt: now })
             .where(and(eq(documents.id, id), eq(documents.orgId, orgId))),
         ]);
         await auditAs(orgId, userId, { action: 'document.version_added', entityType: 'document', entityId: id, entityName: doc.name, detail: `v${v} · ${Number(sizeKb) || 0} KB${note ? ' · ' + String(note).slice(0, 120) : ''}` });
@@ -447,10 +478,11 @@ export const handler = async (event) => {
       // 4) Restore a prior version (creates a NEW version pointing at the old blob)
       if (action === 'restore-version') {
         const { id, v: targetV } = data;
+        if (!isRecordId(id)) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id required' }) };
         const { doc, refusal } = await writableDoc(id, orgId, viewer, headers);
         if (refusal) return refusal;
         const [src] = await db.select().from(documentVersions)
-          .where(and(eq(documentVersions.orgId, orgId), eq(documentVersions.documentId, id), eq(documentVersions.v, Number(targetV))));
+          .where(and(eq(documentVersions.orgId, orgId), eq(documentVersions.documentId, id), eq(documentVersions.v, versionOf(targetV))));
         if (!src) return { statusCode: 404, headers, body: JSON.stringify({ error: 'Version not found' }) };
         const v = (doc.version || 1) + 1;
         const now = new Date();
@@ -477,6 +509,7 @@ export const handler = async (event) => {
       // 5) Add one or more links to an existing document
       if (action === 'link') {
         const { id, links: asked } = data;
+        if (!isRecordId(id)) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id required' }) };
         const { doc, refusal } = await writableDoc(id, orgId, viewer, headers);
         if (refusal) return refusal;
         const linked = await resolveLinks(auth, viewer, asked, headers);
@@ -492,11 +525,12 @@ export const handler = async (event) => {
     // ── PUT — update metadata (name / category / note / visibility) ───────────
     if (event.httpMethod === 'PUT') {
       const data = JSON.parse(event.body || '{}');
-      if (!data.id) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id required' }) };
+      if (!isRecordId(data?.id)) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id required' }) };
       const { doc, refusal } = await writableDoc(data.id, orgId, viewer, headers);
       if (refusal) return refusal;
       const set = { updatedAt: new Date() };
       if ('name' in data) set.name = data.name;
+      if ('name' in data && !String(data.name ?? '').trim()) return { statusCode: 400, headers, body: JSON.stringify({ error: 'Name cannot be blank.', field: 'name' }) };
       if ('category' in data) set.category = data.category;
       if ('note' in data) set.note = data.note;
       // Who sees it is changed by its owner or an Admin (state §0.183), to a list this
@@ -509,6 +543,8 @@ export const handler = async (event) => {
         set.visibilityKind = kind;
         set.visibilityUserIds = who.ids;
       }
+      const misfit = fitRefusal(documents, set, headers);
+      if (misfit) return misfit;
       const [updated] = await db.update(documents).set(set)
         .where(and(eq(documents.id, data.id), eq(documents.orgId, orgId))).returning();
       if (!updated) return { statusCode: 404, headers, body: JSON.stringify({ error: 'Not found' }) };

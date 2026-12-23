@@ -2,6 +2,7 @@ import { db }                                                        from '../..
 import { exportRuns }                                                from '../../db/schema.js';
 import { eq, and, sql }                                              from 'drizzle-orm';
 import { verifyAuth, requireRole }                                    from './auth.mjs';
+import { isRecordId } from './_inputs.mjs';   // an id that is an id, values their columns hold (state §0.419)
 import { serverErrorBody, recordAuditAs } from './_lib.mjs';
 import { ownIdTaken } from './_lib.mjs';   // a create's taken id, this org's (state §0.261)
 import { moveDayOf } from './_stage.mjs';   // a day the screen sends, within one of the server's (state §0.337)
@@ -96,7 +97,7 @@ export const handler = async (event) => {
         // Body: { id, scope, format, today? } — the run's name is the server's (state §0.337)
         if (event.httpMethod === 'POST') {
             const data = JSON.parse(event.body);
-            if (!data.id)    return { statusCode: 400, headers: HEADERS, body: JSON.stringify({ error: 'id is required' }) };
+            if (!isRecordId(data?.id))    return { statusCode: 400, headers: HEADERS, body: JSON.stringify({ error: 'id is required' }) };
             if (!data.scope) return { statusCode: 400, headers: HEADERS, body: JSON.stringify({ error: 'scope is required' }) };
 
             // A scope of the map's own (state §0.337): "constructor" read the object's own function as a table — a 500.
@@ -105,7 +106,7 @@ export const handler = async (event) => {
                 return { statusCode: 400, headers: HEADERS, body: JSON.stringify({ error: `Unknown scope: ${data.scope}` }) };
             }
             // A scheduled slot's id is the job's (state §0.342, U1): xr_ and a hash — never a Download's.
-            if (typeof data.id !== 'string' || data.id.startsWith('xr_')) {
+            if (data.id.startsWith('xr_')) {
                 return { statusCode: 400, headers: HEADERS, body: JSON.stringify({ error: 'An export run id starting "xr_" is a scheduled run\'s — the screen names its run by run_ and a UUID.', field: 'id' }) };
             }
 

@@ -163,8 +163,7 @@ test('§0.292 the other reads of the caller: documents, a lead request, a SPIFF 
     assert.equal((await rowOf(spiffClaims, claim.id)).note, 'as filed');
     assert.equal((await FN['spiff-claims'](rep('PUT', { id: claim.id, note: 'Edited' }))).statusCode, 200, 'their own claim, the caller read');
     await db.insert(recommendationLog).values({ id: 'itest_failed_reads_rec_own', orgId: A, repName: NAME, actionType: 'stale' });
-    for (const [m, b] of [['GET'], ['PUT'], ['POST', { id: 'itest_failed_reads_rec_new', repName: NAME, actionType: 'stale' }]]) is500(await failing(CALLER, () => FN['recommendation-log'](rep(m, b))), `recommendation log ${m}`);
-    assert.equal(await rowOf(recommendationLog, 'itest_failed_reads_rec_new'), undefined);
+    is500(await failing(CALLER, () => FN['recommendation-log'](rep('GET'))), 'recommendation log GET');
     assert.equal(JSON.parse((await FN['recommendation-log'](rep('GET'))).body).logs.length, 1, 'their own log, the caller read');
 });
 

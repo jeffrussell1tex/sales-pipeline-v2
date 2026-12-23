@@ -5,7 +5,7 @@ import { eq, and } from 'drizzle-orm';
 import { verifyAuth } from './auth.mjs';
 import { serverErrorBody, resolveCaller } from './_lib.mjs';
 import { normaliseBodyText, htmlToText, attachmentNamesOf, notesOf, envelopeOf } from './_inboundText.mjs';
-import { fitColumn } from '../../src/utils/columnFit.js';   // text the app builds, cut to its column (state §0.335)
+import { fitColumn, withoutNul } from '../../src/utils/columnFit.js';   // text the app builds, cut to its column (state §0.335)
 
 // ── BCC email dropbox ────────────────────────────────────────────────────────
 // Each org gets a unique, unguessable BCC address. A rep BCCs it on any email;
@@ -399,7 +399,7 @@ export const handler = async (event) => {
             createdAt: new Date(),
             orgId,
         };
-        const [inserted] = await db.insert(activities).values(activity).onConflictDoNothing().returning();
+        const [inserted] = await db.insert(activities).values(Object.fromEntries(Object.entries(activity).map(([k, v]) => [k, withoutNul(v)]))).onConflictDoNothing().returning();
         if (!inserted) {
             // PK collision => we already logged this exact message for this org.
             // Idempotent no-op; report success with the stable id so replays are safe.

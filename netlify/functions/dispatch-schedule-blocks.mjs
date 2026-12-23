@@ -2,6 +2,7 @@ import { db } from '../../db/index.js';
 import { dispatchScheduleBlocks } from '../../db/schema.js';
 import { eq, and, gte, lte } from 'drizzle-orm';
 import { verifyAuth } from './auth.mjs';
+import { isRecordId, fitRefusal } from './_inputs.mjs';   // an id that is an id, values their columns hold (state §0.419)
 import { dispatchGate } from './_dispatchGate.mjs';
 import { serverErrorBody, getCallerName, auditAs } from './_lib.mjs';
 import { resolveTechnicianId } from './_techScope.mjs';
@@ -101,7 +102,7 @@ export const handler = async (event) => {
         // ── POST ──────────────────────────────────────────────────────────────
         if (event.httpMethod === 'POST') {
             const data = JSON.parse(event.body || '{}');
-            if (!data.id)        return { statusCode: 400, headers, body: JSON.stringify({ error: 'id required' }) };
+            if (!isRecordId(data?.id))        return { statusCode: 400, headers, body: JSON.stringify({ error: 'id required' }) };
             if (!data.techId)    return { statusCode: 400, headers, body: JSON.stringify({ error: 'techId required' }) };
             if (!data.startDate) return { statusCode: 400, headers, body: JSON.stringify({ error: 'startDate required' }) };
 
@@ -139,6 +140,8 @@ export const handler = async (event) => {
 
             // Answered from its own write (state §0.268): a read after it could fail with the write landed, a 500 over a save that
             // took (census-D §2C).
+            const misfit = fitRefusal(dispatchScheduleBlocks, row, headers);
+            if (misfit) return misfit;
             const [inserted] = await db.insert(dispatchScheduleBlocks).values(row).onConflictDoNothing({ target: dispatchScheduleBlocks.id }).returning();
             // Nothing written: the same create landed beside this one, or another org holds the id — the words alone (state §0.166).
             if (!inserted) {
@@ -180,6 +183,8 @@ export const handler = async (event) => {
 
             // Answered from its own write (state §0.268): a read after it could fail with the write landed, a 500 over a save that
             // took (census-D §2C).
+            const misfit = fitRefusal(dispatchScheduleBlocks, updates, headers);
+            if (misfit) return misfit;
             const [updated] = await db.update(dispatchScheduleBlocks).set(updates)
                 .where(and(eq(dispatchScheduleBlocks.id, id), eq(dispatchScheduleBlocks.orgId, orgId))).returning();
 

@@ -16,6 +16,7 @@ import { verifyAuth, requireRole } from './auth.mjs';
 import { encrypt } from './crypto.mjs';
 import { serverErrorBody, writeAudit, getCallerName } from './_lib.mjs';
 import { invalidateAuditStream, sendTestEvent } from './_auditStream.mjs';
+import { isRecordId } from './_inputs.mjs';   // an id that is an id, values their columns hold (state §0.419)
 import {
     validateDestination, newSecret, secretHintOf, destinationView,
     destinationCreatedWords, destinationRemovedWords, destinationChangeWords,
@@ -89,7 +90,7 @@ export const handler = async (event) => {
         if (event.httpMethod === 'PUT') {
             const { data, refused } = bodyOf(event);
             if (refused) return refused;
-            if (!data.id) return json(400, { error: 'id is required.' });
+            if (!isRecordId(data.id)) return json(400, { error: 'id is required.' });
             const existing = await rowOf(data.id);
             if (!existing) return json(404, { error: 'Destination not found.' });
             const patch = { updatedAt: new Date() };
@@ -113,6 +114,7 @@ export const handler = async (event) => {
             }
             const [row] = await db.update(auditStreamDestinations).set(patch)
                 .where(and(eq(auditStreamDestinations.id, data.id), eq(auditStreamDestinations.orgId, orgId))).returning();
+            if (!row) return json(404, { error: 'Destination not found.' });   // removed since the read (state §0.419): it was a 500
             invalidateAuditStream(orgId);
             await writeAudit(orgId, { action: 'audit_stream.updated', entityType: 'audit_stream', entityId: row.id, entityName: row.name, detail: destinationChangeWords(existing, patch, data), userId, userName: await getCallerName(userId, orgId) });
             return json(200, { destination: destinationView(row), ...(newSecretPlain ? { newSecret: newSecretPlain } : {}) });

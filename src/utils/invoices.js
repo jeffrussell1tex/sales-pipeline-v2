@@ -232,6 +232,7 @@ export function cleanInvoicePatch(data) {
         if (!isYmd(d[k])) { errors.push(`${k} must be YYYY-MM-DD`); continue; }
         patch[k] = d[k];
     }
+    for (const [k, what] of [['paymentTerms', 'payment terms'], ['customerPoNumber', 'customer PO number'], ['notes', 'notes']]) if (d[k] && typeof d[k] === 'object') errors.push(`${what} must be text`);
     if ('paymentTerms' in d)     patch.paymentTerms     = d.paymentTerms ? String(d.paymentTerms).slice(0, 100) : null;
     if ('customerPoNumber' in d) patch.customerPoNumber = d.customerPoNumber ? String(d.customerPoNumber).slice(0, 100) : null;
     if ('notes' in d)            patch.notes            = d.notes ? String(d.notes) : null;

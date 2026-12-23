@@ -38,8 +38,8 @@ test('a document create never takes over an id, and every key must be one the se
     assert.ok(!create.includes('onConflictDoUpdate') && !create.includes('onConflictDoNothing({ target: documents.id })'), 'REGRESSION: the create upserts again, or skips a taken id inside the batch');
     assert.ok(create.includes('const [taken] = await db.select({ id: documents.id }).from(documents).where(eq(documents.id, row.id));'));
     assert.ok(create.includes("if (taken) return { statusCode: 409, headers, body: JSON.stringify({ error: 'That document id is already in use.' }) };"), 'REGRESSION: a taken id not refused');
-    assert.ok(create.includes('if (taken) return') && create.indexOf('if (taken) return') < create.indexOf('const made = await db.batch(['), 'refused before anything is written');
-    const batch = create.slice(create.indexOf('const made = await db.batch(['), create.indexOf(']);', create.indexOf('const made = await db.batch([')));
+    assert.ok(create.includes('if (taken) return') && create.indexOf('if (taken) return') < create.indexOf('made = await db.batch(['), 'refused before anything is written');
+    const batch = create.slice(create.indexOf('made = await db.batch(['), create.indexOf(']);', create.indexOf('made = await db.batch([')));
     assert.ok(batch.includes('db.insert(documents).values(row),') && batch.includes('db.insert(documentVersions).values({') && batch.includes('...(linkRows.length ? [insertLinkRows(linkRows)] : []),'), 'REGRESSION: the version or the links written outside the document\'s batch');
     assert.ok(!create.includes('await db.insert(') && !create.includes('await insertLinks('), 'nothing written on its own');
     assert.ok(d.includes('const KEY_SHAPE = /^[^/]+\\/[^/]+\\/v\\d+\\/[A-Za-z0-9._-]+$/;'));
@@ -70,8 +70,10 @@ test('a line item and a location belong to one of this org\'s jobs and customers
 });
 
 test('every dispatch create answers 409 for an id another org holds — never a crash', () => {
+    // A job's line item (state §0.419): a create alone — run in tests/create-inputs.test.mjs.
+    assert.ok(fn('dispatch-jobs').includes("error: 'That line item id is already in use.', ...(await ownIdTaken(dispatchJobLineItems, row.id, orgId) ? { code: 'idInUse' } : {}) }) };"));
     const cases = [
-        ['dispatch-jobs', 'line item'], ['dispatch-customers', 'location'], ['dispatch-customers', 'customer'],
+        ['dispatch-customers', 'location'], ['dispatch-customers', 'customer'],
         ['dispatch-equipment', 'equipment'], ['dispatch-schedule-blocks', 'block'], ['dispatch-service-plans', 'plan'],
         ['dispatch-technicians', 'technician'], ['dispatch-vehicles', 'vehicle'],
     ];
@@ -95,11 +97,10 @@ test('a PUT naming a record another org holds answers 404 — spiff claims and p
         assert.ok(fn(file).includes(file === 'spiff-claims' ? "if (!existing) return said(404, { error: 'Claim not found in your organization' });" : `if (!${v}) return { statusCode: 404, headers, body: JSON.stringify({ error: '${noun} not found in your organization' }) };`),
             `REGRESSION: ${file}'s PUT crashes on another org's record — ${crash}: a 500 that says it exists`);
     }
-    // These look the record up in the org before their upsert (a contact's an update since §0.389, a task's since §0.396; "PUT is strictly
-    // an update"), so another org's id never reaches it.
+    // These look the record up in the org before their update, so another org's id never reaches it.
     for (const [file, noun] of [['accounts', 'Account'], ['contacts', 'Contact'], ['tasks', 'Task'], ['opportunities', 'Opportunity']]) {
         const s = fn(file);
         const early = s.indexOf(`return { statusCode: 404, headers, body: JSON.stringify({ error: '${noun} not found' }) };`);
-        assert.ok(early > 0 && early < s.indexOf(['contacts', 'tasks'].includes(file) ? `db.update(${file})` : 'onConflictDoUpdate'), `${file}'s PUT looks the record up in the org before its upsert`);
+        assert.ok(early > 0 && early < s.indexOf(`db.update(${file})`, s.indexOf("if (event.httpMethod === 'PUT') {")), `${file}'s PUT looks the record up in the org before its update`);
     }
 });

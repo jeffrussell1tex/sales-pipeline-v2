@@ -97,15 +97,9 @@ function tally(file, src) {
     return counts;
 }
 
-const MERGED = 'merged over the stored row read in the org (an upsert by id, setWhere on the org)';
-// Every insert and upsert a PUT or PATCH block holds, with its count and its reason.
+// Every insert and upsert a PUT or PATCH block holds, with its count and its reason. None of the six CRM records' since §0.419: a
+// row deleted between a save's read and its write was written again.
 const PUT_WRITES = {
-    'accounts.mjs PUT insert': [1, MERGED],
-    'accounts.mjs PUT onConflictDoUpdate': [1, MERGED],
-    'leads.mjs PUT insert': [1, MERGED],
-    'leads.mjs PUT onConflictDoUpdate': [1, MERGED],
-    'opportunities.mjs PUT insert': [1, MERGED],
-    'opportunities.mjs PUT onConflictDoUpdate': [1, MERGED],
     'settings.mjs PUT insert': [1, "the org's one settings row: each key the save names merged in SQL over the stored, with its revision token (state §0.224)"],
     'settings.mjs PUT onConflictDoUpdate': [1, "the org's one settings row: each key the save names merged in SQL over the stored, with its revision token (state §0.224)"],
     'backup.mjs PUT insert': [1, "the org's one backup schedule (sched_<org>): each field the body's, else the stored, else the default (state §0.242)"],
@@ -116,10 +110,9 @@ const PUT_WRITES = {
 };
 // The designed create-upserts (§0.201: "The create is an upsert") — a re-POST overwrote with defaults.
 // Reversed in §0.290: a customer's, a location's and a job's create are creates (an id taken writes nothing, answered
-// 'idInUse' in this org) — dispatch-customers.mjs holds none, and dispatch-jobs.mjs's one is a job's line item. Reversed in
+// 'idInUse' in this org) — dispatch-customers.mjs holds none, and since §0.419 dispatch-jobs.mjs none (a job's line item was one: a held id's line was written over, and moved to the job the body named). Reversed in
 // §0.291: a technician's, vehicle's, equipment unit's, time-off block's and service plan's create too. What is left is named.
 const POST_UPSERTS = {
-    'dispatch-jobs.mjs POST upsert': 1,          // a job's line item, by its own id in this org
     'dispatch-plan-visits.mjs POST upsert': 1,   // one decision per occurrence (org, customer, plan, due date): a second replaces the first
 };
 // The Dispatch creates that were upserts, by the table each inserts into (§0.290's three, §0.291's five).
@@ -217,7 +210,7 @@ test('the three PUTs this batch made updates: the stored row read in the org, a 
         'db.update(exportSchedules)',
         '.where(and(eq(exportSchedules.id, existing.id), eq(exportSchedules.orgId, orgId),');
     assert.ok(!s.includes('sanitize('), 'REGRESSION: a full-row builder over a partial save');
-    assert.ok(s.includes("        .values({ ...decided.values, id: String(data.id), orgId, createdBy: userId, status: 'ok',"), 'the create stamps its maker');
+    assert.ok(s.includes("        .values({ ...decided.values, id: data.id, orgId, createdBy: userId, status: 'ok',"), 'the create stamps its maker');
 
     const d = code(read('netlify/functions/export-dsr.mjs'));
     const dPut = between(d, "if (event.httpMethod === 'PUT') {", "if (event.httpMethod === 'DELETE') {");

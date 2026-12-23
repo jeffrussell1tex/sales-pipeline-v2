@@ -2,6 +2,7 @@ import { db } from '../../db/index.js';
 import { dispatchVehicles } from '../../db/schema.js';
 import { eq, and } from 'drizzle-orm';
 import { verifyAuth } from './auth.mjs';
+import { isRecordId, fitRefusal } from './_inputs.mjs';   // an id that is an id, values their columns hold (state §0.419)
 import { dispatchGate } from './_dispatchGate.mjs';
 import { serverErrorBody, auditAs } from './_lib.mjs';
 import { techScopeOf } from './_techScope.mjs';
@@ -85,7 +86,7 @@ export const handler = async (event) => {
         // ── POST ──────────────────────────────────────────────────────────────
         if (event.httpMethod === 'POST') {
             const data = JSON.parse(event.body || '{}');
-            if (!data.id)   return { statusCode: 400, headers, body: JSON.stringify({ error: 'id required' }) };
+            if (!isRecordId(data?.id))   return { statusCode: 400, headers, body: JSON.stringify({ error: 'id required' }) };
             if (!data.name) return { statusCode: 400, headers, body: JSON.stringify({ error: 'name required' }) };
             // A create only (state §0.291): an id this org holds is answered with its row before any link is asked.
             const landed = await heldVehicle(orgId, data.id);
@@ -120,6 +121,8 @@ export const handler = async (event) => {
 
             // Answered from its own write (state §0.268): a read after it could fail with the write landed, a 500 over a save that
             // took (census-D §2C).
+            const misfit = fitRefusal(dispatchVehicles, row, headers);
+            if (misfit) return misfit;
             const [inserted] = await db.insert(dispatchVehicles).values(row).onConflictDoNothing({ target: dispatchVehicles.id }).returning();
             // Nothing written: the same create landed beside this one, or another org holds the id — the words alone (state §0.166).
             if (!inserted) {
@@ -157,6 +160,8 @@ export const handler = async (event) => {
 
             // Answered from its own write (state §0.268): a read after it could fail with the write landed, a 500 over a save that
             // took (census-D §2C).
+            const misfit = fitRefusal(dispatchVehicles, updates, headers);
+            if (misfit) return misfit;
             const [updated] = await db.update(dispatchVehicles).set(updates)
                 .where(and(eq(dispatchVehicles.id, id), eq(dispatchVehicles.orgId, orgId))).returning();
 

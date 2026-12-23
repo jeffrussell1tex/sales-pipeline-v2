@@ -7,11 +7,10 @@
 //           app's own Dispatch entry posts for a Dispatcher where Dispatch is on,
 //           about a job of this org, and is refused where it is off, to a rep whose
 //           org keeps reps out of Dispatch, and about another org's job
-//   RECLOG  a rep reads only their own log whatever `?rep=` names, writes only in
-//           their own name, and sweeps only their own pending rows; a Manager
-//           reads any rep's, or the org's; a caller with no roster row reads,
-//           writes and sweeps nothing; org B's row of the same rep name is never
-//           seen
+//   RECLOG  a rep reads only their own log whatever `?rep=` names; a Manager
+//           reads any rep's, or the org's; a caller with no roster row reads
+//           nothing; no request writes it (§0.419); org B's row of the same rep
+//           name is never seen
 //
 // The auth mock fakes the SIGN-IN only and re-exports the REAL gate and
 // predicates; the Dispatch gate reads the seeded settings.
@@ -45,7 +44,7 @@ mock.module(new URL('../../netlify/functions/auth.mjs', import.meta.url).href, {
 });
 
 const { handler: auditFn } = await import('../../netlify/functions/audit-log.mjs');
-const { handler: recFn }   = await import('../../netlify/functions/recommendation-log.mjs');
+const { handler: recFn, judgePending } = await import('../../netlify/functions/recommendation-log.mjs');
 const { db } = await import('../../db/index.js');
 const { handler: accountsFn } = await import('../../netlify/functions/accounts.mjs');
 const { users, auditLog, settings, recommendationLog, dispatchJobs, accounts } = await import('../../db/schema.js');
@@ -175,34 +174,19 @@ test('RECLOG: a Manager reads any rep\'s log, or the org\'s — this org\'s only
     assert.deepEqual(all.body.logs.map(l => l.id).sort(), ['rec_itest_secc_other_old', 'rec_itest_secc_rep1', 'rec_itest_secc_rep2']);
 });
 
-test('RECLOG: a caller with no roster row reads nothing, writes nothing and sweeps nothing', async () => {
+test('RECLOG: a caller with no roster row reads nothing', async () => {
     const get = await rec(A, 'User', CLERK.ghost, 'GET', undefined, { rep: NAME.rep });
     assert.equal(get.status, 200);
     assert.deepEqual(get.body.logs, []);
-    const post = await rec(A, 'User', CLERK.ghost, 'POST', { id: 'rec_itest_secc_ghost', repName: NAME.rep, actionType: 'stale' });
-    assert.equal(post.status, 403, JSON.stringify(post.body));
-    assert.equal(await recRow('rec_itest_secc_ghost'), undefined);
-    const put = await rec(A, 'User', CLERK.ghost, 'PUT');
-    assert.deepEqual(put.body.evaluated, []);
-    assert.equal((await recRow('rec_itest_secc_other_old')).outcome, 'pending');
 });
 
-test('RECLOG: a rep writes only in their own name; a ReadOnly user writes nothing', async () => {
-    const res = await rec(A, 'User', CLERK.rep, 'POST', { id: 'rec_itest_secc_post', repName: NAME.other, actionType: 'stale', dealName: 'x' });
-    assert.equal(res.status, 201, JSON.stringify(res.body));
-    assert.equal((await recRow('rec_itest_secc_post')).repName, NAME.rep, 'not the teammate named in the body');
-    const ro = await rec(A, 'ReadOnly', CLERK.ro, 'POST', { id: 'rec_itest_secc_ro', repName: NAME.rep, actionType: 'stale' });
-    assert.equal(ro.status, 403);
-    assert.equal(await recRow('rec_itest_secc_ro'), undefined);
-    await db.delete(recommendationLog).where(and(eq(recommendationLog.orgId, A), eq(recommendationLog.id, 'rec_itest_secc_post')));
-});
-
-test('RECLOG: a rep\'s sweep leaves a teammate\'s pending row alone; a Manager\'s sweeps it', async () => {
-    const rep = await rec(A, 'User', CLERK.rep, 'PUT', undefined, { rep: NAME.other });
-    assert.equal(rep.status, 200);
-    assert.deepEqual(rep.body.evaluated, [], 'the rep\'s own rows are too new to sweep');
+test('RECLOG: no request writes the log or sweeps it (state §0.419); the nightly pass judges the org it is handed alone', async () => {
+    for (const [role, who] of [['User', CLERK.rep], ['Manager', CLERK.mgr], ['Admin', CLERK.mgr]]) {
+        assert.equal((await rec(A, role, who, 'POST', { id: 'rec_itest_secc_post', repName: NAME.rep, actionType: 'stale' })).status, 405);
+        assert.equal((await rec(A, role, who, 'PUT', undefined, { rep: NAME.other })).status, 405);
+    }
+    assert.equal(await recRow('rec_itest_secc_post'), undefined);
     assert.equal((await recRow('rec_itest_secc_other_old')).outcome, 'pending');
-    const mgr = await rec(A, 'Manager', CLERK.mgr, 'PUT', undefined, { rep: NAME.other });
-    assert.deepEqual(mgr.body.evaluated, [{ id: 'rec_itest_secc_other_old', outcome: 'ignored' }]);
+    assert.deepEqual(await judgePending(A, NAME.other), [{ id: 'rec_itest_secc_other_old', outcome: 'ignored' }]);
     assert.equal((await recRow('rec_itest_secc_b')).outcome, 'pending', 'org B untouched');
 });

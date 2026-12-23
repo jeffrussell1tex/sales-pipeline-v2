@@ -63,14 +63,14 @@ test('WIRING: the single POST refuses after its id check and before any read; th
     const post = s.slice(s.indexOf("if (event.httpMethod === 'POST') {"), s.indexOf('const [inserted] = await db.insert(opportunities)'));
     assert.ok(post.length > 0);
     // Single.
-    const single = post.slice(post.indexOf("if (!data.id) {\n"));
-    assert.ok(post.indexOf("if (!data.id) {\n") > 0, 'the single create\'s id check');
+    const single = post.slice(post.indexOf("if (!isRecordId(data?.id)) {\n"));
+    assert.ok(post.indexOf("if (!isRecordId(data?.id)) {\n") > 0, 'the single create\'s id check');
     const refuse = single.indexOf('const listNamed = createListRefused(data);\n            if (listNamed) return { statusCode: 400, headers, body: JSON.stringify(listNamed) };');
     assert.ok(refuse > 0, 'the single create\'s refusal');
     assert.ok(refuse < single.indexOf('const link = await accountLink(data, null, orgId);'), 'before the account is read');
     assert.ok(refuse < single.indexOf('const people = await checkLinks(DEAL_LINKS, data, null, orgId);'));
     // Bulk.
-    const bulk = post.slice(0, post.indexOf("if (!data.id) {\n"));
+    const bulk = post.slice(0, post.indexOf("if (!isRecordId(data?.id)) {\n"));
     const bRefuse = bulk.indexOf('const listRows = data.filter(d => createListRefused(d));\n                const firstList = listRows.length ? createListRefused(listRows[0]) : null;\n                if (firstList) return { statusCode: 400, headers, body: JSON.stringify({ ...firstList, ids: listRows.filter(d => createListRefused({ [firstList.field]: d[firstList.field] })).map(d => d.id) }) };');
     assert.ok(bRefuse > 0, 'the batch\'s refusal: the first list in its words, naming every row that names that one');
     const twice = bulk.indexOf("'A row id is sent twice in one batch.'");

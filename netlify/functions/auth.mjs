@@ -3,6 +3,7 @@ import {
     APP_ROLES, isAppRole, isAdmin, isManager, canSeeAll, isReadOnly, isTechnician, isDispatcher,
 } from '../../src/utils/roles.js';
 import { requireWrite, requireRole } from './_roleGate.mjs';
+import { unsavableRequest } from './_inputs.mjs';
 
 // ── THE ROLE VOCABULARY ──────────────────────────────────────────────────────
 //
@@ -54,6 +55,11 @@ const authCache = new Map();
 const CACHE_TTL_MS = 30_000; // 30 seconds — short enough to limit org-switch bleed
 
 export async function verifyAuth(event) {
+    const auth = await signedInAs(event);
+    return auth.error ? auth : unsavableRequest(event) || auth;   // a request no column could hold is refused at the door (state §0.419)
+}
+
+async function signedInAs(event) {
     const authHeader = event.headers?.authorization || event.headers?.Authorization || '';
     const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : null;
 

@@ -2,6 +2,7 @@ import { db } from '../../db/index.js';
 import { tasks } from '../../db/schema.js';
 import { eq, asc, and, sql, getTableColumns } from 'drizzle-orm';
 import { verifyAuth, requireRole, canSeeAll, isReadOnly, requireWrite } from './auth.mjs';
+import { isRecordId, fitRefusal } from './_inputs.mjs';   // an id that is an id, values their columns hold (state §0.419)
 import { crmReadScope, roleLabelOf } from '../../src/utils/roles.js';
 import { restoredCreated } from '../../src/utils/restoredCreated.js';
 import { createdAtTextOf, createdAtWrite } from './_restoredAt.mjs';   // a delete's Undo puts the created date back (state §0.317)
@@ -114,7 +115,7 @@ export const handler = async (event) => {
         }
         if (event.httpMethod === 'POST') {
             const data = JSON.parse(event.body);
-            if (!data.id) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id is required' }) };
+            if (!isRecordId(data?.id)) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id is required' }) };
             // A restore's created date (state §0.317; Jeff, 1 Dec: "Yes, all three"): a POST marked a restore reads the text
             // its delete answered (`createdAtText`), as Postgres prints the column — any role that may delete a task may Undo it; a forged one dates a row it makes no later than now; any other shape refused
             // here, before anything is read or written; none named, the column's default (the Undo). A create not marked a
@@ -133,6 +134,8 @@ export const handler = async (event) => {
             if (refusal) return refusal;
             const newRow = { ...sanitize({ ...data, ...linked.set }), ...owner.write };
             if (newRow.completed && !newRow.completedDate && data.restore !== true) newRow.completedDate = dayNow();   // the day is what says it was done once (below)
+            const misfit = fitRefusal(tasks, newRow, headers);
+            if (misfit) return misfit;
             // An id another org holds writes nothing — answered, not crashed on the key (state §0.199).
             const [inserted] = await db.insert(tasks).values({ ...newRow, orgId, ...createdAtWrite(created) }).onConflictDoNothing({ target: tasks.id }).returning();
             // Held in THIS org: an earlier press of this create landed (state §0.261, the unknown-save rule's Part 6) — said
@@ -148,7 +151,7 @@ export const handler = async (event) => {
         }
         if (event.httpMethod === 'PUT') {
             const data = JSON.parse(event.body);
-            if (!data.id) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id is required' }) };
+            if (!isRecordId(data?.id)) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id is required' }) };
 
             // Fetch existing so we can detect completion
             const [existing] = await db.select().from(tasks).where(and(eq(tasks.id, data.id), eq(tasks.orgId, orgId)));
@@ -198,6 +201,8 @@ export const handler = async (event) => {
             // naming none, and the day is what says the task was done once.
             if (!clean.completedDate) written.delete('completedDate');
             const fields = Object.fromEntries(Object.entries({ ...clean, ...(owner.write || {}) }).filter(([k]) => k !== 'id' && written.has(k)));
+            const misfit = fitRefusal(tasks, fields, headers);
+            if (misfit) return misfit;
             const mine = await ownerWriteFilter({ table: tasks, entity: 'task', orgId, userId, userRole });   // only while still the caller's or nobody's (state §0.275)
             const write = db.update(tasks).set({ ...fields, updatedAt: new Date() }).where(and(eq(tasks.id, data.id), eq(tasks.orgId, orgId), mine)).returning();
             // The first completion claimed in the write's own batch, as a lead's conversion is (state §0.343, §0.396): not done, and

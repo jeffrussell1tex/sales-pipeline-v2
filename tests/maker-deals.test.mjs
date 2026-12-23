@@ -58,7 +58,7 @@ test('RULE: the merged single PUT writes no maker — the stored one stands, a b
         const clean = sanitize({ ...STORED, createdBy: 'Seeded maker', ...{ id: 'opp_1', createdBy: forged, nextSteps: 'new' } });
         const { id: _id, comments: _notes, stageHistory: _history, ...updateData } = clean;
         assert.equal('createdBy' in updateData, false, `REGRESSION (§0.250): the save's update names the maker (${forged})`);
-        assert.equal('createdBy' in clean, false, 'nor does the merged row (the insert values add the stored one, below)');
+        assert.equal('createdBy' in clean, false, 'nor does the merged row ');
         assert.equal(updateData.nextSteps, 'new', 'the rest of the save is written');
     }
     // the file's own PUT still builds through this sanitize, merged over the stored row
@@ -66,26 +66,12 @@ test('RULE: the merged single PUT writes no maker — the stored one stands, a b
     assert.ok(!/\b(data|clean|updateData)\.createdBy\b/.test(src), 'no save reads or sets a body\'s maker');
 });
 
-// The single PUT's write is an upsert: its insert half runs only when the deal was deleted between the PUT's read and
-// its write. That insert keeps the maker the PUT read (state §0.250); its update half (set) never names one.
-test('RULE: the single PUT\'s upsert — the insert values carry the stored maker, the set none; a body\'s never', () => {
-    const write = between(raw, '            const [upserted] = await underStages(orgId, move ? inStage.asRead : undefined, db.insert(opportunities)\n', '                .returning());');
-    const valuesExpr = between(write, '                .values(', ')\n                .onConflictDoUpdate({');
-    once(write, '                .values({ ...clean, createdBy: existing.createdBy ?? null, orgId })\n');
-    const valuesOf = new Function('clean', 'existing', 'orgId', `return (${valuesExpr});`);
-    for (const [stored, want] of [['Seeded maker', 'Seeded maker'], [null, null], [undefined, null], ['', '']]) {
-        const existing = { ...STORED, createdBy: stored };
-        const clean = sanitize({ ...existing, id: 'opp_1', createdBy: 'Mallory', nextSteps: 'new' });
-        const values = valuesOf(clean, existing, 'org_A');
-        assert.equal(values.createdBy, want, `REGRESSION (§0.250): the save's insert half stored ${JSON.stringify(values.createdBy)} over a stored ${JSON.stringify(stored)}`);
-        assert.equal(values.orgId, 'org_A', 'in the caller\'s org');
-        assert.equal(values.nextSteps, 'new', 'the save itself');
-    }
-    const set = between(write, '                    set: {\n', '                        updatedAt: new Date(),\n');
-    assert.ok(set.includes('                        ...updateData,\n'), 'the set is the update the RUN above proves maker-free');
-    assert.ok(!/\bcreatedBy\b/.test(set), 'REGRESSION (§0.250): the save\'s update half names the maker');
-    // the stored maker is read in exactly one place: this insert's values
-    assert.deepEqual(src.match(/\b\w+\s*\.\s*createdBy\b/g) || [], ['existing.createdBy'], 'REGRESSION (§0.250): a maker read from a body or a row');
+// The single PUT's write is an update alone since §0.419 (it was an upsert, whose insert half carried the stored maker).
+test('RULE: the single PUT\'s update names no maker', () => {
+    const write = between(raw, '            const [upserted] = await underStages(orgId, move ? inStage.asRead : undefined, db.update(opportunities)\n', '                .returning());');
+    assert.ok(write.includes('                    ...updateData,\n'), 'the set is the update the RUN above proves maker-free');
+    assert.ok(!/\bcreatedBy\b/.test(write), 'REGRESSION (§0.250): the save names the maker');
+    assert.deepEqual(src.match(/\b\w+\s*\.\s*createdBy\b/g) || [], [], 'REGRESSION (§0.250): a maker read from a body or a row');
 });
 
 test('RULE: the import\'s Overwrite (partialRows over the stored rows) writes no maker, whatever a row names', () => {
@@ -112,7 +98,7 @@ const roster = (asked) => async (clerkUserId, orgId, ...opts) => {
 test('RULE: the single create stamps the caller\'s member name, read in the caller\'s org before the insert — never the body\'s; none for no member', async () => {
     const stamp = between(raw,
         "            const newRow = { ...sanitize(link.id ? { ...dated, account: link.name, accountId: link.id } : dated), ...owner.write };\n",   // moved in §0.365: the owner rule
-        '            const [inserted] = await underStages(');
+        '            const misfit = fitRefusal(opportunities, newRow, headers);\n');   // moved in §0.419: the row asked of its columns next
     const run = new AsyncFunction('newRow', 'data', 'resolveCaller', 'userId', 'orgId', `${stamp}\nreturn { newRow, creatorName };`);
     for (const [userId, want] of [['clerk_bob', 'Bob Member'], ['clerk_ghost', null]]) {
         const asked = [];
@@ -158,15 +144,14 @@ test('RULE: the import\'s new deals each carry the importer\'s member name, neve
         && post.indexOf('owned.rows = owned.rows.map(r => ({ ...r, createdBy: maker || null }));') < post.indexOf('const result = await bulkInsert('), 'stamped after the owners, before the insert');
 });
 
-test('THE GUARD: every maker slot in the deals endpoint is the server\'s — the two stamps, the email and the PUT insert\'s stored one, nothing else', () => {
+test('THE GUARD: every maker slot in the deals endpoint is the server\'s — the two stamps and the email, nothing else', () => {
     const slots = src.match(/\bcreatedBy\b[^\n]*/g) || [];
     assert.deepEqual(slots, [
         'createdBy: maker || null }));',
         'createdBy: creatorName || null });',
         "createdBy:     creatorName || 'Someone',   // a member's name, never the Clerk id (state §0.240, finding 3)",
-        'createdBy: existing.createdBy ?? null, orgId })',   // the single PUT's insert half: the maker it read (§0.250)
     ], 'REGRESSION (§0.250): a new maker slot — name it here with its reason');
-    assert.deepEqual(src.match(/\.\s*createdBy\b/g) || [], ['.createdBy'], 'no maker read from a body or a row — only the stored copy, in the PUT insert');
+    assert.deepEqual(src.match(/\.\s*createdBy\b/g) || [], [], 'no maker read from a body or a row');
 });
 
 // ── the screens ──────────────────────────────────────────────────────────────

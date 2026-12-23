@@ -167,10 +167,6 @@ export const REQUESTS = {
         { what: "a delete of another member's report", method: 'DELETE', userId: REP, rows: report('user_crm2_other') },
         { what: "a delete of the caller's own report", method: 'DELETE', userId: REP, rows: report(REP) },
     ],
-    'recommendation-log': [
-        { what: 'a log row by a caller on no roster', method: 'POST', userId: GONE, body: { id: 'x1', repName: 'Rae Crm2', actionType: 'stale' }, rows: logged },
-        { what: 'a log row by a member', method: 'POST', userId: REP, body: { id: 'x1', repName: 'Rae Crm2', actionType: 'stale' }, rows: { users, ...logged } },
-    ],
     'mention-sms': [
         { what: "a text about another rep's deal", method: 'POST', userId: REP, body: { type: 'dealAssigned', recordId: 'x1' }, rows: deal(OTHERS) },
         { what: "a text about the caller's own deal (skipped, a 200)", method: 'POST', userId: REP, body: { type: 'dealAssigned', recordId: 'x1' }, rows: deal(MINE) },

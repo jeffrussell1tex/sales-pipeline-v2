@@ -40,6 +40,7 @@ import { dealAccess } from './_dealAccess.mjs';
 import { serverErrorBody, withNumberRetry, auditAs, CUSTOMER_ACCOUNT_INDEX, violatesIndex } from './_lib.mjs';
 import { nextJobNumber, normaliseJob } from './dispatch-jobs.mjs';
 import { nextCustomerNumber } from './dispatch-customers.mjs';
+import { misfitOf } from '../../src/utils/columnFit.js';
 import { quoteCanBecomeJob, jobFromQuote, quoteLineToJobItem, quoteDiscountJobItems, cleanProductTypes } from '../../src/utils/invoices.js';
 import { customerForDeal, dealCustomerRefusal, JOB_CUSTOMER_RACE } from '../../src/utils/dispatchCustomer.js';
 import { defaultPropertyTypeOf } from '../../src/utils/propertyTypes.js';
@@ -176,6 +177,11 @@ export const handler = async (event) => {
             rows.push(...quoteDiscountJobItems(rows, quote, rows.length).map((item) => ({
                 id: 'djli_' + randomUUID(), orgId, jobId, ...item, createdAt: now, updatedAt: now,
             })));
+        }
+        // A line's figures its columns cannot hold are said, naming the line (state §0.419): the batch failed whole, a 500.
+        for (const row of rows) {
+            const misfit = misfitOf(dispatchJobLineItems, row);
+            if (misfit) return reply(422, { error: `“${row.description}”: ${misfit.error}` });
         }
         const lineCount = rows.length;
 

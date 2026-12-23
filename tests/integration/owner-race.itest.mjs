@@ -6,8 +6,8 @@
 // another rep (or delete it) the moment the check says yes. Each of the thirteen writes a rep reaches then writes
 // nothing to a row reassigned: 403, the bulk overwrite counting it forbidden — the row read back as the other rep's,
 // unchanged. A row deleted since the check: the three DELETEs answer 404 `gone` and the accounts PUT 404 (its claim);
-// the other single PUTs and the bulk path are upserts and write it again — as they did before §0.275 (OPEN_ITEMS
-// §4.8, §0.273's found (3)), pinned below so a change to it is seen. An Admin's write, not checked, still lands; a
+// so do the other five single PUTs since §0.419 (updates, no longer upserts); the bulk path is an upsert and writes it
+// again (OPEN_ITEMS §4.8, §0.273's found (3)). An Admin's write, not checked, still lands; a
 // rep's own, unassigned and blank-owned rows still save.
 //
 // Run:  npm run test:int   (needs DATABASE_URL_TEST)
@@ -197,10 +197,8 @@ test("§0.275 a rep's account save reassigned after the check passed aborts its 
     assert.equal(await rowOf(schema.accounts, gone), undefined, 'the claim refused it: no insert made it again');
 });
 
-test("§0.275 as before §0.275 (OPEN_ITEMS §4.8, §0.273's found (3)): a single PUT on a row deleted after the check passed writes it again — an upsert's insert arm meets no conflict; the accounts claim and the contacts (§0.389), tasks and activities (§0.396) updates refuse it", async () => {
-    // A contact's save is an update since §0.389, a task's and an activity's since §0.396: gone since the check, it is a 404
-    // and nothing is written.
-    for (const ent of ['contact', 'task', 'activity']) {
+test('§0.419 a single PUT on a row deleted after the check passed answers 404 and writes nothing — a rep\'s and an Admin\'s, a lead\'s first conversion too', async () => {
+    for (const ent of ['contact', 'task', 'activity', 'lead', 'opportunity', 'account']) {
         const [fn, table, , [field, value]] = ENTITIES[ent];
         const id = await seed(ent, 'putgone', USR.rep);
         armed = remove;
@@ -209,14 +207,15 @@ test("§0.275 as before §0.275 (OPEN_ITEMS §4.8, §0.273's found (3)): a singl
         assert.equal(res.statusCode, 404, `${ent}: ${res.body}`);
         assert.equal(await rowOf(table, id), undefined, `${ent}: not written again`);
     }
-    for (const ent of ['lead', 'opportunity']) {
-        const [fn, table, , [field, value]] = ENTITIES[ent];
-        const id = await seed(ent, 'putgone', USR.rep);
+    // A stage move and a first conversion ride a batch of their own.
+    for (const [ent, body] of [['opportunity', { stage: 'Proposal' }], ['lead', { status: 'Converted' }]]) for (const [role, who] of [['User', CLERK.rep], ['Admin', CLERK.admin]]) {
+        const [fn, table] = ENTITIES[ent];
+        const id = await seed(ent, `putgone_${role}`, USR.rep);
         armed = remove;
-        const res = await FN[fn](ev('User', CLERK.rep, 'PUT', { id, [field]: value }));
-        assert.equal(armed, null, `${ent}: the race ran`);
-        assert.equal(res.statusCode, 200, `${ent}: ${res.body}`);
-        assert.equal((await rowOf(table, id))?.[field], value, `${ent}: written again — the filed finding, not this batch's`);
+        const res = await FN[fn](ev(role, who, 'PUT', { id, ...body }));
+        assert.equal(armed, null, `${ent} as ${role}: the race ran`);
+        assert.equal(res.statusCode, 404, `${ent} as ${role}: ${res.body}`);
+        assert.equal(await rowOf(table, id), undefined, `${ent} as ${role}: not written again`);
     }
 });
 

@@ -2,6 +2,7 @@ import { db } from '../../db/index.js';
 import { contacts } from '../../db/schema.js';
 import { eq, asc, and, inArray, getTableColumns } from 'drizzle-orm';
 import { verifyAuth, requireRole, canSeeAll, isReadOnly, requireWrite } from './auth.mjs';
+import { isRecordId, fitRefusal, batchRefusal, repeatRefusal } from './_inputs.mjs';   // an id that is an id, values their columns hold (state §0.419)
 import { crmReadScope, roleLabelOf } from '../../src/utils/roles.js';
 import { restoredCreated } from '../../src/utils/restoredCreated.js';
 import { createdAtTextOf, createdAtWrite } from './_restoredAt.mjs';   // a delete's Undo puts the created date back (state §0.317)
@@ -120,7 +121,10 @@ export const handler = async (event) => {
             // Bulk insert — body is an array
             if (Array.isArray(data)) {
                 if (data.length === 0) return { statusCode: 200, headers, body: JSON.stringify(checking ? { checked: 0 } : { contacts: [], inserted: 0, failed: [] }) };
-                if (data.some(d => !d.id)) return { statusCode: 400, headers, body: JSON.stringify({ error: 'every row requires an id' }) };
+                if (data.some(d => !isRecordId(d?.id))) return { statusCode: 400, headers, body: JSON.stringify({ error: 'every row requires an id' }) };
+                // One id twice is refused, as accounts and deals refuse it (state §0.419): the owner is decided by row id, so the row that landed could carry the other's.
+                const twice = repeatRefusal(data, headers);
+                if (twice) return twice;
                 // Every row's owner by the single create's rule, first (state §0.369; PLAN step 31; Jeff, 18 Dec: "All four
                 // imports", "Refuse whole file"): an Assign Rep named, or an owner by id, is an active, joined member of this
                 // org that one member holds. A blank goes where the import's "New contacts go to:" says — the importer by id
@@ -157,7 +161,7 @@ export const handler = async (event) => {
                 return { statusCode: 201, headers, body: JSON.stringify(result) };
             }
             // Single insert
-            if (!data.id) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id is required' }) };
+            if (!isRecordId(data?.id)) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id is required' }) };
             // A restore's created date (state §0.317; Jeff, 1 Dec: "Yes, all three"): a POST marked a restore reads the text
             // its delete answered (`createdAtText`), as Postgres prints the column — any role that may delete a contact may Undo it, as the owner mark is; a forged one dates a row it makes no later than now; any other shape refused
             // here, before anything is read or written; none named, the column's default (the Undo). A create not marked a
@@ -177,6 +181,8 @@ export const handler = async (event) => {
             const refusal = ownerAnswer(owner, headers);
             if (refusal) return refusal;
             const newRow = { ...sanitize({ ...data, ...linked.set }), ...owner.write };
+            const misfit = fitRefusal(contacts, newRow, headers);
+            if (misfit) return misfit;
             // An id another org holds writes nothing — answered, not crashed on the key (state §0.199). A restore of one merged
             // away comes back merged away while that merge stands (mergeMarkBack, state §0.389) — a mark no merge made is not written.
             const [inserted] = await db.insert(contacts).values({ ...newRow, orgId, ...createdAtWrite(created), ...(data.restore === true ? mergeMarkBack('contact', data, orgId) : {}) }).onConflictDoNothing({ target: contacts.id }).returning();
@@ -194,7 +200,7 @@ export const handler = async (event) => {
             // See bulkUpsert in _bulk.mjs for the chunking and safety notes.
             if (Array.isArray(data)) {
                 if (data.length === 0) return { statusCode: 200, headers, body: JSON.stringify({ updated: 0, notFound: [], forbidden: [] }) };
-                if (data.some(d => !d.id)) return { statusCode: 400, headers, body: JSON.stringify({ error: 'every row requires an id' }) };
+                if (data.some(d => !isRecordId(d?.id))) return { statusCode: 400, headers, body: JSON.stringify({ error: 'every row requires an id' }) };
                 // Reps may only overwrite their own or unassigned records. Resolved
                 // once here rather than per row; null means "may edit everything".
                 // Resolved unconditionally; canSeeAll is an explicit parameter
@@ -224,6 +230,8 @@ export const handler = async (event) => {
                 const linked = await checkBulkLinks(CONTACT_LINKS, data.filter(d => !merged.includes(d.id)), orgId, { held: storedById });
                 if (linked.error) return { statusCode: linked.status, headers, body: JSON.stringify({ error: linked.error, field: linked.field, ids: linked.ids }) };
                 const keyed = await rekeyBulkOwners(partialRows(linked.rows, sanitize, storedById), 'contact', { table: contacts, orgId });
+                const misfit = batchRefusal(contacts, keyed.rows.filter(r => storedById.has(r.id) && may(storedById.get(r.id))), headers);
+                if (misfit) return misfit;
                 const result = await bulkUpsert({
                     table: contacts,
                     rows: keyed.rows,
@@ -246,7 +254,7 @@ export const handler = async (event) => {
                 await writeAudits(orgId, userId, [bulkAudit('contact', { updated: result.updated, asked: data.length, keys: keyed.rows.flatMap((r) => Object.keys(r)), role: userRole, userId })]);   // state §0.416
                 return { statusCode: 200, headers, body: JSON.stringify({ ...(await mergedApart('contact', result, merged, orgId, may)), ambiguousOwners: keyed.ambiguousOwners, unmatchedOwners: keyed.unmatchedOwners }) };
             }
-            if (!data.id) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id is required' }) };
+            if (!isRecordId(data?.id)) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id is required' }) };
             // PUT is strictly an update: unknown ids 404 instead of silently creating.
             // The stored row is read whole and the update built over it (state
             // §0.169): sanitize() builds a FULL row, so a body naming three fields
@@ -287,6 +295,8 @@ export const handler = async (event) => {
             // read put a contact back on the account another member had just merged away, or under their old name.
             const written = new Set([...Object.keys(data), ...Object.keys(owner.write || {})]);
             const updateData = Object.fromEntries(Object.entries(clean).filter(([k]) => k !== 'id' && written.has(k)));
+            const misfit = fitRefusal(contacts, updateData, headers);
+            if (misfit) return misfit;
             const mine = await ownerWriteFilter({ table: contacts, entity: 'contact', orgId, userId, userRole });   // only while still the caller's or nobody's (state §0.275)
             // An update, never an upsert (state §0.389): a contact deleted since the read is a 404, not written again.
             const [upserted] = await db.update(contacts).set({ ...updateData, updatedAt: new Date() })

@@ -43,10 +43,11 @@ export const asHeld = (name, column) => fitText(String(name ?? '').trim(), COLUM
 /** `base` then `tail`, the base cut so the two together fit `max` (a quote's " v1", a copy's " (copy)"). */
 export const fitWithTail = (base, tail, max) => fitText(String(base ?? ''), Math.max(0, max - charCount(tail))) + tail;
 
-/** A value cut to a drizzle column's own length (`column.length`, a varchar's); a column with none — text — as it is. */
+/** A value cut to a drizzle column's own length (`column.length`, a varchar's); a column with none — text — as it is. A list
+ * where text goes is handed on as it is: misfitOf refuses it, never stored as "[object Object]" (state §0.419). */
 export function fitColumn(column, value) {
     const max = column?.length;
-    return Number.isInteger(max) && max > 0 ? fitText(value, max) : value;
+    return Number.isInteger(max) && max > 0 && typeof value !== 'object' ? fitText(value, max) : value;
 }
 
 // The lengths a screen or a pure module cuts or refuses to — each the column's in db/schema.ts, by its SQL name (THE
@@ -76,6 +77,63 @@ export const COLUMN_MAX = Object.freeze({
     'dispatch_equipment.name':        255,
     'dispatch_equipment.category':    100,
 });
+
+// ── What a member types, asked before it is written (state §0.419) ────────────
+// A value over its column — a phone number of 60 characters, a price of ten billion, a crew of 2.5 — failed the whole write: a 500
+// with no reason, on every form that has no limit of its own. The server asks each row it is about to write, by the table itself.
+const LABELS = Object.freeze({
+    arr: 'ARR', estimatedARR: 'ARR', address2: 'Address line 2', linkedInUrl: 'LinkedIn address', sicCode: 'SIC code', naicsCode: 'NAICS code',
+    sku: 'SKU', vin: 'VIN', zip: 'ZIP code', homeZip: 'Home ZIP code', serviceZip: 'Service ZIP code', billingZip: 'Billing ZIP code',
+    customerPoNumber: 'Customer PO number', taxExemptId: 'Tax exempt ID', gpsTrackerUrl: 'GPS tracker address', sizeKb: 'File size',
+});
+/** A column's key as a member reads it: `contactPhone` is "Contact phone". */
+export const fieldLabel = (key) => LABELS[key] || String(key).replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase().replace(/^./, (c) => c.toUpperCase());
+const shownNumber = (n, places) => n.toLocaleString('en-US', { minimumFractionDigits: places, maximumFractionDigits: places });
+const NUMBER = /^\s*[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?\s*$/i;
+const INT_MAX = 2147483647;
+function numberMisfit(col, v, label) {
+    const whole = col.columnType === 'PgInteger';
+    const n = typeof v === 'number' ? v : typeof v === 'string' && NUMBER.test(v) ? Number(v) : NaN;
+    if (!Number.isFinite(n)) return `${label} must be a ${whole ? 'whole ' : ''}number.`;
+    if (whole && (!Number.isInteger(n) || (typeof v === 'string' && !/^\s*[-+]?\d+\s*$/.test(v)))) return `${label} must be a whole number.`;
+    const places = whole ? 0 : col.scale ?? 0, step = 10 ** -places;
+    const over = whole ? INT_MAX + 1 : col.precision ? 10 ** (col.precision - places) : Infinity;   // the first figure the column cannot hold
+    if (Math.abs(n) < over - step / 2) return null;   // rounded to its places by the column, half up
+    return n > 0 ? `${label} can be at most ${shownNumber(over - step, places)}.` : `${label} can be no less than -${shownNumber(over - step, places)}.`;
+}
+/**
+ * The first value of `values` its column of `table` (a drizzle table) cannot hold — text over its length, a character Postgres
+ * stores in no text (NUL), a list where text goes, a number out of range or none at all, an on/off that is neither, a date that is
+ * no date, none where the column takes none — as { error, field }, or null.
+ * A key that is no column, one left undefined, and one its own SQL works out are not asked. A stored value is never refused: its
+ * column holds it.
+ */
+export function misfitOf(table, values) {
+    const cols = table?.[Symbol.for('drizzle:Columns')] || {};
+    for (const [key, v] of Object.entries(values || {})) {
+        const col = cols[key];
+        if (!col || v === undefined || v?.queryChunks) continue;
+        const label = fieldLabel(key), no = (error) => ({ error, field: key });
+        if (v === null) { if (col.notNull) return no(`${label} cannot be blank.`); continue; }
+        if (col.columnType === 'PgNumeric' || col.columnType === 'PgInteger') {
+            const error = numberMisfit(col, v, label);
+            if (error) return no(error);
+        } else if (col.columnType === 'PgVarchar' || col.columnType === 'PgText') {
+            if (typeof v === 'object') return no(`${label} must be text.`);
+            const text = String(v);
+            if (text.includes('\0')) return no(`${label} has a character that cannot be saved.`);
+            // Spaces past the length are cut by the column itself, never refused: they are not counted here.
+            if (col.length && charCount(text.replace(/ +$/, '')) > col.length) return no(`${label} can be at most ${col.length.toLocaleString('en-US')} characters.`);
+        } else if (col.columnType === 'PgBoolean') {
+            if (typeof v !== 'boolean') return no(`${label} must be true or false.`);
+        } else if (v instanceof Date && Number.isNaN(v.getTime())) return no(`${label} is not a date.`);
+    }
+    return null;
+}
+
+/** A text, or a list of them, without the one character no column takes (NUL) — for what comes from outside, where nobody is there to be told (state §0.419). */
+const NUL = String.fromCharCode(0);
+export const withoutNul = (v) => (typeof v === 'string' ? v.replaceAll(NUL, '') : Array.isArray(v) ? v.map(withoutNul) : v);
 
 // A Settings list's names that are copied into a column (Jeff, 7 Dec: "Refuse at Settings save"): each list, the key
 // of its entries that names one, the shortest column it is copied into, and the words. `bare`: the screens also read a

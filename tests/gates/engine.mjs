@@ -63,7 +63,8 @@ const AUTH = dataUrl(`
 export { APP_ROLES, isAppRole, isAdmin, isManager, canSeeAll, isReadOnly, isTechnician, isDispatcher } from '${new URL('src/utils/roles.js', ROOT)}';
 export { requireWrite, requireRole } from '${new URL('netlify/functions/_roleGate.mjs', ROOT)}';
 export const pendingSessionRefusal = () => null;
-export const verifyAuth = async () => globalThis.__gates.auth;
+import { unsavableRequest } from '${new URL('netlify/functions/_inputs.mjs', ROOT)}';
+export const verifyAuth = async (event) => (globalThis.__gates.auth.error ? null : unsavableRequest(event)) || globalThis.__gates.auth;
 `);
 const CLERK = dataUrl(`
 const G = globalThis.__gates;

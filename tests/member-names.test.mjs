@@ -512,6 +512,8 @@ const LISTED = ['_backupStore.mjs (top) value',   // the snapshot reads the tabl
     'backup.mjs restoreEntities value', 'backup.mjs restoreEntities value',   // the restore's table list, and its landed members read back by the table (restored.get) — since §0.340 in restoreEntities
     'lead-requests.mjs handler value',   // an approve claims its requester's row (ownerClaim — a select for update, it writes nothing; state §0.279)
     'users-sync.mjs handler .set', 'users-sync.mjs handler .values',
+    'users.mjs handler value', 'users.mjs handler value',   // each write's values asked of the table's columns first (fitRefusal, state §0.419) — it reads nothing and writes none
+    'users.mjs nameNotText value',   // a name that is no text, asked of the column (state §0.419) — it writes none
     'users.mjs saveMember .set',   // the PUT's and the self-save's one update (state §0.406) — a name in its set decided by nameRefused above each call
     'users.mjs upsertUser .onConflictDoUpdate set',
     'users.mjs upsertUser .values'];

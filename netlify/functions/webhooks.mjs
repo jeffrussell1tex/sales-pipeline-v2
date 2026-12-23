@@ -33,6 +33,7 @@ import { verifyAuth, requireRole } from './auth.mjs';
 import { createHmac, randomBytes } from 'crypto';
 import { serverErrorBody, auditAs, writeAudit } from './_lib.mjs';
 import { postOutbound } from './_outbound.mjs';
+import { isRecordId } from './_inputs.mjs';   // an id that is an id, values their columns hold (state §0.419)
 import { outboundDelivered, outboundCounted, outboundSaid, outboundSentence, pausedWords, MAX_CONSECUTIVE_FAILURES } from '../../src/utils/outboundOutcome.js';
 import { hostOf } from '../../src/utils/outboundUrl.js';
 import { WEBHOOK_EVENTS, subscriptionWriteOf, bodyRefusal } from '../../src/utils/webhookSubs.js';
@@ -246,7 +247,7 @@ export const handler = async (event) => {
             if (notJson) return { statusCode: 400, headers, body: JSON.stringify({ error: notJson }) };
             const shape = bodyRefusal(data);
             if (shape) return { statusCode: 400, headers, body: JSON.stringify({ error: shape }) };
-            if (typeof data.id !== 'string' || !data.id) return { statusCode: 400, headers, body: JSON.stringify({ error: 'Webhook id is required.' }) };
+            if (!isRecordId(data?.id)) return { statusCode: 400, headers, body: JSON.stringify({ error: 'Webhook id is required.' }) };
             if (data.rotateSecret !== undefined && data.rotateSecret !== true) return { statusCode: 400, headers, body: JSON.stringify({ error: 'rotateSecret must be true, or left out.' }) };
 
             const [existing] = await db

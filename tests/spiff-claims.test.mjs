@@ -481,7 +481,7 @@ test("RUN, the endpoint: a body that is no JSON object, an id or SPIFF missing o
         const r = await file({ opportunityId: 'd_won', ...body });
         assert.deepEqual([r.status, r.body.error, r.writes], [400, 'A claim names its id and its SPIFF.', []], JSON.stringify(body));
     }
-    assert.deepEqual((await file({ id: 7, spiffId: 'sp_flat', opportunityId: 'd_won' })).body, { error: 'id required' });
+    assert.deepEqual((await file({ id: 7, spiffId: 'sp_flat', opportunityId: 'd_won' })).body, { error: 'A claim names its id and its SPIFF.' });
     assert.deepEqual((await file({ id: 'c1', spiffId: 'sp_flat', opportunityId: 'd_won', note: { x: 1 } })).body, { error: "A claim's note is text.", field: 'note' });
 });
 

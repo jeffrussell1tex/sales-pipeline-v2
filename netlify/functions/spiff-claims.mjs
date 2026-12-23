@@ -6,6 +6,7 @@ import { serverErrorBody, auditAs, resolveCaller, getCallerName, rosterUserById 
 import { ownIdTaken } from './_lib.mjs';   // a create's taken id, this org's (state §0.261)
 import { claimRefused, rowLock } from './_lib.mjs';   // a batch its claim aborted (22012); the row it holds meanwhile (§0.295)
 import { checkLinks } from './_links.mjs';
+import { isRecordId } from './_inputs.mjs';   // an id that is an id, values their columns hold (state §0.419)
 import { notInOrg } from '../../src/utils/linkIds.js';
 import { fitColumn } from '../../src/utils/columnFit.js';   // every copy a claim stores, cut to its column (state §0.335, §0.367)
 // A claim's rules, the screens' too (state §0.367; src/utils/spiffClaims.js): who reads it, whose it is, what it is worth,
@@ -131,9 +132,7 @@ export const handler = async (event) => {
             const data = bodyOf(event);
             if (!data) return said(400, { error: NOT_JSON });
             // A SPIFF of spaces is none (state §0.204), as no SPIFF is. Who the claim is for is no longer the body's name.
-            if (!data.id || blankText(data.spiffId)) return said(400, { error: 'A claim names its id and its SPIFF.' });
-            // A claim id is text (state §0.204), as a member's is.
-            if (typeof data.id !== 'string') return said(400, { error: 'id required' });
+            if (!isRecordId(data?.id) || blankText(data.spiffId)) return said(400, { error: 'A claim names its id and its SPIFF.' });
             if (data.note != null && typeof data.note !== 'string') return said(400, { error: 'A claim\'s note is text.', field: 'note' });
             // Whose it is (state §0.367; Q14 A). A Sales Rep's: her own, by her member id and her roster name now — a body's
             // repId or repName is not read (she files for no one else). A row with no name here is no member to file for
@@ -222,7 +221,7 @@ export const handler = async (event) => {
             const data = bodyOf(event);
             if (!data) return said(400, { error: NOT_JSON });
             // A claim id is text (state §0.204), as a member's is.
-            if (!data.id || typeof data.id !== 'string') return said(400, { error: 'id required' });
+            if (!isRecordId(data?.id)) return said(400, { error: 'id required' });
             // A status is one of the four (state §0.367) — any text was stored, one too long a 500.
             if (Object.hasOwn(data, 'status') && !CLAIM_STATUSES.includes(data.status)) return said(400, { error: 'A claim\'s status is pending, approved, rejected or paid.', field: 'status' });
             // Only managers/admins can change status to approved/rejected/paid

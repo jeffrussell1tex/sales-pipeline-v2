@@ -1,6 +1,6 @@
 # Accelerep — Claude Coding Guide
 
-**Updated:** December 21, 2026 · rules current through **§18b232** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
+**Updated:** December 21, 2026 · rules current through **§18b233** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
 A missing date line here is why a reader once judged this file stale from its
 header while the body was current — check the highest §18b number, not the date.
 
@@ -4940,6 +4940,18 @@ THE GUARD: tests/gate-matrix.test.mjs.
 6. **A dedupe is the one read whose failure is an answer, by Jeff's choice** (§0.293, 23 Nov: "Send alert again"): an alert or a reminder not known to have gone goes again, the org's rules with it (pipeline-alerts.mjs `wasRecentlyAlerted`, task-reminders.mjs `wasReminderSent`; held by tests/own-key.test.mjs) — never skipped on a failed read, and no other read takes this shape without his word.
 
 THE GUARD: tests/failed-reads.test.mjs (every function as every role, the caller's read rejected; each other read rejected alone); tests/integration/failed-reads.itest.mjs.
+
+## 18b233. Ask What A Column Holds Before Writing It (hard rule)
+
+**Origin (§0.419, 22 Dec 2026; the batch plan's steps 71 and 72).** A value over its column was a 500 with no reason; an id that was no text was stored as its text; an upsert behind an edit wrote a deleted record again.
+
+1. **A write whose values come from a body asks its table first**: `const misfit = fitRefusal(table, values, headers); if (misfit) return misfit;` on the row as it will be written, after the endpoint's own rules, which speak first. A batch asks `batchRefusal` of the rows it may write alone, before its `?check=true` answers.
+2. **An id from a body is asked by `isRecordId`**, never `!data.id`.
+3. **A NUL is refused at the door** (verifyAuth). A function that signs nobody in takes it out itself (`withoutNul`).
+4. **An edit is `db.update` by id and org**; none returned is a 404. SQL shared with an import names no `excluded` there: hand it the value written.
+5. **Text the app builds is cut** (guide §18b166); text a member typed is refused, in words.
+
+THE GUARD: tests/create-inputs.test.mjs — a new create or edit gets a line in CASES; a function that writes and asks nothing, one in NOT_ASKED with its reason.
 
 ## 18b232. One Way To Ask A Role (hard rule)
 

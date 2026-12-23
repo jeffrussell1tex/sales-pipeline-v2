@@ -345,7 +345,7 @@ test('WB4: the endpoint — the one sender, every save through the one rule, the
     assert.ok(!/startsWith\('https:\/\/'\)/.test(fn), 'REGRESSION: the old prefix check');
     assert.ok(post.includes('targetUrl:  v.value.targetUrl,') && post.includes('failures:   0,'));
     for (const p of [post, put]) assert.ok(p.includes('const { data, error: notJson } = readBody(event);'), 'a body that is not JSON is a 400');
-    assert.ok(put.includes("if (typeof data.id !== 'string' || !data.id)") && put.includes('if (data.rotateSecret !== undefined && data.rotateSecret !== true)'));
+    assert.ok(put.includes("if (!isRecordId(data?.id))") && put.includes('if (data.rotateSecret !== undefined && data.rotateSecret !== true)'));
     assert.ok(put.includes('if (v.value.active === true) {') && put.includes('updates.failures  = sql`case when ${W.active} then ${W.failures} else 0 end`;'));
     assert.ok(put.includes("if ('targetUrl' in v.value) {") && put.includes('Object.assign(updates, { failures: 0, lastError: null, lastStatus: null, lastFiredAt: null, pausedAt: null });'));
     assert.ok(put.indexOf("if (v.value.active === true) {") >= 0 && put.indexOf("if (v.value.active === true) {") < put.indexOf("if ('targetUrl' in v.value) {"), 'a new address wins over a resume');

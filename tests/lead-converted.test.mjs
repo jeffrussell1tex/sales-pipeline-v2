@@ -24,12 +24,20 @@ const count = (s, x) => s.split(x).length - 1;
 const today = () => new Date().toISOString().slice(0, 10);
 const WORDS = "A lead's converted date is set by the server when the lead is first converted, so a create or save may not name it.";
 
-// The leads table answers `stored` to a select, the insert its own values, the claim `claim` (the row it claimed, or none).
+// A save's own update, never the claim; and what it leaves the converted date as, read from its SQL (an update alone since §0.419).
+const isSave = (op) => op.kind === 'update' && Object.keys(op.given).length > 1;
+const leaves = (op, stored) => {
+    const { text, params } = op.sql(), at = /"converted_at" = coalesce\(nullif\(btrim\("leads"\."converted_at"\), ''\), \$(\d+)\)/.exec(text);
+    assert.ok(at, text);
+    return { ...op.given, convertedAt: String(stored?.convertedAt ?? '').trim() ? stored.convertedAt : params[at[1] - 1] };
+};
+// The leads table answers `stored` to a select, a save what it leaves, the claim `claim` (the row it claimed, or none).
 const run = async ({ method = 'PUT', body, stored = null, claim = null, role = 'Admin' }) => {
     let res;
     const rows = (op) => {
         if (op.table !== 'leads') return [];
         if (op.kind === 'insert') return Array.isArray(op.given) ? op.given.map((g) => ({ ...g })) : [{ ...op.given }];
+        if (isSave(op)) return stored ? [{ ...stored, ...leaves(op, stored) }] : [];
         if (op.kind === 'update') return (claim ?? (stored ? [{ id: stored.id }] : [])).map((r) => ({ ...r }));
         return stored ? [stored] : [];
     };
@@ -37,10 +45,10 @@ const run = async ({ method = 'PUT', body, stored = null, claim = null, role = '
     let parsed = null;
     try { parsed = JSON.parse(res?.body); } catch { /* none */ }
     const ops = [...G.ops];
-    const insert = ops.find((o) => o.kind === 'insert' && o.table === 'leads');
+    const save = ops.find((o) => o.table === 'leads' && (o.kind === 'insert' || isSave(o)));
     const fired = ops.filter((o) => o.kind === 'select' && ['automations', 'webhook_subscriptions'].includes(o.table)).map((o) => o.table).sort();
-    const claims = ops.filter((o) => o.kind === 'update' && o.table === 'leads');
-    return { ...x, body: parsed, ops, written: insert?.given, insert, fired, claims };
+    const claims = ops.filter((o) => o.kind === 'update' && o.table === 'leads' && !isSave(o));
+    return { ...x, body: parsed, ops, written: save && (save.kind === 'insert' ? save.given : leaves(save, stored)), save, fired, claims };
 };
 const LEAD = (more = {}) => ({ id: 'l1', orgId: 'org_a', firstName: 'Lu', lastName: 'Lead', status: 'Qualified', convertedAt: null, firstTouchDate: '2026-11-01', ownerId: null, assignedTo: null, score: 50, ...more });
 const FIRED = ['automations', 'webhook_subscriptions'];
@@ -125,7 +133,7 @@ test('RUN §0.343: a create naming a converted date is refused — single, and a
 
 test('RUN §0.343: the write holds a stored date in its own SQL', async () => {
     const r = await run({ body: { id: 'l1', notes: 'n' }, stored: LEAD({ convertedAt: '2026-11-16' }) });
-    assert.match(r.insert.sql().text, /"converted_at" = coalesce\(nullif\(btrim\("leads"\."converted_at"\), ''\), \$\d+\)/);
+    assert.match(r.save.sql().text, /"converted_at" = coalesce\(nullif\(btrim\("leads"\."converted_at"\), ''\), \$\d+\)/);
 });
 
 test('PURE §0.343: convertedAtRefused and firstConversion', () => {

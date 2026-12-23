@@ -1288,7 +1288,7 @@ test('LINKEDIN: every account write that can name the address refuses one that i
     order(post, 'const badLinks = data.filter(d => linkedInRefused(d, null)).map(d => d.id);', 'if (badLinks.length) return', 'await bulkInsert({ table: accounts,');
     order(post, '&& linkedInRefused(data, null)) ' + ONE, 'db.insert(accounts).values({ ...newRow, orgId })');   // repointed §0.378: the insert may ride the name's batch
     order(put, 'linkedInRefused(d, storedLink.get(d.id))).map(d => d.id);', 'if (badLinks.length) return', 'await bulkUpsert({');
-    order(put, 'if (linkedInRefused(data, prior)) ' + ONE, 'db.insert(accounts).values({ ...mergedPut, orgId })');
+    order(put, 'if (linkedInRefused(data, prior)) ' + ONE, 'db.update(accounts).set({ ...updateDataMerged, updatedAt: new Date() })');
     const m = code(read('netlify/functions/merge.mjs'));
     assert.equal(count(m, "import { LINKEDIN_REFUSED, linkedInRefused } from '../../src/utils/linkHrefs.js';"), 1);
     order(m, 'for (const f of ACCOUNT_FIELDS) if (f in resolvedFields) resolved[f] = resolvedFields[f];',

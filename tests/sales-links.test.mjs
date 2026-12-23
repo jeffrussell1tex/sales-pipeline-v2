@@ -347,8 +347,7 @@ test("spiff-claims POST: the body a JSON object; an id and a SPIFF required, a S
     order(post,
         ind(12, 'const data = bodyOf(event);'),
         ind(12, 'if (!data) return said(400, { error: NOT_JSON });'),
-        ind(12, "if (!data.id || blankText(data.spiffId)) return said(400, { error: 'A claim names its id and its SPIFF.' });"),
-        ind(12, "if (typeof data.id !== 'string') return said(400, { error: 'id required' });"),
+        ind(12, "if (!isRecordId(data?.id) || blankText(data.spiffId)) return said(400, { error: 'A claim names its id and its SPIFF.' });"),
         ind(12, 'if (isRep) {'),
         ind(16, 'caller = await resolveCaller(auth.userId, orgId, { fresh: true });   // decided on: a failed read throws (state §0.292)'),
         ind(12, '} else if (blankText(data.repId)) {'),
@@ -423,7 +422,7 @@ test("spiff-claims PUT: the body a JSON object; an id that is no text 400; a sta
     const put = between(s, "if (event.httpMethod === 'PUT') {", "if (event.httpMethod === 'DELETE') {");
     order(put,
         ind(12, 'if (!data) return said(400, { error: NOT_JSON });'),
-        ind(12, "if (!data.id || typeof data.id !== 'string') return said(400, { error: 'id required' });"),
+        ind(12, "if (!isRecordId(data?.id)) return said(400, { error: 'id required' });"),
         ind(12, "if (Object.hasOwn(data, 'status') && !CLAIM_STATUSES.includes(data.status)) return said(400, { error: 'A claim\\'s status is pending, approved, rejected or paid.', field: 'status' });"),
         ind(12, "if (['approved','rejected','paid'].includes(data.status) && !managesClaims) {"),
         ind(12, 'const [existing] = await db.select().from(spiffClaims)'),
@@ -553,7 +552,7 @@ test("automations.mjs: a rule's create-task assignee is a member of this org —
     // Moved in §0.327: the rule is read when the save names its actions, trigger or conditions — the conditions are judged
     // under the trigger the rule will have (written-selects.test.mjs WS4); the assignees still only when it names actions.
     order(put,
-        ind(12, "if (!data.id) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id is required' }) };"),
+        ind(12, "if (!isRecordId(data?.id)) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id is required' }) };"),
         ind(12, 'let held = null;'),
         ind(12, "if (['actions', 'triggerEvent', 'conditions'].some((k) => k in data)) {"),
         ind(16, '[held] = await db.select({ actions: automations.actions, triggerEvent: automations.triggerEvent, conditions: automations.conditions }).from(automations)'),

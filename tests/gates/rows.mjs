@@ -766,9 +766,6 @@ export const ROWS = {
         ], {
             'logs': 'actionType arrAtRisk createdAt daysToResolve dealName dismissedAt id opportunityId orgId outcome repName resolvedAt signal stage',
         }],
-        ['GET ?days=true', [
-            'Admin Manager User Dispatcher Technician ReadOnly Nonsense: logs=mine,theirs,none {summary} ; a day the request made up',
-        ]],
         ['GET ?rep=true', [
             'Admin Manager: logs=mine,theirs,none {summary} ; from recommendation_log where (org_id = \'org_a\' and dismissed_at >= \'a time\' and action_type not like \'renewal%\' and rep_name = \'true\') order by dismissed_at desc',
             'User Dispatcher Technician ReadOnly Nonsense: logs=mine,theirs,none {summary} ; from recommendation_log where (org_id = \'org_a\' and dismissed_at >= \'a time\' and action_type not like \'renewal%\' and rep_name = \'Me Rep\') order by dismissed_at desc',
@@ -924,7 +921,7 @@ export const UNREACHED = {
     'quote-reminders.mjs': 5,
     'quote-to-job.mjs': 2,
     'quotes.mjs': 5,
-    'recommendation-log.mjs': 9,
+    'recommendation-log.mjs': 11,   // §0.419: its PUT, which ran the nightly pass, went — the pass is run in tests/failed-reads.test.mjs and next-steps.itest.mjs
     'report-deliveries.mjs': 2,
     'report-prompt.mjs': 1,
     'saved-reports.mjs': 1,

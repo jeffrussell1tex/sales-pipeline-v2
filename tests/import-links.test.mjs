@@ -241,7 +241,7 @@ test('THE GUARD: accounts.mjs places a bulk create by placeBulkRows before anyth
     assert.ok(at("if (placed.error) return { statusCode: placed.status, headers, body: JSON.stringify({ error: placed.error, field: 'parentAccountId', ids: placed.ids }) };") < at('result = await bulkInsert('), 'refused whole, naming its rows, before the insert');
     assert.ok(post.includes('const clean = { ...sanitize(d), ...(placed.tiers.has(d.id) ? { accountTier: placed.tiers.get(d.id) } : {}) };'), "the rule's tier, never sanitize's business unit");
     const putAt = s.indexOf('// Bulk update — body is an array.');
-    const put = s.slice(putAt, s.indexOf("if (!data.id) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id is required' }) };", putAt));
+    const put = s.slice(putAt, s.indexOf("if (!isRecordId(data?.id)) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id is required' }) };", putAt));
     assert.ok(putAt > 0 && put.length > 0);
     const p = (t) => { const i = put.indexOf(t); assert.ok(i >= 0, `missing: ${t.slice(0, 70)}`); return i; };
     assert.ok(p("if (moving.length) return { statusCode: 400, headers, body: JSON.stringify({ error: BULK_MOVE, field: 'parentAccountId', ids: moving }) };") > 0);

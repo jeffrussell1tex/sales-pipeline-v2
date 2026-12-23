@@ -25,6 +25,7 @@ import { invoices, quotes, dispatchJobs, dispatchJobLineItems } from '../../db/s
 import { eq, and, desc, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { verifyAuth, isTechnician, requireRole } from './auth.mjs';
+import { isRecordId, fitRefusal } from './_inputs.mjs';   // an id that is an id, values their columns hold (state §0.419)
 import { dispatchGate } from './_dispatchGate.mjs';
 import { serverErrorBody, withNumberRetry, auditAs } from './_lib.mjs';
 import { normaliseJob } from './dispatch-jobs.mjs';
@@ -135,7 +136,7 @@ export const handler = async (event) => {
         if (event.httpMethod === 'POST') {
             let data;
             try { data = JSON.parse(event.body || '{}'); } catch { return reply(400, { error: 'Invalid JSON' }); }
-            const jobId = String(data.jobId || '').trim();
+            const jobId = isRecordId(data?.jobId) ? data.jobId.trim() : '';
             if (!jobId) return reply(400, { error: 'jobId is required' });
 
             const [job] = await db.select().from(dispatchJobs).where(and(eq(dispatchJobs.id, jobId), eq(dispatchJobs.orgId, orgId)));
@@ -169,6 +170,9 @@ export const handler = async (event) => {
             const dueDate   = patch.dueDate   === undefined ? dueDateFromTerms(issueDate, paymentTerms) : patch.dueDate;
             const id = 'inv_' + randomUUID();
             const now = new Date();
+            const asked = totalsFor(lines, taxRate);
+            const misfit = fitRefusal(invoices, { ...asked, issueDate, dueDate, paymentTerms, customerPoNumber: patch.customerPoNumber, notes: patch.notes }, headers) || fitRefusal(dispatchJobs, { invoiceAmount: asked.total }, headers);   // the job mirrors its total
+            if (misfit) return misfit;
             // The invoice and the job's mirror of it, one batch (state §0.267); a number another press took fails the batch
             // whole and is tried again.
             const [[inserted], mirrored] = await withNumberRetry(async () => {
@@ -238,6 +242,8 @@ export const handler = async (event) => {
                 }
             }
 
+            const misfit = fitRefusal(invoices, updates, headers) || (current.jobId && 'total' in updates ? fitRefusal(dispatchJobs, { invoiceAmount: updates.total }, headers) : null);
+            if (misfit) return misfit;
             // The change and the job's mirror of it, one batch (state §0.267). A PUT never moves the invoice's job.
             const [[updated], mirrored] = await withMirror(orgId, current.jobId, db.update(invoices).set(updates)
                 .where(and(eq(invoices.id, id), eq(invoices.orgId, orgId))).returning());

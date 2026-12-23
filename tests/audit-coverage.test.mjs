@@ -25,6 +25,7 @@ const EXEMPT = {
     'auth.mjs':                'authentication, no record of its own',
     'crypto.mjs':              'cipher.update is not a database write',
     'audit-log.mjs':           'IS the log — its POST writes the row directly',
+    'recommendation-log.mjs':  'no request writes it (state §0.419): the nightly pass marks how each logged recommendation came out — nobody acted',
     'users-sync.mjs':          'writes its own audit row (users.synced) directly',
     'public-api.mjs':          'read-only API keyed access; its update is the key-usage stamp',
     'calendar-oauth-start.mjs': 'OAuth state, no caller action of record',
@@ -85,7 +86,6 @@ const ACTIONS = {
     'export-schedules.mjs':         ['export_schedule.created', 'export_schedule.updated', 'export_schedule.deleted'],
     'spiff-claims.mjs':             ['spiff_claim.submitted', 'spiff_claim.updated', 'spiff_claim.approved', 'spiff_claim.rejected', 'spiff_claim.paid', 'spiff_claim.deleted'],
     'calendar-connections.mjs':     ['calendar.disconnected'],
-    'recommendation-log.mjs':       ['recommendation.dismissed'],
     'backup.mjs':                   ['backup.created', 'backup.schedule_set', 'backup.restored', 'backup.downloaded'],   // §0.340: a stored snapshot's Download, written before its link
     'backup-runs.mjs':              ['backup.failed', 'backup.expired', 'backup.retention_skipped', 'backup.retention_failed', 'backup.failure_mailed'],   // §0.340: the scheduled job's own record, by org (the last two: the second review's #1, #2)
     'merge.mjs':                    ['account.merged', 'contact.merged', 'account.merge_undone', 'contact.merge_undone'],

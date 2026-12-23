@@ -273,7 +273,7 @@ test('a claim id that is not text is refused 400 — no row of its text afterwar
     assert.equal(await one(spiffClaims, String(NUM)), undefined, 'precondition: no such row');
     const r = await call('spiff-claims', WHO.karen, 'POST', newClaim(NUM));
     assert.equal(r.status, 400, JSON.stringify(r.body));
-    assert.deepEqual(r.body, { error: 'id required' });
+    assert.deepEqual(r.body, { error: 'A claim names its id and its SPIFF.' });
     assert.equal(await one(spiffClaims, String(NUM)), undefined, 'REGRESSION: a numeric claim id was stored as its text');
     const put = await call('spiff-claims', WHO.mgr, 'PUT', { id: NUM, note: 'x' });
     assert.equal(put.status, 400, JSON.stringify(put.body));

@@ -192,7 +192,7 @@ test('every shape a function looks at answers as its method does, or as the tabl
         const labels = new Map(all[f].shapes.map(([r]) => [r.label, r.method]));
         for (const [label, line] of Object.entries(also)) if (!labels.has(label) || line === plain[labels.get(label)]) left.push(`${f} — ${label}`);
     }
-    assert.ok(shapes >= 3426, `the shapes asked (${shapes}; 3,344 on 23 Nov; 3,340 since §0.289 — a body's fromStatus is read in seenIn, src/utils/jobChanges.js, no longer in the function's own file; 3,426 on 22 Dec, §0.418)`);
+    assert.ok(shapes >= 3394, `the shapes asked (${shapes}; 3,344 on 23 Nov; 3,340 since §0.289 — a body's fromStatus is read in seenIn, src/utils/jobChanges.js, no longer in the function's own file; 3,394 on 22 Dec, §0.419 — the recommendation log's POST and PUT went)`);
     assert.deepEqual(wrong, [], `REGRESSION: a branch answers other roles than its method does (in order: ${ASKERS.map((r) => r || 'signed out').join(', ')}):\n   ${wrong.join('\n   ')}\n`);
     assert.deepEqual(left, [], 'a line of `also` for a shape that is gone, or that answers as its method does — take it out');
 });
@@ -221,7 +221,7 @@ test('a refusal comes before any write or send; signed out, or refused by sign-i
             if (x.status !== 403 || !/turned off/.test(x.said) || x.asked) open.add(`${f} ${r.method} ${r.what || r.label || ''}, refused by sign-in: ${x.status} ${x.said}, ${x.asked} statements`);
         }
     }
-    assert.ok(refused >= 17525 && out >= 3908 && off >= 3519, `the refusals read (${refused}), the signed-out answers (${out}), sign-in's own (${off})`);
+    assert.ok(refused >= 17270 && out >= 3874 && off >= 3485, `the refusals read (${refused}), the signed-out answers (${out}), sign-in's own (${off})`);
     assert.deepEqual(wrote, [], 'REGRESSION: a write, a Clerk write or a send before its refusal');
     assert.deepEqual([...open], [], 'REGRESSION: answered a caller sign-in refused');
     for (const [f, [methods, why]] of Object.entries(PUBLIC)) assert.ok(FUNCTIONS.includes(f) && methods.length && why.length >= 9, `${f}: a public function that is there`);
@@ -244,8 +244,8 @@ test('THE GUARD — every refusal a function returns, left out in memory, change
         }
     }
     // 233 on 17 Dec (§0.365, counted by this engine over every function ANSWERS names): 224 at a071055, the nine B12a/B12b add — the owner rule's
-    // answer, `if (refusal) return refusal`, in accounts (2), contacts (2), opportunities (3) and tasks (2). 231 since §0.418: the two senders' handlers went, a refusal each. Raised by the batch that adds one.
-    assert.ok(gates >= 231, `the refusals found (${gates}; 231 on 22 Dec, §0.418) — a scan that stops finding them fails here`);
+    // answer, `if (refusal) return refusal`, in accounts (2), contacts (2), opportunities (3) and tasks (2). 231 since §0.418: the two senders' handlers went, a refusal each; 229 since §0.419: the recommendation log's two writes went. Raised by the batch that adds one.
+    assert.ok(gates >= 229, `the refusals found (${gates}; 229 on 22 Dec, §0.419) — a scan that stops finding them fails here`);
     assert.deepEqual(unseen, [], 'REGRESSION: a refusal no request reaches — add one to tests/gates/requests-*.mjs (the caller it refuses, and the one it lets by), or name it in UNREACHED with why');
     UNREACHED.forEach(([f, t, r, why], i) => { assert.equal(named.get(i), 1, `${f}: if (${t}) returning ${r} is named as unreached, once — a new one is reached, or named`); assert.ok(why.length > 10); });
 });

@@ -59,6 +59,8 @@ test('AS2 a new record is told apart by what stands beside its name; one put bac
 // ── the endpoints ────────────────────────────────────────────────────────────
 
 const ME = { id: 'usr_me', clerkUserId: 'user_me', orgId: 'org_a', name: 'Jo Admin', email: 'jo@acme.com', role: 'Admin', active: true };
+// What an update leaves of a row, but for a column its own SQL works out.
+const plain = (op) => Object.fromEntries(Object.entries(op.given).filter(([, v]) => !v?.queryChunks));
 const LIVE = { accounts: ['a1', 'a2'], contacts: ['c1'], opportunities: ['d1'] };
 // One request; the row its table holds, what each statement answered, the audit rows written and the statements' order.
 const ask = async (f, method, body, { stored = null, role = 'Admin', qs = {}, over = null } = {}) => {
@@ -70,7 +72,7 @@ const ask = async (f, method, body, { stored = null, role = 'Admin', qs = {}, ov
             if (own) return own;
             if (op.table === 'users') return [{ ...ME, role }];
             if (op.table === 'audit_log') return op.kind === 'insert' ? [].concat(op.given) : [];
-            if (op.table === f) return op.kind === 'insert' ? [].concat(op.given).map((r) => (now = { ...now, ...r })) : op.kind === 'update' ? [now = { ...now, ...op.given }] : op.kind === 'delete' ? (now ? [now] : []) : now ? [now] : [];
+            if (op.table === f) return op.kind === 'insert' ? [].concat(op.given).map((r) => (now = { ...now, ...r })) : op.kind === 'update' ? [now = { ...now, ...plain(op) }] : op.kind === 'delete' ? (now ? [now] : []) : now ? [now] : [];
             if (LIVE[op.table] && op.kind === 'select') return LIVE[op.table].filter((id) => op.sql().params.includes(id)).map((id) => ({ id, orgId: 'org_a', name: id, mergeArchived: false }));
             return [];
         } });
@@ -124,8 +126,8 @@ test('AS4 each new record writes one row; an activity logged writes none — it 
 
 // The deal as its write stores it: what the statement was given, and the close-date move its SQL appends, by the time the write names.
 const moving = (stored) => (op) => {
-    if (op.table !== 'opportunities' || op.kind !== 'insert') return null;
-    const [row] = [].concat(op.given);
+    if (op.table !== 'opportunities' || op.kind !== 'update') return null;
+    const row = plain(op);
     const at = op.sql().params.find((p) => typeof p === 'string' && /^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(p) && op.sql().text.includes('jsonb_build_object'));
     return [{ ...stored, ...row, closeDateHistory: [{ prevDate: stored.forecastedCloseDate, date: row.forecastedCloseDate, timestamp: at }] }];
 };
@@ -200,7 +202,7 @@ test('AS5f the row is written before what can outlast the save: a new record\'s 
 test('AS5g a move says how many accounts under it changed level and how many deals moved up — counts, whoever may read them; a close quarter goes with its date', async () => {
     const moved = (units, deals) => { let first = true; return (op) => {
         if (op.table === 'accounts' && op.kind === 'select' && op.fields && 'parentAccountId' in op.fields) return [{ id: 'a2', name: 'Top', accountTier: 'account', parentAccountId: null, mergeArchived: false }, ACC, ...units];
-        if (op.table === 'accounts' && op.kind === 'update') return [];
+        if (op.table === 'accounts' && op.kind === 'update') return 'parentAccountId' in op.given ? null : [];   // the save's own, else a tier's
         if (op.table === 'opportunities' && op.kind === 'update') { const out = first ? deals : []; first = false; return out; }
         return null;
     }; };

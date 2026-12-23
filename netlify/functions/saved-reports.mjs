@@ -21,6 +21,7 @@ import { db }            from '../../db/index.js';
 import { savedReports, users } from '../../db/schema.js';
 import { eq, and, or, desc, sql } from 'drizzle-orm';
 import { verifyAuth, requireWrite, isAdmin } from './auth.mjs';
+import { isRecordId, fitRefusal } from './_inputs.mjs';   // an id that is an id, values their columns hold (state §0.419)
 import { serverErrorBody, auditAs, getCallerName } from './_lib.mjs';
 import { ownIdTaken } from './_lib.mjs';   // a create's taken id, this org's (state §0.261)
 import { cleanDelivery, deliverySummary } from '../../src/utils/reportDelivery.js';
@@ -173,7 +174,7 @@ export const handler = async (event) => {
         // POST — create
         if (event.httpMethod === 'POST') {
             const data = JSON.parse(event.body || '{}');
-            if (!data.id) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id is required' }) };
+            if (!isRecordId(data?.id)) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id is required' }) };
             if (templateScheduled(data, data.config)) return refusedTemplate;
             const delivery = 'delivery' in data ? await deliveryFor(data.delivery, null, orgId) : null;
             const payload = sanitize({
@@ -182,6 +183,8 @@ export const handler = async (event) => {
                 // org's roster, none when they have no row here — after the body's keys, so a body naming one is ignored.
                 ownerName: (await getCallerName(userId, orgId, { fresh: true })) || null,
             });
+            const misfit = fitRefusal(savedReports, payload, headers);
+            if (misfit) return misfit;
             // A taken id — this org's or another's — writes nothing and is answered 409 (state §0.250, as products §0.242).
             const [inserted] = await db.insert(savedReports).values(payload).onConflictDoNothing({ target: savedReports.id }).returning();
             // Held in THIS org: an earlier press of this create landed (state §0.261, the unknown-save rule's Part 6) — said
@@ -198,7 +201,7 @@ export const handler = async (event) => {
         // PUT — read-then-merge: rename, share, schedule, or the builder's save in place
         if (event.httpMethod === 'PUT') {
             const data = JSON.parse(event.body || '{}');
-            if (!data.id) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id is required' }) };
+            if (!isRecordId(data?.id)) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id is required' }) };
             const existing = await rowOf(data.id);
             if (!existing) return notFound;
             if (!mayTouch(existing)) return forbiddenOwner;
@@ -214,10 +217,13 @@ export const handler = async (event) => {
                 isShared:  'isShared' in data ? data.isShared === true : existing.isShared === true,
             });
             const { id, config: _asRead, ...set } = merged;
+            const misfit = fitRefusal(savedReports, set, headers);
+            if (misfit) return misfit;
             const [saved] = await db.update(savedReports)
                 .set({ ...set, config, updatedAt: new Date() })
                 .where(and(eq(savedReports.id, id), eq(savedReports.orgId, orgId)))
                 .returning();
+            if (!saved) return notFound;   // deleted since the read (state §0.419): it was a 500
             const updated = addressesOff(saved);
             // One event per gesture (§0.143): a schedule carries the schedule in words,
             // a share toggle is its own event, everything else is an update.

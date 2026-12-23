@@ -59,9 +59,9 @@ test('scoreLead: an activity whose date is no day is passed over, and the readab
     // A lead's save, scored by its stored activities: NaN in an integer column fails the write whole.
     const lead = { id: 'l1', orgId: 'org_a', ...LEAD, firstName: 'Lu', lastName: 'Lead', ownerId: null, assignedTo: null, score: 50 };
     const rows = (op) => (op.table === 'settings' ? [{ orgId: 'org_a', extra: { leadScoring: { engagement: { rules: [rule, RULE] } } } }] : op.table === 'users' ? [ME]
-        : op.table === 'activities' ? [{ id: 'x1', orgId: 'org_a', leadId: 'l1', type: 'Call', date: 'next week' }] : op.table === 'leads' ? (op.kind === 'insert' ? [{ ...op.given }] : [lead]) : []);
+        : op.table === 'activities' ? [{ id: 'x1', orgId: 'org_a', leadId: 'l1', type: 'Call', date: 'next week' }] : op.table === 'leads' ? [op.kind === 'update' ? { ...lead, ...Object.fromEntries(Object.entries(op.given).filter(([, v]) => !v?.queryChunks)) } : lead] : []);
     const r = await run('leads', { method: 'PUT', body: { id: 'l1', phone: '5' }, rows });
-    const given = r.given('insert', 'leads');
+    const given = r.given('update', 'leads');
     assert.deepEqual([r.status, given?.score, given?.leadScoreEngagement], [200, 40, 40], JSON.stringify(r.body));
 });
 

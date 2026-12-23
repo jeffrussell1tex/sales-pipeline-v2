@@ -865,11 +865,7 @@ export const ANSWERS = {
         },
     },
     'netlify/functions/recommendation-log.mjs': {
-        plain: { GET: ". . . . . . . out", POST: ". . . disp tech ro unk out", PUT: ". . . disp tech ro unk out", PATCH: "x x x disp tech ro unk out", DELETE: "x x x disp tech ro unk out", HEAD: "x x x x x x x out" },
-        aimed: [
-            ["a log row by a caller on no roster", "201 201 roster disp tech ro unk out"],
-            ["a log row by a member", "201 201 201 disp tech ro unk out"],
-        ],
+        plain: { GET: ". . . . . . . out", POST: "x x x x x x x out", PUT: "x x x x x x x out", PATCH: "x x x x x x x out", DELETE: "x x x x x x x out", HEAD: "x x x x x x x out" },
     },
     'netlify/functions/report-deliveries.mjs': {
         plain: { GET: ". . . . . . . .", POST: ". . . . . . . .", PUT: ". . . . . . . .", PATCH: ". . . . . . . .", DELETE: ". . . . . . . .", HEAD: ". . . . . . . ." },

@@ -98,8 +98,9 @@ test('RULE: the History tab\'s moves — newest first, only entries; a move said
 
 test('WIRING: a close-date move is decided in the write, from the date as stored — any change, the list as stored kept', () => {
     const s = code(read('netlify/functions/opportunities.mjs'));
+    assert.ok(s.includes('source, stands, to = sql`excluded.forecasted_close_date` }) =>'), 'an import\'s row, unless the date written is handed in');
     assert.ok(s.includes("const listOf = (col) => sql`(CASE WHEN jsonb_typeof(${col}) = 'array' THEN ${col} ELSE '[]'::jsonb END)`;"));
-    assert.ok(s.includes("CASE WHEN ${noneOf(stands)}${opportunities.forecastedCloseDate} IS DISTINCT FROM excluded.forecasted_close_date THEN ${listOf(opportunities.closeDateHistory)} || jsonb_build_array(jsonb_build_object('from', ${opportunities.forecastedCloseDate}, 'to', excluded.forecasted_close_date,"), 'from the date as stored, to the one written, appended to the list as stored');
+    assert.ok(s.includes("CASE WHEN ${noneOf(stands)}${opportunities.forecastedCloseDate} IS DISTINCT FROM ${to} THEN ${listOf(opportunities.closeDateHistory)} || jsonb_build_array(jsonb_build_object('from', ${opportunities.forecastedCloseDate}, 'to', ${to},"), 'from the date as stored, to the one written, appended to the list as stored');
     assert.ok(s.includes("'date', ${day}::text, 'timestamp', ${now}::text, 'author', ${author}::text, 'authorId', ${authorId}::text, 'source', ${source}::text)) ELSE ${opportunities.closeDateHistory} END`;"), 'no move: the list stays');
     assert.ok(s.includes("CASE WHEN ${noneOf(stands)}${opportunities.stage} IS NOT NULL AND excluded.stage IS DISTINCT FROM ${opportunities.stage} THEN ${listOf(opportunities.stageHistory)}"), 'an import\'s stage move appended the same way (Q4)');
     assert.ok(s.includes("'authorId', ${authorId}::text, 'source', 'import')) ELSE ${opportunities.stageHistory} END`;"));
@@ -111,7 +112,7 @@ test('WIRING: the single save — a body naming the list refused; the move appen
     assert.ok(put.includes("if ('closeDateHistory' in data) return { statusCode: 400, headers, body: JSON.stringify({ error: HISTORY_WORDS.wholeList }) };"));
     assert.ok(put.includes("const closeNamed = 'forecastedCloseDate' in data;"));
     assert.ok(put.includes("if (!closeNamed) { delete updateData.forecastedCloseDate; if (!('closeQuarter' in data)) delete updateData.closeQuarter; }"), 'Q2: a save that does not name the date keeps it as stored, never the copy read');
-    assert.ok(put.includes("...(closeNamed ? { closeDateHistory: closeDatesWith({ day: moveDayOf(sentCloseDay, serverDay), author: me.name || '', authorId: me.id ?? null, now, source: 'deal' }) } : {}),"));
+    assert.ok(put.includes("...(closeNamed ? { closeDateHistory: closeDatesWith({ day: moveDayOf(sentCloseDay, serverDay), author: me.name || '', authorId: me.id ?? null, now, source: 'deal', to: sql`${updateData.forecastedCloseDate ?? null}::text` }) } : {}),"));
     assert.ok(put.includes('const { id, comments: _notes, stageHistory: _history, ...updateData } = clean;') && put.indexOf("delete updateData.forecastedCloseDate") > put.indexOf('const { id, comments: _notes, stageHistory: _history, ...updateData } = clean;'), 'after the update is built');
     assert.ok(put.includes("const closeMove = closeNamed ? closeMoves[closeMoves.length - 1] : null;\n            if (closeMove && closeMove.timestamp === now) {"), 'the move this write made, by its time');
     assert.ok(put.includes("action: 'opportunity.close_date_moved', entityType: 'opportunity', entityId: upserted.id,"));

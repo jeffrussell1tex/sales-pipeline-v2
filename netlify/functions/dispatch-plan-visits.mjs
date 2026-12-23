@@ -2,6 +2,7 @@ import { db } from '../../db/index.js';
 import { dispatchPlanVisits, dispatchCustomers } from '../../db/schema.js';
 import { eq, and } from 'drizzle-orm';
 import { verifyAuth } from './auth.mjs';
+import { fitRefusal } from './_inputs.mjs';   // an id that is an id, values their columns hold (state §0.419)
 import { dispatchGate } from './_dispatchGate.mjs';
 import { serverErrorBody, resolveCaller, auditAs } from './_lib.mjs';
 import { techScopeOf } from './_techScope.mjs';
@@ -109,6 +110,8 @@ export const handler = async (event) => {
                 byName:     me.name || null,
                 createdAt:  new Date(),
             };
+            const misfit = fitRefusal(dispatchPlanVisits, row, headers);
+            if (misfit) return misfit;
             // One record per occurrence: a second decision about the same date
             // replaces the first (the id and created_at move with it).
             // Answered from its own write (state §0.268): a read after it could fail with the write landed, a 500 over a save that

@@ -13,6 +13,7 @@ import { db }          from '../../db/index.js';
 import { automations, automationRuns } from '../../db/schema.js';
 import { eq, and, desc, asc, sql } from 'drizzle-orm';
 import { verifyAuth, requireRole } from './auth.mjs';
+import { isRecordId, fitRefusal } from './_inputs.mjs';   // an id that is an id, values their columns hold (state §0.419)
 import { serverErrorBody, auditAs } from './_lib.mjs';
 import { checkLinks } from './_links.mjs';
 import { assigneesOf } from '../../src/utils/linkIds.js';
@@ -84,8 +85,8 @@ export const handler = async (event) => {
         // ── POST — create a rule ───────────────────────────────────────────────
         if (event.httpMethod === 'POST') {
             const data = JSON.parse(event.body || '{}');
-            if (!data.name?.trim())         return { statusCode: 400, headers, body: JSON.stringify({ error: 'name is required' }) };
-            if (!data.triggerEvent?.trim()) return { statusCode: 400, headers, body: JSON.stringify({ error: 'triggerEvent is required' }) };
+            if (typeof data?.name !== 'string' || !data.name.trim())               return { statusCode: 400, headers, body: JSON.stringify({ error: 'name is required' }) };
+            if (typeof data.triggerEvent !== 'string' || !data.triggerEvent.trim()) return { statusCode: 400, headers, body: JSON.stringify({ error: 'triggerEvent is required' }) };
             if (!Array.isArray(data.actions) || data.actions.length === 0) {
                 return { statusCode: 400, headers, body: JSON.stringify({ error: 'at least one action is required' }) };
             }
@@ -113,6 +114,8 @@ export const handler = async (event) => {
             // member, is refused naming the field, and nothing is written.
             const assigned = await checkLinks(RULE_LINKS, { actions: assigneesOf(data.actions) }, null, orgId);
             if (assigned.error) return { statusCode: assigned.status, headers, body: JSON.stringify({ error: assigned.error, field: assigned.field }) };
+            const misfit = fitRefusal(automations, { name: data.name.trim(), triggerEvent: data.triggerEvent.trim(), active: data.active ?? true }, headers);
+            if (misfit) return misfit;
             const [inserted] = await db.insert(automations).values({
                 id:           'auto_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
                 orgId,
@@ -133,7 +136,7 @@ export const handler = async (event) => {
         // ── PUT — update a rule ────────────────────────────────────────────────
         if (event.httpMethod === 'PUT') {
             const data = JSON.parse(event.body || '{}');
-            if (!data.id) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id is required' }) };
+            if (!isRecordId(data?.id)) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id is required' }) };
             // A rule's create-task assignee is a member of this org (state §0.204), deactivated or invited too; the
             // one the rule holds is never asked again. The rule is read in this org: one it does not hold is 404,
             // as the update's own. The toggle names no actions, trigger or conditions, and reads nothing.
@@ -180,6 +183,8 @@ export const handler = async (event) => {
             if (data.conditions   !== undefined) updates.conditions   = data.conditions;
             if (data.actions      !== undefined) updates.actions      = webhookUrlsStored(data.actions, held.actions);
             if (data.active       !== undefined) updates.active       = data.active;
+            const misfit = fitRefusal(automations, updates, headers);
+            if (misfit) return misfit;
             // A save by anyone but an Admin that names actions was judged against the actions as read — what they may keep
             // of a webhook's address (state §0.346): the write holds them in its own SQL, so an Admin's change in between
             // is never written over with the address they took off (the review's finding). Missed: a 409 `stale`, nothing

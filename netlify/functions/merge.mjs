@@ -6,6 +6,7 @@ import {
 import { eq, ne, and, or, isNull, inArray, notInArray, desc, sql, getTableColumns } from 'drizzle-orm';
 import { treeLock } from './_links.mjs';   // the org's accounts, one tree write at a time (state §0.395)
 import { verifyAuth } from './auth.mjs';
+import { fitRefusal } from './_inputs.mjs';   // an id that is an id, values their columns hold (state §0.419)
 import { serverErrorBody, auditAs, getCallerName, CUSTOMER_ACCOUNT_INDEX, violatesIndex, memberNamesOf } from './_lib.mjs';
 import { rosterById } from '../../src/utils/recordOwner.js';
 import { mergeCustomerRefusal, MERGE_CUSTOMER_CHANGED, undoCustomerRefusal } from '../../src/utils/dispatchCustomer.js';
@@ -141,7 +142,6 @@ export const handler = async (event) => {
         const {
             entityType, survivorId, archivedId,
             resolvedFields = {}, survivorUpdatedAt, archivedUpdatedAt,
-            performedBy = null,
         } = body;
 
         if (entityType === 'contact') {
@@ -182,6 +182,8 @@ export const handler = async (event) => {
         const owner = ownerPairOf(resolvedFields, surv, arch, 'account');
         if (owner?.error) return { statusCode: 400, headers, body: JSON.stringify({ error: owner.error }) };
         Object.assign(resolved, owner?.set);
+        const misfit = fitRefusal(accounts, resolved, headers);
+        if (misfit) return misfit;
         // The merge's place in the hierarchy (state §0.219 — batch 3d; Jeff, 29 Oct: Q7 "Refuse, name the chain", Q8
         // "Refuse it"; 31 Oct: Q19-Q21): a merge that would close a loop, put an account under a site, or change a
         // moved account's tier is refused, nothing written, saying what to move first (accountParent.js mergePlacement,
@@ -410,7 +412,7 @@ export const handler = async (event) => {
             survivorSnapshot: surv,
             archivedSnapshot: arch,
             status: 'merged',
-            performedBy,
+            performedBy: await getCallerName(userId, orgId, { fresh: true }),   // the server's, never a body's (state §0.419)
             performedById: userId,
         }));
 
@@ -890,7 +892,6 @@ async function mergeContacts({ body, orgId, userId, headers }) {
     const {
         survivorId, archivedId,
         resolvedFields = {}, survivorUpdatedAt, archivedUpdatedAt,
-        performedBy = null,
     } = body;
 
     if (!survivorId || !archivedId) return { statusCode: 400, headers, body: JSON.stringify({ error: 'survivorId and archivedId are required.' }) };
@@ -915,6 +916,8 @@ async function mergeContacts({ body, orgId, userId, headers }) {
     const owner = ownerPairOf(resolvedFields, surv, arch, 'contact');
     if (owner?.error) return { statusCode: 400, headers, body: JSON.stringify({ error: owner.error }) };
     Object.assign(resolved, owner?.set);
+    const misfit = fitRefusal(contacts, resolved, headers);
+    if (misfit) return misfit;
     // The Company with its account id, one pair, decided before anything is written (Q17): the survivor's stands, or
     // the record merged away's travels — its link checked in this org, a merged-away account followed to the one it was
     // merged into and written under that account's name as it stands; none live at the end refuses the merge (409,
@@ -1023,7 +1026,7 @@ async function mergeContacts({ body, orgId, userId, headers }) {
         survivorId, survivorName: fitColumn(mergeLog.survivorName, survName), archivedId, archivedName: fitColumn(mergeLog.archivedName, archName),
         rewrites, resolvedFields: resolved,
         survivorSnapshot: surv, archivedSnapshot: arch,
-        status: 'merged', performedBy, performedById: userId,
+        status: 'merged', performedBy: await getCallerName(userId, orgId, { fresh: true }), performedById: userId,
     }));
 
     const done = await mergeBatch(ops, { table: contacts, survivorId, archivedId, orgId, headers });

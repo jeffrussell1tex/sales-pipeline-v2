@@ -32,7 +32,7 @@ const move = async (role, { tier = 'business_unit', tree = [P, X, C, D, E], unas
             if (op.table === 'opportunities' && op.kind === 'update')   // the first unit made a site holds the three deals, the second none
                 return lifts++ ? [] : [lifted('opp_mine', 'usr_mv1', 'Me Rep', 'Their Unit'), lifted('opp_theirs', 'usr_other', 'Other Rep', 'Their Unit'), lifted('opp_open', null, null, 'Their Unit')];
             if (op.table !== 'accounts') return [];
-            if (op.kind === 'insert') return [{ ...X, parentAccountId: 'acc_p', accountTier: tier }];
+            if (op.kind === 'update' && 'parentAccountId' in op.given) return [{ ...X, parentAccountId: 'acc_p', accountTier: tier }];   // the save's own (an update since §0.419)
             if (op.kind === 'update') return [];
             return op.fields && 'parentAccountId' in op.fields ? tree : [X];   // the org's tree, else the account as stored
         },
@@ -49,7 +49,7 @@ test('RUN: a rep\'s move answers her own and the unassigned accounts it re-tiere
     assert.deepEqual(rep.body.liftedDeals.map((d) => d.id), ['opp_mine'], "her own deal — never another rep's, nor an unassigned one the Admin's switch withholds");
     assert.deepEqual(Object.keys(rep.body.liftedDeals[0]).sort(), ['account', 'accountId', 'id', 'site'], 'the fields the screen takes, no owner');
     assert.equal(rep.body.renamed, false, 'a move alone renames nothing');
-    const tierWrites = (ops) => ops.filter((o) => o.kind === 'update' && o.table === 'accounts').length;
+    const tierWrites = (ops) => ops.filter((o) => o.kind === 'update' && o.table === 'accounts' && !('parentAccountId' in o.given)).length;
     const dealWrites = (ops) => ops.filter((o) => o.kind === 'update' && o.table === 'opportunities').length;
     const admin = await move('Admin');
     assert.equal(admin.status, 200, JSON.stringify(admin.body));
