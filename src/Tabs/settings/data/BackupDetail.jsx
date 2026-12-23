@@ -11,6 +11,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useLocalLayer } from '../../../hooks/useLocalLayer';
 import { dbFetch, requestOrg, stillOrg } from '../../../utils/storage';
+import { useApp } from '../../../AppContext';
+import { readCsvFile } from '../../../utils/csvCells.js';   // a file's bytes read as UTF-8, or null (state §0.337)
 import { readRefusal, failureWords, writeRefusalOf, refusalError, saidError, thrownSaid, unknownOf } from '../../../utils/refusalWords.js';
 import { FREQUENCIES, WEEKDAYS, RETENTIONS, RETENTION_CEILING_DAYS, DEFAULT_SCHEDULE, SCHEDULE_FIELDS, scheduleRefusal, readSchedule, retentionReadable, backupWhen } from '../../../utils/backupSchedule.js';
 import { fileCountsOf, fileTakenAt, HOLDS_WORDS, NOT_HELD_WORDS, NO_CREDENTIAL_WORDS } from '../../../utils/backupRestore.js';
@@ -34,6 +36,12 @@ export const browserZone = () => {
 // A row with a file to download or restore: stored, ready, and a snapshot — never an import row (it records a restore;
 // it has no file) and never a row made before §0.340 (stored false: "No file").
 export const hasFile = (s) => !!s && s.stored === true && s.status === 'ready' && s.type !== 'import';
+const sizeOf = (rows) => rows.reduce((sum, s) => sum + (s.sizeBytes || 0), 0);
+// The rows the server counted and its list left out (backup.mjs totals; state §0.432): the page counts the listed ones itself, so one it adds is counted once.
+const unlistedOf = ({ snapshots, totals }) => {
+    const held = (snapshots || []).filter(hasFile);
+    return totals ? { rows: totals.rows - (snapshots || []).length, stored: totals.stored - held.length, storedBytes: totals.storedBytes - sizeOf(held) } : null;
+};
 export const TYPE_WORDS = { manual: 'Manual', scheduled: 'Scheduled', import: 'Import' };
 export const typeOf = (s) => (s && TYPE_WORDS[s.type]) || String(s?.type || '—');
 // A 'running' row the server reads as failed after 15 minutes (backup.mjs staleSql): the page's own copy ages too, so a
@@ -95,9 +103,17 @@ export const restoreAnswerOf = (res, data, source) => {
     // any, records may have been written that no count shows, refused (a 500) or not.
     const mayHaveWritten = data.unreached > 0;
     // A refused restore shows its errors, one per line as an accepted one does (state §0.205 — Jeff, 16 Oct: "Fold it in").
-    if (!res.ok) return { mayHaveWritten, error: data.error || (Array.isArray(data.errors) && data.errors.length ? `${FAILED[source]} — ${data.errors.join('\n')}` : FAILED[source]) };
+    if (!res.ok) return { mayHaveWritten, error: Array.isArray(data.errors) && data.errors.length ? `${FAILED[source]} — ${data.errors.join('\n')}` : FAILED[source] };
     return { mayHaveWritten, result: data };
 };
+
+// A file goes to the server in one request, and the host takes none over 6 MB (state §0.432): a larger one can never be
+// restored from here, so it is refused where it is picked, nothing sent. What the host adds on the way may stop one a
+// little under that, so a file from 4.5 MB whose answer proved nothing is told it may be the size.
+export const RESTORE_FILE_MAX = 6 * 1024 * 1024;
+const RESTORE_FILE_NEAR = 4.5 * 1024 * 1024;
+export const restoreBytes = (file) => new TextEncoder().encode(JSON.stringify(file)).length;
+export const fileTooLargeWords = (bytes) => `This file is ${(Math.ceil(bytes / 1024 / 1024 * 10) / 10).toFixed(1)} MB. A file over 6 MB is too large to restore here, so nothing was sent. If its snapshot is still in the Snapshots table, restore it from there.`;
 
 /**
  * Sends one restore — a file's (PATCH with the file) or a stored snapshot's (PATCH ?id=, no body: the server reads its
@@ -115,7 +131,9 @@ export const sendRestore = async (source, { file, id } = {}) => {
         data = await res.json().catch(() => null);   // an answer that is no JSON is no answer (state §0.205)
     } catch { /* no answer at all — said by restoreAnswerOf */ }
     if (!stillOrg(askedOrg)) return null;
-    return restoreAnswerOf(res, data, source);
+    const answer = restoreAnswerOf(res, data, source);
+    return answer.error === noAnswerWords(source) && file && restoreBytes(file) >= RESTORE_FILE_NEAR
+        ? { ...answer, error: `${answer.error} The file may also be too large to send.` } : answer;
 };
 
 // While a restore runs its window stays (state §0.205; §0.232's one close, guide §18b127): the backdrop, the ×, Cancel and
@@ -125,18 +143,21 @@ export const sendRestore = async (source, { file, id } = {}) => {
 export const restoreClose = (loading, result, mayHaveWritten, onClose) => (loading ? () => {} : result?.imported > 0 || mayHaveWritten ? () => window.location.reload() : onClose);
 
 // One restore's run, for either window: sends it, and keeps its answer as restoreAnswerOf reads it. mayHaveWritten is
-// kept once set — a later run cannot unwrite records an earlier one may have written.
-const useRestoreRun = () => {
+// kept once set — a later run cannot unwrite records an earlier one may have written. A restore records itself whatever it
+// restored, so the page reads its list again on every answer (`onRan`, state §0.432).
+const useRestoreRun = (onRan) => {
     const [loading, setLoading] = useState(false);
     const [result, setResult] = useState(null);
     const [error, setError] = useState('');
     const [mayHaveWritten, setMayHaveWritten] = useState(false);
     const run = async (source, what) => {
+        const askedOrg = requestOrg();
         setLoading(true);
         setError('');
         const answer = await sendRestore(source, what);
         setLoading(false);
-        if (!answer) return;
+        if (!answer || !stillOrg(askedOrg)) return;
+        onRan?.();
         if (answer.mayHaveWritten) setMayHaveWritten(true);
         if (answer.error) { setError(answer.error); return; }
         setResult(answer.result);
@@ -150,7 +171,7 @@ const useRestoreRun = () => {
 // lands — a workspace that has one keeps it (the review's #9/#24); the erased by email address, while Completed (#8/#20) —
 // since §0.341 by erasedPlan's rule, and another workspace's file refused (C5, C7).
 // A snapshot taken before an erasure was completed still holds that person (§0.341 C7; Jeff, 8 Dec: "Say it in words").
-export const SNAPSHOT_ERASURE_WORDS = 'A snapshot taken before a GDPR erasure was marked Completed still holds that person — its Download is the file as it was taken; a restore of it leaves them out.';
+export const SNAPSHOT_ERASURE_WORDS = 'A snapshot taken before a GDPR erasure was marked Completed still holds that person — its Download is the file as it was taken; a restore of it leaves them out. One taken while it was Completed stays without them, even if the request is reopened.';
 
 export const RestoreRules = ({ source }) => (
     <div style={{ padding:'10px 12px', background:'rgba(58,90,122,0.08)', borderLeft:`3px solid ${T.info}`, borderRadius:3, marginBottom:14, fontSize:12, color:T.inkMid, lineHeight:1.5 }}>
@@ -217,34 +238,38 @@ export const RestoreAnswer = ({ result, mayHaveWritten, done }) => (
     </div>
 );
 
-const ImportBackupModal = ({ zone, onClose }) => {
+const ImportBackupModal = ({ zone, onRan, onClose }) => {
     const [file,      setFile]      = useState(null);
     const [parsed,    setParsed]    = useState(null);
     const [parseErr,  setParseErr]  = useState('');
-    const { loading, result, error, mayHaveWritten, run, clear } = useRestoreRun();
+    const { loading, result, error, mayHaveWritten, run, clear } = useRestoreRun(onRan);
     const fileRef = useRef();
+    const picked = useRef(0);   // the file picked last: an earlier one read slower is not shown under its name
 
-    const handleFile = e => {
+    // None while a restore runs: its answer would stand under another file's name (state §0.432).
+    const handleFile = async e => {
         const f = e.target.files?.[0];
-        if (!f) return;
+        if (!f || loading) return;
+        e.target.value = '';   // the same file, mended, can be picked again
+        const mine = ++picked.current;
         setFile(f);
         setParsed(null);
         setParseErr('');
         clear();
-        const reader = new FileReader();
-        reader.onload = ev => {
-            try {
-                const data = JSON.parse(ev.target.result);
-                if (!data.entities || typeof data.entities !== 'object') {
-                    setParseErr('This file does not look like an Accelerep backup (missing "entities" key).');
-                    return;
-                }
-                setParsed(data);
-            } catch {
-                setParseErr('Could not parse file — make sure it is a valid JSON backup.');
-            }
-        };
-        reader.readAsText(f);
+        let text = null, unread = false;
+        try { text = await readCsvFile(f); } catch { unread = true; }
+        if (mine !== picked.current) return;
+        if (unread) { setParseErr('The file could not be read. Choose it again.'); return; }
+        if (text === null) { setParseErr('This file is not UTF-8, so its accented letters would be lost. Choose the backup file as it was downloaded. Nothing was restored.'); return; }
+        let data;
+        try { data = JSON.parse(text); } catch { setParseErr('Could not parse file — make sure it is a valid JSON backup.'); return; }
+        if (!data?.entities || typeof data.entities !== 'object') {
+            setParseErr('This file does not look like an Accelerep backup (missing "entities" key).');
+            return;
+        }
+        const bytes = restoreBytes(data);
+        if (bytes > RESTORE_FILE_MAX) { setParseErr(fileTooLargeWords(bytes)); return; }
+        setParsed(data);
     };
 
     const handleImport = async () => {
@@ -271,11 +296,11 @@ const ImportBackupModal = ({ zone, onClose }) => {
                 {!result && (
                     <>
                         <div
-                            onClick={() => fileRef.current?.click()}
+                            onClick={() => { if (!loading) fileRef.current?.click(); }}
                             style={{
                                 border: `2px dashed ${file && !parseErr ? T.ok : T.border}`,
                                 borderRadius: T.r, padding: '24px 16px', textAlign: 'center',
-                                cursor: 'pointer', marginBottom: 14, background: T.surface2,
+                                cursor: loading ? 'default' : 'pointer', opacity: loading ? 0.6 : 1, marginBottom: 14, background: T.surface2,
                                 transition: 'border-color 150ms',
                             }}>
                             <LIcon name="upload" size={22} color={T.inkMuted}/>
@@ -285,12 +310,12 @@ const ImportBackupModal = ({ zone, onClose }) => {
                             <div style={{ fontSize:11.5, color:T.inkMuted, marginTop:4 }}>
                                 {file ? `${(file.size / 1024).toFixed(1)} KB` : 'JSON files only · downloaded from Accelerep'}
                             </div>
-                            <input ref={fileRef} type="file" accept=".json,application/json"
+                            <input ref={fileRef} type="file" accept=".json,application/json" disabled={loading}
                                 style={{ display:'none' }} onChange={handleFile}/>
                         </div>
 
                         {parseErr && (
-                            <div style={{ fontSize:12.5, color:T.danger, fontWeight:600, marginBottom:12 }}>
+                            <div role="alert" style={{ fontSize:12.5, color:T.danger, fontWeight:600, marginBottom:12 }}>
                                 ✕ {parseErr}
                             </div>
                         )}
@@ -337,9 +362,9 @@ const ImportBackupModal = ({ zone, onClose }) => {
 // Restore a stored snapshot (state §0.340; Jeff, 7 Dec: "Add back missing", "Remove it" — the notify box): the server reads
 // the snapshot's own file and restores it by the Import-from-file rules. Armed by typing RESTORE; its button a danger
 // confirm named for what it does — "Restore", never "Delete".
-export const RestoreModal = ({ snap, zone, onClose }) => {
+export const RestoreModal = ({ snap, zone, onRan, onClose }) => {
     const [confirm, setConfirm] = useState('');
-    const { loading, result, error, mayHaveWritten, run } = useRestoreRun();
+    const { loading, result, error, mayHaveWritten, run } = useRestoreRun(onRan);
     const ready = confirm.trim().toUpperCase() === 'RESTORE';
 
     const handleRestore = async () => {
@@ -497,6 +522,9 @@ export const BackupDetail = ({ onBack }) => {
     // What the job cannot read of the stored schedule, and what it runs on instead (backup.mjs scheduleNotes;
     // backupSchedule.js readSchedule — read again from the schedule as saved after a save).
     const [scheduleNotes, setScheduleNotes] = useState([]);
+    // Counts of every row, for a workspace with more than the list holds (backup.mjs totals; state §0.432).
+    const [unlisted,     setUnlisted]     = useState(null);
+    const listRead = React.useRef(0), listOut = React.useRef(0);   // the newest read of the list, and how many are out
     const [loading,      setLoading]      = useState(true);
     const [loadError,    setLoadError]    = useState('');
 
@@ -520,6 +548,7 @@ export const BackupDetail = ({ onBack }) => {
     // ── Schedule edit state
     const [schedDirty,   setSchedDirty]   = useState(false);
     const [schedSaving,  setSchedSaving]  = useState(false);
+    const [schedUnproven, setSchedUnproven] = useState(false);   // its last save's answer proved nothing
     const [schedError,   setSchedError]   = useState('');
     // The field a refusal names (backup.mjs's 400 `field`, or scheduleRefusal's before sending): said beside it.
     const [schedField,   setSchedField]   = useState(null);
@@ -531,7 +560,9 @@ export const BackupDetail = ({ onBack }) => {
     // Derived from snapshots: the stored ready ones are the backups (an import row records a restore; a failed or
     // pre-§0.340 row has no file).
     const stored = snapshots.filter(hasFile);
-    const totalSizeBytes = stored.reduce((sum, s) => sum + (s.sizeBytes || 0), 0);
+    const cut = unlisted && unlisted.rows > 0 ? unlisted : null;   // rows the server's list left out: counted, not drawn
+    const storedCount = stored.length + (cut ? cut.stored : 0);
+    const totalSizeBytes = sizeOf(stored) + (cut ? cut.storedBytes : 0);
     const totalSizeLabel = totalSizeBytes === 0 ? '—'
         : totalSizeBytes < 1024 * 1024 ? `${(totalSizeBytes / 1024).toFixed(1)} KB`
         : `${(totalSizeBytes / (1024 * 1024)).toFixed(1)} MB`;
@@ -545,13 +576,15 @@ export const BackupDetail = ({ onBack }) => {
         (async () => {
             setLoading(true);
             setLoadError('');
+            const mine = ++listRead.current;
+            listOut.current++;
             try {
                 const res  = await dbFetch('/.netlify/functions/backup');
                 // The ok check first (§0.243): a refused read's body was read as the list — "No backups yet", no error.
                 if (!res.ok) throw new Error(await readRefusal(res));
                 const data = await res.json();
                 if (cancelled) return;
-                setSnapshots(data.snapshots || []);
+                if (mine === listRead.current) { setSnapshots(data.snapshots || []); setUnlisted(unlistedOf(data)); }
                 if (data.schedule && typeof data.schedule === 'object') {
                     setSchedule(data.schedule);
                     setEditSched(data.schedule);
@@ -562,11 +595,40 @@ export const BackupDetail = ({ onBack }) => {
                 // Plain words for a failure that is no refusal (§0.243's second fix round): never a parse error's.
                 if (!cancelled) setLoadError(`Failed to load backup data (${unstopped(failureWords(e))}). Please refresh.`);
             } finally {
+                listOut.current--;
                 if (!cancelled) setLoading(false);
             }
         })();
         return () => { cancelled = true; };
     }, []);
+
+    // ── The list again, after a restore answered (state §0.432): its own row, and what retention took meanwhile. Never the
+    // schedule, which may hold a change not saved. The newest read alone is drawn: an older one may land after it.
+    const readListAgain = async () => {
+        const askedOrg = requestOrg();
+        const mine = ++listRead.current;
+        listOut.current++;
+        try {
+            const res = await dbFetch('/.netlify/functions/backup');
+            if (!res.ok) throw new Error(await readRefusal(res));
+            const data = await res.json();
+            if (!stillOrg(askedOrg) || mine !== listRead.current) return;
+            setSnapshots(data.snapshots || []);
+            setUnlisted(unlistedOf(data));
+        } catch {
+            if (stillOrg(askedOrg) && mine === listRead.current) setBackupError('The list below could not be read again. Reload the page to see it as it stands.');
+        } finally { listOut.current--; }
+    };
+
+    // ── Opening a restore window (state §0.432). Closing one after a restore reloads the page, and a schedule change not
+    // saved would go with it — asked here, while the form can still be gone back to. None while the schedule's save is out.
+    const showConfirm = useApp()?.showConfirm;
+    const openRestore = (open) => {
+        if (schedSaving) return;
+        if (!schedDirty || !showConfirm) { open(); return; }
+        showConfirm(`The backup schedule ${schedUnproven ? 'may not have been saved' : 'has a change that is not saved'}. A restore reloads this page when it is done, and what is typed there would be lost. Discard it and go on?`,
+            () => { cancelSched(); open(); }, true, { confirm: 'Discard and go on', cancel: 'Keep editing' });
+    };
 
     // ── Run backup now
     // A manual snapshot, stored (§0.340): it heads the table, downloaded or restored from there — nothing is saved to disk
@@ -592,6 +654,7 @@ export const BackupDetail = ({ onBack }) => {
             if (!stillOrg(askedOrg)) return;
             // The stored row as the server answered it (backup.mjs rowOf), at the head of the table.
             setSnapshots(prev => [data, ...prev.filter(s => s.id !== data.id)]);
+            if (listOut.current) readListAgain();   // a read begun before it was made may land after it
             setBackupSuccess(`Backup made · ${data.recordCount?.toLocaleString() || '—'} records · ${data.sizeLabel || '—'} — download or restore it from the table below.`);
         } catch (e) {
             if (!stillOrg(askedOrg)) return;
@@ -630,6 +693,7 @@ export const BackupDetail = ({ onBack }) => {
         const refused = scheduleRefusal(changes, schedule);
         if (refused) { setSchedField(refused.field); setSchedError(refused.error); return; }
         setSchedSaving(true);
+        setSchedUnproven(false);
         setSchedError('');
         setSchedField(null);
         setSchedSaved(false);
@@ -653,6 +717,7 @@ export const BackupDetail = ({ onBack }) => {
             // The edit stays, dirty; a thrown fetch or an answer that proves nothing says it may have been saved (state
             // §0.264, the unknown-save rule, Part 5).
             setSchedField(e?.field || null);
+            setSchedUnproven(unknownOf(e));
             noteToGuard(unknownOf(e) ? 'unknown' : true, 'schedule');   // the leave guard over it never says it was not saved (state §0.411)
             setSchedError(thrownSaid(e, 'The schedule', 'saved'));
         } finally {
@@ -666,6 +731,7 @@ export const BackupDetail = ({ onBack }) => {
         setSchedSaved(false);
     };
     const closeSchedError = () => { setSchedError(''); setSchedField(null); };
+    const cancelSched = () => { setEditSched(schedule); setSchedDirty(false); setSchedUnproven(false); closeSchedError(); };
 
     const th = { padding:'9px 12px', fontSize:10, fontWeight:700, letterSpacing:0.6, textTransform:'uppercase', color:T.inkMuted, fontFamily:T.sans, textAlign:'left' };
     const linkBtn = { fontSize:11, background:'none', border:'none', cursor:'pointer', fontWeight:600, fontFamily:T.sans };
@@ -680,9 +746,9 @@ export const BackupDetail = ({ onBack }) => {
 
     return (
         <div style={{ fontFamily:T.sans }}>
-            {restoreSnap && <RestoreModal snap={restoreSnap} zone={zone} onClose={()=>setRestoreSnap(null)}/>}
+            {restoreSnap && <RestoreModal snap={restoreSnap} zone={zone} onRan={readListAgain} onClose={()=>setRestoreSnap(null)}/>}
             {/* The import window stays open on its answer until its Close (state §0.205 — Jeff, 16 Oct: "Fold it in"): it closed in the render that set the result, so no count, error or note was ever seen */}
-            {showImport  && <ImportBackupModal zone={zone} onClose={()=>setShowImport(false)}/>}
+            {showImport  && <ImportBackupModal zone={zone} onRan={readListAgain} onClose={()=>setShowImport(false)}/>}
 
             <DataCrumb page="Backup & restore" onBack={onBack}/>
             <DataTitle
@@ -692,11 +758,12 @@ export const BackupDetail = ({ onBack }) => {
                 actions={[
                     <DataBtn key="imp"
                         label="Import from file"
-                        onClick={() => setShowImport(true)}/>,
+                        disabled={schedSaving}
+                        onClick={() => openRestore(() => setShowImport(true))}/>,
                     <DataBtn key="res"
                         label="Restore from backup"
-                        disabled={!lastSnap}
-                        onClick={() => lastSnap && setRestoreSnap(lastSnap)}/>,
+                        disabled={!lastSnap || schedSaving}
+                        onClick={() => lastSnap && openRestore(() => setRestoreSnap(lastSnap))}/>,
                     <DataBtn key="run"
                         label={runningBackup ? 'Running…' : 'Run backup now'}
                         primary
@@ -742,7 +809,7 @@ export const BackupDetail = ({ onBack }) => {
                 <DataStatCard label="Last backup"
                     value={loading ? '…' : loadError ? '—' : lastSnap ? whenOf(lastSnap) : 'Never'} mono/>
                 <DataStatCard label="Backups stored"
-                    value={loading ? '…' : loadError ? '—' : stored.length}/>
+                    value={loading ? '…' : loadError ? '—' : storedCount.toLocaleString()}/>
                 <DataStatCard label="Total size"
                     value={loading ? '…' : loadError ? '—' : totalSizeLabel}/>
                 {/* The client's default is no retention (§0.243's second fix round): a schedule not read says no number;
@@ -765,7 +832,7 @@ export const BackupDetail = ({ onBack }) => {
                     scheduleRead && schedDirty ? (
                         <div style={{ display:'flex', gap:8, alignItems:'center' }}>
                             {schedSaved && <span style={{ fontSize:12, color:T.ok, fontWeight:600 }}>✓ Saved</span>}
-                            <DataBtn label="Cancel" disabled={schedSaving} onClick={() => { setEditSched(schedule); setSchedDirty(false); closeSchedError(); }}/>
+                            <DataBtn label="Cancel" disabled={schedSaving} onClick={cancelSched}/>
                             <DataBtn label={schedSaving ? 'Saving…' : 'Save schedule'} primary disabled={schedSaving} onClick={handleSaveSchedule}/>
                         </div>
                     ) : schedSaved ? (
@@ -814,6 +881,7 @@ export const BackupDetail = ({ onBack }) => {
                     </div>
                 ) : (
                     <div style={{ overflowX:'auto' }}>
+                        {cut && <div style={{ padding:'0 0 10px', fontSize:12, color:T.inkMid }}>The newest {snapshots.length.toLocaleString()} of {(snapshots.length + cut.rows).toLocaleString()} rows are listed; the counts above are of every one.</div>}
                         <table style={{ width:'100%', borderCollapse:'collapse', fontSize:12.5, fontFamily:T.sans, minWidth:760 }}>
                             <thead>
                                 <tr style={{ background:T.surface2 }}>
@@ -848,7 +916,7 @@ export const BackupDetail = ({ onBack }) => {
                                             <td style={{ padding:'10px 12px', textAlign:'right' }}>
                                                 {hasFile(s) ? (
                                                     <span style={{ display:'flex', gap:12, justifyContent:'flex-end' }}>
-                                                        <button onClick={() => setRestoreSnap(s)} style={{ ...linkBtn, color:T.info }}>
+                                                        <button onClick={() => openRestore(() => setRestoreSnap(s))} disabled={schedSaving} style={{ ...linkBtn, color:T.info, opacity: schedSaving ? 0.6 : 1 }}>
                                                             Restore
                                                         </button>
                                                         <button onClick={() => handleDownload(s)} disabled={!!downloading} style={{ ...linkBtn, color:T.inkMid, opacity: downloading ? 0.6 : 1 }}>

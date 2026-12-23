@@ -289,7 +289,7 @@ const AUDIT_RETURNING = sql.raw(`returning id, org_id as "orgId", action, entity
 
 // One statement: a CTE `changed` (an update returning id and name), then the audit row for each row it changed — a row
 // the update did not touch is never said (U9). `extra` CTEs may follow `changed` (a schedule stamp naming it).
-async function writeWithAudit(orgId, update, { action, entityType, detail, userId = null, userName = EXPORT_JOB_NAME, extra = [] }) {
+export async function writeWithAudit(orgId, update, { action, entityType, detail, userId = null, userName = EXPORT_JOB_NAME, extra = [] }) {
     const more = sql.join(extra.map((x) => sql`, ${x}`), sql``);
     const res = await db.execute(sql`with changed as (${update})${more}
         insert into audit_log (id, org_id, action, entity_type, entity_id, entity_name, detail, user_id, user_name, "timestamp")
@@ -495,7 +495,7 @@ export async function runScheduleExport(orgId, scheduleId, opts) {
 }
 
 // The slot's claim: its id the slot's hash, in one batch with the guard that the schedule still runs this slot.
-async function claimSlot(orgId, s, slot, recipients) {
+export async function claimSlot(orgId, s, slot, recipients) {
     const id = slotRunId(orgId, s.id, slot);
     const format = String(s.format).toUpperCase();
     const slotText = `${dayInZone(slot, 'UTC')} ${slot.toISOString().slice(11, 23)}`;
@@ -560,7 +560,7 @@ async function markRun(ctx, file) {
     const audit = auditValues(orgId, {
         action: trigger === 'slot' ? 'export.scheduled' : 'export.run_now', entityType: 'export', entityId: run.id, entityName: run.name,
         detail: [
-            `${run.scope} · ${String(run.format).toUpperCase()} · ${plural(file.rowCount, 'row', 'rows')} · ${Math.round(file.sizeBytes / 1024)} KB`,
+            `${run.scope} · ${String(run.format).toUpperCase()} · ${plural(file.rowCount, 'row', 'rows')} · ${fmtSize(file.sizeBytes)}`,
             runners.to.length ? `emailing ${listed(runners.to.map((m) => m.name))}` : '',
             skippedWords(runners.skipped) || '',
             ...file.notes,

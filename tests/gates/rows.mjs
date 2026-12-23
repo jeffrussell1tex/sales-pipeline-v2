@@ -95,7 +95,7 @@ export const ROWS = {
     ],
     'backup': [
         ['GET no query', [   // §0.340: the schedule an answer of its own (saved or the default, with what the job cannot read of it); each snapshot its maker by member name, its source, stored; up to 500
-            'Admin: snapshots=mine,theirs,none {schedule,scheduleNotes} ; from backups where org_id = \'org_a\' order by created_at desc limit 500 ; from backup_schedule where org_id = \'org_a\' limit 1 ; from users where org_id = \'org_a\'',
+            'Admin: snapshots=mine,theirs,none {totals,schedule,scheduleNotes} ; from backups where org_id = \'org_a\' order by created_at desc limit 500 ; from backup_schedule where org_id = \'org_a\' limit 1 ; from backups where org_id = \'org_a\' ; from users where org_id = \'org_a\'',
             'Manager User Dispatcher Technician ReadOnly Nonsense: 403',
         ], {
             'snapshots': 'by createdAt durationLabel durationMs id recordCount sizeBytes sizeLabel source status stored type',
@@ -105,7 +105,7 @@ export const ROWS = {
             'Manager User Dispatcher Technician ReadOnly Nonsense: 403',
         ], {}],
         ['a restore\'s row in the list', [   // §0.340: a restore's source, read from its own audit row in the org
-            'Admin: snapshots=bk_00000000000000000000000f {schedule,scheduleNotes} ; from backups where org_id = \'org_a\' order by created_at desc limit 500 ; from backup_schedule where org_id = \'org_a\' limit 1 ; from users where org_id = \'org_a\' ; from audit_log where (org_id = \'org_a\' and action = \'backup.restored\' and entity_id in (\'bk_00000000000000000000000f\'))',
+            'Admin: snapshots=bk_00000000000000000000000f {totals,schedule,scheduleNotes} ; from backups where org_id = \'org_a\' order by created_at desc limit 500 ; from backup_schedule where org_id = \'org_a\' limit 1 ; from backups where org_id = \'org_a\' ; from users where org_id = \'org_a\' ; from audit_log where (org_id = \'org_a\' and action = \'backup.restored\' and entity_id in (\'bk_00000000000000000000000f\'))',
             'Manager User Dispatcher Technician ReadOnly Nonsense: 403',
         ], {
             'snapshots': 'by createdAt durationLabel durationMs id recordCount sizeBytes sizeLabel source status stored type',

@@ -1,6 +1,6 @@
 # Accelerep — Claude Coding Guide
 
-**Updated:** December 21, 2026 · rules current through **§18b244** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
+**Updated:** December 21, 2026 · rules current through **§18b246** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
 A missing date line here is why a reader once judged this file stale from its
 header while the body was current — check the highest §18b number, not the date.
 
@@ -4943,6 +4943,30 @@ THE GUARD: tests/gate-matrix.test.mjs.
 
 THE GUARD: tests/failed-reads.test.mjs (every function as every role, the caller's read rejected; each other read rejected alone); tests/integration/failed-reads.itest.mjs.
 
+## 18b246. What Cannot Be Put Back Asks First; What Can, Says Why (hard rule)
+
+**Origin (§0.433, Dec 2026; the batch plan's step 86; Jeff, 15 Dec, Q81: "A").** An erasure marked complete by mistake had no way back.
+
+1. **A completed erasure is reopened by an Admin, with a reason**, in one statement with its audit row: none is ever reopened unrecorded. The reason is kept in the log alone. Nothing else of it changes in that request.
+2. **What leaves a person out reads the request's status as it stands**, so a reopening needs no clean-up; words about what a backup holds say which moment they speak of.
+3. **A press that landed earlier never drops what was changed since**: the window goes on as the stored row's edit, or says what was not saved. A value the server stores as none is no change.
+4. **A landed save is drawn as stored, never as sent.** An answer that names no row is read again.
+5. **What the host will not carry is refused before it is recorded**, in words, with the way that works.
+6. **An email says why its reader got it and who can stop it**, never settings that cannot.
+
+THE GUARD: tests/export-page.test.mjs (EP1-EP7), with tests/refusal-sweep.test.mjs, tests/backup-store.test.mjs BS47 and tests/integration/export-schedules.itest.mjs X16, X17.
+
+## 18b245. A Page That Reloads Asks What It Would Lose (hard rule)
+
+**Origin (§0.432, Dec 2026; the batch plan's step 86).** The Backup page reloads itself after a restore.
+
+1. **A window whose close reloads the page asks before it opens** over anything typed there, and waits while a save is out.
+2. **After an answer, read again only what the answer can have changed.** A form on the same page is not one.
+3. **A picked file is read by its bytes, the last one picked wins, and none is picked while it is being used.** Its size is asked before it is sent.
+4. **A count shown as a total is counted by the server over every row**; a cut list says it is cut.
+
+THE GUARD: tests/panel-drafts.test.mjs (PD21-PD26, the Backup page's), tests/backup-screen.test.mjs, tests/integration/backups.itest.mjs K15.
+
 ## 18b244. A List That Offers, A Limit That Holds, An Edit That Says What It Saw (hard rule)
 
 **Origin (§0.431, Dec 2026; the batch plan's step 84).** The webhooks list offered events nothing sent, and an endpoint could be made but never corrected.
@@ -5961,7 +5985,7 @@ THE GUARD: tests/export-schedule.test.mjs (the cadence, the save rule, the stop,
 7. **The job settles each org on its own, by its own id**: a slot claimed by its own id (a second claim writes nothing; a failed slot again while under 3 attempts); a failure set failed in the one batch that records it, a mail marked before it is sent; retention never deletes the newest stored ready snapshot or a running row, removes each file before its row and records its rows in the batch that deletes them; no snapshot outlives 90 days (`RETENTION_CEILING_DAYS`, since §0.341 — the newest stored ready one is spared only while younger, in retention's read and the visit order's alike), an unreadable retention read as 90 and said; each step starts only while the time left covers it and the record it owes; any org that failed makes the run a 500.
 8. **A time a member sees is their own** (`backupWhen`); the health check measures the newest stored ready snapshot by the org's own cadence (`backupsHealthy`).
 9. **What an erasure leaves out is one plan** (src/utils/backupRestore.js `erasedPlan`, since §0.341 — the restore's and every new snapshot's): the person out whole, by every address column of a contact, lead, member, technician or Dispatch customer, each read by the one reader (src/utils/emailAddresses.js `fieldAddresses` — whole tokens, never a substring; an erasure's Subject one address, `subjectAddress`); what hangs on a left-out customer by id; a record theirs alone; their links cleared on a record that stays; members' names, free text and phones untouched. A left-out record this org still holds takes nothing with it; an address an active member holds is never left out. A snapshot reads the org's completed erasures in its own transaction. Never `emailAddressesIn` (it cuts and drops addresses) but for the form inbound stored, on To and Cc alone. Since §0.342 the same plan leaves an erased person out of every export from Settings → Data — Download now, Run now and a scheduled run (`exportPlan`; guide §18b172 rule 14).
-10. **A completed erasure stays as it is** (export-dsr.mjs over src/utils/dsrRules.js, since §0.341): its notes alone change; never reopened, edited or deleted, the rule in each write's own WHERE, which holds the type, status and subject its checks read; its Subject asked only as it moves into completed; marked completed only when no active member holds its one address, the records here holding it counted and said; a save naming only what is stored is `already`, first, and again after a missed write whose re-read holds it; a save writes only the keys it names.
+10. **A completed erasure stays as it is until an Admin reopens it, saying why** (since §0.433, guide §18b246; export-dsr.mjs over src/utils/dsrRules.js, since §0.341): its notes alone change; never edited or deleted, the rule in each write's own WHERE, which holds the type, status and subject its checks read; its Subject asked only as it moves into completed; marked completed only when no active member holds its one address, the records here holding it counted and said; a save naming only what is stored is `already`, first, and again after a missed write whose re-read holds it; a save writes only the keys it names.
 11. **The job runs in the background, one run a site at a time** (since §0.341): the scheduled function signs its tick (`{ at, site }`, a key derived from `SETTINGS_ENCRYPTION_KEY`, netlify/functions/_jobTrigger.mjs) and hands it to backup-runs-background.mjs — exactly 202 dispatched, else stamped; the background checks the tick before anything (each refusal a 403 with its own code), then its site's switch, then takes the site's lease (one upsert, by the tick's time, a holder dead at 17 minutes), runs 12 minutes from the tick and gives the lease back; the trigger's stamp never over a run started since. Every compare of a tick's time is a drizzle operator on a Date built in JS. Since §0.342 each job's tick is its own: `JOB_TRIGGERS` names each job's header and key purpose (`x-backup-run` keeps its own), `signTrigger` and `verifyTrigger` name the job, and another job's tick is a 403 "another job's tick"; the dispatch is one, _jobDispatch.mjs `dispatchJob`, backup-runs.mjs's `dispatchRun` its wrapper (guide §18b172 rule 12).
 
 THE GUARD: tests/backup-tables.test.mjs (the 19, every other org table left out with its reason, every credential-shaped column, settings key and sub-key stripped or kept — a stripped one in no file and landed by no restore); tests/backup-store.test.mjs (the store's keys and re-checks, the snapshot, the restore's rules, one org's pass held to its org as SQL, the job's one cross-tenant read named, the record before the link, retention, the sweep, the mails, the run's time, the visit order); tests/backup-schedule.test.mjs (the schedule's one rule); tests/backup-screen.test.mjs (the page says what is true, the windows, the Download, the schedule form, the health check, the GDPR words, the policy); tests/integration/backups.itest.mjs K1-K10 (the whole path on the test database, org B touching nothing of A); since §0.341 tests/backup-store.test.mjs BS38-BS54 (the reader, the plan, the restore's reads and counts, another workspace's file, every new snapshot, the GDPR request, the trigger, the tick, the lease, the background, its time and order), tests/integration/backups.itest.mjs K11, K12, K14 and tests/integration/job-heartbeat.itest.mjs K13 (the lease on Postgres).

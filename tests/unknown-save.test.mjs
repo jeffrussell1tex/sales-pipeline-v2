@@ -760,7 +760,8 @@ test('RUN (Part 5): refusalFrom — the permission sentence only for the server\
 });
 
 const EXPORT = 'src/Tabs/settings/data/ExportDetail.jsx';
-const storedRowOfSrc = () => { const s = read(EXPORT); const a = s.indexOf('const storedRowOf = async (url, listKey, id) => {'); return s.slice(a, s.indexOf('\n};', a) + 3); };
+const { keptSaid, overStored } = await import('../src/utils/createResend.js');
+const storedRowOfSrc = () => { const s = read(EXPORT); const a = s.indexOf('const storedRowOf = async (url, listKey, id) => {'); const b = s.indexOf('const asStored = (s) => ({'); return s.slice(a, s.indexOf('\n};', a) + 3) + '\n' + s.slice(b, s.indexOf('});', b) + 3); };
 test('RUN (Part 5): a new export schedule and a GDPR request keep their window\'s id — a 500 or no answer says it may have been saved, the window open; the press again answered "already in use" reads the row as stored and closes; the server\'s own refusal "not saved"', async () => {
     const fnText = between(read(EXPORT), '    const saveSchedule = async (payload, newId) => {', '\n    const saveDsr = async (payload) => {');
     const dsrText = between(read(EXPORT), '    const saveDsr = async (payload) => {', '\n    // ── ad-hoc export');
@@ -773,10 +774,11 @@ test('RUN (Part 5): a new export schedule and a GDPR request keep their window\'
             return a;
         };
         const make = new Function('dbFetch', 'schedules', 'setSchedules', 'setDsrItems', 'setShowModal', 'setEditingSched', 'setShowDsrModal',
-            'maybeSaid', 'failureWords', 'landedBefore', 'heardRefusal', 'refusalWords', 'crypto', 'todayLocal',
+            'maybeSaid', 'failureWords', 'landedBefore', 'heardRefusal', 'refusalWords', 'crypto', 'todayLocal', 'overStored', 'keptSaid', 'errorSched', 'setActionError', 'unproven', 'unprovenScheds',
             `${storedRowOfSrc()}\nreturn (${handler.trim().replace(/^const \w+ = /, '').replace(/;\s*$/, '')});`);
         const h = make(dbFetch, schedules, st.schedules.set, st.dsr.set, () => { st.closed++; }, () => {}, () => { st.closed++; },
-            maybeSaid, failureWords, landedBefore, heardRefusal, refusalWords, { randomUUID: () => 'MINTED' }, () => '2026-12-07');   // the screen's day (§0.338)
+            maybeSaid, failureWords, landedBefore, heardRefusal, refusalWords, { randomUUID: () => 'MINTED' }, () => '2026-12-07',   // the screen's day (§0.338)
+            overStored, keptSaid, { current: null }, () => {}, () => {}, { current: {} });
         st.why = await h(payload, newId);
         return st;
     };
@@ -788,27 +790,27 @@ test('RUN (Part 5): a new export schedule and a GDPR request keep their window\'
     const offline = await run(fnText, [new TypeError('Failed to fetch')], P(), 'sch_WINDOW');
     assert.equal(offline.why, 'The schedule may have been saved — reload the page to see whether it was: The server could not be reached.');
     // The press again: "already in use" in this org — the row as stored, read again, the window closed.
-    const STORED = { id: 'sch_WINDOW', name: 'Weekly', enabled: true };
+    const STORED = { ...P(), id: 'sch_WINDOW' };
     const again = await run(fnText, [answerOf(409, { error: 'That id is already in use.', code: 'idInUse' }), answerOf(200, { schedules: [{ id: 'x' }, STORED] })], P(), 'sch_WINDOW');
     assert.deepEqual([again.why, again.closed, again.schedules.value], ['', 1, [STORED]], 'REGRESSION: an earlier press that landed said as refused, or listed twice');
     assert.deepEqual(again.sent.map(([u, m]) => [u, m]), [['/.netlify/functions/export-schedules', 'POST'], ['/.netlify/functions/export-schedules', 'GET']]);
     const unreadAgain = await run(fnText, [answerOf(409, { error: 'That id is already in use.', code: 'idInUse' }), answerOf(500, {})], P(), 'sch_WINDOW');
-    assert.deepEqual([unreadAgain.why, unreadAgain.closed], ['The schedule was saved by an earlier press, but it could not be read again — reload the page to see it.', 0]);
+    assert.deepEqual([unreadAgain.why, unreadAgain.closed], ['The schedule was saved by an earlier press, but it could not be read again — reload the page to see it. Anything you changed since that press is not saved.', 0]);
     // The server's own refusal: "not saved", in its words.
     const refused = await run(fnText, [answerOf(400, { error: 'name is required' })], P(), 'sch_WINDOW');
     assert.deepEqual([refused.why, refused.closed], ['The schedule was not saved — name is required', 0]);
     // An edit's 409 is no earlier press: said as refused, never read again.
     const edit = await run(fnText, [answerOf(409, { error: 'That id is already in use.', code: 'idInUse' })], { ...P(), id: 'sch_1' }, 'sch_WINDOW', [{ id: 'sch_1' }]);
     assert.deepEqual([edit.why, edit.sent.length, edit.sent[0][1]], ['The schedule was not saved — That id is already in use.', 1, 'PUT']);
-    // Landed, its answer unread: saved as sent.
-    const landed = await run(fnText, [answerOf(201, new SyntaxError('<html>'))], P(), 'sch_WINDOW');
+    // Landed, its answer unread: read again.
+    const landed = await run(fnText, [answerOf(201, new SyntaxError('<html>')), answerOf(200, { schedules: [STORED] })], P(), 'sch_WINDOW');
     assert.deepEqual([landed.why, landed.closed, landed.schedules.value.map((s) => s.id)], ['', 1, ['sch_WINDOW']]);
 
     // A GDPR request: the window's id; a 502 may have; the press again reads it as stored; landed unread, read again.
     const D = () => ({ id: 'dsr_WINDOW', subject: 'a@x.test', type: 'access', notes: null });
     const dLost = await run(dsrText, [answerOf(502, new SyntaxError('<html>'))], D());
     assert.deepEqual([dLost.why, dLost.sent[0][2].id, dLost.closed], ['The request may have been saved — reload the page to see whether it was: The server returned 502.', 'dsr_WINDOW', 0]);
-    const DROW = { id: 'dsr_WINDOW', subject: 'a@x.test', status: 'open' };
+    const DROW = { ...D(), status: 'open' };
     const dAgain = await run(dsrText, [answerOf(409, { error: 'That id is already in use.', code: 'idInUse' }), answerOf(200, { dsrQueue: [DROW] })], D());
     assert.deepEqual([dAgain.why, dAgain.closed, dAgain.dsr.value], ['', 1, [DROW]]);
     const dUnread = await run(dsrText, [answerOf(201, new SyntaxError('<html>')), answerOf(200, { dsrQueue: [DROW] })], D());

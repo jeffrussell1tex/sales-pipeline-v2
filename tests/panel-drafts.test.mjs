@@ -96,7 +96,7 @@ const open = (file, { stored = {}, takes = false, get = null } = {}) => {
         // A landing the page breaks on: what an error the runtime raised after the answer looks like.
         const set = (f) => { if (st.breaks) throw new TypeError("Cannot read properties of undefined (reading 'map')"); setSettings(f); };
         const ctx = { settings, setSettings: set, activeOrgId: 'org_a', userRole: 'Admin', opportunities: [], setOpportunities: noop, loadOpportunities: noop, leads: st.leads || [], accounts: [], contacts: [],
-            calendarEvents: [], settingsTypedRef: st.typed, showConfirm: (words, run) => st.confirms.push({ words, run }) };
+            calendarEvents: [], settingsTypedRef: st.typed, showConfirm: (words, run, danger, labels) => st.confirms.push({ words, run, labels }) };
         return createElement(B.AppProvider, { value: ctx }, createElement(B.PanelStaleContext.Provider, { value: { took: async (e, words) => { st.took.push(words); return takes; }, landed: noop } },
             st.here && createElement(B[nameOf(file)], { settings, setSettings: set, onBack: noop, setSettingsDirty: (v) => { st.dirty = v; }, settingsSaveRef: st.saveRef })));
     };
@@ -390,6 +390,184 @@ test('PD12 a backup schedule changed and not saved is told to the leave guards; 
     assert.equal(st.typed.current, true, 'REGRESSION: a schedule changed, lost with no word');
     await st.press('Cancel');
     assert.equal(st.typed.current, false);
+});
+
+// ── The Backup page's restore windows (state §0.432) ─────────────────────────────────────────────────────────────────
+const SCHEDULE = { frequency: 'Daily', timeUtc: '03:00', retentionDays: 30, notifyOnFailure: '', saved: true };
+const snapRow = (id, more) => ({ id, type: 'manual', status: 'ready', stored: true, createdAt: '2026-12-20T03:00:00.000Z', sizeBytes: 1024 * 1024, sizeLabel: '1.0 MB', recordCount: 5, by: 'Ada', ...more });
+// The page over a list the test changes; each restore (PATCH) and backup (POST) waits in `st.out`. `st.reads` counts the list's reads.
+const backups = async (list = { snapshots: [snapRow('bk_1')] }) => {
+    const at = { list, reads: 0, fails: false };
+    const st = open('data/BackupDetail', { get: () => ({ schedule: SCHEDULE, scheduleNotes: [], ...at.list }) });
+    const base = globalThis.fetch;
+    st.out = [];
+    globalThis.window.location = { reload: () => { st.reloads = (st.reloads || 0) + 1; } };
+    globalThis.fetch = (url, init = {}) => {
+        const method = init.method || 'GET';
+        if (method === 'GET') { at.reads++; const read = at.fails ? Promise.reject(new TypeError('Failed to fetch')) : base(url, init); return at.held ? new Promise((give) => at.held.push(async () => { give(read); await st.s.turns(12); })) : read; }
+        return new Promise((give) => st.out.push({ method, url: String(url), body: init.body, give: async (status, b) => { give(answer(status, b)); await st.s.turns(12); } }));
+    };
+    await st.s.turns(12);
+    return Object.assign(st, { at });
+};
+const theFile = (name, text, more = {}) => ({ name, size: 2048, arrayBuffer: async () => (typeof text === 'string' ? new TextEncoder().encode(text) : text), ...more });
+const picker = (s) => s.all((n) => n.type === 'input' && n.props.type === 'file')[0];
+const pick = async (s, f) => { const target = { files: [f], value: 'C:/fakepath/x.json' }; picker(s).props.onChange({ target }); await s.turns(6); return target; };
+const BACKUP = (n) => JSON.stringify({ takenAt: '2026-12-20T03:00:00.000Z', entities: { accounts: Array.from({ length: n }, (_, i) => ({ id: `a${i}` })) } });
+
+test('PD21 a restore that brought nothing back is in the list once it answers, the page not reloaded and the list alone read again', async () => {
+    const st = await backups(), { s } = st;
+    press(s, 'Restore from backup'); await s.turns(2);
+    const goRestore = async () => { s.all((n) => n.type === 'button' && s.textOf(n) === 'Restore')[0].props.onClick(); await s.turns(2); };   // the window's, drawn before the table's
+    s.type(box(s, 'RESTORE'), 'RESTORE');
+    await goRestore();
+    assert.equal(st.out.length, 1);
+    const reads = st.at.reads;
+    st.at.list = { schedule: { ...SCHEDULE, retentionDays: 7 }, snapshots: [snapRow('bk_2', { type: 'import', source: 'bk_1', recordCount: 0, stored: false }), snapRow('bk_1')] };
+    await st.out[0].give(200, { ok: true, imported: 0, unreached: 0, errors: [], notes: ['5 records in the snapshot were already here'] });
+    assert.equal(st.at.reads, reads + 1, 'REGRESSION: the list stood without the restore it had just recorded, until a reload by hand');
+    assert.ok(s.text().includes('5 records in the snapshot were already here'), 'the window stays on its answer');
+    await st.press('Close');
+    assert.equal(st.reloads, undefined);
+    assert.ok(s.text().includes('from the snapshot of'), s.text().slice(-600));
+    assert.equal(s.all((n) => n.type === 'select')[1].props.value, '30', 'the schedule is not read again: it may hold a change');
+    st.at.fails = true;
+    press(s, 'Restore from backup'); await s.turns(2);
+    s.type(box(s, 'RESTORE'), 'RESTORE');
+    await goRestore();
+    await st.out[1].give(500, { ok: false, imported: 0, unreached: 0, errors: ['accounts: 1 record could not be restored'], notes: [] });
+    assert.ok(s.text().includes('The list below could not be read again. Reload the page to see it as it stands.'), 'a read that failed is said');
+});
+
+test('PD22 a schedule change not saved is asked about before a restore window opens: closing one after a restore reloads the page', async () => {
+    const st = await backups(), { s } = st;
+    const change = () => s.type(s.all((n) => n.type === 'select')[0], 'Every 12 hours');
+    const isOpen = () => /Adds back what is missing/.test(s.text());
+    press(s, 'Import from file'); await s.turns(2);
+    assert.deepEqual([st.confirms.length, isOpen()], [0, true], 'nothing to lose, nothing asked');
+    press(s, 'Cancel'); await s.turns(2);
+    for (const how of ['Import from file', 'Restore from backup', 'Restore']) {
+        change(); await s.turns(2);
+        const asked = st.confirms.length;
+        press(s, how); await s.turns(2);
+        assert.deepEqual([st.confirms.length, isOpen()], [asked + 1, false], `REGRESSION: ${how}: opened over a change its Close would lose`);
+        assert.equal(st.confirms.at(-1).words, 'The backup schedule has a change that is not saved. A restore reloads this page when it is done, and what is typed there would be lost. Discard it and go on?');
+        assert.deepEqual(st.confirms.at(-1).labels, { confirm: 'Discard and go on', cancel: 'Keep editing' });
+        assert.equal(st.typed.current, true, 'kept until the answer');
+        st.confirms.at(-1).run(); await s.turns(4);
+        assert.deepEqual([isOpen(), st.typed.current, s.all((n) => n.type === 'select')[0].props.value], [true, false, 'Daily'], `${how}: discarded, and the window opens`);
+        s.all((n) => n.type === 'button' && s.textOf(n) === 'Cancel').at(-1).props.onClick(); await s.turns(2);
+    }
+    change(); await s.turns(2);
+    await st.press('Save schedule'); await s.turns(2);
+    for (const words of ['Import from file', 'Restore from backup', 'Restore']) assert.equal(s.button(words).props.disabled, true, `REGRESSION: ${words} live while the schedule's save is out`);
+    await st.out.at(-1).give(502, null);
+    press(s, 'Import from file'); await s.turns(2);
+    assert.ok(st.confirms.at(-1).words.startsWith('The backup schedule may not have been saved. A restore reloads'), st.confirms.at(-1).words);
+    await st.press('Save schedule');
+    await st.out.at(-1).give(400, { error: 'The time is not one it can take.' });
+    press(s, 'Import from file'); await s.turns(2);
+    assert.ok(st.confirms.at(-1).words.startsWith('The backup schedule has a change that is not saved.'), 'the next answer was a refusal: it was not saved');
+    // One unproven, the next landed: a change made after it is only that.
+    await st.press('Save schedule'); await st.out.at(-1).give(502, null);
+    await st.press('Save schedule'); await st.out.at(-1).give(200, { success: true });
+    s.type(s.all((n) => n.type === 'select')[0], 'Monthly'); await s.turns(2);
+    press(s, 'Import from file'); await s.turns(2);
+    assert.ok(st.confirms.at(-1).words.startsWith('The backup schedule has a change that is not saved.'), st.confirms.at(-1).words);
+});
+
+test('PD23 a backup file is read by its bytes, the last one picked is the one restored, and none is picked while a restore runs', async () => {
+    const st = await backups(), { s } = st;
+    press(s, 'Import from file'); await s.turns(2);
+    const words = () => s.text(), ready = () => !s.button('Import records').props.disabled;
+    const target = await pick(s, theFile('a.json', BACKUP(3)));
+    assert.deepEqual([ready(), target.value], [true, ''], 'the same file, mended, can be picked again');
+    await pick(s, theFile('latin.json', Uint8Array.from([...new TextEncoder().encode('{"entities":{"accounts":[{"name":"Jos'), 0xe9, ...new TextEncoder().encode('"}]}}')])));
+    assert.ok(!ready() && words().includes('This file is not UTF-8, so its accented letters would be lost. Choose the backup file as it was downloaded. Nothing was restored.'), 'REGRESSION: José restored as Jos and a mark');
+    await pick(s, theFile('locked.json', '', { arrayBuffer: async () => { throw new Error('NotReadableError'); } }));
+    assert.ok(!ready() && words().includes('The file could not be read. Choose it again.'), 'REGRESSION: a file that cannot be read said nothing');
+    for (const text of ['null', '7', '{}', '{"entities":"x"}']) { await pick(s, theFile('n.json', text)); assert.ok(!ready() && words().includes('missing "entities" key'), text); }
+    await pick(s, theFile('n.json', '{"entities"'));
+    assert.ok(!ready() && words().includes('Could not parse file'));
+    // Two reads out at once: the slower, earlier one is not the file shown.
+    let late; const slow = theFile('slow.json', '', { arrayBuffer: () => new Promise((give) => { late = () => give(new TextEncoder().encode(BACKUP(900))); }) });
+    await pick(s, slow); await pick(s, theFile('quick.json', BACKUP(2)));
+    late(); await s.turns(6);
+    assert.ok(words().includes('quick.json') && !words().includes('900'), 'REGRESSION: the slower file restored under the other one\'s name');
+    await st.press('Import records');
+    assert.equal(JSON.parse(st.out[0].body).entities.accounts.length, 2);
+    assert.equal(picker(s).props.disabled, true);
+    await pick(s, theFile('other.json', BACKUP(5)));
+    assert.ok(words().includes('quick.json') && !words().includes('other.json'), 'REGRESSION: the running restore\'s answer would stand under another file\'s name');
+    await st.out[0].give(400, { error: 'This backup is another workspace\'s.' });
+    assert.ok(words().includes('quick.json') && words().includes('This backup is another workspace\'s.'));
+    await pick(s, theFile('other.json', BACKUP(5)));
+    assert.ok(words().includes('other.json') && !words().includes('another workspace\'s.'), 'free again');
+});
+
+test('PD24 a backup file over 6 MB is refused where it is picked; one near it whose answer proved nothing says it may be the size', async () => {
+    const st = await backups(), { s } = st, MB = 1024 * 1024;
+    const sized = (bytes) => { const empty = JSON.stringify({ entities: { accounts: [{ id: 'a', note: '' }] } }).length; return JSON.stringify({ entities: { accounts: [{ id: 'a', note: 'x'.repeat(bytes - empty) }] } }); };
+    press(s, 'Import from file'); await s.turns(2);
+    await pick(s, theFile('big.json', sized(6 * MB + 1)));
+    assert.equal(s.button('Import records').props.disabled, true, 'REGRESSION: sent, to fail the same way each time it is run again');
+    assert.ok(s.text().includes('This file is 6.1 MB. A file over 6 MB is too large to restore here, so nothing was sent. If its snapshot is still in the Snapshots table, restore it from there.'), s.text().slice(-900));
+    await pick(s, theFile('fits.json', sized(6 * MB)));
+    await st.press('Import records');
+    await st.out[0].give(502, null);
+    assert.ok(s.text().includes('never written twice. The file may also be too large to send.'));
+    await st.press('Import records');
+    await st.out[1].give(400, { error: 'Admin only' });
+    assert.ok(!s.text().includes('too large to send'), 'refused in words: they are the reason');
+    await pick(s, theFile('small.json', BACKUP(1)));
+    await st.press('Import records');
+    await st.out[2].give(502, null);
+    assert.ok(s.text().includes('never written twice.') && !s.text().includes('too large to send'));
+});
+
+test('PD25 a workspace with more rows than are listed has its counts of every one, and is told the list is cut', async () => {
+    const st = await backups({ snapshots: [snapRow('bk_1'), snapRow('bk_0')], totals: { rows: 640, stored: 612, storedBytes: 5 * 1024 * 1024 } }), { s } = st;
+    assert.ok(s.text().includes('The newest 2 of 640 rows are listed; the counts above are of every one.'));
+    const seen = () => [s.text().includes('612'), s.text().includes('613'), s.text().includes('5.0 MB'), s.text().includes('6.0 MB')];
+    assert.deepEqual(seen(), [true, false, true, false], 'REGRESSION: the newest rows\' counts read as every one\'s');
+    await st.press('Run backup now');
+    await st.out[0].give(201, snapRow('bk_9'));
+    assert.deepEqual(seen(), [false, true, false, true], 'the one just made is counted');
+    assert.ok(s.text().includes('The newest 3 of 641 rows'));
+    const all = await backups({ snapshots: [snapRow('bk_1'), snapRow('bk_0')], totals: { rows: 2, stored: 2, storedBytes: 9 } });
+    assert.ok(!all.s.text().includes('rows are listed') && all.s.text().includes('2.0 MB'), 'a whole list is counted itself');
+});
+
+test('PD26 a backup made while the list was being read is counted once, and the newest read alone is drawn', async () => {
+    const at2 = (rows) => ({ snapshots: rows, totals: { rows: rows.length, stored: rows.filter((r) => r.stored).length, storedBytes: 1024 * 1024 * rows.filter((r) => r.stored).length } });
+    const running = snapRow('bk_9', { status: 'running', stored: false }), made = snapRow('bk_9');
+    const st = await backups(at2([snapRow('bk_1')])), { s } = st;
+    const reads = st.at.reads;
+    const restore = async () => { press(s, 'Restore from backup'); await s.turns(2); s.type(box(s, 'RESTORE'), 'RESTORE'); s.all((n) => n.type === 'button' && s.textOf(n) === 'Restore')[0].props.onClick(); await s.turns(2); };
+    // The list read again holds the row of the backup still being made: its answer adds none.
+    await st.press('Run backup now');
+    st.at.list = at2([running, snapRow('bk_1')]);
+    await restore();
+    await st.out[1].give(409, { error: 'TEST refused' });
+    assert.ok(s.text().includes('Running'));
+    await st.out[0].give(201, made);
+    assert.ok(!s.text().includes('rows are listed'), 'REGRESSION: its row counted twice, the list said to be cut');
+    assert.ok(s.text().includes('2.0 MB') && !s.text().includes('Running'));
+    assert.equal(st.at.reads, reads + 1, 'no read was out: none is made again');
+    // A read still out when the backup lands is an older one: read again, and never drawn over the newer.
+    const late = await backups(at2([snapRow('bk_1')]));
+    await late.press('Run backup now');
+    late.at.list = at2([running, snapRow('bk_1')]); late.at.held = [];
+    press(late.s, 'Restore from backup'); await late.s.turns(2); late.s.type(box(late.s, 'RESTORE'), 'RESTORE');
+    late.s.all((n) => n.type === 'button' && late.s.textOf(n) === 'Restore')[0].props.onClick(); await late.s.turns(2);
+    await late.out[1].give(409, { error: 'TEST refused' });
+    late.at.list = at2([made, snapRow('bk_2', { type: 'import', stored: false, source: 'bk_1' }), snapRow('bk_1')]);
+    await late.out[0].give(201, made);
+    assert.equal(late.at.held.length, 2, 'REGRESSION: the list the backup was made after is not read');
+    await late.at.held[1]();
+    assert.ok(late.s.text().includes('from the snapshot of'), 'the newer is drawn');
+    await late.at.held[0]();
+    assert.ok(late.s.text().includes('from the snapshot of') && !late.s.text().includes('Running'), 'REGRESSION: an older read drawn over it');
 });
 
 // ── What a held page and a Cancel leave (state §0.411) ───────────────────────────────────────────────────────────────

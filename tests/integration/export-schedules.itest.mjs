@@ -18,6 +18,9 @@
 //   X10 isolation: org B never read, stamped, stored or mailed by A's run; A's ?link of B's run a 404, no audit row
 //   X11 the file: for every scope and both formats, the bytes the drizzle path made before (rows read by the ORM, every
 //       column but the org's id), its dates the database's instants
+//   X16 a completed erasure reopened (§0.433): its person is in the next export and an older file is handed out again; one
+//       record of who and why, in the statement that reopened it; org B's untouched; completed again it leaves them out
+//   X17 a failed slot claimed again only while nothing of it may have been mailed, and under three tries
 //   X15 a save writes only what it names: a server field refused, nothing written; a stamp the job writes between the
 //       save's read and its write survives the save
 //
@@ -73,8 +76,9 @@ mock.module(new URL('../../netlify/functions/dispatch-automations.mjs', import.m
 
 const { handler: schedulesFn } = await import('../../netlify/functions/export-schedules.mjs');
 const { handler: runsFn } = await import('../../netlify/functions/export-runs.mjs');
+const { handler: dsrFn } = await import('../../netlify/functions/export-dsr.mjs');
 const { runExportSchedules, schedulesToVisit } = await import('../../netlify/functions/export-schedule-runs.mjs');
-const { buildExportFile, rowsToCsv, rowsForJson, SCOPE_TABLE, sendRunNotices } = await import('../../netlify/functions/_exportRun.mjs');
+const { buildExportFile, rowsToCsv, rowsForJson, SCOPE_TABLE, sendRunNotices, claimSlot, slotRunId } = await import('../../netlify/functions/_exportRun.mjs');
 const { backupStoreSeam, exportKeyOf } = await import('../../netlify/functions/_backupStore.mjs');
 const { BYTE_ORDER_MARK } = await import('../../src/utils/csvCells.js');
 const { db } = await import('../../db/index.js');
@@ -358,6 +362,62 @@ test('X7 erasure across all three paths: Download now, Run now and a slot leave 
         await db.delete(T.dsrQueue).where(eq(T.dsrQueue.id, ID('dsr_late')));
         await db.update(T.dsrQueue).set({ completedAt: null }).where(eq(T.dsrQueue.id, ID('dsr_a')));
     }
+    await call(schedulesFn, A, 'DELETE', { qs: { id: s.id } });
+});
+
+// ── X16, X17 ──────────────────────────────────────────────────────────────────
+test('X16 a completed erasure reopened: its person is exported again, one record of who and why, no other org\'s; completed again, left out again', async () => {
+    const people = async () => {
+        const r = await call(runsFn, A, 'POST', { body: { id: runNowId(), scope: 'contacts', format: 'JSON' } });
+        assert.equal(r.status, 200, JSON.stringify(r.body));
+        return JSON.parse(Buffer.from(r.body.download.data, 'base64').toString('utf8')).map((c) => c.email).sort();
+    };
+    const dsrOf = async (id) => (await db.execute(sql`select status, completed_at::text as at from dsr_queue where id = ${id}`)).rows[0];
+    await db.insert(T.dsrQueue).values({ id: ID('dsr_b'), orgId: B, subject: 'erased-x@itest.local', type: 'erasure', status: 'completed', completedAt: sql`localtimestamp`, slaDeadline: new Date('2027-01-01T12:00:00Z') });
+    assert.deepEqual(await people(), ['kept@itest.local']);
+    // A file made before the erasure was completed is refused while it stands completed.
+    const s = await mkSchedule(A, ID('s_reopen'), { scope: 'contacts', format: 'JSON', recipientIds: [ID('u_a2')] });
+    assert.equal((await call(schedulesFn, A, 'POST', { qs: { run: '1' }, body: { id: s.id, runId: runNowId() } })).status, 200);
+    const [run] = await runsOf(A, s.id);
+    await db.update(T.exportRuns).set({ createdAt: sql`localtimestamp - interval '1 minute'` }).where(eq(T.exportRuns.id, run.id));
+    await db.update(T.dsrQueue).set({ completedAt: sql`localtimestamp` }).where(eq(T.dsrQueue.id, ID('dsr_a')));
+    const link = () => call(runsFn, A, 'GET', { qs: { id: run.id, link: '1', zone: 'UTC' } });
+    assert.deepEqual([(await link()).status, (await link()).body.code], [410, 'erased']);
+    // Another org's request is not there to reopen; a rep may not.
+    const other = await call(dsrFn, A, 'PUT', { body: { id: ID('dsr_b'), status: 'in-progress', reason: 'x' } });
+    assert.equal(other.status, 404, JSON.stringify(other.body));
+    assert.equal((await call(dsrFn, A, 'PUT', { body: { id: ID('dsr_a'), status: 'in-progress', reason: 'x' }, role: 'User' })).status, 403);
+    assert.deepEqual([(await dsrOf(ID('dsr_a'))).status, (await audits(A, 'dsr.reopened')).length], ['completed', 0]);
+    const why = 'é'.repeat(500);
+    const r = await call(dsrFn, A, 'PUT', { body: { id: ID('dsr_a'), status: 'in-progress', reason: why } });
+    assert.deepEqual([r.status, r.body.dsr?.status, r.body.dsr?.completedAt], [200, 'in-progress', null], JSON.stringify(r.body));
+    assert.deepEqual(await dsrOf(ID('dsr_a')), { status: 'in-progress', at: null });
+    assert.equal((await dsrOf(ID('dsr_b'))).status, 'completed', 'org B\'s stands');
+    const said = await audits(A, 'dsr.reopened');
+    assert.deepEqual(said.map((a) => [a.entityId, a.userId, a.userName, a.detail]), [[ID('dsr_a'), CLERK(A, 'a1'), 'Ann One', `erasure · completed → in-progress · why: ${why}`]]);
+    assert.equal((await audits(B, 'dsr.reopened')).length, 0);
+    const twice = await call(dsrFn, A, 'PUT', { body: { id: ID('dsr_a'), status: 'in-progress', reason: 'x' } });
+    assert.deepEqual([twice.status, twice.body.code, (await audits(A, 'dsr.reopened')).length], [409, 'already', 1]);
+    assert.deepEqual(await people(), ['Erased-X@itest.local', 'kept@itest.local'], 'REGRESSION: still left out');
+    assert.equal((await link()).status, 200, 'the older file is handed out again');
+    const again = await call(dsrFn, A, 'PUT', { body: { id: ID('dsr_a'), status: 'completed' } });
+    assert.equal(again.status, 200, JSON.stringify(again.body));
+    assert.deepEqual([await people(), (await link()).status], [['kept@itest.local'], 410]);
+    await call(schedulesFn, A, 'DELETE', { qs: { id: s.id } });
+});
+
+test('X17 a failed slot is claimed again only while nothing of it may have been mailed, and under three tries', async () => {
+    const s = await mkSchedule(A, ID('s_claim'), { recipientIds: [ID('u_a1')] });
+    await backdate(s.id, 2);
+    const [{ slot }] = (await schedulesToVisit([A], new Date())).find((v) => v.orgId === A).due.filter((d) => d.scheduleId === s.id);
+    const first = await claimSlot(A, s, slot, []);
+    assert.deepEqual([first.row?.id, first.row?.attempts], [slotRunId(A, s.id, slot), 1]);
+    assert.deepEqual(await claimSlot(A, s, slot, []), { row: null }, 'while it runs');
+    for (const [mailState, attempts, want] of [['unknown', 1, null], ['refused', 1, null], ['partial', 1, null], ['marked', 1, null], [null, 3, null], [null, 1, 2], [null, 2, 3]]) {
+        await db.update(T.exportRuns).set({ status: 'failed', mailState, attempts }).where(eq(T.exportRuns.id, first.row.id));
+        assert.equal((await claimSlot(A, s, slot, [])).row?.attempts ?? null, want, `${mailState} after ${attempts}`);
+    }
+    assert.equal((await runsOf(A, s.id)).length, 1);
     await call(schedulesFn, A, 'DELETE', { qs: { id: s.id } });
 });
 

@@ -377,7 +377,7 @@ test('Settings\' layers each take their Escape, and do what their own close does
     has(S + 'people/UsersDetail.jsx', 'UsersDetail', "    useLocalLayer(openUserKebab !== null && !!kebabPos, { onClose: () => setOpenUserKebab(null), place: 'tabPopover' });");
     has(S + 'quoting/EditBrandModal.jsx', 'EditBrandModal', '  const close = useLocalLayer(true, { onClose, dirty, busy: saving });');
     assert.equal(count(decl(read(S + 'quoting/EditBrandModal.jsx'), 'EditBrandModal'), 'onClick={close}'), 3, 'Edit brand\'s scrim, × and Cancel through the one close — none closes mid-save');
-    has(S + 'data/ExportDetail.jsx', 'NewExportModal', ' onChange={e => setNameNow(e.target.value)} ', 'the uncontrolled name field feeds the close\'s question');
+    has(S + 'data/ExportDetail.jsx', 'NewExportModal', ' onChange={e => { setRefusal(null); setNameNow(e.target.value); }} ', 'the uncontrolled name field feeds the close\'s question');
     has(S + 'quoting/QuoteTemplatesDetail.jsx', 'NewTemplateModal', '    const requestClose = useLocalLayer(true, { onClose, dirty: JSON.stringify([mode, blankVariant, optionalBlocks, pageSetup, useCase, selectedTpl ? selectedTpl.id || selectedTpl : null, newName, visibleTo, setAsDefault]) !== opened });');
     assert.equal(count(decl(read(S + 'quoting/QuoteTemplatesDetail.jsx'), 'NewTemplateModal'), 'onClick={requestClose}'), 3);
     has(S + 'salesProcess/BuyerPersonasDetail.jsx', 'BuyerPersonasDetail', '    const requestPersonaClose = useLocalLayer(!!editModal, { onClose: () => setEditModal(null), dirty: !!editModal && JSON.stringify(editModal.data) !== personaBaseRef.current });');

@@ -1659,7 +1659,7 @@ After the Webhooks and Slack batches: check the Webhooks status words, resume an
 
 ### 86. Settings Data: export and the Backup page
 
-*settings data · L · medium*
+*settings data · L · medium* · **BUILT 23 Dec (§0.432, §0.433; harness deferred; not pushed)**
 
 Export and Backup pages in Settings Data. delete-no-confirm-settings scoped to the export schedule (ExportDetail.jsx:772 calls handleDeleteSched with no confirm). export-schedule-edit-reenables struck (:155).
 

@@ -583,6 +583,8 @@ export const ANSWERS = {
         plain: { GET: ". role role role role role role out", POST: ". role role role role role role out", PUT: ". role role role role role role out", PATCH: "x role role role role role role out", DELETE: ". role role role role role role out", HEAD: "x role role role role role role out" },
         aimed: [   // §0.341 C6
             ['an erasure marked completed reads who holds its address, and a missed save reads the request again', '409 role role role role role role out'],
+            ['a completed erasure reopened without saying why', '400 role role role role role role out'],   // §0.433
+            ['a completed erasure reopened, and one that was not as read', '409 role role role role role role out'],
             ['a completed erasure is not deleted, said', '409 role role role role role role out'],
         ],
     },

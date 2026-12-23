@@ -283,7 +283,7 @@ export const emailTemplates = {
             <p>${escHtml(source || 'Opportunities')} · ${escHtml(period || 'All time')}${ownerName ? ` · saved by ${escHtml(ownerName)}` : ''} · ${escHtml(Number(count) || 0)} row${Number(count) === 1 ? '' : 's'} in the period — ${escHtml(how)}.</p>
             ${tableHtml || '<p>Nothing in this period.</p>'}
             ${webHref(url) ? `<a class="btn" href="${escHtml(webHref(url))}">Open in Accelerep →</a>` : ''}
-        `, { org: orgId });
+        `, { org: orgId, notice: `You're receiving this because you are picked on the delivery of the report "${title}" in Accelerep; its owner or an Admin can take you off it.` });
         return { subject, html };
     },
 

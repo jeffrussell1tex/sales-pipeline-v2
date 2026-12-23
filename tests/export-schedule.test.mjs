@@ -479,5 +479,5 @@ test('K342-7: a completed erasure\'s refusal says every export leaves the person
     // The words export-dsr.mjs answers a change to a completed erasure with (409 completedErasure); since §0.342 every
     // export from Settings → Data leaves the person out (Jeff, 8 Dec: "Every export").
     const DR = await import(new URL('src/utils/dsrRules.js', ROOT).href);
-    assert.equal(DR.ERASURE_DONE_WORDS, 'A completed erasure stays as it is — a restore, every new backup and every export leave this person out by it.');
+    assert.equal(DR.ERASURE_DONE_WORDS, 'A completed erasure stays as it is until an Admin reopens it — a restore, every new backup and every export leave this person out by it.');
 });

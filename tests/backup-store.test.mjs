@@ -862,8 +862,17 @@ test('BS47 a GDPR request\'s save (§0.341 C6): a completed erasure stays as it 
     let x = await put({ id: 'dsr_1', notes: 'Confirmed by phone' }, stored(done));
     assert.equal(x.r.status, 200, x.res.body);
     const set = x.ops.find((o) => o.kind === 'update').given;
+    assert.equal(x.ops.find((o) => o.kind === 'insert' && o.table === 'audit_log').given.detail, 'erasure · notes', 'what the save changed, never a second completion');
     assert.deepEqual(Object.keys(set).sort(), ['notes', 'updatedAt'], 'C6-4: a notes-only save writes its notes alone — type, status, subject and completedAt kept');
-    for (const body of [{ id: 'dsr_1', status: 'in-progress' }, { id: 'dsr_1', subject: 'other@x.test' }]) {
+    // What changed, by name: the move and the subject beside it; a value named as it stands is no change (§0.433).
+    const landing = (row) => (op) => (op.table !== 'dsr_queue' ? [] : op.kind === 'update' ? [{ ...row, ...op.given }] : [row]);
+    for (const [row, body, detail] of [[DSR({ status: 'in-progress' }), { subject: DSR().subject, notes: 'n', status: 'in-progress' }, /^erasure · notes$/],   // named and unchanged: never in the record
+        [DSR({ status: 'in-progress' }), { subject: 'new@x.test', status: 'completed' }, /^erasure · in-progress → completed · subject/],
+        [DSR({ type: 'access', status: 'completed' }), { status: 'completed', notes: 'new' }, /^access · notes$/]]) {
+        x = await put({ id: 'dsr_1', ...body }, landing(row));
+        assert.match(x.ops.find((o) => o.kind === 'insert' && o.table === 'audit_log')?.given.detail || x.res.body, detail);
+    }
+    for (const body of [{ id: 'dsr_1', subject: 'other@x.test' }, { id: 'dsr_1', status: 'in-progress', notes: 'x', reason: 'why' }]) {
         x = await put(body, stored(done));
         assert.deepEqual([x.r.status, x.body.code, x.body.error, x.r.wrote], [409, 'completedErasure', DR.ERASURE_DONE_WORDS, false], JSON.stringify(body));
     }
@@ -906,7 +915,7 @@ test('BS47 a GDPR request\'s save (§0.341 C6): a completed erasure stays as it 
     assert.ok(upd.params.includes('gone@x.test'), 'the subject it read and checked (the second review: a subject changed between the check and the write is never completed)');
     assert.ok(upd.params.includes('in-progress') && upd.params.includes('erasure'), 'the type and status as read');
     const audit = x.ops.find((o) => o.kind === 'insert' && o.table === 'audit_log');
-    assert.match(audit.given.detail, /^erasure · completed · 5 records here still hold the address$/);
+    assert.match(audit.given.detail, /^erasure · in-progress → completed · 5 records here still hold the address$/);
     // A missed write reads again: changed since — 409 stale with the request; gone — 404.
     let n = 0;
     x = await put({ id: 'dsr_1', notes: 'x' }, (op) => (op.table !== 'dsr_queue' ? [] : op.kind === 'update' ? [] : (n++ ? [DSR({ notes: 'other' , status: 'in-progress' })] : [DSR()])));

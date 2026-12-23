@@ -776,8 +776,8 @@ test('(iii) under src/, no body is read before its response\'s ok check, unless 
     // 232 since §0.417: Load older events' and Edit destination's.
     assert.ok(reads >= 232, `the scan sees the body reads (${reads}) — fewer means it lost its shape`);
     // Since §0.411, a ceiling: a branch turned round (`res.ok ? null : await res.json()`) reads the refusal as the answer.
-    // 48 since §0.417: the Audit log's Edit destination reads its refusal's words.
-    assert.ok(bad <= 48, `the reads made on a refused answer (${bad}) — more: a branch turned round, or a new read of a refusal's words (say so here)`);
+    // 48 since §0.417: the Audit log's Edit destination reads its refusal's words. 49 since §0.433: a GDPR request reopened.
+    assert.ok(bad <= 49, `the reads made on a refused answer (${bad}) — more: a branch turned round, or a new read of a refusal's words (say so here)`);
     for (const b of BODY_FIRST) assert.equal(lineCount[`${b.file} ${b.text}`], 1, `${b.file}: the named text "${b.text}" is one line of its file — a second would pass under its name`);
     const named = (x) => BODY_FIRST.some((b) => b.file === x.file && b.text === x.text);
     const unnamed = found.filter((x) => !named(x));
@@ -1259,8 +1259,9 @@ test('the four settings panels throw the words, reading the body only after the 
         'integrations/AutomationsDetail.jsx': "import { readRefusal, failureWords, maybeSaid, writeRefusalOf, refusalError, unknownOf, thrownSaid } from '../../../utils/refusalWords.js';",
         'integrations/WebhooksDetail.jsx': "import { readRefusal, failureWords, writeRefusalOf, refusalError, unknownOf, thrownSaid, landedBefore } from '../../../utils/refusalWords.js';",
     };
-    // Moved in §0.342: ExportDetail's Run now reads its refused body too (heardRefusal, landedBefore — its run id kept): 3 → 4.
-    for (const [file, reads, writes, ownReads] of [['data/ExportDetail.jsx', 0, 2, 4], ['integrations/ApiKeysDetail.jsx', 1, 1, 0], ['integrations/AutomationsDetail.jsx', 2, 2, 0], ['integrations/WebhooksDetail.jsx', 1, 2, 0]]) {
+    // Moved in §0.342: ExportDetail's Run now reads its refused body too (heardRefusal, landedBefore — its run id kept): 3 → 4;
+    // 4 → 5 in §0.433: a completed erasure's Reopen (as it stands now, 'already').
+    for (const [file, reads, writes, ownReads] of [['data/ExportDetail.jsx', 0, 2, 5], ['integrations/ApiKeysDetail.jsx', 1, 1, 0], ['integrations/AutomationsDetail.jsx', 2, 2, 0], ['integrations/WebhooksDetail.jsx', 1, 2, 0]]) {
         const s = code(read(S + file));
         assert.ok(s.includes(IMPORTS[file]), `${file}: the one helper`);
         assert.equal(s.split('throw new Error(await readRefusal(res));').length - 1, reads, `${file}: ${reads} read refusals said in the server's words`);
@@ -1522,8 +1523,8 @@ test('5b: the download banner clears when the file it names is saved; an unrelat
     assert.deepEqual([gone.banner, gone.saved], [[], []], 'REGRESSION: an answer after an org switch said or cleared on the new org\'s screen');
     const busy = await runDownload('', { downloading: 'bk_2' });
     assert.deepEqual(busy.asked, [], 'one at a time: a second press asks nothing');
-    assert.ok(bd.includes('<RestoreModal snap={restoreSnap} zone={zone} onClose={()=>setRestoreSnap(null)}/>'));
-    assert.ok(bd.includes('export const RestoreModal = ({ snap, zone, onClose }) => {'));
+    assert.ok(bd.includes('<RestoreModal snap={restoreSnap} zone={zone} onRan={readListAgain} onClose={()=>setRestoreSnap(null)}/>'));
+    assert.ok(bd.includes('export const RestoreModal = ({ snap, zone, onRan, onClose }) => {'));
     // Brought into view when said (the table's Download sits far below the banner): the smaller honest change, a ref
     // and scrollIntoView({ block: 'nearest' }) — the words stay in the one banner.
     order(bd, 'const downloadBannerRef = useRef(null);', 'useEffect(() => {', 'const el = downloadBannerRef.current;',
@@ -1546,12 +1547,12 @@ test('5b: Run backup now — a refusal says the server\'s words and lists nothin
         let org = 'org_a';
         const make = new Function('runningBackup', 'setRunningBackup', 'setBackupError', 'setBackupSuccess', 'setSnapshots',
             'dbFetch', 'readRefusal', 'failureWords', 'requestOrg', 'stillOrg',
-            'backupHeld', 'setBackupHeld', 'writeRefusalOf', 'refusalError', 'saidError', 'unknownOf', 'thrownSaid', `${fnText}\nreturn handleRunBackup;`);
+            'backupHeld', 'setBackupHeld', 'writeRefusalOf', 'refusalError', 'saidError', 'unknownOf', 'thrownSaid', 'listOut', 'readListAgain', `${fnText}\nreturn handleRunBackup;`);
         const go = make(false, () => {}, (v) => did.backupError.push(v), (v) => did.success.push(v),
             (f) => { did.listed.push(f([{ id: 'bk_old' }, { id: 'bk_9' }])); },
             async () => { did.sent++; if (switched) org = 'org_b'; if (posted instanceof Error) throw posted; return posted; }, readRefusal, failureWords,
             () => 'org_a', (o) => o === org,
-            backupHeld, (v) => did.held.push(v), writeRefusalOf, refusalError, saidError, unknownOf, thrownSaid);
+            backupHeld, (v) => did.held.push(v), writeRefusalOf, refusalError, saidError, unknownOf, thrownSaid, { current: 0 }, () => { did.sent++; });
         await go();
         return did;
     };
@@ -1634,14 +1635,14 @@ test('5b: the backup schedule is never saved from defaults never read; a save se
         // beside (setSchedField) and the notes read again from the schedule saved (setScheduleNotes).
         const make = new Function('schedSaving', 'scheduleRead', 'schedule', 'editSched', 'setSchedSaving', 'setSchedError', 'setSchedSaved',
             'setSchedule', 'setEditSched', 'setSchedDirty', 'dbFetch', 'readRefusal', 'failureWords', 'scheduleChanges', 'setTimeout',
-            'writeRefusalOf', 'refusalError', 'thrownSaid', 'setSchedField', 'scheduleRefusal', 'setScheduleNotes', 'readSchedule', 'unknownOf', 'noteToGuard',
+            'writeRefusalOf', 'refusalError', 'thrownSaid', 'setSchedField', 'scheduleRefusal', 'setScheduleNotes', 'readSchedule', 'unknownOf', 'noteToGuard', 'setSchedUnproven',
             `${fnText}\nreturn handleSaveSchedule;`);
         const defaults = { frequency: 'Daily', weekday: null, timeUtc: '03:00', retentionDays: 30, notifyOnFailure: '', saved: false };
         const go = make(false, wasRead, wasRead ? stored : defaults, edited, () => {}, (v) => did.schedError.push(v), () => {},
             (v) => did.schedule.push(v), (v) => did.editSched.push(v), (v) => did.dirty.push(v),
             async (url, opts) => { did.sent.push([url, opts.method, opts.body]); if (answer instanceof Error) throw answer; return answer; },
             readRefusal, failureWords, scheduleChanges, () => {}, writeRefusalOf, refusalError, thrownSaid,
-            (v) => did.schedField.push(v), scheduleRefusal, (v) => did.notes.push(v), readSchedule, unknownOf, () => {});
+            (v) => did.schedField.push(v), scheduleRefusal, (v) => did.notes.push(v), readSchedule, unknownOf, () => {}, () => {});
         await go();
         return did;
     };

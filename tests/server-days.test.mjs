@@ -241,7 +241,7 @@ test('GDPR: the screen sends its day with the create and draws the words it coun
     const save = between(s, 'const saveDsr = async (payload) => {', '\n    };');
     assert.ok(save.includes("dbFetch('/.netlify/functions/export-dsr', { method:'POST', body: JSON.stringify({ ...payload, today: todayLocal() }) })"),
         'the day beside the press, never in the held id');
-    assert.ok(s.includes('const sla = slaWordsOf(d.slaDeadline, todayLocal());'), 'the row counts its own days');
+    assert.ok(s.includes('const left = slaWordsOf(d.slaDeadline, todayLocal());'), 'the row counts its own days');
     assert.ok(s.includes("color: sla.overdue ? T.danger : T.inkMid }} title={sla.due ? `Due ${sla.due}` : undefined}>{sla.text}</td>"));
     assert.ok(!s.includes('slaLabel'), 'REGRESSION: the server\'s words drawn as sent');
 });

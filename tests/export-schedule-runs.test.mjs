@@ -457,7 +457,7 @@ test('T4 THE ORDER (§0.342 U7; Jeff: "At most once"): the claim, the read, the 
         assert.ok(q.params.includes('ok') && q.params.includes('sent'), JSON.stringify(q.params));
         const row = G.ops[audit].given;
         assert.deepEqual([row.orgId, row.userId, row.userName, row.entityId], ['org_a', 'user_me', 'Me Admin', RUN_ID], 'a Run now\'s record names its presser');
-        assert.match(row.detail, /^accounts · CSV · 1 row · 0 KB · emailing Ann Admin and Bo Admin/);
+        assert.match(row.detail, /^accounts · CSV · 1 row · \d+ B · emailing Ann Admin and Bo Admin/);
     });
     // THE RECORD not written: nothing sent, the file removed, the run failed in words.
     await inRun(async () => {

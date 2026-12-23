@@ -8,10 +8,12 @@ import { T } from '../shared/tokens.js';
 import { todayLocal, agoWords } from '../../../utils/dateLocal';
 import { runByWords } from '../../../utils/runMaker.js';   // who ran an export, by member name (state §0.337)
 import { slaWordsOf } from '../../../utils/dsrSla.js';   // a GDPR request's days left, counted here (state §0.338)
-import { erasureSubjectRefusal, COMPLETE_DELETES_NOTHING } from '../../../utils/dsrRules.js';   // what a request may be saved as (state §0.341)
+import { erasureSubjectRefusal, reopenRefusal, REASON_MAX, COMPLETE_DELETES_NOTHING } from '../../../utils/dsrRules.js';   // what a request may be saved as (state §0.341)
 import { DataCard, DPill, DataCrumb, DataTitle, DataBtn, DataModal, DataModalHead, DataModalFoot, FieldRefusal, HELD_VALUE, heldShown } from './shared.jsx';
 import TimeDropdown from '../../../components/ui/TimeDropdown';
 import { COLUMN_MAX } from '../../../utils/columnFit.js';
+import { overStored, keptSaid } from '../../../utils/createResend.js';
+import { subjectAddress } from '../../../utils/emailAddresses.js';
 import { backupWhen } from '../../../utils/backupSchedule.js';
 import { browserZone } from './BackupDetail.jsx';
 import { downloadByLink } from '../../../utils/signedDownload.js';   // a run's file by a short signed link (state §0.342)
@@ -46,6 +48,9 @@ const scopeWords = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 const MONTH_DAYS = Array.from({ length: MONTH_DAY_MAX }, (_, i) => i + 1);
 const nameOfId = (roster, id) => (roster || []).find(m => m && m.id === id) || null;
 // What the window holds of a schedule, beside its name: the fields an Edit may send (exportSchedule.js EXPORT_SCHEDULE_FIELDS).
+// A schedule's fields as they are stored: a day its frequency has no use for is none (scheduleSaveDecided), whom it emails in no order.
+const asStored = (s) => ({ ...s, weekday: s.frequency === 'Weekly' ? s.weekday ?? null : null, dayOfMonth: s.frequency === 'Monthly' ? s.dayOfMonth ?? null : null,
+    recipientIds: [...(s.recipientIds || [])].sort() });
 const draftOf = (s) => ({ scope: s.scope, format: s.format, destination: s.destination, frequency: s.frequency ?? null, weekday: s.weekday ?? null,
     dayOfMonth: s.dayOfMonth ?? null, timeUtc: s.timeUtc ?? null, recipientIds: Array.isArray(s.recipientIds) ? s.recipientIds : [] });
 export const RUN_HINT = `It runs within about ${EXPORT_RUN_EVERY_MIN} minutes of its time. A new schedule, or one turned on again, first runs at its next time after the save — never at once; a run missed while the job was down runs once, late.`;
@@ -149,8 +154,7 @@ const NewExportModal = ({ onClose, onSave, existing, roster, me, zone }) => {
     const stopped = !!existing && (existing.failureKind === 'maker' || existing.makerStanding != null);
 
     const handleSave = async () => {
-        const name = nameRef.current?.value?.trim();
-        if (!name) return;
+        const name = (nameRef.current?.value || '').trim();   // none is refused beside it, in the rule's words
         setSaveError('');
         // An edit sends only what changed (never enabled, status or cadence — U3, U29); a new one its whole draft.
         const body = existing ? { id: existing.id, ...exportScheduleChanges(existing, { name, ...draft }) } : { id: null, name, ...draft };
@@ -164,6 +168,8 @@ const NewExportModal = ({ onClose, onSave, existing, roster, me, zone }) => {
         // The server's refusal over a field this window draws, beside that field (review #14); any other words above the buttons.
         if (why && typeof why === 'object' && EXPORT_SCHEDULE_FIELDS.includes(why.field)) setRefusal({ field: why.field, words: why.words });
         else if (why) setSaveError(typeof why === 'object' ? why.words : why);
+        // The earlier press's schedule with what was changed since over it (state §0.433): the rest as stored.
+        if (why?.draft) { setDraft(draftOf(why.draft)); setNameNow(why.draft.name); if (nameRef.current) nameRef.current.value = why.draft.name; }
     };
 
     const heldScope = !EXPORT_SCOPES.includes(draft.scope);
@@ -174,7 +180,7 @@ const NewExportModal = ({ onClose, onSave, existing, roster, me, zone }) => {
             <DataModalHead title={existing ? 'Edit scheduled export' : 'New scheduled export'} sub="What it exports, when it runs, and which Admins are emailed a link to its file." onClose={requestClose}/>
             <div style={{ flex:1, overflowY:'auto', padding:22 }}>
                 <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:14 }}>
-                    <FL label="Name"><input ref={nameRef} defaultValue={existing?.name || ''} onChange={e => setNameNow(e.target.value)} maxLength={COLUMN_MAX['export_schedules.name']} placeholder="e.g. Weekly accounts" style={inpSt}/>{said('name')}</FL>
+                    <FL label="Name"><input ref={nameRef} defaultValue={existing?.name || ''} onChange={e => { setRefusal(null); setNameNow(e.target.value); }} maxLength={COLUMN_MAX['export_schedules.name']} placeholder="e.g. Weekly accounts" style={inpSt}/>{said('name')}</FL>
                     <FL label="Entity">
                         <select value={heldScope ? HELD_VALUE : draft.scope} onChange={e => set('scope', e.target.value)} style={selSt}>
                             {heldScope && <option value={HELD_VALUE} disabled>{`${heldShown(draft.scope)} (not an entity it exports)`}</option>}
@@ -235,11 +241,15 @@ export const nextRunWords = (s, now, zone) => {
     return next ? backupWhen(next, zone) : '—';
 };
 
+// The runs listed with one just made at their head: the newest 20, and every one whose file is still kept (the card's own
+// words; export-runs.mjs answers the same).
+export const runsWith = (prev, run) => [run, ...prev.filter(r => r.id !== run.id)].filter((r, i) => i < 20 || runFileOf(r).download);
+
 // A Run now's answer in words, for its press notice (kept until its ✕): the run as settled, by exportRun.js's words.
 export const runNowWords = (data, now) => {
     if (!data || !data.run) return 'It ran — reload the page to see its run.';
     const st = runStatusOf(data.run, now);
-    return `It ran: ${st.label}.${st.words ? ` ${st.words}` : ''}`;
+    return `It ran: ${st.label}.${st.words ? ` ${st.words.charAt(0).toUpperCase()}${st.words.slice(1)}` : ''}`;
 };
 
 export const ExportDetail = ({ onBack }) => {
@@ -261,6 +271,11 @@ export const ExportDetail = ({ onBack }) => {
     const [actionError,  setActionError]  = React.useState('');
     // What an erasure marked complete left here (state §0.341 C6): the records that still hold its address, kept until closed.
     const [dsrNotice,    setDsrNotice]    = React.useState('');
+    const [reopening,    setReopening]    = React.useState(null);   // the completed erasure whose Reopen window is up
+    const busyDsrs = React.useRef(new Set());   // requests whose Mark complete is out, and the same drawn
+    const [busyDsrIds, setBusyDsrIds] = React.useState([]);
+    const unprovenScheds = React.useRef({});   // by a new schedule's id: each body sent whose answer proved nothing (createResend.js)
+    const unproven = (body) => { (unprovenScheds.current[body.id] ||= []).push(body); };
     // The schedule the banner speaks of (§0.247 review fix): a landed retry or Delete clears the banner only when it is
     // about THAT schedule, by id — names are not unique, so two schedules named alike never clear each other's words. A
     // Mark complete's words and the banner's Close leave it null.
@@ -278,6 +293,7 @@ export const ExportDetail = ({ onBack }) => {
     // A run's file not downloaded ({ id, words }): kept until closed, or until THAT run's file is downloaded.
     const [downloadError, setDownloadError] = React.useState(null);
     const downloading = React.useRef(null);
+    const [downloadingId, setDownloadingId] = React.useState(null);   // the same, drawn
 
     // ── load all three endpoints on mount ─────────────────────
     React.useEffect(() => {
@@ -391,6 +407,12 @@ export const ExportDetail = ({ onBack }) => {
         } finally { busyScheds.current.delete(sched.id); setBusyIds([...busyScheds.current]); }
     };
 
+    // Nothing puts one back, so its Delete asks first (state §0.433).
+    const askDelete = (sched) => {
+        if (busyScheds.current.has(sched.id)) return;
+        showConfirm(`Delete the scheduled export "${sched.name}"? It will not run again. Files it already made stay in Recent activity until 7 days after their run. This cannot be undone.`, () => handleDeleteSched(sched));
+    };
+
     // ── save a schedule / a GDPR request (the two windows' onSave) ──
     // Each answers '' when it landed (the window closed) or the words why not, which its window draws above its buttons
     // and keeps open (§0.245, docs/design/refusal-sweep 4b, Q8) — never window.alert, which said "Save failed: Failed to
@@ -406,23 +428,30 @@ export const ExportDetail = ({ onBack }) => {
         if (!isEdit) payload.id = newId || ('sch_' + crypto.randomUUID());
         let res;
         try { res = await dbFetch('/.netlify/functions/export-schedules', { method, body: JSON.stringify(payload) }); }
-        catch (e) { return maybeSaid('The schedule', 'saved', failureWords(e)); }
+        catch (e) { if (!isEdit) unproven(payload); return maybeSaid('The schedule', 'saved', failureWords(e)); }
         if (!res.ok) {
             const refused = await res.json().catch(() => null);
             if (!isEdit && landedBefore(res.status, refused)) {
                 const stored = await storedRowOf('/.netlify/functions/export-schedules', 'schedules', payload.id);
-                if (!stored) return 'The schedule was saved by an earlier press, but it could not be read again — reload the page to see it.';
+                if (!stored) return 'The schedule was saved by an earlier press, but it could not be read again — reload the page to see it. Anything you changed since that press is not saved.';
                 setSchedules(prev => (prev.some(s => s.id === stored.id) ? prev.map(s => (s.id === stored.id ? stored : s)) : [stored, ...prev]));
+                // What was changed between the presses is not in it: the window goes on as that schedule's Edit (state §0.433).
+                // Another Admin's change since is no change of this window's: it stands as stored.
+                const shown = overStored(asStored(payload), asStored(stored), (unprovenScheds.current[payload.id] || []).map(asStored));
+                if (shown.mine.length) { setEditingSched(stored); return { words: keptSaid('The schedule'), draft: shown.draft }; }
                 setShowModal(false); setEditingSched(null);
                 return '';
             }
-            if (!heardRefusal(res.status, refused)) return maybeSaid('The schedule', 'saved', refusalWords(res, refused));
+            if (!heardRefusal(res.status, refused)) { if (!isEdit) unproven(payload); return maybeSaid('The schedule', 'saved', refusalWords(res, refused)); }
             const words = `The schedule was not saved — ${refusalWords(res, refused)}`;
             return typeof refused?.field === 'string' ? { words, field: refused.field } : words;
         }
         const data = await res.json().catch(() => null);
-        if (isEdit) setSchedules(prev => prev.map(s => s.id === payload.id ? (data?.schedule || { ...s, ...payload }) : s));
-        else        setSchedules(prev => [data?.schedule || payload, ...prev]);
+        // The row as stored — read again when the answer has none (export-schedules.mjs scheduleAfter): what was sent says
+        // nothing of whether it runs, and was drawn as a paused one (state §0.433).
+        const row = data?.schedule || await storedRowOf('/.netlify/functions/export-schedules', 'schedules', payload.id);
+        if (!row) return 'The schedule was saved, but it could not be read again — reload the page to see it.';
+        setSchedules(prev => (prev.some(s => s.id === row.id) ? prev.map(s => (s.id === row.id ? row : s)) : [row, ...prev]));
         setShowModal(false); setEditingSched(null);
         return '';
     };
@@ -432,17 +461,22 @@ export const ExportDetail = ({ onBack }) => {
         // The screen's day beside the press (state §0.338), never in the held id: the audit row names the due day from it.
         try { res = await dbFetch('/.netlify/functions/export-dsr', { method:'POST', body: JSON.stringify({ ...payload, today: todayLocal() }) }); }
         catch (e) { return maybeSaid('The request', 'saved', failureWords(e)); }
-        let row = null;
+        let row = null, before = false;
         if (!res.ok) {
             const refused = await res.json().catch(() => null);
-            if (!landedBefore(res.status, refused)) {
+            before = landedBefore(res.status, refused);
+            if (!before) {
                 return heardRefusal(res.status, refused) ? `The request was not saved — ${refusalWords(res, refused)}` : maybeSaid('The request', 'saved', refusalWords(res, refused));
             }
         } else row = (await res.json().catch(() => null))?.dsr || null;
         // An earlier press landed, or this one did with an answer that cannot be read: the request as stored, read again.
         if (!row) row = await storedRowOf('/.netlify/functions/export-dsr', 'dsrQueue', payload.id);
-        if (!row) return 'The request was saved, but it could not be read again — reload the page to see it.';
+        if (!row) return `The request was saved${before ? ' by an earlier press' : ''}, but it could not be read again — reload the page to see it.${before ? ' Anything you changed since that press is not saved.' : ''}`;
         setDsrItems(prev => (prev.some(d => d.id === row.id) ? prev : [row, ...prev]));
+        if (before && ['subject', 'type', 'notes'].some(k => (payload[k] ?? null) !== (row[k] ?? null))) {
+            errorSched.current = null;
+            setActionError(`The request for ${row.subject} was already saved by an earlier press — shown as stored. What you changed since was not saved.`);
+        }
         setShowDsrModal(false);
         return '';
     };
@@ -515,7 +549,7 @@ export const ExportDetail = ({ onBack }) => {
             URL.revokeObjectURL(url);
 
             // Add run to recent list
-            if (data.run) setRuns(prev => [data.run, ...prev].slice(0, 20));
+            if (data.run) setRuns(prev => runsWith(prev, data.run));
         } catch (e) {
             // Only after the run landed (its answer read above): its file could not be made here (state §0.264, Part 5).
             if (stillOrg(askedOrg)) setAdhocError(`The export ran, but its file could not be saved — ${failureWords(e)}`);
@@ -564,6 +598,49 @@ export const ExportDetail = ({ onBack }) => {
         }
     };
 
+    // An erasure marked complete leaves its person out of every new backup, restore and export: asked first (state §0.433).
+    const askDsrComplete = (d) => {
+        if (busyDsrs.current.has(d.id)) return;
+        if (d.type !== 'erasure') { completeDsr(d); return; }
+        showConfirm(`Mark the erasure request for ${d.subject} complete? Every new backup, restore and export will leave this person out. It deletes nothing: delete the person's records yourself. An Admin can reopen it with a reason.`,
+            () => completeDsr(d), false, { confirm: 'Mark complete' });
+    };
+    // Its Reopen waits for its answer: one sent before it landed read the request as still in progress, and was lost.
+    const completeDsr = async (d) => {
+        if (busyDsrs.current.has(d.id)) return;
+        busyDsrs.current.add(d.id);
+        setBusyDsrIds([...busyDsrs.current]);
+        try { await handleDsrStatus(d, 'completed'); }
+        finally { busyDsrs.current.delete(d.id); setBusyDsrIds([...busyDsrs.current]); }
+    };
+    // Another completed erasure naming the same address leaves its person out whether this one is reopened or not.
+    const alsoErases = (dsr) => dsrItems.find(d => d.id !== dsr.id && d.type === 'erasure' && d.status === 'completed' && subjectAddress(d.subject) === subjectAddress(dsr.subject)) || null;
+    // A completed erasure put back to In progress, with why (state §0.433; Jeff, 15 Dec, Q81: "A"). Answers '' when it is, else
+    // the words, which its window says and keeps open.
+    const reopenDsr = async (dsr, reason) => {
+        const askedOrg = requestOrg();
+        let res;
+        try { res = await dbFetch('/.netlify/functions/export-dsr', { method:'PUT', body: JSON.stringify({ id: dsr.id, status: 'in-progress', reason }) }); }
+        catch (e) { return maybeSaid('The request', 'reopened', failureWords(e)); }
+        const show = (row) => setDsrItems(prev => prev.map(d => (d.id === dsr.id ? row : d)));
+        if (!res.ok) {
+            const refused = await res.json().catch(() => null);
+            if (!stillOrg(askedOrg)) return '';
+            if (refused?.dsr?.id === dsr.id) show(refused.dsr);   // as it stands now
+            if (refused?.code !== 'already') {
+                return heardRefusal(res.status, refused) ? `The request was not reopened — ${refusalWords(res, refused)}` : maybeSaid('The request', 'reopened', refusalWords(res, refused));
+            }
+        } else {
+            const row = (await res.json().catch(() => null))?.dsr;
+            if (!stillOrg(askedOrg)) return '';
+            show(row?.id === dsr.id ? row : { ...dsr, status: 'in-progress', completedAt: null });
+        }
+        if (!alsoErases(dsr)) setDsrNotice(prev => (prev.startsWith(`Request ${dsr.id}: `) ? '' : prev));   // what it left out is back in
+        setActionError(prev => (prev.startsWith(`Request ${dsr.id} was not `) || prev.startsWith(`Request ${dsr.id} may have been `) ? '' : prev));   // how it stands is known
+        setReopening(null);
+        return '';
+    };
+
     // ── Run now (state §0.342; Jeff: "Yes, once", "Skip the presser") ──
     // The schedule's run, now, on the server (export-schedules.mjs ?run=1, { id, runId } alone) — on a paused schedule too,
     // never counted as its slot. One request per schedule at a time, with its Pause / Enable, Edit and Delete. Its run id is
@@ -601,7 +678,7 @@ export const ExportDetail = ({ onBack }) => {
             delete heldRunNow.current[sched.id];
             const data = await res.json().catch(() => null);   // landed is landed (state §0.264)
             if (!stillOrg(askedOrg)) return;
-            if (data?.run) setRuns(prev => [data.run, ...prev.filter(r => r.id !== data.run.id)].slice(0, 20));
+            if (data?.run) setRuns(prev => runsWith(prev, data.run));
             if (data?.schedule) setSchedules(prev => prev.map(s => (s.id === sched.id ? data.schedule : s)));
             say(runNowWords(data, new Date()));
         } finally { busyScheds.current.delete(sched.id); setBusyIds([...busyScheds.current]); }
@@ -613,13 +690,14 @@ export const ExportDetail = ({ onBack }) => {
     const handleDownload = async (r) => {
         if (downloading.current) return;
         downloading.current = r.id;
+        setDownloadingId(r.id);
         const askedOrg = requestOrg();
         try {
             const why = await downloadByLink(`/.netlify/functions/export-runs?id=${encodeURIComponent(r.id)}&link=1&zone=${encodeURIComponent(zone)}`, askedOrg);
             if (why === null) return;
             if (why) setDownloadError({ id: r.id, words: `"${r.name}" was not downloaded — ${why}` });
             else setDownloadError(b => (b && b.id === r.id ? null : b));
-        } finally { downloading.current = null; }
+        } finally { downloading.current = null; setDownloadingId(null); }
     };
 
     // ── format helpers ────────────────────────────────────────
@@ -650,6 +728,7 @@ export const ExportDetail = ({ onBack }) => {
         <div style={{ fontFamily:T.sans }}>
             {showModal    && <NewExportModal onClose={() => { setShowModal(false); setEditingSched(null); }} existing={editingSched} onSave={saveSchedule} roster={roster} me={me} zone={zone}/>}
             {showDsrModal && <NewDsrModal onClose={() => setShowDsrModal(false)} onSave={saveDsr}/>}
+            {reopening && <ReopenDsrModal key={reopening.id} dsr={reopening} also={alsoErases(reopening)} onClose={() => setReopening(null)} onSave={reopenDsr}/>}
 
             <DataCrumb page="Export" onBack={onBack}/>
             <DataTitle
@@ -693,9 +772,7 @@ export const ExportDetail = ({ onBack }) => {
                         <label style={{ display:'block', fontSize:11.5, fontWeight:600, color:T.inkMid, marginBottom:5 }}>Entity</label>
                         <select value={adHocScope} onChange={e => setAdHocScope(e.target.value)}
                             style={{ padding:'7px 10px', border:`1px solid ${T.border}`, borderRadius:T.r, fontSize:13, color:T.ink, fontFamily:T.sans, outline:'none', background:T.surface, appearance:'none', minWidth:180, cursor:'pointer' }}>
-                            {['accounts','contacts','opportunities','tasks','activities','leads'].map(s => (
-                                <option key={s} value={s}>{s.charAt(0).toUpperCase() + s.slice(1)}</option>
-                            ))}
+                            {EXPORT_SCOPES.map(s => <option key={s} value={s}>{scopeWords(s)}</option>)}
                         </select>
                     </div>
                     <div>
@@ -755,7 +832,7 @@ export const ExportDetail = ({ onBack }) => {
                                                         {s.enabled ? 'Pause' : 'Enable'}
                                                     </span>
                                                     <span onClick={() => { if (!busyScheds.current.has(s.id)) { setEditingSched(s); setShowModal(true); } }} style={{ fontSize:11, color:T.info, fontWeight:600, ...busyLink }} aria-disabled={isBusy} title={isBusy ? 'Saving…' : undefined}>Edit</span>
-                                                    <span onClick={() => handleDeleteSched(s)} style={{ fontSize:11, color:T.danger, cursor:isBusy?'not-allowed':'pointer', opacity:isBusy?0.5:1, fontWeight:600 }} aria-disabled={isBusy} title={isBusy ? 'Saving…' : undefined}>Delete</span>
+                                                    <span onClick={() => askDelete(s)} style={{ fontSize:11, color:T.danger, cursor:isBusy?'not-allowed':'pointer', opacity:isBusy?0.5:1, fontWeight:600 }} aria-disabled={isBusy} title={isBusy ? 'Saving…' : undefined}>Delete</span>
                                                 </div>
                                             </td>
                                         </tr>
@@ -794,7 +871,7 @@ export const ExportDetail = ({ onBack }) => {
                                     <td style={{ padding:'10px 12px', fontFamily:'ui-monospace,Menlo,monospace', fontSize:11 }}>{r.durationMs ? r.durationMs + 'ms' : '—'}</td>
                                     <td style={{ padding:'10px 12px', fontSize:11.5 }}>
                                         {file.download
-                                            ? <span onClick={() => handleDownload(r)} style={{ color:T.info, cursor:'pointer', fontWeight:600 }}>Download</span>
+                                            ? <span onClick={() => handleDownload(r)} aria-disabled={!!downloadingId} style={{ color:T.info, cursor: downloadingId ? 'not-allowed' : 'pointer', opacity: downloadingId ? 0.5 : 1, fontWeight:600 }}>{downloadingId === r.id ? 'Downloading…' : 'Download'}</span>
                                             : <span style={{ color:T.inkMuted }}>{file.label}</span>}
                                     </td>
                                 </tr>
@@ -823,7 +900,7 @@ export const ExportDetail = ({ onBack }) => {
                     <table style={{ width:'100%', borderCollapse:'collapse', fontSize:12.5, fontFamily:T.sans }}>
                         <thead><tr style={{ background:T.surface2 }}>{['Ticket','Subject','Type','Submitted','SLA','Status',''].map((h,i) => <th key={i} style={th}>{h}</th>)}</tr></thead>
                         <tbody>
-                            {dsrItems.map((d,i) => { const sla = slaWordsOf(d.slaDeadline, todayLocal()); return (
+                            {dsrItems.map((d,i) => { const left = slaWordsOf(d.slaDeadline, todayLocal()); const sla = d.status === 'completed' ? { ...left, text: 'Done', overdue: false } : left; return (
                                 <tr key={d.id} style={{ borderBottom: i < dsrItems.length-1 ? `1px solid ${T.border}` : 'none' }}>
                                     <td style={{ padding:'10px 12px', fontFamily:'ui-monospace,Menlo,monospace', fontSize:11.5 }}>{d.id}</td>
                                     <td style={{ padding:'10px 12px', fontFamily:'ui-monospace,Menlo,monospace', fontSize:11.5 }}>{d.subject}</td>
@@ -833,7 +910,10 @@ export const ExportDetail = ({ onBack }) => {
                                     <td style={{ padding:'10px 12px' }}><DPill tone={d.status === 'completed' ? 'ok' : 'info'}>{d.status === 'completed' ? 'Completed' : 'In progress'}</DPill></td>
                                     <td style={{ padding:'10px 12px', textAlign:'right' }}>
                                         {d.status !== 'completed' && (
-                                            <span onClick={() => handleDsrStatus(d, 'completed')} title={d.type === 'erasure' ? COMPLETE_DELETES_NOTHING : undefined} style={{ fontSize:11, color:T.ok, cursor:'pointer', fontWeight:600 }}>Mark complete</span>
+                                            <span onClick={() => askDsrComplete(d)} title={d.type === 'erasure' ? COMPLETE_DELETES_NOTHING : undefined} style={{ fontSize:11, color:T.ok, cursor:'pointer', fontWeight:600 }}>Mark complete</span>
+                                        )}
+                                        {d.status === 'completed' && d.type === 'erasure' && !erasureSubjectRefusal(d.subject) && (   // one naming no address left no one out, and could not be completed again
+                                            <button onClick={() => setReopening(d)} disabled={busyDsrIds.includes(d.id)} title={busyDsrIds.includes(d.id) ? 'Saving…' : undefined} style={{ fontSize:11, color:T.info, background:'none', border:'none', padding:0, cursor: busyDsrIds.includes(d.id) ? 'not-allowed' : 'pointer', opacity: busyDsrIds.includes(d.id) ? 0.5 : 1, fontWeight:600, fontFamily:T.sans }}>Reopen</button>
                                         )}
                                     </td>
                                 </tr>
@@ -850,7 +930,41 @@ export const ExportDetail = ({ onBack }) => {
 // with 90 day deletion policy", "skipping a wider set of erased people", "Leave them out"): a snapshot already taken keeps
 // the person until the backup retention deletes it, on a pass of the job (review §0.341 #5); once the request is completed, every new backup
 // and every restore leave them out by the one rule (backupRestore.js erasedPlan), and the request stays as it is.
-export const ERASURE_BACKUP_WORDS = 'Backups already taken keep this person until the backup retention deletes them (Settings → Data → Backup & restore: 7, 14, 30, 60 or 90 days — each is deleted on a pass of the backup job once it is older than that, the newest kept until a newer one is stored or it is 90 days old; a deletion that fails is tried again on every pass). An export file a run stored before then keeps them until it is deleted, 7 days after its run, and is not handed out once this request is marked Completed (an Accounts file excepted — it names no person). Once this request is marked Completed, every new backup, every restore and every export from this page (a scheduled run, a Run now, a Download now) leave out each contact, lead, Dispatch customer, technician and member whose email address is its Subject — with the logged emails, activities and tasks that are theirs alone, and a Dispatch customer\'s locations and jobs — and clear a link or address naming them on a record that stays; while an active member holds the address, nothing holding it is left out. So log the person\'s email address as the Subject — one address, like jane@example.com. A completed erasure stays as it is: it cannot be deleted or reopened.';
+export const ERASURE_BACKUP_WORDS = 'Backups already taken keep this person until the backup retention deletes them (Settings → Data → Backup & restore: 7, 14, 30, 60 or 90 days — each is deleted on a pass of the backup job once it is older than that, the newest kept until a newer one is stored or it is 90 days old; a deletion that fails is tried again on every pass). An export file a run stored before then keeps them until it is deleted, 7 days after its run, and is not handed out once this request is marked Completed (an Accounts file excepted — it names no person). Once this request is marked Completed, every new backup, every restore and every export from this page (a scheduled run, a Run now, a Download now) leave out each contact, lead, Dispatch customer, technician and member whose email address is its Subject — with the logged emails, activities and tasks that are theirs alone, and a Dispatch customer\'s locations and jobs — and clear a link or address naming them on a record that stays; while an active member holds the address, nothing holding it is left out. So log the person\'s email address as the Subject — one address, like jane@example.com. A completed erasure cannot be edited or deleted; an Admin can reopen it with a reason.';
+
+// A completed erasure reopened: what that brings back, and why it is done (state §0.433).
+const ReopenDsrModal = ({ dsr, also, onClose, onSave }) => {
+    const [reason, setReason] = React.useState('');
+    const [saving, setSaving] = React.useState(false);
+    const [saveError, setSaveError] = React.useState('');
+    const requestClose = useLocalLayer(true, { onClose, dirty: !!reason.trim(), busy: saving });
+    const handleSave = async () => {
+        if (saving) return;
+        const unsaid = reopenRefusal({ reason });
+        if (unsaid) { setSaveError(unsaid.error); return; }
+        setSaveError('');
+        setSaving(true);
+        const why = await onSave(dsr, reason.trim());
+        setSaving(false);
+        if (why) setSaveError(why);
+    };
+    return (
+        <DataModal width={520} onClose={requestClose}>
+            <DataModalHead title="Reopen this erasure?" sub={dsr.subject} onClose={requestClose}/>
+            <div style={{ flex:1, overflowY:'auto', padding:22, fontSize:13, color:T.ink, lineHeight:1.5 }}>
+                <div style={{ marginBottom:14 }}>It goes back to In progress. {also ? `This person stays left out until request ${also.id}, which names the same address, is reopened too.` : 'New backups, restores and exports will include the records holding this address again.'} Backups taken while it was Completed stay without them. If you restore an older backup, it can bring back their deleted records. Reopening does not add or delete anything now.</div>
+                <FLm label="Why is it being reopened? (your name, the time and this reason are kept in the audit log)">
+                    <textarea value={reason} onChange={e => setReason(e.target.value)} maxLength={REASON_MAX} rows={3} readOnly={saving} style={{ ...inpSt, resize:'vertical' }}/>
+                </FLm>
+            </div>
+            {saveError && <div role="alert" style={{ flexShrink:0, padding:'10px 22px', background:'rgba(156,58,46,0.08)', borderTop:`1px solid ${T.border}`, fontSize:12.5, color:T.danger, fontWeight:600 }}>✕ {saveError}</div>}
+            <DataModalFoot>
+                <DataBtn label="Cancel" disabled={saving} onClick={requestClose}/>
+                <DataBtn label={saving ? 'Reopening…' : 'Reopen request'} primary disabled={saving} onClick={handleSave}/>
+            </DataModalFoot>
+        </DataModal>
+    );
+};
 
 const NewDsrModal = ({ onClose, onSave }) => {
     const [subject, setSubject] = React.useState('');

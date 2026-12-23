@@ -15,6 +15,7 @@ import { RUN_FORMATS } from '../../src/utils/exportSchedule.js';
 import { exportFileName } from '../../src/utils/exportRun.js';
 import { isTimezone } from '../../src/utils/reportDelivery.js';
 import { instantOfText } from '../../src/utils/backupRestore.js';
+import { plural } from '../../src/utils/plural.js';
 
 // Moved to _exportRun.mjs and exportSchedule.js in §0.342 (one copy each); named here still for the unit suite.
 export { rowsToCsv, rowsForJson, runsNamed, namedRuns } from './_exportRun.mjs';
@@ -28,6 +29,7 @@ const HEADERS = {
 };
 
 const answer = (statusCode, body) => ({ statusCode, headers: HEADERS, body: JSON.stringify(body) });
+const DOWNLOAD_NOW_MAX = 4 * 1024 * 1024;   // about 5.6 MB once it is text in the answer
 const NOT_RECORDED = 'Its record was not written — no file was handed over.';
 const zoneShown = (zone) => JSON.stringify(String(zone ?? '').slice(0, 60));
 
@@ -78,7 +80,7 @@ export const handler = async (event) => {
                 if (!fileName) throw new Error('export-runs: the run\'s file could not be named.');
                 await recordAuditAs(orgId, userId, {
                     action: 'export.downloaded', entityType: 'export', entityId: run.id, entityName: run.name,
-                    detail: `${fileName} · ${run.rowCount ?? 0} rows · ${fmtSize(run.sizeBytes ?? 0)}`,
+                    detail: `${fileName} · ${plural(run.rowCount ?? 0, 'row', 'rows')} · ${fmtSize(run.sizeBytes ?? 0)}`,
                 });
                 const url = await exportLink(orgId, run.id, format, run.objectKey, fileName);
                 return answer(200, { url, expiresIn: LINK_TTL_S, fileName });
@@ -134,6 +136,11 @@ export const handler = async (event) => {
             const durationMs = Date.now() - t0;
             const sizeBytes  = file.sizeBytes;
             const name       = `Ad-hoc · ${data.scope} · ${day}`;
+            // The answer carries the file, a third larger as text, and the host sends none over 6 MB (state §0.433): refused
+            // before the run is recorded — it was logged as handed over, and no press after it could be.
+            if (sizeBytes > DOWNLOAD_NOW_MAX) {
+                return answer(413, { code: 'tooLarge', error: `This export is ${fmtSize(sizeBytes)}, more than Download now can hand over (4 MB). Nothing was exported. Make a scheduled export of ${data.scope} below and press Run now on it: its file is kept on this page for 7 days.` });
+            }
 
             // Record the run. It names no schedule, whatever the body says (state §0.204 — "Fix these 3"): no
             // screen sends one, nothing reads it and nothing runs a schedule. An id another org holds writes
@@ -163,7 +170,7 @@ export const handler = async (event) => {
             // left out. Its record is written BEFORE the file is handed over, by a throwing insert (state §0.342): a record
             // that fails marks the run failed and hands over nothing.
             try {
-                await recordAuditAs(orgId, userId, { action: 'export.run', entityType: 'export', entityId: run.id, entityName: name, detail: [`${data.scope} · ${format} · ${file.rowCount} rows · ${Math.round(sizeBytes / 1024)} KB`, ...file.notes].join(' · ') });
+                await recordAuditAs(orgId, userId, { action: 'export.run', entityType: 'export', entityId: run.id, entityName: name, detail: [`${data.scope} · ${format} · ${plural(file.rowCount, 'row', 'rows')} · ${fmtSize(sizeBytes)}`, ...file.notes].join(' · ') });
             } catch (e) {
                 console.error('export-runs: the run\'s record was not written:', e.message);
                 await db.update(exportRuns).set({ status: 'failed', errorMsg: NOT_RECORDED })

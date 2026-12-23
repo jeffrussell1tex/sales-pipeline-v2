@@ -240,6 +240,10 @@ const DSR_ROW = { id: 'x1', orgId: 'org_a', subject: 'gone@itest.invalid', type:
 const dsr = [
     { what: 'an erasure marked completed reads who holds its address, and a missed save reads the request again', method: 'PUT',
         body: { id: 'x1', status: 'completed' }, rows: (op) => (op.kind === 'update' ? [] : op.table === 'dsr_queue' ? [DSR_ROW] : []) },
+    { what: 'a completed erasure reopened without saying why', method: 'PUT', body: { id: 'x1', status: 'in-progress' },   // §0.433
+        rows: (op) => (op.table === 'dsr_queue' ? [{ ...DSR_ROW, status: 'completed' }] : []) },
+    { what: 'a completed erasure reopened, and one that was not as read', method: 'PUT', body: { id: 'x1', status: 'in-progress', reason: 'Wrong person' },
+        rows: (op) => (op.table === 'dsr_queue' ? [{ ...DSR_ROW, status: 'completed' }] : []) },
     { what: 'a completed erasure is not deleted, said', method: 'DELETE', qs: { id: 'x1' },
         rows: (op) => (op.kind === 'delete' ? [] : op.table === 'dsr_queue' ? [{ ...DSR_ROW, status: 'completed' }] : []) },
 ];

@@ -21,6 +21,7 @@
 //   K12 a snapshot after an erasure is completed holds no one it names (§0.341 C4); another org's request leaves none out
 //   K14 the 90-day ceiling (§0.341): an only snapshot 91 days old is past retention, overdue and deleted, said; one at
 //       89 days is kept — two orgs, one row each
+//   K15 the list's counts are of every row of the org: a stored one ready, a snapshot, with a file (§0.432)
 //
 // Run:  npm run test:int   (needs DATABASE_URL_TEST)
 if (!process.env.DATABASE_URL_TEST) {
@@ -738,4 +739,14 @@ test('K14 the 90-day ceiling on Postgres (§0.341; Jeff: "stay with 90 day delet
     assert.equal(w.counts.expired, 0, 'the 89-day snapshot is the newest: kept');
     assert.deepEqual((await backupRows(W)).map((r) => r.id), [SNAP_W]);
     assert.equal(objects.has(keyOf(W, SNAP_W)), true);
+});
+
+test('K15 the list answers counts of every row of the org — a stored one ready, a snapshot and with a file, as the page reads one — and of no other org\'s (§0.432)', async () => {
+    const row = (id, more) => ({ id: ID('k15_' + id), orgId: W, type: 'manual', status: 'ready', objectKey: 'k15/' + id, sizeBytes: 500, recordCount: 1, ...more });
+    await db.insert(T.backups).values([row('kept'), row('failed', { status: 'failed' }), row('restore', { type: 'import' }), row('nofile', { objectKey: null }), row('theirs', { orgId: V })]);
+    const list = await call(W, 'GET');
+    assert.deepEqual(list.body.totals, { rows: 5, stored: 2, storedBytes: 500 }, 'K14\'s, with no size, and the one kept here');
+    assert.equal(list.body.snapshots.filter((s) => s.stored && s.status === 'ready' && s.type !== 'import').length, list.body.totals.stored, 'the page\'s own hasFile counts the same');
+    const none = await call(Y, 'GET');
+    assert.equal(typeof none.body.totals.storedBytes, 'number', 'none is 0, not empty');
 });

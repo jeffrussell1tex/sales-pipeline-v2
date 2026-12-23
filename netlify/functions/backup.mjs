@@ -717,9 +717,13 @@ export const handler = async (event) => {
 
             // The list — newest first — and the schedule as stored, else the default (`saved: false`), with what the job
             // cannot read of it said (readSchedule's notes: the fallback it runs on).
-            const [rows, schedRows] = await Promise.all([
+            // Its counts are of every row, not the newest ones listed (state §0.432): a stored one is the page's own hasFile.
+            const isStored = sql`(${backups.status} = 'ready' and ${backups.type} <> 'import' and ${backups.objectKey} is not null)`;
+            const [rows, schedRows, [totals]] = await Promise.all([
                 db.select(SNAP_FIELDS).from(backups).where(eq(backups.orgId, orgId)).orderBy(desc(backups.createdAt)).limit(LIST_LIMIT),
                 db.select().from(backupSchedule).where(eq(backupSchedule.orgId, orgId)).limit(1),
+                db.select({ rows: sql`count(*)::int`, stored: sql`(count(*) filter (where ${isStored}))::int`, storedBytes: sql`coalesce(sum(${backups.sizeBytes}) filter (where ${isStored}), 0)::float8` })
+                    .from(backups).where(eq(backups.orgId, orgId)),
             ]);
             // Labels only (a failed read names no one — never a refusal of the list): each maker by member name, and each
             // restore's source by its own audit row.
@@ -744,6 +748,7 @@ export const handler = async (event) => {
                 headers,
                 body: JSON.stringify({
                     snapshots: rows.map((r) => rowOf(r, { names, sources })),
+                    totals: totals || null,
                     schedule: { ...shown, saved: !!stored },
                     scheduleNotes: readSchedule(stored).notes,
                 }),

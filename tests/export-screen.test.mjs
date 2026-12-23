@@ -183,13 +183,13 @@ const runNowOf = () => {
     let n = 0;
     const fn = between(EX, '    const handleRunNow = async (sched) => {', '\n    };\n') + '\n    };';
     const h = new Function('busyScheds', 'requestOrg', 'setBusyIds', 'heldRunNow', 'crypto', 'setPressNotices', 'pressNoticeOf', 'dbFetch', 'stillOrg',
-        'maybeSaid', 'failureWords', 'landedBefore', 'setRuns', 'heardRefusal', 'refusalWords', 'setSchedules', 'runNowWords', `${fn}\nreturn handleRunNow;`)(
+        'maybeSaid', 'failureWords', 'landedBefore', 'setRuns', 'heardRefusal', 'refusalWords', 'setSchedules', 'runNowWords', 'runsWith', `${fn}\nreturn handleRunNow;`)(
         busyScheds, () => 'org_a', (v) => st.busy.push(v), heldRunNow, { randomUUID: () => `uuid-${++n}` },
         (f) => { st.notices = f(st.notices); }, pressNoticeOf,
         async (url, init) => { st.sent.push([url, init?.method || 'GET', init?.body ? JSON.parse(init.body) : undefined]); const a = st.answers.shift(); if (st.switchOn) st.org = 'org_b'; if (a instanceof Error) throw a; return a; },
         (o) => o === st.org, W.maybeSaid, W.failureWords, W.landedBefore,
         (f) => { st.runs = typeof f === 'function' ? f(st.runs) : f; }, W.heardRefusal, W.refusalWords,
-        (f) => { st.schedules = f(st.schedules); }, SCREEN.runNowWords);
+        (f) => { st.schedules = f(st.schedules); }, SCREEN.runNowWords, SCREEN.runsWith);
     return { st, h, busyScheds, heldRunNow };
 };
 test('RUN NOW: its id held after an answer that proved nothing and sent again; "already in use" an earlier press that ran; a refusal said, the id dropped; landed, its run and schedule adopted and said — RUN', async () => {
@@ -296,18 +296,19 @@ test('ROWS: a run\'s kind, status and file; a schedule\'s next run; a Run now\'s
 
 // ── DOWNLOAD ──────────────────────────────────────────────────────────────────
 test('DOWNLOAD: a run\'s file by its short signed link, the member\'s zone asked; its words kept until that file is had; nothing after a switch; one at a time — RUN', async () => {
-    const did = { asked: [], banner: null };
+    const did = { asked: [], banner: null, drawn: [] };
     const fn = between(EX, '    const handleDownload = async (r) => {', '\n    };\n') + '\n    };';
     const downloading = { current: null };
     let answer = '';
-    const h = new Function('downloading', 'requestOrg', 'downloadByLink', 'zone', 'setDownloadError', `${fn}\nreturn handleDownload;`)(
+    const h = new Function('downloading', 'requestOrg', 'downloadByLink', 'zone', 'setDownloadError', 'setDownloadingId', `${fn}\nreturn handleDownload;`)(
         downloading, () => 'org_a', async (path, asked) => { did.asked.push([path, asked]); return answer; }, 'America/Chicago',
-        (v) => { did.banner = typeof v === 'function' ? v(did.banner) : v; });
+        (v) => { did.banner = typeof v === 'function' ? v(did.banner) : v; }, (v) => did.drawn.push(v));
     const RUN = { id: 'xr_0123456789abcdef01234567', name: 'Weekly accounts · 2026-12-08 06:00 UTC' };
     answer = 'This file was deleted 7 days after its run.';
     await h(RUN);
     assert.deepEqual(did.asked, [['/.netlify/functions/export-runs?id=xr_0123456789abcdef01234567&link=1&zone=America%2FChicago', 'org_a']]);
     assert.deepEqual(did.banner, { id: RUN.id, words: '"Weekly accounts · 2026-12-08 06:00 UTC" was not downloaded — This file was deleted 7 days after its run.' });
+    assert.deepEqual(did.drawn, [RUN.id, null], 'drawn while it is out, then let go');
     answer = '';
     await h({ id: 'xr_other', name: 'x' });
     assert.equal(did.banner.id, RUN.id, 'another file had: the words about this one stand');
@@ -345,7 +346,7 @@ test('REVIEW #11, #12: a run says what happened — an ad-hoc run that failed ha
     const PRESSER = { status: 'ok', mailState: 'sent', sentNames: [], triggeredBy: 'user_me', scheduleId: 's', errorMsg: 'not mailed: Ann Admin (pressed Run now)' };
     const st = XR.runStatusOf(PRESSER, '2026-12-08T03:00:00.000Z');
     assert.deepEqual([st.label, st.tone], ['Done — no one emailed', 'info']);
-    assert.equal(SCREEN.runNowWords({ run: PRESSER }, '2026-12-08T03:00:00.000Z'), 'It ran: Done — no one emailed. not mailed: Ann Admin (pressed Run now)');
+    assert.equal(SCREEN.runNowWords({ run: PRESSER }, '2026-12-08T03:00:00.000Z'), 'It ran: Done — no one emailed. Not mailed: Ann Admin (pressed Run now)');
     assert.equal(XR.runStatusOf({ ...PRESSER, sentNames: ['Bo Admin'] }, null).label, 'Sent');
 });
 
@@ -462,8 +463,8 @@ test('K342-13: Recent activity offers Download only for a run whose file is kept
     const code = k342_esbuild.transformSync(`const k342_row = (r, i) => { const st = runStatusOf(r, now); const file = runFileOf(r); return (${jsx}); };`, { loader: 'jsx', jsx: 'transform' }).code;
     const T = new Proxy({}, { get: () => '#000' });
     const DPill = ({ children }) => createElement('span', null, children);
-    const rowOf = new Function('React', 'runStatusOf', 'runFileOf', 'now', 'runs', 'T', 'fmtTs', 'runByWords', 'schedules', 'DPill', 'fmtSize', 'handleDownload', `${code}\nreturn k342_row;`)(
-        require('react'), XR.runStatusOf, XR.runFileOf, '2026-12-08T07:00:00.000Z', [1, 2], T, () => 'when', () => 'by', [SCHED], DPill, () => 'size', () => {});
+    const rowOf = new Function('React', 'runStatusOf', 'runFileOf', 'now', 'runs', 'T', 'fmtTs', 'runByWords', 'schedules', 'DPill', 'fmtSize', 'handleDownload', 'downloadingId', `${code}\nreturn k342_row;`)(
+        require('react'), XR.runStatusOf, XR.runFileOf, '2026-12-08T07:00:00.000Z', [1, 2], T, () => 'when', () => 'by', [SCHED], DPill, () => 'size', () => {}, null);
     const cell = (r) => { const h = renderToStaticMarkup(createElement('table', null, createElement('tbody', null, rowOf(r, 0)))); return h.slice(h.lastIndexOf('<td')); };
     const base = { id: 'xr_1', name: 'Weekly accounts', scheduleId: 'sch_1', triggeredBy: 'export-job', status: 'ok', mailState: 'sent', format: 'CSV', rowCount: 3 };
     const gone = cell({ ...base, hasFile: false, fileGone: true });
@@ -486,8 +487,8 @@ test('K342-14: Run now\'s "already in use" answered after an org switch says not
 test('K342-15: a Download answered after an org switch leaves this file\'s words as they stand — RUN (§0.342 harness: a switch away clears this file\'s words)', async () => {
     const fn = between(EX, '    const handleDownload = async (r) => {', '\n    };\n') + '\n    };';
     const st = { banner: null };
-    const h = new Function('downloading', 'requestOrg', 'downloadByLink', 'zone', 'setDownloadError', `${fn}\nreturn handleDownload;`)(
-        { current: null }, () => 'org_a', async () => null, 'UTC', (v) => { st.banner = typeof v === 'function' ? v(st.banner) : v; });
+    const h = new Function('downloading', 'requestOrg', 'downloadByLink', 'zone', 'setDownloadError', 'setDownloadingId', `${fn}\nreturn handleDownload;`)(
+        { current: null }, () => 'org_a', async () => null, 'UTC', (v) => { st.banner = typeof v === 'function' ? v(st.banner) : v; }, () => {});
     const RUN = { id: 'xr_1', name: 'Weekly accounts' };
     st.banner = { id: 'xr_1', words: '"Weekly accounts" was not downloaded — gone.' };
     await h(RUN);

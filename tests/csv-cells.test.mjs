@@ -400,7 +400,7 @@ const NAMES_ONE = {
     'netlify/functions/_backupStore.mjs': [["'csv'", 'text/csv'],'an export file\'s key (.csv or .json) and stored type — it stores the file buildExportFile made, and makes none'],
     // Re-marked in §0.340 (real backups): the page no longer writes the file — it follows the short signed link the server
     // made for a stored JSON snapshot (a.download names it); a backup's JSON file is still read back by the import.
-    'src/Tabs/settings/data/BackupDetail.jsx': [['reads a file', 'takes a file'], 'since §0.342 its Download is signedDownload.js\'s (no file made here);a stored JSON snapshot followed by the signed link backup.mjs made (its name the server\'s), and a JSON backup file read back (JSON.parse) — no CSV'],
+    'src/Tabs/settings/data/BackupDetail.jsx': [['readCsvFile()', 'takes a file'], 'since §0.342 its Download is signedDownload.js\'s (no file made here);a stored JSON snapshot followed by the signed link backup.mjs made (its name the server\'s), and a JSON backup file read back by its bytes (readCsvFile, then JSON.parse; state §0.432) — no CSV'],
     // §0.342 (U25): the one link rule both Settings → Data pages follow — it names the file the server made (a.download)
     // and makes none; a backup's JSON snapshot or an export's CSV or JSON, as stored.
     'src/utils/signedDownload.js': [['makes a file'], 'a stored file followed by the signed link the server made (its name the server\'s) — a backup snapshot or an export run\'s file, as stored'],

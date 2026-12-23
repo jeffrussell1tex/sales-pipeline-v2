@@ -166,7 +166,7 @@ const EXPECT_NAMED = [
     'api-keys POST', 'audit-log POST', 'automations POST PUT', 'backup PATCH POST PUT', 'quote-pdf POST', 'calendar-connections DELETE', 'dispatch-customers DELETE POST PUT',
     'dispatch-equipment DELETE POST PUT', 'dispatch-jobs DELETE POST PUT', 'dispatch-plan-visits DELETE',
     'dispatch-schedule-blocks DELETE POST PUT', 'dispatch-service-plans DELETE POST PUT', 'dispatch-technicians DELETE POST PUT',
-    'dispatch-vehicles DELETE POST PUT', 'export-runs GET POST', 'export-schedules POST PUT', 'invoices DELETE POST PUT', 'merge POST', 'opportunities DELETE POST', 'quote-to-job POST',
+    'dispatch-vehicles DELETE POST PUT', 'export-dsr PUT', 'export-runs GET POST', 'export-schedules POST PUT', 'invoices DELETE POST PUT', 'merge POST', 'opportunities DELETE POST', 'quote-to-job POST',
     'quotes POST PUT', 'saved-reports DELETE POST PUT', 'settings PUT', 'spiff-claims POST PUT',
     'train-deal-model POST', 'train-lead-model POST', 'user-role PUT', 'users DELETE POST PUT',
 ];

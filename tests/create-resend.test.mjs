@@ -216,7 +216,7 @@ test('C10 — keptSaid: what a form taken over says, its subject first; no scree
         for (const m of src.matchAll(/keptSaid\(('[^']*')\)/g)) said.push(`${f} ${m[1]}`);
     }
     assert.deepEqual(typed, ['utils/createResend.js'], 'REGRESSION — the words typed on a screen');
-    assert.deepEqual(said, ["Tabs/DispatchTab.jsx 'The customer'", "Tabs/DispatchTab.jsx 'The technician'", "Tabs/DispatchTab.jsx 'The time off'",
+    assert.deepEqual(said, ["Tabs/DispatchTab.jsx 'The customer'", "Tabs/DispatchTab.jsx 'The technician'", "Tabs/DispatchTab.jsx 'The time off'", "Tabs/settings/data/ExportDetail.jsx 'The schedule'",
         "Tabs/settings/dispatch/DispatchServicePlansDetail.jsx 'The plan'", "Tabs/settings/dispatch/DispatchVehiclesDetail.jsx 'The vehicle'", "Tabs/settings/dispatch/DispatchVehiclesDetail.jsx 'The equipment'"]);
 });
 

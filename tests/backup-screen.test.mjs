@@ -178,8 +178,8 @@ test('SEND: a file\'s restore PATCHes the file; a stored snapshot\'s PATCHes ?id
     const run = between(BD, '    const run = async (source, what) => {', '\n    };');
     const make = (answer) => {
         const did = [];
-        const fn = new Function('setLoading', 'setError', 'setResult', 'setMayHaveWritten', 'sendRestore', `${run}\n    };\nreturn run;`)(
-            (v) => did.push(['loading', v]), (v) => did.push(['error', v]), (v) => did.push(['result', v]), (v) => did.push(['may', v]), async () => answer);
+        const fn = new Function('setLoading', 'setError', 'setResult', 'setMayHaveWritten', 'sendRestore', 'requestOrg', 'stillOrg', 'onRan', `${run}\n    };\nreturn run;`)(
+            (v) => did.push(['loading', v]), (v) => did.push(['error', v]), (v) => did.push(['result', v]), (v) => did.push(['may', v]), async () => answer, () => 'org_a', () => true, () => did.push(['read again']));
         return { did, fn };
     };
     for (const [answer, after] of [
@@ -191,7 +191,7 @@ test('SEND: a file\'s restore PATCHes the file; a stored snapshot\'s PATCHes ?id
     ]) {
         const r = make(answer);
         await r.fn('snapshot', { id: 'bk_1' });
-        assert.deepEqual(r.did, [['loading', true], ['error', ''], ['loading', false], ...after]);
+        assert.deepEqual(r.did, [['loading', true], ['error', ''], ['loading', false], ...(answer ? [['read again']] : []), ...after], 'every answer has the page read its list again (state §0.432)');
     }
     assert.ok(!BD.includes('setMayHaveWritten(false)'), 'REGRESSION: a later run unsets it');
 });
@@ -281,7 +281,7 @@ test('ROWS: a stored ready snapshot has a file; an import row, a failed one or o
     const list = [row({ id: 'i', type: 'import', stored: false }), row({ id: 'f', status: 'failed' }), row({ id: 'old', stored: false }), row({ id: 'good' }), row({ id: 'older' })];
     assert.equal(list.filter(SCREEN.hasFile)[0].id, 'good');
     assert.ok(BD.includes('const stored = snapshots.filter(hasFile);') && BD.includes('const lastSnap = stored[0] || null;')
-        && BD.includes('onClick={() => lastSnap && setRestoreSnap(lastSnap)}/>'), 'REGRESSION: the header restores the newest row — an import\'s, or one with no file');
+        && BD.includes('onClick={() => lastSnap && openRestore(() => setRestoreSnap(lastSnap))}/>'), 'REGRESSION: the header restores the newest row — an import\'s, or one with no file');
     // The table: Restore and Download only on a row with a file; a pre-§0.340 row "No file"; the member's own time.
     const table = between(BD, '{snapshots.map((s, i) => {', '</tbody>');
     assert.ok(table.includes('{hasFile(s) ? (') && table.includes(") : s.type !== 'import' && s.stored !== true ? (") && table.includes('>No file</span>'));
@@ -344,11 +344,11 @@ test('SCHEDULE: a save sends only what changed — the weekday too; a field the 
         const did = { sent: [], error: [], field: [], schedule: [], notes: [], dirty: [] };
         const go = new Function('schedSaving', 'scheduleRead', 'schedule', 'editSched', 'setSchedSaving', 'setSchedError', 'setSchedField', 'setSchedSaved',
             'setSchedule', 'setEditSched', 'setScheduleNotes', 'setSchedDirty', 'dbFetch', 'scheduleChanges', 'scheduleRefusal', 'readSchedule', 'setTimeout',
-            'writeRefusalOf', 'refusalError', 'thrownSaid', 'unknownOf', 'noteToGuard', `${fnText}\nreturn handleSaveSchedule;`)(
+            'writeRefusalOf', 'refusalError', 'thrownSaid', 'unknownOf', 'noteToGuard', 'setSchedUnproven', `${fnText}\nreturn handleSaveSchedule;`)(
             false, true, schedule, edited, () => {}, (v) => did.error.push(v), (v) => did.field.push(v), () => {},
             (v) => did.schedule.push(v), () => {}, (v) => did.notes.push(v), (v) => did.dirty.push(v),
             async (url, opts) => { did.sent.push([url, opts.method, opts.body]); if (answer instanceof Error) throw answer; return answer; },
-            SCREEN.scheduleChanges, SCH.scheduleRefusal, SCH.readSchedule, () => {}, W.writeRefusalOf, W.refusalError, W.thrownSaid, W.unknownOf, () => {});
+            SCREEN.scheduleChanges, SCH.scheduleRefusal, SCH.readSchedule, () => {}, W.writeRefusalOf, W.refusalError, W.thrownSaid, W.unknownOf, () => {}, () => {});
         await go();
         return did;
     };
@@ -454,7 +454,7 @@ test('GDPR: an Erasure says backups keep the person until their retention delete
         + 'Once this request is marked Completed, every new backup, every restore and every export from this page (a scheduled run, a Run now, a Download now) leave out each contact, lead, Dispatch customer, technician and member whose email address is its Subject — '
         + 'with the logged emails, activities and tasks that are theirs alone, and a Dispatch customer\'s locations and jobs — and clear a link or address naming them on a record that stays; '
         + 'while an active member holds the address, nothing holding it is left out. So log the person\'s email address as the Subject — one address, like jane@example.com. '
-        + 'A completed erasure stays as it is: it cannot be deleted or reopened.');
+        + 'A completed erasure cannot be edited or deleted; an Admin can reopen it with a reason.');
     for (const old of ['no backup is deleted', 'no longer leaves them out']) assert.ok(!ex.includes(old), `REGRESSION (§0.341): "${old}"`);
     // F1 (§0.341 C6): Mark complete deletes nothing — said on the queue and on the press.
     assert.ok(ex.includes("title={d.type === 'erasure' ? COMPLETE_DELETES_NOTHING : undefined}"));
@@ -463,7 +463,7 @@ test('GDPR: an Erasure says backups keep the person until their retention delete
     assert.ok(ex.includes('desc={`Data Subject Requests — respond within 30 days per GDPR Art. 15–17. Erasure: ${ERASURE_BACKUP_WORDS} ${COMPLETE_DELETES_NOTHING}`}'), 'the queue');
     // The Backup page's Snapshots card: a snapshot taken before the erasure still holds them (Jeff, 8 Dec: "Say it in words").
     const bd = read('src/Tabs/settings/data/BackupDetail.jsx');
-    assert.ok(bd.includes("export const SNAPSHOT_ERASURE_WORDS = 'A snapshot taken before a GDPR erasure was marked Completed still holds that person — its Download is the file as it was taken; a restore of it leaves them out.';"));
+    assert.ok(bd.includes("export const SNAPSHOT_ERASURE_WORDS = 'A snapshot taken before a GDPR erasure was marked Completed still holds that person — its Download is the file as it was taken; a restore of it leaves them out. One taken while it was Completed stays without them, even if the request is reopened.';"));
     assert.ok(bd.includes('desc={`Newest first, in your time (${zone}). A stored snapshot can be downloaded or restored. ${SNAPSHOT_ERASURE_WORDS}`}>'));
 });
 

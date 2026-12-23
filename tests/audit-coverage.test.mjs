@@ -78,7 +78,7 @@ const ACTIONS = {
     'api-keys.mjs':                 ['apikey.created', 'apikey.revoked'],
     'documents.mjs':                ['document.created', 'document.version_added', 'document.version_restored', 'document.linked', 'document.updated', 'document.unlinked', 'document.deleted'],
     'dashboard-configs.mjs':        ['dashboard.updated'],
-    'export-dsr.mjs':               ['dsr.created', 'dsr.updated', 'dsr.deleted'],
+    'export-dsr.mjs':               ['dsr.created', 'dsr.updated', 'dsr.reopened', 'dsr.deleted'],
     'export-runs.mjs':              ['export.run', 'export.downloaded'],   // §0.342: a scheduled run's Download, written before its link
     // §0.342: a scheduled export's own record — its mark, its settle, a slot it could not claim, a stop, a slot not tried
     // again, its files expired, a retention that would not go.

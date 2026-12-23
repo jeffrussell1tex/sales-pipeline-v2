@@ -928,14 +928,15 @@ test('Part 4a: a landed Delete takes the row out and clears only its own words; 
 // Moved in §0.264 (the unknown-save rule, Part 5): the saves read heardRefusal, landedBefore, maybeSaid, refusalWords and the
 // module's storedRowOf (extracted from the source, the real one) — its GET of the list answered by `listAnswer`. A new
 // schedule sends its window's id (`newId`, one per opening); a GDPR request the id its window's payload carries.
-const exportSaves = ({ answer, list = [SCH_A], listAnswer = null }) => {
+const { exportScheduleChanges } = await import('../src/utils/exportSchedule.js');
+const exportSaves = ({ answer, list = [SCH_A], listAnswer = null, sent = [] }) => {   // `sent`: the bodies whose answer proved nothing
     const ex = exportSrc();
     const end = '\n    };';
-    const stored = between(ex, 'const storedRowOf = async (url, listKey, id) => {', '\n};') + '\n};';
+    const stored = between(ex, 'const storedRowOf = async (url, listKey, id) => {', '\n};') + '\n};\n' + between(ex, 'const asStored = (s) => ({', '});') + '});';   // since §0.433's review
     const fns = between(ex, '    const saveSchedule = async (payload, newId) => {', end) + end + '\n'
         + between(ex, '    const saveDsr = async (payload) => {', end) + end;
     const schedules = stateOf(list), dsr = stateOf([{ id: 'dsr_1', status: 'open' }]);
-    const did = { sent: [], reads: [], closed: [], editing: [], dsrClosed: [] };
+    const did = { sent: [], reads: [], closed: [], editing: [], dsrClosed: [], banner: [], unproven: [] };
     const dbFetch = async (url, opts) => {
         if (!opts) { did.reads.push(url); if (listAnswer instanceof Error) throw listAnswer; return listAnswer; }
         did.sent.push([url, opts.method, JSON.parse(opts.body)]);
@@ -944,9 +945,11 @@ const exportSaves = ({ answer, list = [SCH_A], listAnswer = null }) => {
     };
     const h = new Function('schedules', 'setSchedules', 'setShowModal', 'setEditingSched', 'setDsrItems', 'setShowDsrModal',
         'dbFetch', 'readRefusal', 'failureWords', 'refusalWords', 'heardRefusal', 'landedBefore', 'maybeSaid', 'crypto', 'todayLocal',
+        'overStored', 'keptSaid', 'errorSched', 'setActionError', 'unproven', 'unprovenScheds',
         `${stored}\n${fns}\nreturn { saveSchedule, saveDsr };`)(
         list, schedules.set, (v) => did.closed.push(v), (v) => did.editing.push(v), dsr.set, (v) => did.dsrClosed.push(v),
-        dbFetch, readRefusal, failureWords, refusalWords, heardRefusal, landedBefore, maybeSaid, { randomUUID: () => 'u1' }, () => '2026-12-07');
+        dbFetch, readRefusal, failureWords, refusalWords, heardRefusal, landedBefore, maybeSaid, { randomUUID: () => 'u1' }, () => '2026-12-07',
+        overStored, keptSaid, { current: null }, (v) => did.banner.push(v), (b) => did.unproven.push(b), { current: { sch_w1: sent } });
     return { h, did, schedules, dsr };
 };
 // [answer, the words, the server's own refusal]. Moved in §0.264 (the unknown-save rule, Part 5): only a 4xx in the
@@ -1013,17 +1016,23 @@ test('Part 4b: a landed schedule save or GDPR request answers nothing, shows the
 });
 
 // Added in §0.264 (the unknown-save rule, Part 5): landed is landed — a 200 whose body cannot be read is saved (it was "not
-// saved — Its answer could not be read."); a schedule shows what it sent, a GDPR request is read again from its list.
-test('Part 4b (§0.264): a landed save whose answer cannot be read is saved — the schedule as sent, the request read again — RUN', async () => {
+// saved — Its answer could not be read."); a schedule and a GDPR request are read again from their lists (the schedule was drawn as it
+// was sent, which says nothing of whether it runs, until §0.433).
+test('Part 4b (§0.264): a landed save whose answer cannot be read is saved — the schedule and the request read again — RUN', async () => {
     const UNREAD = () => answerOf(200, new SyntaxError("Unexpected token '<'"));
-    const created = exportSaves({ answer: UNREAD() });
+    const NEW_ROW = { id: 'sch_w1', name: 'Weekly contacts', scope: 'contacts', enabled: true };
+    const created = exportSaves({ answer: UNREAD(), listAnswer: answerOf(200, { schedules: [SCH_A, NEW_ROW] }) });
     assert.equal(await created.h.saveSchedule({ id: null, name: 'Weekly contacts', scope: 'contacts' }, 'sch_w1'), '',
         'REGRESSION: a landed schedule whose answer cannot be read said as not saved');
-    assert.deepEqual(created.schedules.value, [{ id: 'sch_w1', name: 'Weekly contacts', scope: 'contacts' }, SCH_A], 'the schedule as sent, first');
+    assert.deepEqual([created.schedules.value, created.did.reads], [[NEW_ROW, SCH_A], ['/.netlify/functions/export-schedules']], 'the schedule as stored, first');
     assert.deepEqual([created.did.closed, created.did.editing], [[false], [null]]);
-    const edited = exportSaves({ answer: UNREAD() });
+    const EDITED = { ...SCH_A, name: 'Weekly accounts (renamed)', enabled: true };
+    const edited = exportSaves({ answer: UNREAD(), listAnswer: answerOf(200, { schedules: [EDITED] }) });
     assert.equal(await edited.h.saveSchedule({ id: 'sch_1', name: 'Weekly accounts (renamed)' }), '');
-    assert.deepEqual(edited.schedules.value, [{ ...SCH_A, name: 'Weekly accounts (renamed)' }], 'the edit over the row as it was');
+    assert.deepEqual(edited.schedules.value, [EDITED], 'the row as stored');
+    const unread = exportSaves({ answer: UNREAD(), listAnswer: PAGE_502() });
+    assert.equal(await unread.h.saveSchedule({ id: 'sch_1', name: 'x' }), 'The schedule was saved, but it could not be read again — reload the page to see it.');
+    assert.deepEqual([unread.schedules.value, unread.did.closed], [[SCH_A], []], 'nothing drawn that was not read; the window open');
     const ROW = { id: 'dsr_w1', status: 'open', subject: 'a@x.test' };
     const dsr = exportSaves({ answer: UNREAD(), listAnswer: answerOf(200, { dsrQueue: [{ id: 'dsr_0' }, ROW] }) });
     assert.equal(await dsr.h.saveDsr({ id: 'dsr_w1', subject: 'a@x.test', type: 'access', notes: null }), '');
@@ -1050,13 +1059,22 @@ test('Part 4b (§0.264): a create answered "already in use" for this org is the 
     assert.deepEqual(again.did.reads, ['/.netlify/functions/export-schedules']);
     assert.deepEqual(again.schedules.value, [STORED, SCH_A], 'the row as stored, first');
     assert.deepEqual([again.did.closed, again.did.editing], [[false], [null]]);
+    // Changed between the presses (§0.433): the window goes on as the stored schedule's Edit, nothing written.
+    const changed = exportSaves({ answer: IN_USE('schedule'), listAnswer: answerOf(200, { schedules: [STORED] }), sent: [{ id: 'sch_w1', name: 'Weekly contacts', scope: 'contacts' }] });
+    const kept = await changed.h.saveSchedule({ id: null, name: 'Weekly contacts', scope: 'leads' }, 'sch_w1');
+    assert.deepEqual([kept.words, kept.draft.scope, kept.draft.name], [keptSaid('The schedule'), 'leads', 'Weekly contacts']);
+    assert.deepEqual([changed.did.closed, changed.did.editing, changed.schedules.value, changed.did.sent.length], [[], [STORED], [STORED, SCH_A], 1]);
+    // A day the frequency has no use for is stored as none: no change.
+    const DAILY = { ...STORED, frequency: 'Daily', weekday: null, dayOfMonth: null };
+    const daily = exportSaves({ answer: IN_USE('schedule'), listAnswer: answerOf(200, { schedules: [DAILY] }), sent: [{ id: 'sch_w1', name: 'Weekly contacts', scope: 'contacts', frequency: 'Weekly', weekday: 1 }] });
+    assert.equal(await daily.h.saveSchedule({ id: null, name: 'Weekly contacts', scope: 'contacts', frequency: 'Daily', weekday: 1, dayOfMonth: 3 }, 'sch_w1'), '');
     const shown = exportSaves({ answer: IN_USE('schedule'), list: [SCH_A, { id: 'sch_w1', name: 'old' }], listAnswer: answerOf(200, { schedules: [STORED] }) });
     assert.equal(await shown.h.saveSchedule({ id: null, name: 'Weekly contacts' }, 'sch_w1'), '');
     assert.deepEqual(shown.schedules.value, [SCH_A, STORED], 'a row already drawn replaced in place, never doubled');
     for (const listAnswer of [PAGE_502(), answerOf(200, { schedules: [SCH_A] }), new TypeError('Failed to fetch')]) {
         const lost = exportSaves({ answer: IN_USE('schedule'), listAnswer });
         assert.equal(await lost.h.saveSchedule({ id: null, name: 'Weekly contacts' }, 'sch_w1'),
-            'The schedule was saved by an earlier press, but it could not be read again — reload the page to see it.');
+            'The schedule was saved by an earlier press, but it could not be read again — reload the page to see it. Anything you changed since that press is not saved.');
         assert.deepEqual([lost.schedules.value, lost.did.closed], [[SCH_A], []], 'nothing drawn that was not read; the window open');
     }
     const otherOrg = exportSaves({ answer: answerOf(409, { error: 'That schedule id is already in use.' }) });
@@ -1065,10 +1083,14 @@ test('Part 4b (§0.264): a create answered "already in use" for this org is the 
     const edit = exportSaves({ answer: IN_USE('schedule') });
     assert.equal(await edit.h.saveSchedule({ id: 'sch_1', name: 'x' }), 'The schedule was not saved — That schedule id is already in use.');
     assert.deepEqual(edit.did.reads, [], 'an edit is never an earlier create');
-    const ROW = { id: 'dsr_w1', status: 'open' };
+    const ROW = { id: 'dsr_w1', status: 'open', subject: 'a@x.test', type: 'access', notes: null };
     const dsr = exportSaves({ answer: IN_USE('request'), listAnswer: answerOf(200, { dsrQueue: [ROW] }) });
     assert.equal(await dsr.h.saveDsr({ id: 'dsr_w1', subject: 'a@x.test', type: 'access', notes: null }), '');
     assert.deepEqual([dsr.did.reads, dsr.dsr.value, dsr.did.dsrClosed], [['/.netlify/functions/export-dsr'], [ROW, { id: 'dsr_1', status: 'open' }], [false]]);
+    assert.deepEqual(dsr.did.banner, [], 'nothing changed since: nothing said');
+    const since = exportSaves({ answer: IN_USE('request'), listAnswer: answerOf(200, { dsrQueue: [ROW] }) });
+    assert.equal(await since.h.saveDsr({ id: 'dsr_w1', subject: 'a@x.test', type: 'access', notes: 'by phone' }), '');
+    assert.deepEqual([since.did.banner, since.did.dsrClosed], [['The request for a@x.test was already saved by an earlier press — shown as stored. What you changed since was not saved.'], [false]]);
     const dsrHeld = exportSaves({ answer: IN_USE('request'), listAnswer: answerOf(200, { dsrQueue: [ROW] }) });
     dsrHeld.dsr.set([ROW]);
     assert.equal(await dsrHeld.h.saveDsr({ id: 'dsr_w1', subject: 'a@x.test', type: 'access', notes: null }), '');
@@ -1163,7 +1185,7 @@ test('Part 4a/4b: WIRING — no window.alert; each window draws its words above 
     }
     assert.ok(ex.includes('existing={editingSched} onSave={saveSchedule} roster={roster} me={me} zone={zone}/>}'), 'the schedule window answered by saveSchedule');   // its roster, caller and zone since §0.342
     assert.ok(ex.includes('<NewDsrModal onClose={() => setShowDsrModal(false)} onSave={saveDsr}/>}'), 'the request window answered by saveDsr');
-    assert.ok(ex.includes('<span onClick={() => handleDeleteSched(s)} style='), 'REGRESSION: the Delete hands an id — its row cannot be put back or named');
+    assert.ok(ex.includes('<span onClick={() => askDelete(s)} style=') && ex.includes('() => handleDeleteSched(sched));'), 'REGRESSION: the Delete hands an id — its row cannot be put back or named');
     assert.equal(count(ex, 'setError('), 1, 'REGRESSION: the load\'s error set by something other than the load — the whole page replaced');
     // Moved pin (§0.247 Part 8): `setError(e.message)` → failureWords(e) — never "Failed to fetch" or a parse error's words.
     order(between(ex, '        const load = async () => {', '\n        };'), '} catch (e) {', 'if (!cancelled) setError(failureWords(e));');
@@ -3086,7 +3108,7 @@ test('Part 8 review fix: Export — WIRING: Pause / Enable and Delete drawn busy
         "<span onClick={() => handleRunNow(s)} style={{ fontSize:11, color:T.info, fontWeight:600, ...busyLink }} aria-disabled={isBusy}",
         "<span onClick={() => askToggle(s)} style={{ fontSize:11, color:T.info, fontWeight:600, ...busyLink }} aria-disabled={isBusy} title={isBusy ? 'Saving…' : undefined}>",
         "<span onClick={() => { if (!busyScheds.current.has(s.id)) { setEditingSched(s); setShowModal(true); } }} style={{ fontSize:11, color:T.info, fontWeight:600, ...busyLink }} aria-disabled={isBusy} title={isBusy ? 'Saving…' : undefined}>Edit</span>",
-        "<span onClick={() => handleDeleteSched(s)} style={{ fontSize:11, color:T.danger, cursor:isBusy?'not-allowed':'pointer', opacity:isBusy?0.5:1, fontWeight:600 }} aria-disabled={isBusy} title={isBusy ? 'Saving…' : undefined}>");
+        "<span onClick={() => askDelete(s)} style={{ fontSize:11, color:T.danger, cursor:isBusy?'not-allowed':'pointer', opacity:isBusy?0.5:1, fontWeight:600 }} aria-disabled={isBusy} title={isBusy ? 'Saving…' : undefined}>");
     assert.ok(!/startsWith\(`"\$\{sched\.name\}" was not `\)/.test(ex), 'REGRESSION: the banner compared by name');
     order(between(ex, '{actionError && (', '\n            )}'), "<button onClick={() => { errorSched.current = null; setActionError(''); }}", 'Close');
     // Moved in §0.264 (the unknown-save rule, Part 5): the request's words — "not" for the server's own refusal, else maybe.
@@ -3333,7 +3355,7 @@ const adHocExport = async ({ answer, switchOrg = false, held = { current: {} }, 
     const URL = { createObjectURL: () => 'blob:x', revokeObjectURL: () => {} };
     class Blob { constructor(parts, o) { this.type = o && o.type; } }
     const go = new Function('requestOrg', 'stillOrg', 'setAdhocLoading', 'setAdhocError', 'dbFetch', 'readRefusal', 'failureWords', 'adHocScope',
-        'adHocFmt', 'setRuns', 'crypto', 'atob', 'document', 'URL', 'Blob', 'heldRunIds', 'refusalWords', 'heardRefusal', 'landedBefore', 'maybeSaid', 'todayLocal',
+        'adHocFmt', 'setRuns', 'crypto', 'atob', 'document', 'URL', 'Blob', 'heldRunIds', 'refusalWords', 'heardRefusal', 'landedBefore', 'maybeSaid', 'todayLocal', 'runsWith',
         `${fn}\nreturn handleAdHoc;`)(
         () => 'org_a', (o) => o === org, (v) => did.loading.push(v), (v) => did.said.push(v),
         async (url, opts) => {
@@ -3341,7 +3363,7 @@ const adHocExport = async ({ answer, switchOrg = false, held = { current: {} }, 
             did.sent.push([url, opts.method, JSON.parse(opts.body)]); if (switchOrg) org = 'org_b'; if (answer instanceof Error) throw answer; return answer;
         },
         readRefusal, failureWords, 'accounts', fmt, runs.set, { randomUUID: () => uuid },
-        atob || ((b64) => Buffer.from(b64, 'base64').toString('binary')), document, URL, Blob, held, refusalWords, heardRefusal, landedBefore, maybeSaid, () => '2026-12-07');   // §0.337: the member's day
+        atob || ((b64) => Buffer.from(b64, 'base64').toString('binary')), document, URL, Blob, held, refusalWords, heardRefusal, landedBefore, maybeSaid, () => '2026-12-07', (prev, run) => [run, ...prev]);   // §0.337: the member's day
     await go();
     return { ...did, runs: runs.value, held: { ...held.current } };
 };
@@ -13160,7 +13182,7 @@ test('Part 12 fixes, round 4 (G4): WIRING — THE GUARD\'s floors are the counts
     // to spare passes a deletion: the scoped run's survivor). Moved in §0.411: 216 -> 229, 242 -> 360, measured.
     assert.ok(p12fxG4Floor(iii, 'assert.ok(reads >= ') >= 232, 'REGRESSION: scan (iii)\'s floor below the 232 body reads measured in §0.417');
     assert.ok(p12fxG4Floor(iii, 'assert.ok(SWEPT.length >= ') >= P12FXG4_SOURCES, 'REGRESSION: scan (iii) no longer held at the 365 sources under src/');
-    assert.ok(p12fxG4Floor(iii, 'assert.ok(bad <= ') <= 48, 'REGRESSION: scan (iii)\'s ceiling above the 48 reads made on a refused answer measured in §0.417');
+    assert.ok(p12fxG4Floor(iii, 'assert.ok(bad <= ') <= 49, 'REGRESSION: scan (iii)\'s ceiling above the 49 reads made on a refused answer measured in §0.433');
     order(iii, 'for (const f of SWEPT) {', 'assert.ok(SWEPT.length >= ', 'assert.ok(reads >= ');
     // Moved in §0.411: 187 catch clauses over 55 files -> 269 handlers over every source.
     const iv = between(s, "test('(iv) under src/,", "test('(iv) self-test");

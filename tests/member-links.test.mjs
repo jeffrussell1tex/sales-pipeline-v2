@@ -240,7 +240,7 @@ test("T6 — the screens (state §0.205): a forecast call sends only its figure 
 
     const bd = code(read('src/Tabs/settings/data/BackupDetail.jsx'));
     // Moved in §0.340 (real backups): the import window takes the member's zone (its preview says when the file was taken).
-    once(bd, ind(12, '{showImport  && <ImportBackupModal zone={zone} onClose={()=>setShowImport(false)}/>}'));
+    once(bd, ind(12, '{showImport  && <ImportBackupModal zone={zone} onRan={readListAgain} onClose={()=>setShowImport(false)}/>}'));
     assert.ok(!bd.includes('setShowImport(false); }}'), 'REGRESSION: the window closes on its answer — nothing the restore says is read');
     // Nor from inside (the review): its answer is set, and nothing closes the window after it. Moved in §0.340: the run is
     // the one both windows share (useRestoreRun's run) — neither it nor either window's press names onClose.
@@ -260,9 +260,9 @@ test("T6 — the screens (state §0.205): a forecast call sends only its figure 
     order(bd, "const saidBy = (d) => (d && typeof d === 'object' && !('imported' in d) && !('errors' in d) && typeof d.error === 'string' && d.error",
         ind(4, "? `${d.error}${d.requestId ? ` (ref ${d.requestId})` : ''}` : '');"),
         'const crashedWords = (said, source) => `${said} — the restore may have written records. ${AGAIN[source]}: a record already here is left as it is, never written twice.`;',
-        'export const restoreAnswerOf = (res, data, source) => {', 'const useRestoreRun = () => {', ind(4, 'const [mayHaveWritten, setMayHaveWritten] = useState(false);'),
-        'const ImportBackupModal = ({ zone, onClose }) => {', ind(4, 'const { loading, result, error, mayHaveWritten, run, clear } = useRestoreRun();'),
-        'export const RestoreModal = ({ snap, zone, onClose }) => {', ind(4, 'const { loading, result, error, mayHaveWritten, run } = useRestoreRun();'));
+        'export const restoreAnswerOf = (res, data, source) => {', 'const useRestoreRun = (onRan) => {', ind(4, 'const [mayHaveWritten, setMayHaveWritten] = useState(false);'),
+        'const ImportBackupModal = ({ zone, onRan, onClose }) => {', ind(4, 'const { loading, result, error, mayHaveWritten, run, clear } = useRestoreRun(onRan);'),
+        'export const RestoreModal = ({ snap, zone, onRan, onClose }) => {', ind(4, 'const { loading, result, error, mayHaveWritten, run } = useRestoreRun(onRan);'));
     assert.ok(!bd.includes('setMayHaveWritten(false)'), 'REGRESSION: a later run unsets it — Close after it leaves the page stale, records an earlier run may have written unseen');
     once(bd, ind(8, 'data = await res.json().catch(() => null);   // an answer that is no JSON is no answer (state §0.205)'));
     order(between(bd, 'export const restoreAnswerOf = (res, data, source) => {', '\n};'), ind(4, 'const said = saidBy(data);'),
@@ -270,9 +270,9 @@ test("T6 — the screens (state §0.205): a forecast call sends only its figure 
         ind(4, 'if (said && res.status >= 500 && data.requestId) return { mayHaveWritten: true, error: crashedWords(said, source) };'),
         ind(4, 'if (said) return { mayHaveWritten: false, error: said };'),
         ind(4, 'const mayHaveWritten = data.unreached > 0;'),
-        ind(4, "if (!res.ok) return { mayHaveWritten, error: data.error || (Array.isArray(data.errors) && data.errors.length ? `${FAILED[source]} — ${data.errors.join('\\n')}` : FAILED[source]) };"),
+        ind(4, "if (!res.ok) return { mayHaveWritten, error: Array.isArray(data.errors) && data.errors.length ? `${FAILED[source]} — ${data.errors.join('\\n')}` : FAILED[source] };"),
         ind(4, 'return { mayHaveWritten, result: data };'));
-    order(between(bd, '    const run = async (source, what) => {', '\n    };'), ind(8, 'const answer = await sendRestore(source, what);'), ind(8, 'if (!answer) return;'),
+    order(between(bd, '    const run = async (source, what) => {', '\n    };'), ind(8, 'const answer = await sendRestore(source, what);'), ind(8, 'if (!answer || !stillOrg(askedOrg)) return;'), ind(8, 'onRan?.();'),
         ind(8, 'if (answer.mayHaveWritten) setMayHaveWritten(true);'), ind(8, 'if (answer.error) { setError(answer.error); return; }'), ind(8, 'setResult(answer.result);'));
     assert.ok(!bd.includes('res.status < 500'), 'REGRESSION: any answer of 500 or more read as no answer — verifyAuth\'s 503 or 500 said "may have written records", its words lost');
     // A refused restore's errors, one per line as an accepted one's (the review: they ran together on one line).
@@ -831,8 +831,8 @@ test("T15 — the import window, run as written (BackupDetail.jsx's saidBy, cras
         };
         const { sendRestore } = new Function('dbFetch', 'requestOrg', 'stillOrg', 'BACKUP_FN', `${READER}\nreturn { sendRestore };`)(
             dbFetch, () => org, (asked) => asked === org, '/.netlify/functions/backup');
-        const press = new Function('sendRestore', 'setLoading', 'setError', 'setResult', 'setMayHaveWritten', 'onClose', `${RUN}\nreturn run;`)(
-            sendRestore, (v) => did.push(['loading', v]), (v) => did.push(['error', v]), (v) => did.push(['result', v]), (v) => did.push(['mayHaveWritten', v]), () => did.push(['close']));
+        const press = new Function('sendRestore', 'setLoading', 'setError', 'setResult', 'setMayHaveWritten', 'onClose', 'requestOrg', 'stillOrg', 'onRan', `${RUN}\nreturn run;`)(
+            sendRestore, (v) => did.push(['loading', v]), (v) => did.push(['error', v]), (v) => did.push(['result', v]), (v) => did.push(['mayHaveWritten', v]), () => did.push(['close']), () => org, (asked) => asked === org, () => {});
         await press(source, source === 'snapshot' ? { id: 'bk_snap 1' } : { file: { entities: { products: [{ id: 'p1' }] } } });
         return did;
     };

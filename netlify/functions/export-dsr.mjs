@@ -1,16 +1,17 @@
 import { db }         from '../../db/index.js';
 import { dsrQueue, users, contacts, leads, dispatchTechnicians, dispatchCustomers } from '../../db/schema.js';
-import { eq, and, desc, not } from 'drizzle-orm';
+import { eq, and, desc, not, sql } from 'drizzle-orm';
 import { verifyAuth, requireRole } from './auth.mjs';
 import { isRecordId } from './_inputs.mjs';   // an id that is an id, values their columns hold (state §0.419)
-import { serverErrorBody, auditAs } from './_lib.mjs';
+import { serverErrorBody, auditAs, getCallerName } from './_lib.mjs';
+import { writeWithAudit } from './_exportRun.mjs';   // a change and its audit row in one statement (state §0.342)
 import { ownIdTaken } from './_lib.mjs';   // a create's taken id, this org's (state §0.261)
 import { moveDayOf } from './_stage.mjs';
 import { addDaysYmd } from '../../src/utils/invoices.js';
 import { subjectAddress } from '../../src/utils/emailAddresses.js';
 import { erasedPlan, activeAddressesOf } from '../../src/utils/backupRestore.js';
 import {
-    dsrFieldRefusal, isCompletedErasure, ERASURE_DONE_WORDS, ALREADY_WORDS, STALE_WORDS, memberHoldsWords, stillHeldWords,
+    dsrFieldRefusal, reopenRefusal, isCompletedErasure, ERASURE_DONE_WORDS, ALREADY_WORDS, STALE_WORDS, memberHoldsWords, stillHeldWords,
 } from '../../src/utils/dsrRules.js';
 
 const HEADERS = {
@@ -154,6 +155,24 @@ export const handler = async (event) => {
             const guarded = ['subject', 'type', 'status'].some((k) => k in updateFields);
             const holds = (row) => Object.entries(updateFields).every(([k, v]) => v === row[k]);
             if (holds(existing)) return answer(409, { code: 'already', error: ALREADY_WORDS, dsr: existing });
+            // Reopened (state §0.433; Jeff, 15 Dec, Q81: "A"): back to in progress alone, with why. Everything that leaves the
+            // person out asks for a completed erasure as it reads, so the status is all there is to put back. The change and
+            // its audit row are one statement: none is ever reopened unrecorded. The reason is kept in the log alone.
+            if (isCompletedErasure(existing) && updateFields.status === 'in-progress' && Object.keys(updateFields).length === 1) {
+                const unsaid = reopenRefusal(data);
+                if (unsaid) return answer(400, unsaid);
+                const done = await writeWithAudit(orgId, sql`update dsr_queue set status = 'in-progress', completed_at = null, updated_at = localtimestamp
+                    where id = ${existing.id} and org_id = ${orgId} and type = 'erasure' and status = 'completed' returning id, subject as name`,
+                { action: 'dsr.reopened', entityType: 'dsr', detail: `erasure · completed → in-progress · why: ${data.reason.trim()}`, userId, userName: await getCallerName(userId, orgId, { fresh: true }) || null });
+                const again = db.select().from(dsrQueue).where(and(eq(dsrQueue.id, existing.id), eq(dsrQueue.orgId, orgId))).limit(1);
+                if (done.length) {
+                    const [now] = await again.catch(() => []);   // it landed: a read that fails is no failure of it
+                    return answer(200, { dsr: now || { ...existing, status: 'in-progress', completedAt: null } });
+                }
+                const [now] = await again;
+                if (!now) return answer(404, { error: 'Request not found' });
+                return answer(409, holds(now) ? { code: 'already', error: ALREADY_WORDS, dsr: now } : { code: 'stale', error: STALE_WORDS, dsr: now });
+            }
             if (guarded && isCompletedErasure(existing)) return answer(409, { code: 'completedErasure', error: ERASURE_DONE_WORDS, dsr: existing });
 
             // When it was completed: stamped as the request moves into 'completed', cleared as it moves out of it, and
@@ -190,7 +209,8 @@ export const handler = async (event) => {
                 if (isCompletedErasure(now)) return answer(409, { code: 'completedErasure', error: ERASURE_DONE_WORDS, dsr: now });
                 return answer(409, { code: 'stale', error: STALE_WORDS, dsr: now });
             }
-            await auditAs(orgId, userId, { action: 'dsr.updated', entityType: 'dsr', entityId: updated.id, entityName: updated.subject, detail: `${updated.type} · ${updated.status || 'open'}${stillHeld ? ` · ${stillHeld} record${stillHeld === 1 ? '' : 's'} here still hold${stillHeld === 1 ? 's' : ''} the address` : ''}` });
+            const changed = ['subject', 'notes'].filter((k) => k in updateFields && (updateFields[k] ?? null) !== (existing[k] ?? null));   // by name, never their values
+            await auditAs(orgId, userId, { action: 'dsr.updated', entityType: 'dsr', entityId: updated.id, entityName: updated.subject, detail: `${[updated.type, ...(updated.status !== existing.status ? [`${existing.status || 'open'} → ${updated.status || 'open'}`] : []), ...changed].join(' · ')}${stillHeld ? ` · ${stillHeld} record${stillHeld === 1 ? '' : 's'} here still hold${stillHeld === 1 ? 's' : ''} the address` : ''}` });
 
             return {
                 statusCode: 200,
