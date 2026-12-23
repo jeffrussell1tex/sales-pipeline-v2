@@ -7,7 +7,8 @@ import { canEditCrm, crmReadScope } from '../utils/roles.js';
 import { T } from '../tokens.js';
 import { rankMatches } from '../utils/searchMatch.js';
 import { unarchived } from '../utils/pickLink.js';
-import { inGroup, groupWords, segmentTextOf } from '../utils/accountGroups.js';
+import { inGroup, groupWords, segmentTextOf, segmentDrawn } from '../utils/accountGroups.js';
+import HeldSelect from '../components/ui/HeldSelect.jsx';
 import { nounFor } from '../utils/plural.js';
 import { asHeld } from '../utils/columnFit.js';
 // Imported under another name: a standing's own `daysSince` (its key) reads beside it.
@@ -393,7 +394,7 @@ function AccountRow({
 }
 
 // ── Filter Panel ──────────────────────────────────────────────
-function FilterPanel({ open, onClose, accounts, settings, onApply, currentFilters, ownerChoices, assignRepChoices }) {
+function FilterPanel({ open, onClose, industries, settings, onApply, currentFilters, ownerChoices, assignRepChoices }) {
     const [industry,    setIndustry]    = useState(currentFilters.industry    || '__all__');
     const [owner,       setOwner]       = useState(currentFilters.owner       || '__all__');
     const [assignRep,   setAssignRep]   = useState(currentFilters.assignRep   || '__all__');
@@ -419,7 +420,6 @@ function FilterPanel({ open, onClose, accounts, settings, onApply, currentFilter
 
     if (!open) return null;
 
-    const industries = [...new Set(accounts.map(a => a.verticalMarket || a.industry).filter(Boolean))].sort();
     // The Owner box offers members by id, the Assign Rep box the names Assign Rep holds (state §0.356, B6 — Q10 A;
     // Jeff, 14 Dec: "Pipeline's rule + you", "Add Assign Rep filter"): never a name off an account as an owner. A value
     // the choices leave out — a member off them, an id no member holds, a name no account holds now — is drawn as itself,
@@ -447,6 +447,10 @@ function FilterPanel({ open, onClose, accounts, settings, onApply, currentFilter
         return [...new Set((settings?.customerTypes || []).filter(Boolean))].sort();
     })();
 
+    // The segments an account's own Segment box offers (state §0.414): it listed the customer types.
+    const tiers = settings?.accountSegmentTiers;
+    const segments = [...new Set((tiers?.length ? tiers.map(t => (typeof t === 'object' ? t?.tier : t)) : ['SMB','Mid-Market','Enterprise','Strategic','Partner']).filter(Boolean))];
+
     const handleApply = () => {
         onApply({ industry, owner, assignRep, hasPipe, accountType, accountSegment });
         onClose();
@@ -473,10 +477,10 @@ function FilterPanel({ open, onClose, accounts, settings, onApply, currentFilter
 
                 <div style={{ marginBottom: 14 }}>
                     <label style={lbl}>Industry</label>
-                    <select value={industry} onChange={e => setIndustry(e.target.value)} style={selStyle}>
+                    <HeldSelect value={industry} held="no account holds it now" onChange={e => setIndustry(e.target.value)} style={selStyle}>
                         <option value="__all__">All industries</option>
                         {industries.map(i => <option key={i} value={i}>{i}</option>)}
-                    </select>
+                    </HeldSelect>
                 </div>
 
                 <div style={{ marginBottom: 14 }}>
@@ -509,23 +513,18 @@ function FilterPanel({ open, onClose, accounts, settings, onApply, currentFilter
 
                 <div style={{ marginBottom: 16 }}>
                     <label style={lbl}>Segment</label>
-                    <select value={accountSegment} onChange={e => setAccountSegment(e.target.value)} style={selStyle}>
+                    <HeldSelect value={segmentDrawn(accountSegment, segments)} held="not in your account segments" onChange={e => setAccountSegment(e.target.value)} style={selStyle}>
                         <option value="__all__">All segments</option>
-                        {(() => {
-                            // The segments an account's own Segment box offers (state §0.414): it listed the customer types.
-                            const tiers = settings?.accountSegmentTiers;
-                            const names = [...new Set((tiers?.length ? tiers.map(t => (typeof t === 'object' ? t?.tier : t)) : ['SMB','Mid-Market','Enterprise','Strategic','Partner']).filter(Boolean))];
-                            return names.map(t => <option key={t} value={t}>{t}</option>);
-                        })()}
-                    </select>
+                        {segments.map(t => <option key={t} value={t}>{t}</option>)}
+                    </HeldSelect>
                 </div>
 
                 <div style={{ marginBottom: 16 }}>
                     <label style={lbl}>Account Type</label>
-                    <select value={accountType} onChange={e => setAccountType(e.target.value)} style={selStyle}>
+                    <HeldSelect value={accountType} held="not in your account types" onChange={e => setAccountType(e.target.value)} style={selStyle}>
                         <option value="__all__">All types</option>
                         {accountTypes.map(t => <option key={t} value={t}>{t}</option>)}
-                    </select>
+                    </HeldSelect>
                 </div>
 
                 <div style={{ display: 'flex', gap: 8, justifyContent: 'space-between', paddingTop: 4, borderTop: `1px solid ${T.border}` }}>
@@ -714,11 +713,12 @@ export default function AccountsTab() {
     }, [scope, allVisibleAccounts, myIdHere, activeOrgId]);
     // The team by id (the tab waits for it — TAB_LISTS.accounts): the Owner cell, filter and sort name members by it.
     const roster = useMemo(() => rosterById(settings?.users), [settings?.users]);
-    // The Owner and Assign Rep boxes offer what every account the role sees here holds, Mine or All (state §0.356).
+    // The Owner, Assign Rep and Industry boxes offer what every account the role sees here holds, Mine or All (state §0.356; the
+    // Industry since §0.443: one picked under All read "All industries" under Mine while the list stayed filtered by it).
     const boxChoices = useMemo(() => {
         const seen = unarchived(allVisibleAccounts);
         // How many a removed member owns, over the whole list (§0.368, F-9): Mine's Unassigned says they are under All.
-        return { owners: ownerChoicesOf(settings?.users, seen, { me: myIdHere, orgId: activeOrgId, wholeOrg }), assignReps: assignRepChoicesOf(seen), formerOwned: formerOwnedOf(seen, rosterById(settings?.users)) };
+        return { owners: ownerChoicesOf(settings?.users, seen, { me: myIdHere, orgId: activeOrgId, wholeOrg }), assignReps: assignRepChoicesOf(seen), industries: [...new Set(seen.map(a => a.verticalMarket || a.industry).filter(Boolean))].sort(), formerOwned: formerOwnedOf(seen, rosterById(settings?.users)) };
     }, [settings?.users, allVisibleAccounts, myIdHere, activeOrgId, wholeOrg]);
     // The contacts a row's "N contacts" and the Sub-accounts drawer count: each live contact once, on the account its
     // rail reads it on (state §0.339; mergeWindow.js contactsByAccount) — one merged away is not counted (state §0.206,
@@ -1137,7 +1137,7 @@ export default function AccountsTab() {
                 <FilterPanel
                     open={filterOpen}
                     onClose={() => setFilterOpen(false)}
-                    accounts={visibleAccounts}
+                    industries={boxChoices.industries}
                     settings={settings}
                     currentFilters={panelFilters}
                     onApply={setPanelFilters}

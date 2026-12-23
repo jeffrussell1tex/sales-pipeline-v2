@@ -8,6 +8,7 @@ import { T } from '../shared/tokens.js';
 import { putSettings, settingsSaid, keptAfterCancel } from '../shared/saveSettings.js';
 import { usePanelRevs } from '../shared/usePanelRevs.js';
 import { CSectionCard } from '../shared/form.jsx';
+import HeldSelect from '../../../components/ui/HeldSelect.jsx';
 import { SPTable, SPDrag } from './shared.jsx';
 import { plural } from '../../../utils/plural.js';
 import { CategoryDetailChrome } from '../shared/CategoryDetailChrome.jsx';
@@ -193,7 +194,7 @@ export const CustomFieldsDetail = ({ settings, setSettings, onBack, setSettingsD
                             <label style={{ fontSize:11, fontWeight:600, color:T.inkMid, display:'block', marginBottom:4, fontFamily:T.sans }}>Type</label>
                             <select value={newType} onChange={e => setNewType(e.target.value)}
                                 style={{ padding:'7px 10px', background:T.surface, border:`1px solid ${T.border}`, borderRadius:T.r, fontSize:12.5, color:T.ink, fontFamily:T.sans, outline:'none', width:'100%', cursor:'pointer' }}>
-                                {FIELD_TYPES.map(t => <option key={t}>{t}</option>)}
+                                {FIELD_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
                             </select>
                         </div>
                         <div style={{ display:'flex', alignItems:'center', gap:8, paddingBottom:2 }}>
@@ -255,10 +256,10 @@ export const CustomFieldsDetail = ({ settings, setSettings, onBack, setSettingsD
                                     <span style={{ fontSize:12, color:T.inkMuted, fontFamily:'ui-monospace,Menlo,monospace' }}>{f.api}</span>
                                 ),
                                 type:  isEditing ? (
-                                    <select value={editType} onChange={e => setEditType(e.target.value)}
+                                    <HeldSelect value={editType} onChange={e => setEditType(e.target.value)} held="not a field type"
                                         style={{ padding:'4px 8px', border:`1px solid ${T.borderStrong}`, borderRadius:T.r, fontSize:12, color:T.ink, fontFamily:T.sans, outline:'none', cursor:'pointer' }}>
-                                        {FIELD_TYPES.map(t => <option key={t}>{t}</option>)}
-                                    </select>
+                                        {FIELD_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
+                                    </HeldSelect>
                                 ) : (
                                     <span style={{ fontSize:12, color:T.inkMid, fontFamily:T.sans }}>{f.type}</span>
                                 ),

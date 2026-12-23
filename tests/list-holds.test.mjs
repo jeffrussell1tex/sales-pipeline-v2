@@ -245,16 +245,16 @@ test('LH9 the Job templates panel: what a template holds that its list lost is a
     const chip = (words) => s.one((n) => n.type === 'span' && n.props.onClick && s.textOf(n) === words, words);
     chip('SMB'); chip('Commercial');
     assert.equal(s.all((n) => n.type === 'span' && s.textOf(n) === 'Prospect').length, 0, 'the older list yields to the tiers, as on the account rail');
-    for (const x of ['sk_dead', 'Prospect', 'municipal']) s.press(chip(`${x} (not in your list) ×`));
+    for (const x of ['A skill (not in your skills)', 'Prospect (not in your account types)', 'Municipal (not in your property types)']) s.press(chip(`${x} ×`));   // since §0.443 the list named, and no bare id
     s.press(chip('Partner'));
-    assert.ok(!s.text().includes('not in your list'), 'gone once taken off, never offered again');
+    assert.ok(!s.text().includes('not in your '), 'gone once taken off, never offered again');
     await st.save();
     assert.deepEqual(st.sent.map((b) => b.dispatchJobTemplates.map((t) => [t.skills, t.ctypes, t.propertyTypes])), [[[['sk_1'], ['Partner'], []]]]);
     assert.ok(!s.text().includes('Used 30d'), 'REGRESSION: a column of zeros nothing counts');
     // No tiers saved: the older list, its entries names or records. A template whose lists are null is drawn, with no chip.
     const older = await open('TemplatesPanel', { ...stored, customerTypeTiers: null, customerTypes: ['Prospect', { name: 'Reseller' }], dispatchJobTemplates: [{ ...T1, skills: null, ctypes: null, propertyTypes: null }] });
     for (const x of ['Prospect', 'Reseller']) older.s.one((n) => n.type === 'span' && n.props.onClick && older.s.textOf(n) === x, x);
-    assert.ok(!older.s.text().includes('not in your list'));
+    assert.ok(!older.s.text().includes('not in your '));
     // A refused save's words go with the draft they were about.
     const held = await open('TemplatesPanel', stored, { refuse: 'Held.' });
     held.s.type(held.s.all((n) => n.type === 'input' && n.props.value === 'Old')[0], 'Older');
@@ -280,7 +280,7 @@ test('LH11 the words: each holder counted as one or several, each entry by the n
 
 test('LH10 the other panels say what a removal does now, and a persona\'s count reads as one', async () => {
     const blocks = await open('BlocksPanel', { dispatchBlockTypes: [e('bt_pto', 'PTO')] });
-    assert.ok(blocks.s.text().includes('A type can’t be removed while time off that isn’t over yet uses it. Past entries stay, shown as “Unlisted type” in Work Schedules.') && !blocks.s.text().includes('does not delete existing'));
+    assert.ok(blocks.s.text().replace(/“ | ”/g, (q) => q.trim()).includes('A type can’t be removed while time off that isn’t over yet uses it. Past entries stay, shown as “Time off (not in your time-off types)” in Work Schedules.') && !blocks.s.text().includes('does not delete existing'));
     const products = await open('ProductsPanel', {});
     assert.ok(products.s.text().replace(/\s+/g, ' ').includes('A type can’t be removed while an active product carries it; an inactive one keeps it, and its lines become parts until retyped.') && !products.s.text().includes('leaves existing products as they are'));
     const property = await open('PropertyPanel', { dispatchPropertyTypes: [] });

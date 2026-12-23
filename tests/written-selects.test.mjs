@@ -243,7 +243,7 @@ test('WS6 the Automations editor: each select draws what it holds, greyed; the s
         'if (badConditions) { setError(badConditions.error); setStep(2); return; }',
         "const res  = await dbFetch('/.netlify/functions/automations', {",
     ]);
-    assert.ok(s.includes('{TASK_PRIORITIES.map(p => <option key={p}>{p}</option>)}'), "the engine's priorities");
+    assert.ok(s.includes('{TASK_PRIORITIES.map(p => <option key={p} value={p}>{p}</option>)}'), "the engine's priorities");
 });
 
 test("WS7 Job categories & types: Add takes only a listed category; a removed one leaves the composer; a type's held category drawn greyed", () => {
@@ -255,7 +255,7 @@ test("WS7 Job categories & types: Add takes only a listed category; a removed on
         'setTypes(p => p.map(t => t.categoryId === id ? { ...t, categoryId: null } : t));',
         "setNewType(p => (p.categoryId === id ? { ...p, categoryId: '' } : p));\n        touch();\n    };",
     ]);
-    assert.ok(s.includes("{t.categoryId && !cats.some(c => c.id === t.categoryId) && <option value={t.categoryId} disabled>{t.categoryId} (not in your job categories)</option>}"));
+    // The type's held category, drawn greyed: RUN in tests/dispatch-words.test.mjs DW16.
     // This suite grades the batch's harness entries: it is in SUITES.
     const suites = read('scripts/mutate-import.mjs').match(/^const SUITES = '([^'\n]*)';$/m)?.[1].split(' ') ?? [];
     assert.ok(suites.includes('tests/written-selects.test.mjs'), 'SUITES runs this file');

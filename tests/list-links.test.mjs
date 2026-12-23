@@ -253,7 +253,7 @@ test('LL8 the technician form draws a skill or certification its lists lack as i
         assert.equal(chips(screen, 'NATE (not in your certifications)').length, 1, 'one with no id: by its name');
         assert.equal(chips(screen, 'OSHA 30 (not in your certifications)').length, 1, 'one with both: by its name');
         assert.equal(chips(screen, 'Unnamed (not in your certifications)').length, 1, 'one with neither');
-        assert.equal(chips(screen, 'sk_gas').length, lists === EMPTY ? 1 : 0, 'a listed skill is its own chip');
+        assert.equal(chips(screen, 'A skill (not in your skills)').length, lists === EMPTY ? 1 : 0, 'a listed skill is its own chip');
         await save(screen);
         assert.deepEqual(sent.pop(), { id: 't1' }, 'untouched: neither is sent');
         screen.press(chips(screen, 'hvac_install')[0]);
@@ -327,10 +327,10 @@ test('LL13 a skill or time-off type its list lost is said in words on the board,
     const screen = mount(() => h(B.ScheduleView, { techsRaw: [{ id: 't1', firstName: 'Ana', lastName: 'Field', status: 'active', workingHours: {} }], jobs: [], blocks: [block('b1', 'bt_gone'), block('b2', 'bt_pto')],
         blockTypes: [{ id: 'bt_pto', name: 'PTO', color: '#333' }], anchor, onPrev: noop, onNext: noop, onToday: noop, onSaveBlock: noop, onDeleteBlock: noop, onSaveHours: noop }));
     const said = screen.text();
-    assert.ok(said.includes('Unlisted type') && said.includes('PTO') && !said.includes('bt_gone'), said.slice(0, 400));
+    assert.ok(said.includes('Time off (not in your time-off types)') && said.includes('PTO') && !said.includes('bt_gone'), said.slice(0, 400));
 });
 
-test("LL11 a plan's visit says whether its template was deleted or it never had one", () => {
+test("LL11 a plan's visit says whether its template is gone from the list or it never had one", () => {
     const from = TAB.indexOf('    const startPlanVisit = (row) => {');
     const src = TAB.slice(from, TAB.indexOf('\n    };\n', from) + 7);
     const words = (visitTemplateId) => {
@@ -341,6 +341,6 @@ test("LL11 a plan's visit says whether its template was deleted or it never had 
         return said;
     };
     assert.equal(words('tp_1'), '');
-    assert.equal(words('tp_gone'), "This plan's visit template was deleted, so crew, duration and skills are unset.");
+    assert.equal(words('tp_gone'), "This plan's visit template is not in your job templates, so crew, duration and skills are unset.");
     assert.equal(words(null), 'This plan has no visit template, so crew, duration and skills are unset.');
 });

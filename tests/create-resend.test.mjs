@@ -23,6 +23,7 @@ import { techChanges } from '../src/utils/techChanges.js';   // a customer's edi
 import { defaultWorkWeek } from '../src/utils/workWeek.js';
 import { loginAsked, loginDecided } from '../src/utils/techLogin.js';
 import { coveredJobTypesOf, coveredToStore } from '../src/utils/planLinks.js';
+import { wordsRefused, TECH_WORDS, VEHICLE_WORDS, EQUIP_WORDS, JOB_WORDS, PLAN_WORDS } from '../src/utils/dispatchWords.js';
 import { percentRefused } from '../src/utils/quoteTotals.js';
 import { blockTypeTooLong, blockTypeUnstorable } from '../src/utils/blockTypes.js';
 import { licenseLevelsOf, levelRefused } from '../src/utils/licenseRank.js';   // a level a create names, asked after its held look (state §0.325)
@@ -907,6 +908,7 @@ const runPost = async (c, { body, heldReads = [], madeRows, linksAnswer = { set:
         // Moved (§0.335): a location's name is cut to its column at the create. This file's tables are names, not columns,
         // so the cut passes the value through here; the cut itself is held by tests/column-fit.test.mjs (SITES, LOCATIONS).
         fitColumn: (column, value) => value,
+        wordsRefused, TECH_WORDS, VEHICLE_WORDS, EQUIP_WORDS, JOB_WORDS, PLAN_WORDS, plannedVehicleImports: () => [],   // Dispatch's fixed words (state §0.443)
         addressesRefused, ADDRESSES: [['contactEmail', 'Email']],   // an address named anew (state §0.430)
         shapeRefusal, isDay, FINISHED_STATUSES,   // a create's lists, days and finish (state §0.439)
         isRecordId, fitRefusal: () => null,   // likewise (state §0.419): what a row may hold is tests/create-inputs.test.mjs's, over the real tables

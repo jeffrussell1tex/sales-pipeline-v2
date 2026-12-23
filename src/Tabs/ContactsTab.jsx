@@ -11,6 +11,7 @@ import { isMineOrOpen } from '../utils/recordOwner.js';
 import { mineNoteOf } from '../utils/accountOwner.js';
 import { daysSince, todayLocal } from '../utils/dateLocal';
 import { accountLinks, accountStandings, contactsLastTouch } from '../utils/accountRecords.js';
+import { personaNamed } from '../utils/personas.js';
 import { flaggedDoNotContact, employeesShown } from '../utils/accountFacts.js';   // its own columns (§0.377)
 import { T } from '../tokens.js';
 import { rankMatches } from '../utils/searchMatch.js';
@@ -739,13 +740,9 @@ export default function ContactsTab() {
     const handleExport = () => {
         // Buyer Persona, not Role (state §0.337; Jeff, 7 Dec: "Buyer Persona"): a contact has no role — the column was
         // empty for every contact. A persona is held by its name or, set from Reports, its id: an id is written as the
-        // persona's name, as Reports reads it; any other value as it stands.
-        const personaNamed = (v) => {
-            const p = (settings?.buyerPersonas || []).find(x => x && typeof x === 'object' && x.id && x.id === v);
-            return p ? (p.name || '') : (v || '');
-        };
+        // persona's name, as Reports reads it; any other value as it stands (personas.js, §0.443).
         const headers = ['First Name', 'Last Name', 'Company', 'Title', 'Email', 'Phone', 'Buyer Persona'];
-        const csvRows = sorted.map(c => [c.firstName||'', c.lastName||'', c.company||'', c.title||'', c.email||'', c.phone||'', personaNamed(c.buyerPersona)]);
+        const csvRows = sorted.map(c => [c.firstName||'', c.lastName||'', c.company||'', c.title||'', c.email||'', c.phone||'', personaNamed(c.buyerPersona, settings?.buyerPersonas)]);
         exportToCSV(`contacts-${todayLocal()}.csv`, headers, csvRows, 'contacts');
     };
 

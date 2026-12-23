@@ -344,9 +344,9 @@ test('assigneeOptions / assigneeParams: the default, a roster id, a saved name m
     assert.equal(assigneeOptions(roster, { assignedTo: 'ann rep' }).value, 'usr_a', 'a saved name matched to ONE user, case-insensitively');
     const legacy = assigneeOptions(roster, { assignedTo: 'Nobody Here' });
     assert.equal(legacy.value, 'name:Nobody Here');
-    assert.equal(legacy.options.at(-1).label, 'Nobody Here (by name — not in the roster)', 'a saved rule is never blanked');
+    assert.equal(legacy.options.at(-1).label, 'Nobody Here (not in your member list)', 'a saved rule is never blanked');
     const dup = assigneeOptions(roster, { assignedTo: 'Dup Rep' });
-    assert.equal(dup.value, 'name:Dup Rep'); assert.match(dup.options.at(-1).label, /more than one user/);
+    assert.equal(dup.value, 'name:Dup Rep'); assert.match(dup.options.at(-1).label, /\(more than one member has this name\)$/);
     const goneId = assigneeOptions(roster, { assignedToId: 'usr_other_org', assignedTo: 'Bob Rep' });
     assert.deepEqual([goneId.value, goneId.options.at(-1)], ['usr_other_org', { value: 'usr_other_org', label: "Bob Rep (no longer a member — the task goes to the record's owner)", disabled: true }], 'REGRESSION: an id of no member drawn as the member who bears the name (moved, §0.429)');
     assert.deepEqual(assigneeParams('', roster), { assignedTo: '', assignedToId: '' });

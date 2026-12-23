@@ -7,6 +7,8 @@ import { dispatchGate } from './_dispatchGate.mjs';
 import { serverErrorBody, auditAs } from './_lib.mjs';
 import { techScopeOf } from './_techScope.mjs';
 import { checkLinks } from './_links.mjs';
+import { wordsRefused, VEHICLE_WORDS } from '../../src/utils/dispatchWords.js';   // a fixed word named anew is one of its list (state §0.443)
+import { plannedVehicleImports } from '../../src/utils/legacyDispatchImport.js';
 
 // A vehicle's technician: a live technician of this org when a write names one anew (state §0.201).
 const VEHICLE_LINKS = [{ key: 'assignedTechId', kind: 'technician' }];
@@ -91,6 +93,11 @@ export const handler = async (event) => {
             // A create only (state §0.291): an id this org holds is answered with its row before any link is asked.
             const landed = await heldVehicle(orgId, data.id);
             if (landed) return landed;
+            // A vehicle of the org's old settings list lands with the type it has there, any word (the import card, §0.243): job
+            // templates require a vehicle by its class, and "bucket truck" sent as Other would crew an "other" job with it.
+            const legacy = String(data.id).startsWith('imp_') ? plannedVehicleImports(gate.extra.dispatchVehicles).find((v) => v.id === data.id) : null;
+            const word = wordsRefused(VEHICLE_WORDS, data, legacy);
+            if (word) return { statusCode: 400, headers, body: JSON.stringify(word) };
             const linked = await checkLinks(VEHICLE_LINKS, data, null, orgId);
             if (linked.error) return { statusCode: linked.status, headers, body: JSON.stringify({ error: linked.error, field: linked.field }) };
 
@@ -144,11 +151,13 @@ export const handler = async (event) => {
             const data = JSON.parse(event.body || '{}');
             const blank = blankRefusal(data, ['name'], headers);   // what a create requires (state §0.439)
             if (blank) return blank;
-            // Its technician, named anew, is this org's; one it holds is held (state §0.201).
-            if ('assignedTechId' in data) {
-                const [held] = await db.select({ id: dispatchVehicles.id, assignedTechId: dispatchVehicles.assignedTechId })
+            // Its technician, type and status, named anew, are asked; what it holds is held (state §0.201, §0.443).
+            if (['assignedTechId', 'type', 'status'].some((k) => k in data)) {
+                const [held] = await db.select({ id: dispatchVehicles.id, assignedTechId: dispatchVehicles.assignedTechId, type: dispatchVehicles.type, status: dispatchVehicles.status })
                     .from(dispatchVehicles).where(and(eq(dispatchVehicles.id, id), eq(dispatchVehicles.orgId, orgId)));
                 if (!held) return { statusCode: 404, headers, body: JSON.stringify({ error: 'Not found' }) };
+                const word = wordsRefused(VEHICLE_WORDS, data, held);
+                if (word) return { statusCode: 400, headers, body: JSON.stringify(word) };
                 const linked = await checkLinks(VEHICLE_LINKS, data, held, orgId);
                 if (linked.error) return { statusCode: linked.status, headers, body: JSON.stringify({ error: linked.error, field: linked.field }) };
             }

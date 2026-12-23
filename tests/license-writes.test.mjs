@@ -226,7 +226,7 @@ test('LW5 the screens: the technician form sends its changes; the three licence 
     const p = code('src/Tabs/settings/dispatch/DispatchJobTemplatesDetail.jsx');
     assert.equal(count(p, "<select value={selected.minLicense||''} onChange={e=>updateTemplate('minLicense',e.target.value)}"), 1, 'none is a value of its own');
     const opts = ['<option value="">— None —</option>', '{selected.minLicense && !licenses.includes(selected.minLicense) && (',
-        '<option value={selected.minLicense} disabled>{selected.minLicense} (not in your licence list)</option>', '{licenses.map(l=><option key={l}>{l}</option>)}'];
+        '<option value={selected.minLicense} disabled>{selected.minLicense} (not in your licence list)</option>', '{licenses.map(l=><option key={l} value={l}>{l}</option>)}'];
     for (let i = 0; i < opts.length; i++) { assert.equal(count(p, opts[i]), 1, opts[i]); if (i) before(p, opts[i - 1], opts[i]); }
     assert.equal(count(p, 'licenses[0]'), 0, 'a new template, and the select, start on none — never the first level (Left by §0.323 (b))');
     assert.equal(count(p, "minLicense:'',vehicleType:''"), 1, 'a new template needs no level');

@@ -6,6 +6,7 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import { useApp } from '../../AppContext';
+import HeldSelect from '../ui/HeldSelect.jsx';
 import { useShownLinks } from '../../hooks/useShownLinks';
 import { requestOrg, stillOrg } from '../../utils/storage.js';
 import { useEscapeLayer } from '../../hooks/useEscapeLayer';
@@ -218,10 +219,10 @@ export default function DocumentRail() {
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px 16px' }}>
                         <DetailField label="Category">
                             {canEdit ? (
-                                <select value={doc.category || 'Note'} onChange={(e) => updateDocument && updateDocument(doc.id, { category: e.target.value })}
+                                <HeldSelect value={doc.category} held="not a document category" none="— Not set —" onChange={(e) => updateDocument && updateDocument(doc.id, { category: e.target.value })}
                                     style={{ padding: '4px 8px', border: `1px solid ${T.border}`, borderRadius: T.r, fontSize: 12, background: T.surface, color: T.ink, fontFamily: T.sans, cursor: 'pointer' }}>
                                     {CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
-                                </select>
+                                </HeldSelect>
                             ) : (doc.category ? <CategoryPill category={doc.category} /> : '—')}
                         </DetailField>
                         <DetailField label="Owner">{doc.ownerName || '—'}</DetailField>

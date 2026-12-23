@@ -351,7 +351,7 @@ test('product & service types: settings.mjs carries productTypes in BOTH halves 
     assert.ok(!q.includes("pbCfg.types      || ['recurring', 'one_time', 'service']"), 'the fixed list is gone');
     assert.ok(q.includes('{typeOpts.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}'), 'names shown, ids stored');
     assert.ok(q.includes('    const productTypes  = useMemo(() => cleanProductTypes(settings?.productTypes), [settings?.productTypes]);')
-        && q.includes('label: productTypeLabel(type, productTypes) };'), 'the badge names a custom type — the org\'s, through the quote configuration (§0.173)');
+        && q.includes("label: productTypeWords(type, productTypes) || '—' };"), 'the badge names a custom type — the org\'s, through the quote configuration (§0.173)');
 });
 
 // ── invoices.mjs ─────────────────────────────────────────────────────────────
@@ -392,7 +392,7 @@ test('invoices.mjs: technician 403, every read and write by org, totals recomput
 
 test('QuotesTab: Customer accepted for an acceptable quote (editors only); the job card for an accepted one — off-switch note, the job once it exists, the button for editors; the read keyed on the quote, its status and the org’s switch', () => {
     const s = code(read('src/Tabs/QuotesTab.jsx'));
-    assert.ok(s.includes("import { quoteCanBeAccepted, quoteCanBecomeJob, invoiceStatusLabel, fmtMoney, cleanProductTypes, productTypeLabel, DEFAULT_PRODUCT_TYPES } from '../utils/invoices.js';"));
+    assert.ok(s.includes("import { quoteCanBeAccepted, quoteCanBecomeJob, invoiceStatusLabel, fmtMoney, cleanProductTypes, productTypeWords, productTypeListed, productTypeHeld, DEFAULT_PRODUCT_TYPES } from '../utils/invoices.js';"));
     assert.ok(s.includes('{quoteCanBeAccepted(quote) && onAccept && ('));
     assert.ok(s.includes('Customer accepted this quote →'));
     assert.ok(s.includes('{quoteCanBecomeJob(quote) && ('));

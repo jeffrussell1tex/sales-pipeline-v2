@@ -33,14 +33,22 @@ import { CSectionCard } from '../shared/form.jsx';
 import { SPTable } from '../salesProcess/shared.jsx';
 import { CategoryDetailChrome } from '../shared/CategoryDetailChrome.jsx';
 import { useEdited } from '../shared/useEdited.js';
-
-const VEHICLE_TYPES  = ['van', 'truck', 'car', 'trailer', 'other'];
-const VEHICLE_STATUS = ['available', 'in_use', 'maintenance', 'out_of_service'];
-const EQUIP_STATUS   = ['available', 'checked_out', 'maintenance', 'out_of_service'];
+import HeldSelect from '../../../components/ui/HeldSelect.jsx';
+import { heldWords } from '../../../utils/heldWords.js';
+import { VEHICLE_TYPES, VEHICLE_STATUSES, EQUIP_STATUSES } from '../../../utils/dispatchWords.js';
 
 const labelise = (v) => String(v || '')
     .replace(/_/g, ' ')
     .replace(/\b\w/g, c => c.toUpperCase());
+
+// A technician a record holds, by the list as read: never a bare id, and "not in your technicians" only over a list that was
+// read (state §0.443) — a held one the list lacked read as nobody's.
+const techWords = (t) => `${t.firstName || ''} ${t.lastName || ''}`.trim() || 'Unnamed technician';
+const heldTechWords = (techsRead) => (techsRead ? heldWords('A technician', 'not in your technicians') : 'Saved technician — not checked');
+const holderWords = (id, techs, techsRead) => {
+    const t = (techs || []).find(x => x.id === id);
+    return t ? techWords(t) : heldTechWords(techsRead);
+};
 
 const statusColor = (s) => ({
     available:      T.ok,
@@ -88,24 +96,27 @@ const RowMenuButton = ({ onOpen }) => (
         color: T.inkMuted, fontSize: 16, fontWeight: 700, padding: '0 2px', lineHeight: 1 }}>⋯</button>
 );
 
-const VehicleForm = ({ draft, set, techs, onSave, onDelete, onCancel, busy, error }) => (
+const VehicleForm = ({ draft, set, techs, techsRead, onSave, onDelete, onCancel, busy, error }) => (
     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
         <FieldRow label="Name *">
             <input maxLength={COLUMN_MAX['dispatch_vehicles.name']} value={draft.name || ''} onChange={e => set('name', e.target.value)}
                 placeholder="e.g. Van 3 — HVAC" style={inputSt}/>
         </FieldRow>
         <FieldRow label="Type">
-            <select value={draft.type || 'van'} onChange={e => set('type', e.target.value)} style={inputSt}>
+            {/* Read lower-cased, as the job templates read a class: an imported "Van" is a van. */}
+            <HeldSelect value={String(draft.type || 'van').trim().toLowerCase()} held="not a vehicle type" label={labelise(draft.type)}
+                onChange={e => set('type', e.target.value)} style={inputSt}>
                 {VEHICLE_TYPES.map(t => <option key={t} value={t}>{labelise(t)}</option>)}
-            </select>
+            </HeldSelect>
         </FieldRow>
         <FieldRow label="Licence plate">
             <input value={draft.licensePlate || ''} onChange={e => set('licensePlate', e.target.value)} style={inputSt}/>
         </FieldRow>
         <FieldRow label="Status">
-            <select value={draft.status || 'available'} onChange={e => set('status', e.target.value)} style={inputSt}>
-                {VEHICLE_STATUS.map(s => <option key={s} value={s}>{labelise(s)}</option>)}
-            </select>
+            <HeldSelect value={draft.status || 'available'} held="not a vehicle status" label={labelise(draft.status)}
+                onChange={e => set('status', e.target.value)} style={inputSt}>
+                {VEHICLE_STATUSES.map(s => <option key={s} value={s}>{labelise(s)}</option>)}
+            </HeldSelect>
         </FieldRow>
         <FieldRow label="Make">
             <input maxLength={COLUMN_MAX['dispatch_vehicles.make']} value={draft.make || ''} onChange={e => set('make', e.target.value)} style={inputSt}/>
@@ -116,9 +127,10 @@ const VehicleForm = ({ draft, set, techs, onSave, onDelete, onCancel, busy, erro
         <FieldRow label="Assigned technician">
             <select value={draft.assignedTechId || ''} onChange={e => set('assignedTechId', e.target.value || null)} style={inputSt}>
                 <option value="">— Unassigned —</option>
-                {(techs || []).map(t => (
-                    <option key={t.id} value={t.id}>{`${t.firstName || ''} ${t.lastName || ''}`.trim() || t.id}</option>
-                ))}
+                {draft.assignedTechId && !(techs || []).some(t => t.id === draft.assignedTechId) && (
+                    <option value={draft.assignedTechId} disabled>{heldTechWords(techsRead)}</option>
+                )}
+                {(techs || []).map(t => <option key={t.id} value={t.id}>{techWords(t)}</option>)}
             </select>
         </FieldRow>
         <FieldRow label="Odometer (miles)">
@@ -144,7 +156,7 @@ const VehicleForm = ({ draft, set, techs, onSave, onDelete, onCancel, busy, erro
     </div>
 );
 
-const EquipmentForm = ({ draft, set, categories, techs, onSave, onDelete, onCancel, busy, error }) => (
+const EquipmentForm = ({ draft, set, categories, techs, techsRead, onSave, onDelete, onCancel, busy, error }) => (
     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
         <FieldRow label="Name *">
             <input maxLength={COLUMN_MAX['dispatch_equipment.name']} value={draft.name || ''} onChange={e => set('name', e.target.value)}
@@ -169,9 +181,10 @@ const EquipmentForm = ({ draft, set, categories, techs, onSave, onDelete, onCanc
             <input value={draft.assetTag || ''} onChange={e => set('assetTag', e.target.value)} style={inputSt}/>
         </FieldRow>
         <FieldRow label="Status">
-            <select value={draft.status || 'available'} onChange={e => set('status', e.target.value)} style={inputSt}>
-                {EQUIP_STATUS.map(s => <option key={s} value={s}>{labelise(s)}</option>)}
-            </select>
+            <HeldSelect value={draft.status || 'available'} held="not an equipment status" label={labelise(draft.status)}
+                onChange={e => set('status', e.target.value)} style={inputSt}>
+                {EQUIP_STATUSES.map(s => <option key={s} value={s}>{labelise(s)}</option>)}
+            </HeldSelect>
         </FieldRow>
         <FieldRow label="Next calibration">
             <input type="date" value={draft.nextCalibrationDate || ''}
@@ -180,9 +193,7 @@ const EquipmentForm = ({ draft, set, categories, techs, onSave, onDelete, onCanc
         {draft.checkedOutToId && (
             <div style={{ gridColumn: '1 / -1', padding: '7px 10px', borderRadius: T.r,
                 background: `${T.info}12`, borderLeft: `3px solid ${T.info}`, fontSize: 11.5, fontFamily: T.sans, color: T.ink }}>
-                Checked out to {(techs || []).find(t => t.id === draft.checkedOutToId)
-                    ? `${(techs || []).find(t => t.id === draft.checkedOutToId).firstName || ''} ${(techs || []).find(t => t.id === draft.checkedOutToId).lastName || ''}`.trim()
-                    : 'an unknown technician'}.
+                Checked out to: {holderWords(draft.checkedOutToId, techs, techsRead)}
             </div>
         )}
         <FieldRow label="Notes" span>
@@ -240,6 +251,7 @@ export const DispatchVehiclesDetail = ({ settings, onBack, setSettingsDirty }) =
     // The technicians are read apart from the fleet (§0.243): their refusal is said as its own and fails
     // neither the vehicles and equipment nor the import, which plans by those two alone.
     const [techsError, setTechsError] = useState('');
+    const [techsRead,  setTechsRead]  = useState(false);   // the last read of them landed: only then is one "not in your technicians"
     // True once the tables have answered a load; false until then and after one fails.
     // The import's plan counts against them only when they did (Q7).
     const [fleetLoaded, setFleetLoaded] = useState(false);
@@ -299,11 +311,13 @@ export const DispatchVehiclesDetail = ({ settings, onBack, setSettingsDirty }) =
                 const why = unstopped(await readRefusal(tRes));
                 if (seq !== loadSeq.current) return;
                 setTechsError(`The technicians couldn't be read (${why}), so who is assigned to what may not show. Refresh to try again.`);
+                setTechsRead(false);
             } else {
                 const tJson = await tRes.json().catch(() => null);
                 if (seq !== loadSeq.current) return;
                 if (tJson) setTechs(tJson.technicians || []);
-                else setTechsError("The technicians' answer couldn't be read, so who is assigned to what may not show. Refresh to try again.");
+                setTechsRead(!!tJson);
+                if (!tJson) setTechsError("The technicians' answer couldn't be read, so who is assigned to what may not show. Refresh to try again.");
             }
             // dbFetch returns a Response and does not throw on 4xx/5xx. Reading
             // `.vehicles` off an error body would fall through `|| []` and render
@@ -335,10 +349,7 @@ export const DispatchVehiclesDetail = ({ settings, onBack, setSettingsDirty }) =
     }, [setSettingsDirty]);
 
     const categories = [...new Set(equipment.map(e => (e.category || '').trim()).filter(Boolean))].sort();
-    const techName = (id) => {
-        const t = techs.find(x => x.id === id);
-        return t ? `${t.firstName || ''} ${t.lastName || ''}`.trim() : null;
-    };
+    const techName = (id) => (id ? holderWords(id, techs, techsRead) : '—');
 
     // ── Vehicle writes ───────────────────────────────────────────────────────
     const saveVehicle = async () => {
@@ -601,7 +612,7 @@ export const DispatchVehiclesDetail = ({ settings, onBack, setSettingsDirty }) =
                                 onClick={() => { if (vBusy) return; openVehicle({ ...v }); }}>{v.name}</span>,
                     type:   <span style={{ fontSize: 12, color: T.inkMid }}>{labelise(v.type)}</span>,
                     plate:  <span style={{ fontSize: 12, color: T.inkMuted, fontFamily: 'ui-monospace,Menlo,monospace' }}>{v.licensePlate || '—'}</span>,
-                    tech:   <span style={{ fontSize: 12, color: T.inkMid }}>{techName(v.assignedTechId) || '—'}</span>,
+                    tech:   <span style={{ fontSize: 12, color: T.inkMid }}>{techName(v.assignedTechId)}</span>,
                     status: <StatusPill status={v.status || 'available'}/>,
                     more:   <RowMenuButton onOpen={() => { if (vBusy) return; openVehicle({ ...v }); }}/>,
                 }))}/>
@@ -625,7 +636,7 @@ export const DispatchVehiclesDetail = ({ settings, onBack, setSettingsDirty }) =
                         <div style={{ fontSize: 13, fontWeight: 700, color: T.ink, marginBottom: 12, fontFamily: T.sans }}>
                             {vDraft._isNew ? 'New vehicle' : vDraft.name}
                         </div>
-                        <Held saving={vBusy}><VehicleForm draft={vDraft} techs={techs} busy={vBusy} error={vError}
+                        <Held saving={vBusy}><VehicleForm draft={vDraft} techs={techs} techsRead={techsRead} busy={vBusy} error={vError}
                             set={(k, val) => setVDraft(d => ({ ...d, [k]: val }))}
                             onSave={saveVehicle} onDelete={deleteVehicle}
                             onCancel={() => { if (vBusy) return; setVDraft(null); setVError(''); }}/></Held>
@@ -667,7 +678,7 @@ export const DispatchVehiclesDetail = ({ settings, onBack, setSettingsDirty }) =
                                 onClick={() => { if (eBusy) return; openEquipment({ ...e }); }}>{e.name}</span>,
                     cat:    <span style={{ fontSize: 12, color: T.inkMid }}>{e.category || '—'}</span>,
                     serial: <span style={{ fontSize: 12, color: T.inkMuted, fontFamily: 'ui-monospace,Menlo,monospace' }}>{e.serialNumber || '—'}</span>,
-                    out:    <span style={{ fontSize: 12, color: T.inkMid }}>{techName(e.checkedOutToId) || '—'}</span>,
+                    out:    <span style={{ fontSize: 12, color: T.inkMid }}>{techName(e.checkedOutToId)}</span>,
                     status: <StatusPill status={e.status || 'available'}/>,
                     more:   <RowMenuButton onOpen={() => { if (eBusy) return; openEquipment({ ...e }); }}/>,
                 }))}/>
@@ -691,7 +702,7 @@ export const DispatchVehiclesDetail = ({ settings, onBack, setSettingsDirty }) =
                         <div style={{ fontSize: 13, fontWeight: 700, color: T.ink, marginBottom: 12, fontFamily: T.sans }}>
                             {eDraft._isNew ? 'New equipment item' : eDraft.name}
                         </div>
-                        <Held saving={eBusy}><EquipmentForm draft={eDraft} categories={categories} techs={techs} busy={eBusy} error={eError}
+                        <Held saving={eBusy}><EquipmentForm draft={eDraft} categories={categories} techs={techs} techsRead={techsRead} busy={eBusy} error={eError}
                             set={(k, val) => setEDraft(d => ({ ...d, [k]: val }))}
                             onSave={saveEquipment} onDelete={deleteEquipment}
                             onCancel={() => { if (eBusy) return; setEDraft(null); setEError(''); }}/></Held>

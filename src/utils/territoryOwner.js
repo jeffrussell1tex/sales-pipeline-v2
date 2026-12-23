@@ -6,6 +6,7 @@
 // One rule reads the owner everywhere: the list's row, the select's value, the held option and the press. Pure, so the
 // rules run under node --test.
 import { namesMember } from './teamMembership.js';
+import { heldWords } from './heldWords.js';
 
 // The member with a name the territory's owner id names — by app id or Clerk id — else null.
 export const ownerOf = (ownerId, users) => (ownerId ? (users || []).find(u => u.name && namesMember(ownerId, u)) || null : null);
@@ -15,8 +16,10 @@ export const ownerOf = (ownerId, users) => (ownerId ? (users || []).find(u => u.
 // stores.
 export const heldOwnerLabel = (ownerId, territory, users) => {
     if (!ownerId || ownerOf(ownerId, users)) return '';
-    const stored = ownerId === territory?.ownerId && territory?.owner && territory.owner !== 'Unassigned' ? territory.owner : 'Unknown member';
-    return `${stored} — not in the roster`;
+    const stored = ownerId === territory?.ownerId && territory?.owner && territory.owner !== 'Unassigned' ? territory.owner : null;
+    if (stored) return heldWords(stored, 'not in your member list');
+    // No name to say: a member here with none, or an id no member here has.
+    return (users || []).some(u => namesMember(ownerId, u)) ? heldWords('A member', 'not in your member list') : heldWords('Unknown member', 'no longer a member');
 };
 
 // What an Assign owner press writes: the owner as the roster names them now (the id as held — a Clerk id is never

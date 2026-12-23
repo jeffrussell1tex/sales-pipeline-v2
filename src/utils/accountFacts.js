@@ -6,6 +6,18 @@
 // nowhere but the rail. THE GUARD: tests/log-fields.test.mjs reads every field off an account or a contact against its
 // table's columns.
 
+/** The months, in order: a Fiscal Year End is stored as the month's number, '01' to '12'. */
+export const MONTHS = Object.freeze(['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']);
+
+/**
+ * The month a stored Fiscal Year End names, as the rail's box offers it ('06'): its number, '6' and '6/30' too, or its
+ * name — the panel's box and its read row alike (state §0.443). No save checks the text: one that names none is ''.
+ */
+export const yearEndMonth = (v) => {
+    const text = String(v ?? '').trim(), n = Number(/^(\d{1,2})(?:\D\d{1,2})?$/.exec(text)?.[1]) || MONTHS.findIndex((m) => m.toLowerCase() === text.toLowerCase()) + 1;
+    return n >= 1 && n <= 12 ? String(n).padStart(2, '0') : '';
+};
+
 /** A record flagged Do Not Contact on its rail: its doNotContact column, true alone. */
 export const flaggedDoNotContact = (record) => record?.doNotContact === true;
 

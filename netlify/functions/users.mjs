@@ -39,6 +39,8 @@ import { pinsDecided } from '../../src/utils/linkIds.js';
 import { isPlaceholderEmail, oneAddress } from '../../src/utils/orgIdentity.js';
 // A manager's name and id, '' and none one value (state §0.212): the PUT keeps the two paired.
 import { sameValue } from '../../src/utils/memberSave.js';
+// How a member is told of an alert: instant or digest, a word named anew that is neither refused (state §0.443).
+import { noticeModeRefused } from '../../src/utils/noticeModes.js';
 
 const ADMIN_ROLES = ['Admin', 'Manager'];
 
@@ -346,6 +348,10 @@ export const handler = async (event) => {
     // dropping the key from the body, which would make { id, active, pinnedReports } a Deactivate.
     // A name that is a list or an object is refused, before it is joined as "[object Object]" (state §0.419).
     const nameNotText = (data) => ['name', 'firstName', 'lastName', 'email'].map((k) => (data[k] && typeof data[k] === 'object' ? fitRefusal(users, { [k === 'email' ? k : 'name']: data[k] }, headers) : null)).find(Boolean);
+    const modeRefused = (data, row = null) => {
+        const refused = noticeModeRefused(data.notificationPrefs, row?.profile?.notificationPrefs);
+        return refused && { statusCode: 400, headers, body: JSON.stringify(refused) };
+    };
     const mergeForUpdate = (data, existing, { own = false } = {}) => {
         const alone = 'firstName' in data || 'lastName' in data ? '' : String(data.name ?? '').trim();
         const kept = ['quotaPlans', 'forecastCalls', ...(own ? [] : OWN_KEYS)];
@@ -523,7 +529,7 @@ export const handler = async (event) => {
                 if (!address || namesNewEmail(data, address)) return { statusCode: 409, headers, body: JSON.stringify({ error: EMAIL_IS_SIGN_IN, field: 'email' }) };
                 own.email = address;
             }
-            const unnamed = nameNotText(own);
+            const unnamed = nameNotText(own) || modeRefused(own, mine);
             if (unnamed) return unnamed;
             const held  = asRead(mine, own);
             const clean = sanitize(mergeForUpdate(own, mine, { own: true }));
@@ -1030,7 +1036,7 @@ export const handler = async (event) => {
             // address names only the id, so their mail would land here — or probe
             // another org's (it answered 500 when the id was held there). An id
             // naming this org's member is refused above (§0.164); any other is ignored.
-            const unnamed = nameNotText(data);
+            const unnamed = nameNotText(data) || modeRefused(data);
             if (unnamed) return unnamed;
             const newAddress = await addressRefused(data);
             if (newAddress) return newAddress;
@@ -1287,7 +1293,7 @@ export const handler = async (event) => {
             try {
                 // The member as stored, and as this save leaves them: what differs is all it writes (memberSet, state §0.406).
                 // The role is never taken from the body: user-role.mjs is the one path that changes it (state §0.163).
-                const unnamed = nameNotText(data);
+                const unnamed = nameNotText(data) || modeRefused(data, before);
                 if (unnamed) return unnamed;
                 const held  = asRead(before, data);
                 const clean = sanitize(mergeForUpdate(data, before));

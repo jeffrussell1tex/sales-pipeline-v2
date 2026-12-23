@@ -178,7 +178,7 @@ test('T1 — the Accounts tab: a merged-away account is not listed, in All or in
         '        const rows = exportOrder(view, filtered, sortedFiltered, sortField).map(a => {',   // in the view's order (state §0.339)
     ]) once(tab, line);
     // One place since §0.230 — the panel was drawn twice, the header's copy and the toolbar's.
-    assert.equal(count(tab, '\n                    accounts={visibleAccounts}\n'), 1, "the filter panel's options, in its one place");
+    assert.equal(count(tab, '\n                    industries={boxChoices.industries}\n'), 1, "the filter panel's industries, in its one place — of the live accounts alone (§0.443: RUN in tests/held-records.test.mjs)");
 });
 
 // ── the Contacts tab ────────────────────────────────────────────────────────

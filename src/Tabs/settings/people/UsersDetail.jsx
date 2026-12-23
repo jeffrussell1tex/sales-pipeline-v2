@@ -42,6 +42,7 @@ import { guardFailureOf } from '../shared/leaveGuard.js';
 // seeded with the label, so an untouched row invited someone as 'Sales Rep' —
 // which auth.mjs did not recognise, and used to wave through as a rep anyway.
 import { ROLE_OPTIONS } from '../../../utils/roles.js';
+import HeldSelect from '../../../components/ui/HeldSelect.jsx';
 import { todayLocal, agoWords } from '../../../utils/dateLocal';
 import { csvText, csvFile } from '../../../utils/csvCells.js';   // the one CSV rule (state §0.332), the file's mark (§0.337)
 import { recordExport } from '../../../utils/exportRecord.js';   // an export recorded before its file is saved (state §0.337)
@@ -75,7 +76,7 @@ const RoleSelect = ({ value, onChange, style, disabled }) => (
     <select style={style} value={value || ''} onChange={onChange} disabled={disabled}>
         {!isKnownRole(value) && (
             <option value={value || ''} disabled>
-                {value ? `${value} \u2014 not an Accelerep role` : '\u2014 select a role \u2014'}
+                {value ? `${value} (not a role in this app)` : '\u2014 select a role \u2014'}
             </option>
         )}
         {ROLE_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
@@ -99,7 +100,7 @@ const RolePill = ({ role }) => {
     const c = known || { bg:'rgba(156,58,46,0.10)', fg:'#9c3a2e' };
     return (
         <span
-            title={known ? undefined : `"${role}" is not an Accelerep role. This user is treated as a Sales Rep until an Admin sets one.`}
+            title={known ? undefined : `"${role}" is not a role in this app. This user is treated as a Sales Rep until an Admin sets one.`}
             style={{ display:'inline-block', padding:'2px 8px', borderRadius:3, fontSize:11.5, fontWeight:700, background:c.bg, color:c.fg, fontFamily:T.sans, letterSpacing:0.1, whiteSpace:'nowrap' }}>
             {roleLabel(role)}
         </span>
@@ -215,6 +216,10 @@ const UsersInvitePage = ({ settings, onBack, onUsers: toUsers, askLeave, heldWor
             if (!email) return { ...r, valid:false, error:'Email required' };
             if (!oneAddress(email)) return { ...r, valid:false, error:'Invalid email format' };
             if (existingEmails.has(email)) return { ...r, valid:false, error:'Email already in workspace' };
+            // Asked before any invitation goes (state §0.443): rows kept after a send, whose team or territory another Admin
+            // took off meanwhile, were sent with it, and the member stored on one no list holds.
+            if (r.team && !allTeams.includes(r.team)) return { ...r, valid:false, error:`“${r.team}” is not in your teams now — pick another.` };
+            if (r.territory && !allTerr.includes(r.territory)) return { ...r, valid:false, error:`“${r.territory}” is not in your territories now — pick another.` };
             return { ...r, valid:true, error:'' };
         });
     };
@@ -370,14 +375,14 @@ const UsersInvitePage = ({ settings, onBack, onUsers: toUsers, askLeave, heldWor
                                         <input style={{ ...inp, borderColor: r.error ? T.danger : T.border }} value={r.email} onChange={e=>updateRow(r.id,'email',e.target.value)} placeholder="user@company.com" type="email"/>
                                     </div>
                                     <RoleSelect style={sel} value={r.role} onChange={e=>updateRow(r.id,'role',e.target.value)} />
-                                    <select style={sel} value={r.team} onChange={e=>updateRow(r.id,'team',e.target.value)}>
+                                    <HeldSelect style={sel} value={r.team} held="not in your teams" onChange={e=>updateRow(r.id,'team',e.target.value)}>
                                         <option value="">— choose —</option>
-                                        {allTeams.map(t=><option key={t}>{t}</option>)}
-                                    </select>
-                                    <select style={sel} value={r.territory} onChange={e=>updateRow(r.id,'territory',e.target.value)}>
+                                        {allTeams.map(t=><option key={t} value={t}>{t}</option>)}
+                                    </HeldSelect>
+                                    <HeldSelect style={sel} value={r.territory} held="not in your territories" onChange={e=>updateRow(r.id,'territory',e.target.value)}>
                                         <option value="">— choose —</option>
-                                        {allTerr.map(t=><option key={t}>{t}</option>)}
-                                    </select>
+                                        {allTerr.map(t=><option key={t} value={t}>{t}</option>)}
+                                    </HeldSelect>
                                     <button onClick={()=>removeRow(r.id)} disabled={rows.length === 1} style={{ background:'none', border:'none', color:T.danger, cursor: rows.length===1?'default':'pointer', fontSize:14, lineHeight:1, opacity:rows.length===1?0.3:1, padding:0 }}>✕</button>
                                 </div>
                                 {r.error && <div style={{ fontSize:10.5, color:T.danger, marginTop:3, paddingLeft:2 }}>{r.error}</div>}
@@ -1672,7 +1677,7 @@ const UserProfilePage = ({ user: opened, settings, onBack, onUsers, onRemoved, m
                                 <select style={sel} value={form.territory||''} onChange={e=>handleChange('territory',e.target.value)}>
                                     <option value="">— unassigned —</option>
                                     {terrHeld && <option value={form.territory} disabled>{terrHeld}</option>}
-                                    {allTerr.map(t=><option key={t}>{t}</option>)}
+                                    {allTerr.map(t=><option key={t} value={t}>{t}</option>)}
                                 </select>
                             </div>
                         </div>

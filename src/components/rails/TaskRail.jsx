@@ -27,6 +27,7 @@ import { unreadWords } from '../../utils/listLoads.js';
 import { ownerShownOf, ownerWords, rosterById } from '../../utils/recordOwner.js';
 import { pressNoticeOf, notesEdited } from '../../utils/pressNotice.js';
 import OwnerSelect from '../ui/OwnerSelect.jsx';
+import HeldSelect from '../ui/HeldSelect.jsx';
 import { COLUMN_MAX } from '../../utils/columnFit.js';
 
 // ── Design tokens ─────────────────────────────────────────────────────────────
@@ -742,16 +743,16 @@ export default function TaskRail() {
                                 </select>
                             </FieldGroup>
                             <FieldGroup label="Status">
-                                <select value={formData.status || 'Open'} onChange={e => hc('status', e.target.value)}
+                                <HeldSelect value={formData.status || 'Open'} held="not a task status" onChange={e => hc('status', e.target.value)}
                                     style={{ width: '100%', padding: '6px 8px', border: `1px solid ${T.border}`, borderRadius: T.r, fontSize: 13, background: T.surface, color: T.ink, fontFamily: T.sans }}>
                                     {['Open','In-Process','Completed'].map(s => <option key={s} value={s}>{s}</option>)}
-                                </select>
+                                </HeldSelect>
                             </FieldGroup>
                             <FieldGroup label="Priority">
-                                <select value={formData.priority || 'Medium'} onChange={e => hc('priority', e.target.value)}
+                                <HeldSelect value={formData.priority} held="not a task priority" none="— No priority —" onChange={e => hc('priority', e.target.value)}
                                     style={{ width: '100%', padding: '6px 8px', border: `1px solid ${T.border}`, borderRadius: T.r, fontSize: 13, background: T.surface, color: T.ink, fontFamily: T.sans }}>
                                     {['High','Medium','Low'].map(p => <option key={p} value={p}>{p}</option>)}
-                                </select>
+                                </HeldSelect>
                             </FieldGroup>
                             <FieldGroup label="Due Date">
                                 <input type="date" value={formData.dueDate || ''} onChange={e => hc('dueDate', e.target.value)}

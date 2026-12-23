@@ -25,6 +25,7 @@ import { JOB_STATUSES, pressLanded, seenIn, movedWords } from '../../src/utils/j
 import { checkLinks } from './_links.mjs';
 import { licenseLevelsOf, levelRefused } from '../../src/utils/licenseRank.js';   // a minimum named anew is one of the org's levels (state §0.325)
 import { listLinksDecided } from '../../src/utils/listLinks.js';   // a category, type or skill named anew is one of the org's (state §0.410)
+import { wordsRefused, JOB_WORDS } from '../../src/utils/dispatchWords.js';   // a priority or a time window named anew is one of its list (state §0.443)
 import { requestYear } from './_screenDay.mjs';   // a job number's year (state §0.425)
 import { jobDealRefusal } from './_jobDeal.mjs';   // a job for a deal two customers stand for names one of them (state §0.319)
 
@@ -470,6 +471,8 @@ export const handler = async (event) => {
             // since is no refusal of a create that landed.
             const landed = await heldJob(orgId, data.id);
             if (landed) return landed;
+            const word = wordsRefused(JOB_WORDS, data, null);
+            if (word) return { statusCode: 400, headers, body: JSON.stringify(word) };
             // A minimum licence it names is one of the org's levels, exactly as crew scoring ranks it (state §0.325): none is a
             // pick; the levels are the ones the gate read with the org's settings.
             const badLevel = levelRefused(data.minLicense, null, licenseLevelsOf(gate.extra), 'minLicense');
@@ -663,6 +666,8 @@ export const handler = async (event) => {
             if ('status' in data && !JOB_STATUSES.includes(data.status)) {
                 return { statusCode: 400, headers, body: JSON.stringify({ error: `status is one of: ${JOB_STATUSES.join(', ')}.`, field: 'status' }) };
             }
+            const word = wordsRefused(JOB_WORDS, data, current);
+            if (word) return { statusCode: 400, headers, body: JSON.stringify(word) };
             // A minimum named anew is one of the org's levels; the one the job holds is never asked again — a job done under a
             // level since dropped keeps it (state §0.325).
             const badLevel = levelRefused(data.minLicense, current.minLicense, licenseLevelsOf(gate.extra), 'minLicense');

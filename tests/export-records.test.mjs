@@ -244,11 +244,11 @@ test('FIELDS: the Users export — Last active gone; Phone, Title, Joined and MF
     assert.ok(!/LAST ACTIVE|lastActive|isStale|Last login/.test(s), 'REGRESSION: a last-active or last-login field nothing stores');
 });
 
-test('FIELDS: the Contacts export writes Buyer Persona (an id as its name); the Accounts export the stored day of the last touch', () => {
+test('FIELDS: the Contacts export writes Buyer Persona (an id as its name); the Accounts export the stored day of the last touch', async () => {
     const c = read('src/Tabs/ContactsTab.jsx');
     assert.ok(c.includes("const headers = ['First Name', 'Last Name', 'Company', 'Title', 'Email', 'Phone', 'Buyer Persona'];"));
-    assert.ok(c.includes("personaNamed(c.buyerPersona)]);"));
-    const personaNamed = new Function('settings', `${between(c, '        const personaNamed = (v) => {', '\n        };')}\n        };\nreturn personaNamed;`)({ buyerPersonas: [{ id: 'bp_1', name: 'Champion' }, 'Economic Buyer'] });
+    assert.ok(c.includes("personaNamed(c.buyerPersona, settings?.buyerPersonas)]);"));
+    const personas = await imp('src/utils/personas.js'), personaNamed = (v) => personas.personaNamed(v, [{ id: 'bp_1', name: 'Champion' }, 'Economic Buyer']);   // one reader since §0.443
     assert.deepEqual([personaNamed('bp_1'), personaNamed('Economic Buyer'), personaNamed(''), personaNamed(undefined)], ['Champion', 'Economic Buyer', '', '']);
     const a = read('src/Tabs/AccountsTab.jsx');
     assert.ok(a.includes("w?.lastTouch?.day || '',   // the stored day"), 'REGRESSION: "3d ago" — wrong the next day');

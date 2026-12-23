@@ -1,10 +1,10 @@
 // settingsNumbers.js — the figures inside three settings (state §0.409, guide §18b223): the commission tiers, the KPI
-// thresholds and the lead conversion benchmarks. Each was stored as sent: a rate of 150, a blank threshold, a source whose
+// thresholds and the lead conversion benchmarks — and the lead scoring rules' fields (state §0.443). Each was stored as sent: a rate of 150, a blank threshold, a source whose
 // Good is below its Average. A row a save names anew is asked and refused in words, naming it; one the stored list holds —
 // the same figures, by value — is never asked again. The SPIFF board's own rule is spiffsRefused (spiffClaims.js).
 //
 // Pure: no React, no db. netlify/functions/settings.mjs and the screens that save them read it — SalesManagerTab.jsx,
-// KPIThresholdsDetail.jsx, LeadConversionDetail.jsx; Reports reads benchmarkRowsOf. tests/settings-numbers.test.mjs runs it.
+// KPIThresholdsDetail.jsx, LeadConversionDetail.jsx, LeadScoringDetail.jsx; Reports reads benchmarkRowsOf. tests/settings-numbers.test.mjs runs it.
 import { cleanTaxRate } from './quoteTotals.js';
 import { sameStored } from './spiffClaims.js';
 
@@ -68,6 +68,25 @@ export const kpiThresholdsRefused = (sent, stored) => listRefused({
     sent, stored, field: 'kpiThresholds', keys: ['k', 'good', 'ok', 'poor', 'reverse'], what: 'The KPI thresholds',
     why: (row, i) => { const w = kpiRowRefused(row, stored); return w && `KPI ${typeof row?.k === 'string' && row.k.trim() ? `"${row.k.trim()}"` : i + 1}: ${w}.`; },
 });
+
+// ── The lead scoring rules: settings.leadScoring, { fit: { rules }, engagement: { rules } } ─────────────────────────────
+// A rule whose operator reads a field of the lead names one (state §0.443): with none it was scored on nothing at all — "not
+// equals" matched every lead, "equals" none. The two that read none are 'event' and 'recency'; an operator the engine does not
+// know never matches, and is not asked. A rule is held by its id and its operator, so another figure of it still saves.
+const FIELD_OPS = ['matchesAny', 'in', 'equals', 'notEquals', 'gte', 'lte', 'contains', 'exists'];
+const lacksField = (rule) => isEntry(rule) && FIELD_OPS.includes(rule.op) && !(typeof rule.field === 'string' && rule.field.trim());
+export function leadScoringRefused(sent, stored) {
+    for (const [axis, name] of [['fit', 'Fit'], ['engagement', 'Engagement']]) {
+        const rules = sent?.[axis]?.rules, held = stored?.[axis]?.rules;
+        if (!Array.isArray(rules)) continue;
+        const heldSo = Array.isArray(held) ? held.filter(lacksField) : [];
+        const at = rules.findIndex((rule) => lacksField(rule) && !heldIn(heldSo, rule, ['id', 'op']));
+        if (at < 0) continue;
+        const label = typeof rules[at].label === 'string' ? rules[at].label.trim() : '';
+        return { status: 400, error: `${name} rule ${label ? `"${label.slice(0, 60)}"` : at + 1} reads a field of the lead, but none is picked — pick its field.`, field: 'leadScoring' };
+    }
+    return null;
+}
 
 // ── The lead conversion benchmarks: settings.leadConvBenchmarks, { source, good, avg, poor } ─────────────────────────
 // Its rows as a screen reads them: a real list's entries with a text source — a stored value of another shape stopped

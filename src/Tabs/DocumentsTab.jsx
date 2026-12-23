@@ -4,6 +4,7 @@
 
 import React, { useMemo, useState } from 'react';
 import AnchoredMenu from '../components/ui/AnchoredMenu.jsx';
+import HeldSelect from '../components/ui/HeldSelect.jsx';
 import { useApp } from '../AppContext';
 import { useShownLinks } from '../hooks/useShownLinks';
 import { canEditCrm } from '../utils/roles.js';
@@ -67,12 +68,12 @@ function DocRow({ doc, links, onOpen, onMenu }) {
     );
 }
 
-function Select({ value, onChange, children }) {
+function Select({ value, held, label, onChange, children }) {
     return (
-        <select value={value} onChange={(e) => onChange(e.target.value)}
+        <HeldSelect value={value} held={held} label={label} onChange={(e) => onChange(e.target.value)}
             style={{ padding: '7px 10px', border: `1px solid ${T.border}`, borderRadius: T.r, fontSize: 12, background: T.surface, color: T.ink, fontFamily: T.sans, cursor: 'pointer', outline: 'none' }}>
             {children}
-        </select>
+        </HeldSelect>
     );
 }
 
@@ -96,6 +97,10 @@ export default function DocumentsTab() {
 
     const types = useMemo(() => [...new Set(documents.map((d) => (d.ext || '').toLowerCase()).filter(Boolean))].sort(), [documents]);
     const owners = useMemo(() => [...new Set(documents.map((d) => d.ownerName).filter(Boolean))].sort(), [documents]);
+
+    // A type or an owner filtered by whose last document went is drawn as itself (state §0.443) — never "All types" over an
+    // empty list; a library still being read, or not read, is no word on what it holds.
+    const goneWords = (words) => (docsLoading || docsError ? 'not checked' : words);
 
     const filtered = useMemo(() => {
         const q = search.trim().toLowerCase();
@@ -152,15 +157,15 @@ export default function DocumentsTab() {
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14, flexWrap: 'wrap' }}>
                 <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search documents"
                     style={{ flex: '1 1 240px', minWidth: 200, padding: '8px 12px', border: `1px solid ${T.border}`, borderRadius: T.r, fontSize: 13, background: T.surface, color: T.ink, fontFamily: T.sans, outline: 'none' }} />
-                <Select value={cat} onChange={setCat}>
+                <Select value={cat} held="not a document category" onChange={setCat}>
                     <option value="all">All categories</option>
                     {CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
                 </Select>
-                <Select value={type} onChange={setType}>
+                <Select value={type} label={`.${type}`} held={goneWords('no document has it now')} onChange={setType}>
                     <option value="all">All types</option>
                     {types.map((t) => <option key={t} value={t}>.{t}</option>)}
                 </Select>
-                <Select value={owner} onChange={setOwner}>
+                <Select value={owner} held={goneWords('owns no document now')} onChange={setOwner}>
                     <option value="all">Any owner</option>
                     {owners.map((o) => <option key={o} value={o}>{o}</option>)}
                 </Select>

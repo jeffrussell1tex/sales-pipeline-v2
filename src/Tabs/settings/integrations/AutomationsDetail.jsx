@@ -5,6 +5,8 @@ import { dbFetch, requestOrg, stillOrg } from '../../../utils/storage';
 import { readRefusal, failureWords, maybeSaid, writeRefusalOf, refusalError, unknownOf, thrownSaid } from '../../../utils/refusalWords.js';
 import { T } from '../shared/tokens.js';
 import AnchoredMenu from '../../../components/ui/AnchoredMenu.jsx';
+import HeldSelect from '../../../components/ui/HeldSelect.jsx';
+import { heldShown, heldWords as heldLabel } from '../../../utils/heldWords.js';   // the modal's own `heldWords` is a create's
 import { IntCrumb, IntTitle, IntBtn, IntModal, IntModalHeader, IntModalFooter, useRowMenu } from './shared.jsx';
 import { useApp } from '../../../AppContext';
 // The trigger vocabulary, the fields each event carries and the merge-field
@@ -31,6 +33,8 @@ const ACTION_TYPES = [
     { value:'send_slack',   label:'Post to Slack',     icon:'💬' },
     { value:'update_field', label:'Update field',      icon:'✏️' },
 ];
+// A rule edited through the API before §0.429 can hold a type the app does not run.
+const NOT_AN_ACTION = 'not an action a rule runs';
 
 const fmtRunAge = (iso) => {
     if (!iso) return '—';
@@ -89,9 +93,9 @@ const ActionEditor = ({ action, idx, actions, setAction, setAssignee, delAction,
     return (
         <div style={{ background:T.surface2, border:`1px solid ${T.border}`, borderRadius:6, padding:'14px 16px', marginBottom:10 }}>
             <div style={{ display:'flex', gap:10, alignItems:'center', marginBottom:10 }}>
-                <select value={action.type} onChange={e => setAction(idx,'type',e.target.value)} style={{ ...sel, flex:1 }}>
+                <HeldSelect value={action.type} onChange={e => setAction(idx,'type',e.target.value)} style={{ ...sel, flex:1 }} held={NOT_AN_ACTION}>
                     {ACTION_TYPES.map(a => <option key={a.value} value={a.value}>{a.icon} {a.label}</option>)}
-                </select>
+                </HeldSelect>
                 {actions.length > 1 && <button onClick={() => delAction(idx)} style={{ background:'none', border:'none', color:T.danger, cursor:'pointer', fontSize:16, padding:0 }}>×</button>}
             </div>
             {action.type === 'create_task' && (
@@ -102,7 +106,7 @@ const ActionEditor = ({ action, idx, actions, setAction, setAssignee, delAction,
                         <input type="number" min="0" value={action.params.dueOffsetDays??''} onChange={e => setAction(idx,'dueOffsetDays',e.target.value === '' ? '' : Number(e.target.value))} placeholder="No due date" style={inp}/></div>
                     <div><label style={{ display:'block', fontSize:10.5, fontWeight:600, color:T.inkMid, marginBottom:3 }}>Priority</label>
                         <select value={action.params.priority||'Medium'} onChange={e => setAction(idx,'priority',e.target.value)} style={sel}>
-                            {TASK_PRIORITIES.map(p => <option key={p}>{p}</option>)}
+                            {TASK_PRIORITIES.map(p => <option key={p} value={p}>{p}</option>)}
                             {action.params.priority && !TASK_PRIORITIES.includes(action.params.priority) && <option value={action.params.priority} disabled>{action.params.priority} (not a task priority — tasks are made Medium)</option>}</select></div>
                     <div><label style={{ display:'block', fontSize:10.5, fontWeight:600, color:T.inkMid, marginBottom:3 }}>Assign to</label>
                         <select value={assignee.value} onChange={e => setAssignee(idx, e.target.value)} style={sel}>
@@ -397,7 +401,7 @@ const AutomationModal = ({ rule, onClose, onSaved, heldWords = '', onHeld }) => 
                             {actions.map((a,i) => (
                                 <div key={i} style={{ display:'flex', alignItems:'center', gap:8, marginBottom:6 }}>
                                     <span style={{ fontSize:12, width:16, textAlign:'center' }}>{ACTION_TYPES.find(t=>t.value===a.type)?.icon||'⚡'}</span>
-                                    <span style={{ fontSize:12.5, color:T.ink, fontWeight:600 }}>{ACTION_TYPES.find(t=>t.value===a.type)?.label}</span>
+                                    <span style={{ fontSize:12.5, color:T.ink, fontWeight:600 }}>{ACTION_TYPES.find(t=>t.value===a.type)?.label ?? heldLabel(heldShown(a.type), NOT_AN_ACTION)}</span>
                                     {a.type==='create_task' && a.params?.title && <span style={{ fontSize:12, color:T.inkMuted }}>— "{a.params.title}"</span>}
                                     {a.type==='create_task' && <span style={{ fontSize:12, color:T.inkMuted }}>→ {assigneeWords(a.params, valueLists)}</span>}
                                     {a.type==='send_email'  && <span style={{ fontSize:12, color:T.inkMuted }}>→ {a.params?.to?.trim() || blankToWords(trigger)}</span>}

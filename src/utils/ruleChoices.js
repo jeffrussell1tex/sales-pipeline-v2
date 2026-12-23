@@ -6,6 +6,7 @@
 import { CONDITION_OPERATORS, OWNER_FIELD, STAGE_FIELDS, UPDATABLE_FIELD_OPTIONS, assigneeOptions, fieldLabelOf, triggerOf } from './automationEvents.js';
 import { FORECAST_CATEGORIES, categoryOf, orgStages } from './stages.js';
 import { taskOwnerOptionsOf } from './ownerPicks.js';
+import { heldWords } from './heldWords.js';
 
 // An industry's name is its `k` (the Industries page's own list), and one hidden there is not offered.
 const namesOf = (list) => (Array.isArray(list) ? list : []).filter((x) => !x?.hidden).map((x) => String((x && typeof x === 'object' ? x.k ?? x.name : x) ?? '').trim()).filter(Boolean);
@@ -34,10 +35,10 @@ export function conditionPicks(cond, lists) {
     if (cond?.operator !== 'eq' && cond?.operator !== 'neq') return null;
     if (cond.field === OWNER_FIELD.key) {
         const member = lists.members.find((u) => u?.id === cond.value);
-        return held(taskOwnerOptionsOf(lists.members), cond.value, (v) => (!v ? 'Pick the owner…' : member ? `${member.name} (not an active member)` : 'Someone who is no longer a member'));
+        return held(taskOwnerOptionsOf(lists.members), cond.value, (v) => (!v ? 'Pick the owner…' : member ? heldWords(member.name, 'not an active member') : heldWords('Unknown member', 'no longer a member')));
     }
-    if (STAGE_FIELDS.includes(cond.field)) return held(optionsOf(lists.stages), cond.value, (v) => (v ? `${v} (not one of your stages)` : 'Pick the stage…'));
-    if (cond.field === 'forecast_category') return held([{ value: '', label: 'Not set' }, ...CATEGORIES], categoryOf({ forecastCategory: cond.value }), (v) => `${v} (not a forecast category — no deal has it)`);
+    if (STAGE_FIELDS.includes(cond.field)) return held(optionsOf(lists.stages), cond.value, (v) => (v ? heldWords(v, 'not in your stages') : 'Pick the stage…'));
+    if (cond.field === 'forecast_category') return held([{ value: '', label: 'Not set' }, ...CATEGORIES], categoryOf({ forecastCategory: cond.value }), (v) => heldWords(v, 'not a forecast category — no deal has it'));
     return null;
 }
 
@@ -49,12 +50,13 @@ export function stageMatchWords(cond, lists) {
     return now.length ? `Matches ${now.join(', ')} now.` : 'None of your stages has this in its name, so this never matches.';
 }
 
+const LIST_WORDS = { territory: 'not in your territories', team: 'not in your teams', vertical: 'not in your verticals' };
 /** An update's value as a pick — { value, options } — or null where it is typed. */
 export function updatePicks(params, lists) {
     const none = { value: '', label: 'None — clears the field' };
-    if (params?.field === 'forecastCategory') return held([none, ...CATEGORIES], categoryOf({ forecastCategory: params.value }), (v) => `${v} (not a forecast category)`);
+    if (params?.field === 'forecastCategory') return held([none, ...CATEGORIES], categoryOf({ forecastCategory: params.value }), (v) => heldWords(v, 'not a forecast category'));
     const names = ['territory', 'team', 'vertical'].includes(params?.field) ? lists[params.field] : [];
-    return names.length ? held([none, ...optionsOf(names)], params.value, (v) => `${v} (not on your list)`, asWritten) : null;
+    return names.length ? held([none, ...optionsOf(names)], params.value, (v) => heldWords(v, LIST_WORDS[params.field]), asWritten) : null;
 }
 
 const saidOf = (picks, typed) => (picks ? picks.options.find((o) => o.value === picks.value)?.label : String(typed ?? ''));

@@ -4,16 +4,21 @@
 // Until §0.381 the rail sent every field but an untouched Company from the copy it opened on: a Phone change put back the
 // notes, the title, and the managers and direct reports another member had set since.
 import { untouchedKeys } from './leaveOut.js';
+import { personaNamed } from './personas.js';
 
 // The form as the rail opens on a contact (or a new one), and the two boxes typed apart from it — one seed for the open and
-// for Discard.
-export function contactSeedOf(src, empty = {}) {
+// for Discard. The persona box opens on the persona's name, whichever way it is stored (personas.js, §0.443).
+export function contactSeedOf(src, empty = {}, personas = []) {
     const s = src || {};
-    return { form: { ...empty, ...s }, companySearch: s.company || '', personaSearch: s.buyerPersona || '' };
+    return { form: { ...empty, ...s }, companySearch: s.company || '', personaSearch: personaNamed(s.buyerPersona, personas) };
 }
 
-// The data a Save hands the hook but the Company and the owner, which their own rules decide: the form and the persona box.
-export const contactSaveOf = (form, { personaSearch = '' } = {}) => ({ ...(form || {}), buyerPersona: personaSearch });
+// The data a Save hands the hook but the Company and the owner, which their own rules decide: the form and the persona box —
+// one still reading what the rail opened with is the value as stored, an id as an id.
+export const contactSaveOf = (form, box = {}, seed = box) => {
+    const { personaSearch = '' } = box;
+    return { ...(form || {}), buyerPersona: seed?.form && personaSearch === seed.personaSearch ? seed.form.buyerPersona || '' : personaSearch };
+};
 
 // Decided elsewhere, never judged here: the id (a PUT names it), the Company and its account (contactCompany: a field nobody
 // touched sends none), and the owner keys (ownerSaveOf).

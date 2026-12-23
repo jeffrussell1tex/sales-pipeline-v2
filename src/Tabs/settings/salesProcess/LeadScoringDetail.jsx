@@ -7,9 +7,11 @@ import { usePanelRevs } from '../shared/usePanelRevs.js';
 import { revsAfter } from '../../../utils/settingsRevs.js';
 import { T } from '../shared/tokens.js';
 import { CSectionCard } from '../shared/form.jsx';
+import HeldSelect from '../../../components/ui/HeldSelect.jsx';
 import { CategoryDetailChrome } from '../shared/CategoryDetailChrome.jsx';
 import { useApp } from '../../../AppContext';
 import { DEFAULT_LEAD_SCORING, isDecidedLead, trainNowMessage } from '../../../utils/leadScoringDefaults.js';
+import { leadScoringRefused } from '../../../utils/settingsNumbers.js';
 import { dbFetch, requestOrg, stillOrg } from '../../../utils/storage';
 import { failureWords } from '../../../utils/refusalWords.js';
 // Only the server's own refusal is "not"; any other answer may have written (state §0.264, the unknown-save rule, Part 5).
@@ -60,12 +62,12 @@ const RuleTable = ({ kind, rules, onChange }) => {
                 return (
                     <div key={r.id} style={{ display: 'grid', gridTemplateColumns: '1.4fr 110px 130px 1.3fr 70px 28px', gap: 8, alignItems: 'center', padding: '5px 4px', borderTop: `1px solid ${T.border}` }}>
                         <input value={r.label || ''} onChange={e => set(i, { label: e.target.value })} style={inputStyle} />
-                        <select value={r.field || ''} disabled={isRecency || isEvent} onChange={e => set(i, { field: e.target.value })} style={{ ...inputStyle, opacity: isRecency ? 0.5 : 1 }}>
+                        <HeldSelect value={r.field} held="not a field offered here" none={isRecency || isEvent ? '—' : 'Pick a field…'} disabled={isRecency || isEvent} onChange={e => set(i, { field: e.target.value })} style={{ ...inputStyle, opacity: isRecency ? 0.5 : 1 }}>
                             {FIELD_OPTS.map(o => <option key={o.v} value={o.v}>{o.l}</option>)}
-                        </select>
-                        <select value={r.op || 'equals'} onChange={e => { const op = e.target.value; set(i, { op, value: (op === 'recency' || op === 'event') ? undefined : parseVal(op, dispVal(r)), ...(op === 'event' ? { event: r.event || '' } : {}) }); }} style={inputStyle}>
+                        </HeldSelect>
+                        <HeldSelect value={r.op} held="not an operator a rule knows" onChange={e => { const op = e.target.value; set(i, { op, value: (op === 'recency' || op === 'event') ? undefined : parseVal(op, dispVal(r)), ...(op === 'event' ? { event: r.event || '' } : {}) }); }} style={inputStyle}>
                             {OP_OPTS.map(o => <option key={o.v} value={o.v}>{o.l}</option>)}
-                        </select>
+                        </HeldSelect>
                         {isEvent ? (
                             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                                 <input value={r.event || ''} onChange={e => set(i, { event: e.target.value })} placeholder="Activity type" style={inputStyle} />
@@ -102,6 +104,9 @@ export const LeadScoringDetail = ({ settings, setSettings, onBack, setSettingsDi
     const [dirty, setDirty]   = useState(false);
     const [saving, setSaving] = useState(false);
     const [saveError, setSaveError] = useState('');
+    // The panel's own refusal goes once its rules change; the server's words, or that a save may have landed, stay.
+    const refusedHere = React.useRef(null);
+    useEffect(() => { setSaveError(p => (p === refusedHere.current ? '' : p)); }, [cfg]);
     // The tokens as this panel opened (state §0.226): every save names them, a landed save merges what it answered.
     const { opened, landed, reopen, panelStale, once } = usePanelRevs(settings, setSettings);
 
@@ -162,6 +167,10 @@ export const LeadScoringDetail = ({ settings, setSettings, onBack, setSettingsDi
     const handleReset  = () => { setCfg(JSON.parse(JSON.stringify(DEFAULT_LEAD_SCORING))); setDirty(true); };
     // One save at a time: the leave guard's Save while this one is out shares its outcome (state §0.226 — JB3-10).
     const handleSave   = once(async () => {
+        // The server's own rule (state §0.443): a rule that reads a field and names none. Thrown, so the leave guard's "Save
+        // and continue" stays.
+        const refused = leadScoringRefused(cfg, settings?.leadScoring)?.error;
+        if (refused) { refusedHere.current = refused; setSaveError(refused); throw new Error(refused); }
         setSaving(true);
         // Was fire-and-forget: dbFetch resolves for ANY status (guide 18b1), so a
         // 403 from the Admin-only PUT /settings cleared the dirty flag and left the

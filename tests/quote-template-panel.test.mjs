@@ -260,9 +260,9 @@ test('QP10 a Save sends only the settings changed: the tax rate alone, no invent
 test('QP11 the default terms are the one list the quotes read: a stored "Net-30" is its "Net 30", one off the list is drawn and not offered', () => {
     const { s } = panel({ stored: { quoteDefaults: { paymentTerms: 'Net-30', currency: 'CHF' } } });
     assert.equal(field(s, 'qd-terms').props.value, 'Net 30');
-    assert.deepEqual(optionsOf(s, field(s, 'qd-currency'))[1], ['CHF (not in the list)', true]);
+    assert.deepEqual(optionsOf(s, field(s, 'qd-currency'))[1], ['CHF (not a currency offered here)', true]);
     const off = panel({ stored: { quoteDefaults: { paymentTerms: 'Net 7' } } }).s;
-    assert.deepEqual([field(off, 'qd-terms').props.value, optionsOf(off, field(off, 'qd-terms')).filter(([, d]) => d)], ['Net 7', [['Net 7 (not in the list)', true]]]);
+    assert.deepEqual([field(off, 'qd-terms').props.value, optionsOf(off, field(off, 'qd-terms')).filter(([, d]) => d)], ['Net 7', [['Net 7 (not in your payment terms)', true]]]);
     assert.ok(off.text().split('Kept for reference — not used on quotes yet.').length === 3, 'the five unread defaults, and the boilerplate');
 });
 

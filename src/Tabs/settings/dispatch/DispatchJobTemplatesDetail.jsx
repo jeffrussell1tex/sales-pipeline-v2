@@ -11,6 +11,9 @@ import { CSectionCard } from '../shared/form.jsx';
 import { CategoryDetailChrome } from '../shared/CategoryDetailChrome.jsx';
 import { licenseLevelsOf } from '../../../utils/licenseRank.js';
 import { propertyTypesOf } from '../../../utils/propertyTypes.js';
+import HeldSelect from '../../../components/ui/HeldSelect.jsx';
+import { heldWords } from '../../../utils/heldWords.js';
+import { JOB_PRIORITIES } from '../../../utils/dispatchWords.js';
 
 // `name` and `ctype` were bound to the SAME field: the "Template name" input and
 // the customer-type select both called updateTemplate('ctype', ...), so a
@@ -113,24 +116,30 @@ const equipUnreadWords = (why) => `The equipment list couldn't be read (${String
 const EQUIP_SAVE_REFUSED = "Not saved — the equipment list couldn't be read, so these templates can't be saved. Reload the page to try again.";
 
 // The Required vehicle readiness row (§0.247 review fix): a fleet that could not be read is never "0 in fleet" — the
-// row says the list couldn't be read and is not ok over it, unless no vehicle is required.
-const vehicleCheckOf = (vehicleType, fleet, vehicleTypes, fleetError) => ({
-    ok: !vehicleType || (!fleetError && vehicleTypes.includes(String(vehicleType).toLowerCase())),
+// row says the list couldn't be read and is not ok over it, unless no vehicle is required. Nor is one still being read
+// (state §0.443).
+const vehicleCheckOf = (vehicleType, fleet, vehicleTypes, fleetError, fleetRead) => ({
+    ok: !vehicleType || (fleetRead && vehicleTypes.includes(String(vehicleType).toLowerCase())),
     label: 'Required vehicle in fleet',
     detail: !vehicleType
         ? 'Any vehicle'
         : fleetError ? "The vehicle list couldn't be read."
+        : !fleetRead ? 'The vehicle list is still being read.'
         : `${labelise(vehicleType)} — ${fleet.filter(v => (v.type||'').toLowerCase() === String(vehicleType).toLowerCase()).length} in fleet`,
 });
-// The stored class the Required vehicle select keeps when it is not among the fleet's: over a fleet that could not be
-// read it is the class, never "Not in fleet" (§0.247 review fix). Either way the stored value stays selected and saved.
-const heldClassLabel = (vehicleType, fleetError) => (fleetError ? labelise(vehicleType) : `Not in fleet (${vehicleType})`);
+// The stored class the Required vehicle select keeps when it is not among the fleet's: "not in your fleet" only once the
+// fleet was read (§0.247 review fix, §0.443). Either way the stored value stays selected and saved.
+const heldClassLabel = (vehicleType, fleetError, fleetRead) => (fleetRead ? heldWords(labelise(vehicleType), 'not in your fleet')
+    : fleetError ? `${labelise(vehicleType)} — not checked` : labelise(vehicleType));
+// A skill is held by its id: one the list has lost is said as a skill, in the table, the form and the preview alike.
+const heldProperty = (id) => heldWords(labelise(id), 'not in your property types');   // its id is its first name, in small letters
+const HELD_SKILL = heldWords('A skill', 'not in your skills');
 
 // What the template holds that its list has lost since (state §0.410): drawn as itself, taken off by a press, never picked
 // anew — the list's own chips left it out, and it could not be taken off.
-const HeldChips = ({ held, listed, onRemove }) => (Array.isArray(held) ? held : []).filter(v => !listed.includes(v)).map(v => (
+const HeldChips = ({ held, listed, onRemove, words }) => (Array.isArray(held) ? held : []).filter(v => !listed.includes(v)).map(v => (
     <span key={`held_${v}`} onClick={() => onRemove(v)} title="No longer in your list — press to take it off"
-        style={{ fontSize:11, padding:'3px 9px', borderRadius:8, cursor:'pointer', background:`${T.warn}14`, border:`1px solid ${T.warn}`, color:T.warn, fontWeight:700, fontFamily:T.sans }}>{String(v)} (not in your list) ×</span>
+        style={{ fontSize:11, padding:'3px 9px', borderRadius:8, cursor:'pointer', background:`${T.warn}14`, border:`1px solid ${T.warn}`, color:T.warn, fontWeight:700, fontFamily:T.sans }}>{words(v)} ×</span>
 ));
 
 // The account types an account may carry, by the account rail's own rule: the saved tiers, else the older list — which no
@@ -177,6 +186,7 @@ export const DispatchJobTemplatesDetail = ({ settings, setSettings, onBack, setS
     // (§0.247 review fix, as Crews says its vehicles) — it left the picker empty and the readiness row "0 in fleet".
     const [fleet, setFleet] = useState([]);
     const [fleetError, setFleetError] = useState('');
+    const [fleetRead, setFleetRead] = useState(false);
     useEffect(() => {
         let cancelled = false;
         (async () => {
@@ -186,6 +196,7 @@ export const DispatchJobTemplatesDetail = ({ settings, setSettings, onBack, setS
                 const data = await res.json();
                 if (cancelled) return;
                 setFleet(data.vehicles || []);
+                setFleetRead(true);
             } catch (e) {
                 if (!cancelled) setFleetError(`The vehicles could not be read — ${failureWords(e)}`);
             }
@@ -331,7 +342,7 @@ export const DispatchJobTemplatesDetail = ({ settings, setSettings, onBack, setS
                         p ? `${p} property type${p===1?'':'s'}` : 'any property type'].join(' · ');
             })(),
         },
-        vehicleCheckOf(selected.vehicleType, fleet, vehicleTypes, fleetError),
+        vehicleCheckOf(selected.vehicleType, fleet, vehicleTypes, fleetError, fleetRead),
         {
             // An unread list is no "0 units" (state §0.247).
             ok: !equipError && (selected.equipCategories||[]).every(c => equipCategories.includes(c)) && (selected.equipUnmatched||[]).length === 0,
@@ -376,7 +387,7 @@ export const DispatchJobTemplatesDetail = ({ settings, setSettings, onBack, setS
                                     <div style={{ color: T.inkMid }}>{t.crew}p</div>
                                     <div style={{ color: T.inkMid }}>{t.hrs}h</div>
                                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 3 }}>
-                                        {(t.skills||[]).map(id => { const s=skills.find(sk=>sk.id===id); return s?<span key={id} style={{ fontSize:9.5, padding:'1px 5px', borderRadius:8, background:`${s.color}14`, color:s.color, fontWeight:600 }}>{s.name}</span>:null; })}
+                                        {(t.skills||[]).map(id => { const s=skills.find(sk=>sk.id===id); return s?<span key={id} style={{ fontSize:9.5, padding:'1px 5px', borderRadius:8, background:`${s.color}14`, color:s.color, fontWeight:600 }}>{s.name}</span>:<span key={id} style={{ fontSize:9.5, padding:'1px 5px', borderRadius:8, background:`${T.warn}14`, color:T.warn, fontWeight:600 }}>{HELD_SKILL}</span>; })}
                                     </div>
                                     <div><span style={{ fontSize:11, padding:'2px 7px', borderRadius:3, background:`${T.info}14`, color:T.info, fontWeight:600 }}>{t.minLicense || 'None'}</span></div>
                                     <div><span style={{ fontSize:11, padding:'2px 7px', borderRadius:3, background:`${prioColor(t.priority)}14`, color:prioColor(t.priority), fontWeight:600 }}>{normPrio(t.priority)}</span></div>
@@ -416,7 +427,7 @@ export const DispatchJobTemplatesDetail = ({ settings, setSettings, onBack, setS
                                                         color:on?T.info:T.inkMuted, fontWeight:on?700:400, fontFamily:T.sans }}>{val}</span>
                                             );
                                         })}
-                                        <HeldChips held={selected.ctypes} listed={custTypes} onRemove={v=>toggleAxis('ctypes', v)}/>
+                                        <HeldChips held={selected.ctypes} listed={custTypes} onRemove={v=>toggleAxis('ctypes', v)} words={v=>heldWords(String(v), 'not in your account types')}/>
                                         {custTypes.length === 0 && (
                                             <span style={{ fontSize:11.5, color:T.inkMuted, fontStyle:'italic', fontFamily:T.sans }}>
                                                 No account types configured.
@@ -437,7 +448,7 @@ export const DispatchJobTemplatesDetail = ({ settings, setSettings, onBack, setS
                                                         color:on?T.info:T.inkMuted, fontWeight:on?700:400, fontFamily:T.sans }}>{pt.label}</span>
                                             );
                                         })}
-                                        <HeldChips held={selected.propertyTypes} listed={propTypes.map(p=>p.id)} onRemove={v=>toggleAxis('propertyTypes', v)}/>
+                                        <HeldChips held={selected.propertyTypes} listed={propTypes.map(p=>p.id)} onRemove={v=>toggleAxis('propertyTypes', v)} words={heldProperty}/>
                                     </div>
                                 </div>
                                 <div>
@@ -468,7 +479,7 @@ export const DispatchJobTemplatesDetail = ({ settings, setSettings, onBack, setS
                                         {selected.minLicense && !licenses.includes(selected.minLicense) && (
                                             <option value={selected.minLicense} disabled>{selected.minLicense} (not in your licence list)</option>
                                         )}
-                                        {licenses.map(l=><option key={l}>{l}</option>)}
+                                        {licenses.map(l=><option key={l} value={l}>{l}</option>)}
                                     </select>
                                 </div>
                                 <div>
@@ -481,7 +492,7 @@ export const DispatchJobTemplatesDetail = ({ settings, setSettings, onBack, setS
                                             class as its own test and the fleet's options do, lower-cased — a stored "Van" is the fleet's "van";
                                             one not in the fleet is drawn as itself, disabled (state §0.320). */}
                                         {selected.vehicleType && !vehicleTypes.includes(String(selected.vehicleType).toLowerCase()) && (
-                                            <option value={String(selected.vehicleType).toLowerCase()} disabled>{heldClassLabel(selected.vehicleType, fleetError)}</option>
+                                            <option value={String(selected.vehicleType).toLowerCase()} disabled>{heldClassLabel(selected.vehicleType, fleetError, fleetRead)}</option>
                                         )}
                                         {vehicleTypes.map(vt => {
                                             const n = fleet.filter(v => (v.type||'').toLowerCase() === vt).length;
@@ -492,13 +503,10 @@ export const DispatchJobTemplatesDetail = ({ settings, setSettings, onBack, setS
                                 </div>
                                 <div>
                                     <div style={{ fontSize:11, fontWeight:700, color:T.inkMuted, textTransform:'uppercase', letterSpacing:0.6, marginBottom:5, fontFamily:T.sans }}>Default priority</div>
-                                    <select value={normPrio(selected.priority)} onChange={e=>updateTemplate('priority',e.target.value)}
+                                    <HeldSelect value={normPrio(selected.priority)} held="not a job priority" label={labelise(selected.priority)} onChange={e=>updateTemplate('priority',e.target.value)}
                                         style={{ width:'100%', padding:'7px 10px', border:`1px solid ${T.borderStrong}`, borderRadius:T.r, fontSize:13, fontFamily:T.sans, outline:'none', background:T.surface, boxSizing:'border-box' }}>
-                                        <option value="low">Low</option>
-                                        <option value="normal">Normal</option>
-                                        <option value="high">High</option>
-                                        <option value="emergency">Emergency</option>
-                                    </select>
+                                        {JOB_PRIORITIES.map(p=><option key={p.value} value={p.value}>{p.label}</option>)}
+                                    </HeldSelect>
                                 </div>
                                 <div style={{ gridColumn:'1 / -1' }}>
                                     <div style={{ fontSize:11, fontWeight:700, color:T.inkMuted, textTransform:'uppercase', letterSpacing:0.6, marginBottom:8, fontFamily:T.sans }}>Required skills</div>
@@ -511,7 +519,7 @@ export const DispatchJobTemplatesDetail = ({ settings, setSettings, onBack, setS
                                                     color:active?s.color:T.inkMuted, fontWeight:active?700:400, fontFamily:T.sans, transition:'all 100ms' }}>{s.name}</span>
                                             );
                                         })}
-                                        <HeldChips held={selected.skills} listed={skills.map(s=>s.id)} onRemove={toggleSkill}/>
+                                        <HeldChips held={selected.skills} listed={skills.map(s=>s.id)} onRemove={toggleSkill} words={()=>HELD_SKILL}/>
                                     </div>
                                     {skills.length===0 && <div style={{ fontSize:12, color:T.inkMuted, fontStyle:'italic', fontFamily:T.sans }}>No skills configured. Add in Settings → Dispatch → Skills.</div>}
                                 </div>
@@ -584,11 +592,11 @@ export const DispatchJobTemplatesDetail = ({ settings, setSettings, onBack, setS
                         {selected ? (
                             <div style={{ background:T.bg, border:`1px solid ${T.border}`, borderRadius:T.r, padding:'10px 12px' }}>
                                 <div style={{ fontSize:12, fontWeight:700, color:T.ink, marginBottom:4, fontFamily:T.sans }}>New Customer · {(selected.propertyTypes||[])[0]
-                                        ? (propTypes.find(p => p.id === selected.propertyTypes[0])?.label || selected.propertyTypes[0])
+                                        ? (propTypes.find(p => p.id === selected.propertyTypes[0])?.label || heldProperty(selected.propertyTypes[0]))
                                         : (selected.ctypes||[])[0] || 'Any customer'}</div>
                                 <div style={{ fontSize:11, color:T.inkMuted, marginBottom:8, fontFamily:T.sans }}>123 Main St · ASAP · same day</div>
                                 <div style={{ display:'flex', flexWrap:'wrap', gap:4, marginBottom:8 }}>
-                                    {(selected.skills||[]).map(id=>{ const s=skills.find(sk=>sk.id===id); return s?<span key={id} style={{ fontSize:10, padding:'1px 6px', borderRadius:8, background:`${s.color}14`, color:s.color, fontWeight:600, border:`1px solid ${s.color}30` }}>{s.name}</span>:null; })}
+                                    {(selected.skills||[]).map(id=>{ const s=skills.find(sk=>sk.id===id); return s?<span key={id} style={{ fontSize:10, padding:'1px 6px', borderRadius:8, background:`${s.color}14`, color:s.color, fontWeight:600, border:`1px solid ${s.color}30` }}>{s.name}</span>:<span key={id} style={{ fontSize:10, padding:'1px 6px', borderRadius:8, background:`${T.warn}14`, color:T.warn, fontWeight:600, border:`1px solid ${T.warn}30` }}>{HELD_SKILL}</span>; })}
                                 </div>
                                 <div style={{ fontSize:11, color:T.inkMid, fontFamily:T.sans }}>Crew × hours: <strong>{selected.crew||1} × {selected.hrs||2}h</strong></div>
                                 <div style={{ fontSize:11, color:T.inkMid, fontFamily:T.sans }}>Min license: <strong>{selected.minLicense || 'None'}</strong></div>

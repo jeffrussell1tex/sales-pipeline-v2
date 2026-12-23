@@ -18,6 +18,7 @@ import FunnelView from '../components/FunnelView';
 import ListView from '../components/ListView';
 import { T } from '../tokens.js';
 import { slicedTo, viewingNameOf, sliceSeedOf } from '../utils/viewingSlice.js';
+import HeldSelect from '../components/ui/HeldSelect.jsx';
 import ViewingBanner from '../components/ui/ViewingBanner.jsx';
 // The Rep and Territory filters and Mine by owner id (state §0.355, B5): the rule, the Rep box's side of it, a territory's members.
 import { isMineOrOpen, inMembers, memberIdOf, rosterById, ownerShownOf, ownerWords, ownerExportName } from '../utils/recordOwner.js';
@@ -138,9 +139,9 @@ function FilterPanel({
                 )}
                 <div style={{ marginBottom: 14 }}>
                     <label style={fieldLabel}>Time window</label>
-                    <select value={draftTimeWindow} onChange={e => setDraftTimeWindow(e.target.value)} style={selStyle}>
+                    <HeldSelect value={draftTimeWindow} held="not a time window" onChange={e => setDraftTimeWindow(e.target.value)} style={selStyle}>
                         {timeWindows.map(tw => <option key={tw.key} value={tw.key}>{tw.label}</option>)}
-                    </select>
+                    </HeldSelect>
                 </div>
                 <div style={{ marginBottom: 14 }}>
                     <label style={fieldLabel}>Stage</label>

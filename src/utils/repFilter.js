@@ -13,6 +13,7 @@ import { NON_REP_ROLES } from './roles.js';
 import { isAppUserId, memberIdOf, memberIdSet, ownerIdOf, rosterById, ownerShownOf, ownerWords } from './recordOwner.js';
 import { territoryNamesOf, standsInTerritory } from './teamMembership.js';
 import { viewingNameOf } from './viewingSlice.js';
+import { heldWords } from './heldWords.js';
 
 export const ME = '__me__';
 export const ALL = '__all__';
@@ -154,7 +155,7 @@ export function heldTerritoryWords(value, options, known) {
     if (!value || value === ALL) return null;
     if ((options || []).includes(value)) return null;   // a view's territory is applied trimmed (viewFiltersOf)
     if ((known || []).includes(textOf(value))) return value;
-    return `${value} (not on the territory list)`;
+    return heldWords(value, 'not in your territories');
 }
 
 // What the board says when the Rep filter, or Mine, can show none of the deals it is asked for — kept beside the

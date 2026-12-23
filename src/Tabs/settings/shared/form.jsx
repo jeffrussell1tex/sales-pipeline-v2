@@ -3,6 +3,7 @@ import React from 'react';
 import { T } from './tokens.js';
 import { StatusChip } from './ui.jsx';
 import { Held } from './Held.jsx';
+import HeldSelect from '../../../components/ui/HeldSelect.jsx';
 
 export const CField = ({ label, hint, children, half }) => (
     <div style={{ display:'flex', flexDirection:'column', gap:5, ...(half ? { gridColumn:'span 1' } : {}) }}>
@@ -27,13 +28,14 @@ export const CTextarea = ({ value, onChange, rows = 4 }) => (
         style={{ padding:'8px 10px', background:T.surface, border:`1px solid ${T.border}`, borderRadius:T.r, fontSize:13, color:T.ink, fontFamily:T.sans, outline:'none', width:'100%', boxSizing:'border-box', resize:'vertical', lineHeight:1.5 }}
     />
 );
-export const CSelect = ({ value, onChange, options }) => (
-    <select value={value || ''} onChange={e => onChange && onChange(e.target.value)}
+/** `held`: the words beside a value the options leave out — 'not in the country list' (HeldSelect.jsx). */
+export const CSelect = ({ value, onChange, options, held }) => (
+    <HeldSelect value={value || ''} held={held} onChange={e => onChange && onChange(e.target.value)}
         style={{ padding:'8px 10px', background:T.surface, border:`1px solid ${T.border}`, borderRadius:T.r, fontSize:13, color:T.ink, fontFamily:T.sans, outline:'none', width:'100%', appearance:'none', cursor:'pointer',
             backgroundImage:`url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%238a8378' stroke-width='2'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E")`,
             backgroundRepeat:'no-repeat', backgroundPosition:'right 10px center', paddingRight:28 }}>
         {options.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
-    </select>
+    </HeldSelect>
 );
 export const CSectionCard = ({ title, description, children, headAction }) => (
     <div style={{ background:T.surface, border:`1px solid ${T.border}`, borderRadius:8, padding:20, marginBottom:14 }}>

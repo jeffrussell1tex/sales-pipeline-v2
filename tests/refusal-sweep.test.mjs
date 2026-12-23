@@ -116,6 +116,8 @@ import { dealBody } from '../src/utils/dealNotes.js';
 import { notFreedWords, maybeFreedWords } from '../src/utils/dispatchUnassign.js';
 import { saveDroppingRefused } from '../src/utils/linkIds.js';
 import { legacyPlansToCreate } from '../src/utils/planLinks.js';
+import { PLAN_CADENCES } from '../src/utils/dispatchWords.js';
+import { heldWords as listHeldWords } from '../src/utils/heldWords.js';
 import { checkDestination } from '../src/utils/outboundUrl.js';
 import { answerOf as settledBody, liveCountsOf, healthChecksOf, cardStateOf, healthSummaryOf, unreadChecksOf, unreadSentenceOf, allClearOf, mfaAnswerRead } from '../src/utils/settingsCards.js';
 
@@ -3906,19 +3908,19 @@ test('Part 9d: WIRING — equipLoaded only after a landed read; the words drawn;
 // Crews' vehicles read: the ok check, the words under the select; the row never ok over it.
 const fleetRead = async (opts) => {
     const iife = effectOf(code(read(JOB_TEMPLATES)), "dbFetch('/.netlify/functions/dispatch-vehicles')");
-    const did = { fleet: [], said: [] };
-    await runEffect(iife, ['readRefusal', 'failureWords', 'setFleet', 'setFleetError'],
-        [readRefusal, failureWords, (v) => did.fleet.push(v), (v) => did.said.push(v)], opts);
+    const did = { fleet: [], said: [], read: [] };
+    await runEffect(iife, ['readRefusal', 'failureWords', 'setFleet', 'setFleetError', 'setFleetRead'],
+        [readRefusal, failureWords, (v) => did.fleet.push(v), (v) => did.said.push(v), (v) => did.read.push(v)], opts);
     return did;
 };
 
 test('Part 9d review fix: Job templates — a fleet that could not be read says so; landed, the fleet; after a close nothing — RUN', async () => {
     for (const [answer, why] of P9_READ_FAILS()) {
         const r = await fleetRead({ answer });
-        assert.deepEqual([r.fleet, r.said], [[], [`The vehicles could not be read — ${why}`]], `REGRESSION: the fleet read failed and nothing said (${why})`);
+        assert.deepEqual([r.fleet, r.said, r.read], [[], [`The vehicles could not be read — ${why}`], []], `REGRESSION: the fleet read failed and nothing said (${why})`);
     }
     const landed = await fleetRead({ answer: answerOf(200, { vehicles: [{ id: 'veh_1', type: 'Van' }] }) });
-    assert.deepEqual([landed.fleet, landed.said], [[[{ id: 'veh_1', type: 'Van' }]], []]);
+    assert.deepEqual([landed.fleet, landed.said, landed.read], [[[{ id: 'veh_1', type: 'Van' }]], [], [true]]);
     const switched = await fleetRead({ answer: answerOf(500, { error: 'x' }), switchOrg: true });
     assert.deepEqual([switched.fleet, switched.said], [[], []], 'closed meanwhile: nothing set');
 });
@@ -3927,22 +3929,25 @@ test('Part 9d review fix: Job templates — the Required vehicle row is never ok
     const s = code(read(JOB_TEMPLATES));
     const labelise = new Function(`${between(s, 'const labelise = ', ';\n')};\nreturn labelise;`)();
     const checkOf = new Function('labelise', `${between(s, 'const vehicleCheckOf = ', '});\n')}});\nreturn vehicleCheckOf;`)(labelise);
-    const heldOf = new Function('labelise', `${between(s, 'const heldClassLabel = ', ';\n')};\nreturn heldClassLabel;`)(labelise);
+    const heldOf = new Function('labelise', 'heldWords', `${between(s, 'const heldClassLabel = ', ';\n')};\nreturn heldClassLabel;`)(labelise, listHeldWords);
     const FLEET = [{ type: 'bucket_truck' }, { type: 'Bucket_Truck' }, { type: 'van' }];
     const TYPES = ['bucket_truck', 'van'];
     const WORDS = 'The vehicles could not be read — The server returned 502.';
     assert.deepEqual(checkOf('', [], [], WORDS), { ok: true, label: 'Required vehicle in fleet', detail: 'Any vehicle' }, 'no vehicle required: ok over anything');
-    assert.deepEqual(checkOf('bucket_truck', [], [], WORDS), { ok: false, label: 'Required vehicle in fleet', detail: "The vehicle list couldn't be read." },
+    assert.deepEqual(checkOf('bucket_truck', [], [], WORDS, false), { ok: false, label: 'Required vehicle in fleet', detail: "The vehicle list couldn't be read." },
         'REGRESSION: "Bucket Truck — 0 in fleet" over a fleet that could not be read');
-    assert.deepEqual(checkOf('bucket_truck', FLEET, TYPES, ''), { ok: true, label: 'Required vehicle in fleet', detail: 'Bucket Truck — 2 in fleet' });
-    assert.deepEqual(checkOf('crane', FLEET, TYPES, ''), { ok: false, label: 'Required vehicle in fleet', detail: 'Crane — 0 in fleet' }, 'read, and none: honestly none');
-    assert.equal(heldOf('bucket_truck', WORDS), 'Bucket Truck', 'REGRESSION: "Not in fleet" over a fleet not read');
-    assert.equal(heldOf('crane', ''), 'Not in fleet (crane)');
+    assert.deepEqual(checkOf('bucket_truck', FLEET, TYPES, '', true), { ok: true, label: 'Required vehicle in fleet', detail: 'Bucket Truck — 2 in fleet' });
+    assert.deepEqual(checkOf('crane', FLEET, TYPES, '', true), { ok: false, label: 'Required vehicle in fleet', detail: 'Crane — 0 in fleet' }, 'read, and none: honestly none');
+    // Moved in §0.443: the house words, and nothing claimed while the read is out.
+    assert.deepEqual(checkOf('crane', [], [], '', false), { ok: false, label: 'Required vehicle in fleet', detail: 'The vehicle list is still being read.' });
+    assert.equal(heldOf('bucket_truck', WORDS, false), 'Bucket Truck — not checked', 'REGRESSION: "Not in fleet" over a fleet not read');
+    assert.equal(heldOf('crane', '', false), 'Crane');
+    assert.equal(heldOf('crane', '', true), 'Crane (not in your fleet)');
     order(s, 'const [fleetError, setFleetError] = useState(\'\');', "const res = await dbFetch('/.netlify/functions/dispatch-vehicles');",
         'if (!res.ok) throw new Error(await readRefusal(res));', 'const data = await res.json();', 'if (cancelled) return;', 'setFleet(data.vehicles || []);',
         '} catch (e) {', 'if (!cancelled) setFleetError(`The vehicles could not be read — ${failureWords(e)}`);');
-    assert.ok(s.includes('vehicleCheckOf(selected.vehicleType, fleet, vehicleTypes, fleetError),'), 'the readiness row through the one rule');
-    order(s, '<option value={String(selected.vehicleType).toLowerCase()} disabled>{heldClassLabel(selected.vehicleType, fleetError)}</option>', '</select>',
+    assert.ok(s.includes('vehicleCheckOf(selected.vehicleType, fleet, vehicleTypes, fleetError, fleetRead),'), 'the readiness row through the one rule');
+    order(s, '<option value={String(selected.vehicleType).toLowerCase()} disabled>{heldClassLabel(selected.vehicleType, fleetError, fleetRead)}</option>', '</select>',
         '{fleetError && <div role="alert"', '>{fleetError}</div>}');
     assert.ok(!s.includes('/* picker stays empty */'), 'REGRESSION: the fleet read\'s failure swallowed');
 });
@@ -4019,23 +4024,26 @@ const crewsRead = async (marker, setters, opts) => {
     return did;
 };
 const VEHICLE_SETTERS = ['setVehicles', 'setVehiclesError', 'setVehiclesRead'];
+const TECH_SETTERS = ['setUsers', 'setTechsError', 'setTechsRead'];   // the read landing (§0.443): only then is a member "not in your technicians"
 
 test('Part 9d: Crews — a picker whose list could not be read says so; landed, the list — RUN', async () => {
     for (const [answer, why] of P9_READ_FAILS()) {
         const v = await crewsRead("dbFetch('/.netlify/functions/dispatch-vehicles')", VEHICLE_SETTERS, { answer });
         assert.deepEqual([v.list, v.said], [[], [`The vehicles could not be read — ${why}`]], `REGRESSION: the vehicle picker silently empty (${why})`);
         assert.deepEqual(v.read, [], 'review fix: a read that failed is never marked read');
-        const t = await crewsRead("dbFetch('/.netlify/functions/dispatch-technicians')", ['setUsers', 'setTechsError'], { answer });
+        const t = await crewsRead("dbFetch('/.netlify/functions/dispatch-technicians')", TECH_SETTERS, { answer });
+        assert.deepEqual(t.read, []);
         assert.deepEqual([t.list, t.said], [[], [`The technicians could not be read — ${why}`]], `REGRESSION: the members drawn as "No members yet." (${why})`);
     }
     const v = await crewsRead("dbFetch('/.netlify/functions/dispatch-vehicles')", VEHICLE_SETTERS, { answer: answerOf(200, { vehicles: [{ id: 'veh_1' }] }) });
     assert.deepEqual([v.list, v.said, v.read], [[[{ id: 'veh_1' }]], [], [true]]);
     const closed = await crewsRead("dbFetch('/.netlify/functions/dispatch-vehicles')", VEHICLE_SETTERS, { answer: answerOf(200, { vehicles: [] }), switchOrg: true });
     assert.deepEqual([closed.list, closed.read], [[], []], 'closed meanwhile: nothing set');
-    const t = await crewsRead("dbFetch('/.netlify/functions/dispatch-technicians')", ['setUsers', 'setTechsError'],
+    const t = await crewsRead("dbFetch('/.netlify/functions/dispatch-technicians')", TECH_SETTERS,
         { answer: answerOf(200, { technicians: [{ id: 'tech_1', firstName: 'Ann', lastName: 'Lee' }, { id: 'tech_2', status: 'inactive' }] }) });
-    assert.deepEqual(t.list.map((l) => l.map((u) => [u.id, u.name])), [[['tech_1', 'Ann Lee']]]);
-    const switched = await crewsRead("dbFetch('/.netlify/functions/dispatch-technicians')", ['setUsers', 'setTechsError'], { answer: UNSENT(), switchOrg: true });
+    // Moved in §0.443: an inactive technician is kept, marked — a crew that holds them draws them; the picker leaves them out (DW12).
+    assert.deepEqual([t.list.map((l) => l.map((u) => [u.id, u.name, u.held])), t.read], [[[['tech_1', 'Ann Lee', false], ['tech_2', 'Unnamed technician', true]]], [true]]);
+    const switched = await crewsRead("dbFetch('/.netlify/functions/dispatch-technicians')", TECH_SETTERS, { answer: UNSENT(), switchOrg: true });
     assert.deepEqual([switched.list, switched.said], [[], []]);
 });
 
@@ -4043,7 +4051,7 @@ test('Part 9d: WIRING — Crews says each failed read where its picker is; no "N
     const s = code(read(CREWS));
     assert.ok(s.includes("{vehiclesError && <div role=\"alert\""));
     order(s, '{techsError ? (', '<div role="alert"', '{techsError}', ') : memberUsers.length === 0 ? (', 'No members yet.');
-    assert.ok(s.includes('{showAddMember && !techsError && ('), 'no "All dispatch-enabled techs are already in this crew." over an unread list');
+    assert.ok(s.includes('{showAddMember && techsRead && !techsError && ('), 'no "All dispatch-enabled techs are already in this crew." over an unread list');
     assert.ok(s.includes('setSaveError(settingsSaid(e));'));
 });
 
@@ -4051,14 +4059,15 @@ test('Part 9d: WIRING — Crews says each failed read where its picker is; no "N
 // could not be read — and while it was still out. heldVehicleLabel, extracted from DispatchCrewsDetail.jsx and run.
 test('Part 9d review fix: Crews — "Unknown vehicle" only once the vehicles were read; over a failed read "not checked" — RUN and WIRING', () => {
     const s = code(read(CREWS));
-    const labelOf = new Function(`${between(s, 'const heldVehicleLabel = ', ';\n')};\nreturn heldVehicleLabel;`)();
-    assert.equal(labelOf('veh_9', true, ''), 'Unknown vehicle (veh_9)', 'read, and not among them: unknown');
-    assert.equal(labelOf('veh_9', false, 'The vehicles could not be read — Admin only'), 'Saved vehicle (veh_9) — not checked',
+    const labelOf = new Function('heldWords', `${between(s, 'const heldVehicleLabel = ', ';\n')};\nreturn heldVehicleLabel;`)(listHeldWords);
+    // Moved in §0.443: the house words, and never the id.
+    assert.equal(labelOf(true, ''), 'A vehicle (not in your vehicles)', 'read, and not among them');
+    assert.equal(labelOf(false, 'The vehicles could not be read — Admin only'), 'Saved vehicle — not checked',
         'REGRESSION: "Unknown vehicle" over a vehicle list that could not be read');
-    assert.equal(labelOf('veh_9', false, ''), 'Saved vehicle (veh_9)', 'while the read is out: the saved one, nothing claimed');
+    assert.equal(labelOf(false, ''), 'Saved vehicle', 'while the read is out: the saved one, nothing claimed');
     order(s, "const [vehiclesRead, setVehiclesRead] = useState(false);", 'setVehicles(data.vehicles || []);', 'setVehiclesRead(true);', '} catch (e) {');
     // The stored id stays selected and saved as is: the option's value is the id.
-    assert.ok(s.includes('<option value={selectedCrew.defaultVehicle} disabled>{heldVehicleLabel(selectedCrew.defaultVehicle, vehiclesRead, vehiclesError)}</option>'));
+    assert.ok(s.includes('<option value={selectedCrew.defaultVehicle} disabled>{heldVehicleLabel(vehiclesRead, vehiclesError)}</option>'));
     assert.ok(s.includes("<select value={selectedCrew.defaultVehicle || ''} onChange={e => updateCrew('defaultVehicle', e.target.value)}"));
 });
 
@@ -5056,6 +5065,7 @@ const crewSave = async ({ answer, held = null, switchAt = -1, job = SJOB, edit =
     const fetch = p11Fetch(did, answer, org, { switchAt });
     const stillOrg = (o) => o === org.now;
     const techs = [{ id: 'tech_1', name: 'Ann Lee' }];
+    const crewNameOf = (id) => techs.find((t) => t.id === id).name;   // since §0.443 the names are read over every technician loaded
     // Since §0.286: jobChanges.js's helpers, and CrewBuilderView's onAdopt (the parent's adoptJob), recorded; since §0.286's
     // review sentOf too — onScheduled and onHeld are handed what was sent (`sent`), kept by the parent when no job is read.
     const onAdopt = (j) => did.adopted.push(j);
@@ -5064,9 +5074,9 @@ const crewSave = async ({ answer, held = null, switchAt = -1, job = SJOB, edit =
     const setReseed = (u) => did.reseeds.push(u(3));
     if (held) {
         const writeHeldCrew = p10Edited(DISPATCH, '    const writeHeldCrew = async (ids) => {', '\n    };', edit,
-            ['selectedJob', 'setScheduleError', 'setScheduleNotice', 'setSaving', 'requestOrg', 'dbFetch', 'stillOrg', 'readRefusal', 'techs', 'onHeld',
+            ['selectedJob', 'setScheduleError', 'setScheduleNotice', 'setSaving', 'requestOrg', 'dbFetch', 'stillOrg', 'readRefusal', 'crewNameOf', 'onHeld',
                 'setAddedTechs', 'showNotice', 'failureWords', ...U4_NAMES, 'jobChanges', 'heldCrewFields', 'jobAnswerOf', 'onAdopt', 'sentOf', 'setReseed'], 'writeHeldCrew')(
-            job, (v) => did.errors.push(v), () => {}, (v) => did.saving.push(v), () => 'org_a', fetch, stillOrg, readRefusal, techs,
+            job, (v) => did.errors.push(v), () => {}, (v) => did.saving.push(v), () => 'org_a', fetch, stillOrg, readRefusal, crewNameOf,
             (h) => did.heldSaid.push(h), (v) => did.added.push(v), (v) => did.notices.push(v), failureWords, ...U4, jobChanges, heldCrewFields, jobAnswerOf, onAdopt, sentOf, setReseed);
         await writeHeldCrew(held);
     } else {
@@ -5074,11 +5084,11 @@ const crewSave = async ({ answer, held = null, switchAt = -1, job = SJOB, edit =
             ['addedTechs', 'selectedJob', 'scheduleDate', 'scheduleTime', 'setScheduleError', 'techs', 'shiftForDate', 'hhToNum', 'blocksOnDate', 'blocks',
                 'blockTypes', 'equipmentConflicts', 'jobs', 'equipUnits', 'describeConflict', 'pickEquipmentFor', 'overlappingRivals', 'setScheduleNotice',
                 'setSaving', 'requestOrg', 'dbFetch', 'stillOrg', 'readRefusal', 'candidates', 'onScheduled', 'showNotice', 'to12h', 'unitLabel',
-                'setAddedTechs', 'setScheduleTime', 'setScheduleDate', 'failureWords', ...U4_NAMES, 'jobChanges', 'scheduleFields', 'jobAnswerOf', 'onAdopt', 'sentOf', 'setReseed'], 'handleSchedule')(
+                'setAddedTechs', 'setScheduleTime', 'setScheduleDate', 'failureWords', ...U4_NAMES, 'jobChanges', 'scheduleFields', 'jobAnswerOf', 'onAdopt', 'sentOf', 'setReseed', 'crewNameOf'], 'handleSchedule')(
             { tech_1: true }, job, '2026-11-16', '09:00', (v) => did.errors.push(v), techs, () => null, (s) => Number(String(s).split(':')[0]), () => [], [],
             [], () => [], [job], [], String, () => ({ picked: [] }), () => [], () => {},
             (v) => did.saving.push(v), () => 'org_a', fetch, stillOrg, readRefusal, [{ tech: techs[0], blockers: [] }], (s) => did.scheduled.push(s),
-            (v) => did.notices.push(v), (t) => t, (id) => id, (v) => did.added.push(v), () => {}, () => {}, failureWords, ...U4, jobChanges, scheduleFields, jobAnswerOf, onAdopt, sentOf, setReseed);
+            (v) => did.notices.push(v), (t) => t, (id) => id, (v) => did.added.push(v), () => {}, () => {}, failureWords, ...U4, jobChanges, scheduleFields, jobAnswerOf, onAdopt, sentOf, setReseed, crewNameOf);
         await handleSchedule();
     }
     return did;
@@ -7344,7 +7354,7 @@ test('Part 11: the service plans load — each refusal in the server\'s words, a
 const spPress = async (name, answer, draft = { id: 'plan_1', name: ' Gold ', cadence: 'annual' }, { unproven = { current: {} }, plans = [], busy = false, whileOut = null, load = null, edit = null } = {}) => {
     const did = { sent: [], errors: [], busy: [], loads: 0, drafts: [], said: [], plans: stateOf(plans), unproven };
     const draftNow = stateOf(draft);
-    const CADENCES = new Function(`${between(spSrc(), 'const CADENCES = [', '\n];')}\n];\nreturn CADENCES;`)();
+    const CADENCES = PLAN_CADENCES;   // the one list since §0.443
     const keepSentNew = new Function('unproven', `${between(spSrc(), '    const keepSentNew = (body) => {', '\n')}\nreturn keepSentNew;`)(unproven);
     // Moved in §0.264 (the unknown-save rule, Part 5): the save and delete read the unknown-save helpers — the real ones.
     const fn = p10Edited(SP, `    const ${name} = async () => {`, '\n    };', edit, ['draft', 'setError', 'setBusy', 'dbFetch', 'readRefusal', 'failureWords', 'load', 'setDraft', ...U4_NAMES,

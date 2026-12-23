@@ -140,7 +140,7 @@ export const FiscalYearDetail = ({ settings, setSettings, onBack, setSettingsDir
                     <CSectionCard title="Fiscal calendar" description="Choose the month your fiscal year begins. Pipeline, Home, Sales Manager and Reports work out their quarters and fiscal years from it.">
                         <div style={{ display:'flex', gap:20, alignItems:'flex-start', marginBottom:24, flexWrap:'wrap' }}>
                             <CField label="Fiscal year starts">
-                                <CSelect value={startMonth === null ? '' : String(startMonth)} onChange={v => setPicked(v === '' ? undefined : parseInt(v, 10))}
+                                <CSelect value={startMonth === null ? '' : String(startMonth)} onChange={v => setPicked(v === '' ? undefined : parseInt(v, 10))} held="not a month"
                                     options={[...(startNeverSet ? [{ value:'', label:'Not set — January' }] : []), ...MONTHS_FULL.map((m, i) => ({ value:String(i), label:m }))]}/>
                             </CField>
                         </div>
@@ -181,7 +181,7 @@ export const FiscalYearDetail = ({ settings, setSettings, onBack, setSettingsDir
 
                     <CSectionCard title="Quota periods" description="How each rep's yearly quota is broken down on the Sales Manager tab. Each rep's periods may ramp and must add up to their yearly quota; attainment is shown by quarter and year.">
                         <CField label="Break yearly quotas into">
-                            <CSelect value={periods} onChange={v => setPickedPeriods(cleanQuotaPeriods(v))}
+                            <CSelect value={periods} onChange={v => setPickedPeriods(cleanQuotaPeriods(v))} held="not a quota period"
                                 options={[{ value:'quarters', label:'Quarters (4 a year)' }, { value:'months', label:'Months (12 a year)' }]}/>
                         </CField>
                         {periodsChanged && (

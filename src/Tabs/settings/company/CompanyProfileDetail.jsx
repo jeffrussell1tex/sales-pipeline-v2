@@ -19,7 +19,7 @@ export const CompanyProfileDetail = ({ settings, setSettings, onBack, setSetting
         city:          settings?.companyCity         || '',
         state:         settings?.companyState        || '',
         zip:           settings?.companyZip          || '',
-        country:       settings?.companyCountry      || 'United States',
+        country:       settings?.companyCountry      || '',   // none chosen is none: it opened on, and saved, a country nobody picked (state §0.443)
         phone:         settings?.companyPhone        || '',
         supportEmail:  settings?.companySupportEmail || '',
         quoteHeader:   settings?.quoteHeader         || '',
@@ -78,7 +78,7 @@ export const CompanyProfileDetail = ({ settings, setSettings, onBack, setSetting
     const org = orgIdentityOf({ ...form, displayName: form.displayName.trim() || settings?.companyName }, organization?.name);
     const contact = contactLineOf(org);
 
-    const COUNTRIES = ['United States','Canada','United Kingdom','Australia','Germany','France','Other'].map(c => ({ value:c, label:c }));
+    const COUNTRIES = [{ value:'', label:'— Not set —' }, ...['United States','Canada','United Kingdom','Australia','Germany','France','Other'].map(c => ({ value:c, label:c }))];
 
     return (
         <DetailPageChrome
@@ -120,7 +120,7 @@ export const CompanyProfileDetail = ({ settings, setSettings, onBack, setSetting
                             <CField label="City"><CInput value={form.city} onChange={v => set('city', v)}/></CField>
                             <CField label="State / Region"><CInput value={form.state} onChange={v => set('state', v)}/></CField>
                             <CField label="ZIP / Postal code"><CInput value={form.zip} onChange={v => set('zip', v)}/></CField>
-                            <CField label="Country"><CSelect value={form.country} onChange={v => set('country', v)} options={COUNTRIES}/></CField>
+                            <CField label="Country"><CSelect held="not in the country list" value={form.country} onChange={v => set('country', v)} options={COUNTRIES}/></CField>
                             <CField label="Main phone"><CInput value={form.phone} onChange={v => set('phone', v)} placeholder="+1 (555) 000-0000"/></CField>
                             <CField label="Support email"><CInput value={form.supportEmail} onChange={v => set('supportEmail', v)} placeholder="support@yourcompany.com"/></CField>
                         </div>

@@ -928,6 +928,7 @@ One commit per verified batch; doc patch in the same commit.
   never cleared (`approverRefusal`, quoteRules.js; Jeff: "Ask before
   saving"); a job type's category named anew one of the categories
   (`jobTypeCategoriesRefused`). The words are "X (not in your …)".
+  Since §0.443 a new select is a `HeldSelect` (src/components/ui/HeldSelect.jsx), its words `heldWords`, every `<option>` with a `value`, no id drawn bare; a Dispatch fixed word named anew is one of its list (`wordsRefused`, src/utils/dispatchWords.js) (THE GUARD, tests/held-selects.test.mjs).
 - A technician's licence level meets a job's minimum by its org's own
   list (`licenseLevelsOf`, `licenseFit`, src/utils/licenseRank.js), every
   scorer handing it in; a level off the list blocks, naming it (§0.323,

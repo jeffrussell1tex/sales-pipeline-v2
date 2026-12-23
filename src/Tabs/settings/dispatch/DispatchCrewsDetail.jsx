@@ -8,16 +8,23 @@ import { readRefusal, failureWords } from '../../../utils/refusalWords.js';
 import { T } from '../shared/tokens.js';
 import { putSettings, settingsSaid, keptAfterCancel } from '../shared/saveSettings.js';
 import { CategoryDetailChrome } from '../shared/CategoryDetailChrome.jsx';
+import { heldEntry, heldWords } from '../../../utils/heldWords.js';
 
 // Each side by itself, not the `border` shorthand: a changed shorthand overwrote the crew's
 // colour edge when the crew was selected (state §0.179).
 const crewEdge = (selected) => `1.5px solid ${selected ? T.goldInk : T.border}`;
 
-// A crew's stored default vehicle the vehicle list does not hold (§0.247 review fix): "Unknown vehicle" only once the
+// A crew's stored default vehicle the vehicle list does not hold (§0.247 review fix): "not in your vehicles" only once the
 // list was read — over a read that failed it is not checked, and while the read is out it is the saved one. The stored
-// id stays selected and is saved as is.
-const heldVehicleLabel = (id, vehiclesRead, vehiclesError) => (vehiclesRead ? `Unknown vehicle (${id})`
-    : vehiclesError ? `Saved vehicle (${id}) — not checked` : `Saved vehicle (${id})`);
+// id stays selected and is saved as is; it is never drawn (state §0.443).
+const heldVehicleLabel = (vehiclesRead, vehiclesError) => (vehiclesRead ? heldWords('A vehicle', 'not in your vehicles')
+    : vehiclesError ? 'Saved vehicle — not checked' : 'Saved vehicle');
+// A member the picker does not offer — inactive, or no technician here now — is on the crew until taken off (state §0.443).
+const GONE_TECH = { name: heldWords('A technician', 'not in your technicians'), held: true, gone: true };
+const memberWords = (u) => (u.held && !u.gone ? heldWords(u.name, 'inactive') : u.name);
+// A technician's skills, the first few: one the list lacks is drawn too, in grey — as the board draws it.
+const skillsOf = (u, skills, n) => (u.dispatchSkills || []).slice(0, n).map(id => skills.find(s => s.id === id) || { id, name: heldWords(heldEntry(id, 'A skill'), 'not in your skills'), color: T.inkMuted });
+const initialsOf = (u) => (u.gone || !u.name ? '?' : u.name.split(' ').map(w=>w[0]).join('').slice(0,2));
 
 const BLANK_CREW = { name: '', area: '', color: '#3a5a7a', defaultVehicle: '' };
 
@@ -55,6 +62,7 @@ export const DispatchCrewsDetail = ({ settings, setSettings, onBack, setSettings
     // was always empty and no one could be added to a crew.
     const [users, setUsers] = useState([]);
     const [techsError, setTechsError] = useState('');
+    const [techsRead, setTechsRead] = useState(false);
     useEffect(() => {
         let cancelled = false;
         (async () => {
@@ -64,14 +72,15 @@ export const DispatchCrewsDetail = ({ settings, setSettings, onBack, setSettings
                 const data = await res.json();
                 if (cancelled) return;
                 setUsers((data.technicians || [])
-                    .filter(t => t.status !== 'inactive')
                     .map(t => ({
                         id:             t.id,
-                        name:           `${t.firstName || ''} ${t.lastName || ''}`.trim() || t.email || t.id,
+                        name:           `${t.firstName || ''} ${t.lastName || ''}`.trim() || t.email || 'Unnamed technician',
+                        held:           t.status === 'inactive',
                         dispatchSkills: t.skills || [],
                         dispatchLicense: t.licenseLevel || null,
                         hoursCap:       40,
                     })));
+                setTechsRead(true);
             } catch (e) {
                 if (!cancelled) setTechsError(`The technicians could not be read — ${failureWords(e)}`);
             }
@@ -185,10 +194,10 @@ export const DispatchCrewsDetail = ({ settings, setSettings, onBack, setSettings
                                 <div style={{ fontSize: 11, color: T.inkMuted, marginBottom: 6 }}>{crew.area || 'No area set'}</div>
                                 <div style={{ display: 'flex', gap: 4 }}>
                                     {(crew.members || []).slice(0, 4).map(uid => {
-                                        const u = users.find(u => u.id === uid || u.name === uid);
+                                        const u = users.find(u => u.id === uid || u.name === uid) || (techsRead ? GONE_TECH : null);
                                         return u ? (
-                                            <div key={uid} style={{ width: 22, height: 22, borderRadius: '50%', background: T.ink, color: '#fbf8f3', fontSize: 8, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                                                {(u.name||'?').split(' ').map(w=>w[0]).join('').slice(0,2)}
+                                            <div key={uid} title={memberWords(u)} style={{ width: 22, height: 22, borderRadius: '50%', background: u.held ? T.inkMuted : T.ink, color: '#fbf8f3', fontSize: 8, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                                                {initialsOf(u)}
                                             </div>
                                         ) : null;
                                     })}
@@ -261,7 +270,7 @@ export const DispatchCrewsDetail = ({ settings, setSettings, onBack, setSettings
                                         style={{ width: '100%', padding: '7px 10px', border: `1px solid ${T.borderStrong}`, borderRadius: T.r, fontSize: 13, fontFamily: T.sans, outline: 'none', background: T.surface, boxSizing: 'border-box' }}>
                                         <option value="">— None —</option>
                                         {selectedCrew.defaultVehicle && !vehicles.some(v => v.id === selectedCrew.defaultVehicle) && (
-                                            <option value={selectedCrew.defaultVehicle} disabled>{heldVehicleLabel(selectedCrew.defaultVehicle, vehiclesRead, vehiclesError)}</option>
+                                            <option value={selectedCrew.defaultVehicle} disabled>{heldVehicleLabel(vehiclesRead, vehiclesError)}</option>
                                         )}
                                         {vehicles.map(v => <option key={v.id} value={v.id}>{v.name} ({v.type})</option>)}
                                     </select>
@@ -273,8 +282,8 @@ export const DispatchCrewsDetail = ({ settings, setSettings, onBack, setSettings
                         {/* Members card — matching design spec */}
                         {(() => {
                             const memberIds = selectedCrew.members || [];
-                            const memberUsers = memberIds.map(id => users.find(u => (u.id||u.name) === id)).filter(Boolean);
-                            const nonMembers = users.filter(u => !memberIds.includes(u.id||u.name));
+                            const memberUsers = memberIds.map(id => users.find(u => (u.id||u.name) === id) || { ...GONE_TECH, id });
+                            const nonMembers = users.filter(u => !u.held && !memberIds.includes(u.id||u.name));
 
                             return (
                                 <div style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: T.r+2, padding: '16px 18px' }}>
@@ -293,6 +302,8 @@ export const DispatchCrewsDetail = ({ settings, setSettings, onBack, setSettings
                                         <div role="alert" style={{ padding: '10px 12px', color: T.danger, fontSize: 12.5, lineHeight: 1.45, fontFamily: T.sans, border: `1px solid ${T.danger}`, borderRadius: T.r, background: 'rgba(156,58,46,0.08)' }}>
                                             {techsError}
                                         </div>
+                                    ) : !techsRead ? (
+                                        <div style={{ padding: '10px 12px', color: T.inkMuted, fontSize: 12.5, fontStyle: 'italic', fontFamily: T.sans }}>The technicians are still being read.</div>
                                     ) : memberUsers.length === 0 ? (
                                         <div style={{ padding: '1.5rem', textAlign: 'center', color: T.inkMuted, fontSize: 12.5, fontStyle: 'italic', fontFamily: T.sans, border: `1px dashed ${T.borderStrong}`, borderRadius: T.r }}>
                                             No members yet. Click "+ Add member" to assign techs to this crew.
@@ -307,7 +318,7 @@ export const DispatchCrewsDetail = ({ settings, setSettings, onBack, setSettings
                                             {memberUsers.map((u, i) => {
                                                 const uid = u.id || u.name;
                                                 const isLead = selectedCrew.lead === uid;
-                                                const userSkills = (u.dispatchSkills || []).slice(0, 3).map(id => skills.find(s => s.id === id)).filter(Boolean);
+                                                const userSkills = skillsOf(u, skills, 3);
                                                 const hoursUsed = u.hoursThisWeek || 0;
                                                 const hoursCap  = u.hoursCap || 40;
                                                 const over = hoursUsed > hoursCap;
@@ -315,22 +326,22 @@ export const DispatchCrewsDetail = ({ settings, setSettings, onBack, setSettings
                                                     <div key={uid} style={{ display: 'grid', gridTemplateColumns: '1.4fr 110px 100px 1.2fr 80px 28px', gap: 10, padding: '11px 12px', alignItems: 'center', fontSize: 12.5, fontFamily: T.sans, borderTop: i > 0 ? `1px solid ${T.border}` : 'none', background: T.surface }}>
                                                         {/* Tech name + avatar */}
                                                         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                                                            <div style={{ width: 30, height: 30, borderRadius: '50%', background: T.ink, color: '#fbf8f3', fontSize: 10, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                                                                {(u.name||'?').split(' ').map(w=>w[0]).join('').slice(0,2)}
+                                                            <div style={{ width: 30, height: 30, borderRadius: '50%', background: u.held ? T.inkMuted : T.ink, color: '#fbf8f3', fontSize: 10, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                                                                {initialsOf(u)}
                                                             </div>
                                                             <div>
-                                                                <div style={{ fontWeight: 600, color: T.ink }}>
-                                                                    {u.name} {isLead && <span style={{ color: T.goldInk, fontSize: 13 }}>★</span>}
+                                                                <div style={{ fontWeight: 600, color: u.held ? T.inkMuted : T.ink }}>
+                                                                    {memberWords(u)} {isLead && <span style={{ color: T.goldInk, fontSize: 13 }}>★</span>}
                                                                 </div>
                                                             </div>
                                                         </div>
                                                         {/* Role / make lead */}
                                                         <div>
-                                                            <button onClick={() => updateCrew('lead', isLead ? null : uid)}
+                                                            <button onClick={() => updateCrew('lead', isLead ? null : uid)} disabled={!!u.held && !isLead}
                                                                 style={{ fontSize: 11, padding: '2px 8px', borderRadius: 3,
                                                                     border: `1px solid ${isLead ? T.goldInk : T.border}`,
                                                                     background: isLead ? `${T.goldInk}14` : 'transparent',
-                                                                    color: isLead ? T.goldInk : T.inkMid, cursor: 'pointer', fontFamily: T.sans }}>
+                                                                    color: isLead ? T.goldInk : T.inkMid, cursor: u.held && !isLead ? 'default' : 'pointer', opacity: u.held && !isLead ? 0.5 : 1, fontFamily: T.sans }}>
                                                                 {isLead ? 'Crew lead' : 'Tech'}
                                                             </button>
                                                         </div>
@@ -369,7 +380,7 @@ export const DispatchCrewsDetail = ({ settings, setSettings, onBack, setSettings
                                     )}
 
                                     {/* Add member picker — inline expandable */}
-                                    {showAddMember && !techsError && (
+                                    {showAddMember && techsRead && !techsError && (
                                         <div style={{ marginTop: 12 }}>
                                             {nonMembers.length === 0 ? (
                                                 <div style={{ fontSize: 12.5, color: T.inkMuted, fontStyle: 'italic', fontFamily: T.sans, padding: '8px 0' }}>All dispatch-enabled techs are already in this crew.</div>
@@ -379,7 +390,7 @@ export const DispatchCrewsDetail = ({ settings, setSettings, onBack, setSettings
                                                         Available techs — click to add
                                                     </div>
                                                     {nonMembers.map((u, i) => {
-                                                        const userSkills = (u.dispatchSkills || []).slice(0, 2).map(id => skills.find(s => s.id === id)).filter(Boolean);
+                                                        const userSkills = skillsOf(u, skills, 2);
                                                         return (
                                                             <div key={u.id||u.name}
                                                                 onClick={() => { toggleMember(u.id||u.name); }}

@@ -180,15 +180,15 @@ const loadOf = (answers) => {
     const unstoppedText = between(s, 'const unstopped = ', '\n');
     const head = 'const load = useCallback(async () => {';
     const body = between(s, head, '}, []);').slice(head.length);
-    const st = { loading: null, loadError: null, techsError: null, vehicles: null, equipment: null, techs: null, fleetLoaded: null };
+    const st = { loading: null, loadError: null, techsError: null, vehicles: null, equipment: null, techs: null, techsRead: null, fleetLoaded: null };
     const set = (k) => (v) => { st[k] = v; };
     // Moved (§0.247, docs/design/refusal-sweep Part 8): the load's catch says failureWords(err) — a parameter here.
     // Moved in §0.291: the load numbers itself — the panel's own ref (loadSeq), as it begins.
     assert.equal(count(s, 'const loadSeq = useRef(0);'), 1);
-    const fn = new Function('loadSeq', 'dbFetch', 'readRefusal', 'failureWords', 'setLoading', 'setLoadError', 'setTechsError', 'setVehicles', 'setEquipment', 'setTechs', 'setFleetLoaded',
+    const fn = new Function('loadSeq', 'dbFetch', 'readRefusal', 'failureWords', 'setLoading', 'setLoadError', 'setTechsError', 'setVehicles', 'setEquipment', 'setTechs', 'setTechsRead', 'setFleetLoaded',
         `${unstoppedText}\nreturn async () => {${body}};`)(
         { current: 0 }, async (url) => { const a = answers[url.split('/').pop()]; if (a instanceof Error) throw a; return a; }, readRefusal, failureWords,
-        set('loading'), set('loadError'), set('techsError'), set('vehicles'), set('equipment'), set('techs'), set('fleetLoaded'));
+        set('loading'), set('loadError'), set('techsError'), set('vehicles'), set('equipment'), set('techs'), set('techsRead'), set('fleetLoaded'));
     return async () => { await fn(); return st; };
 };
 const fleet = { 'dispatch-vehicles': answer(200, { vehicles: [{ id: 'imp_v1' }] }), 'dispatch-equipment': answer(200, { equipment: [] }) };
@@ -200,6 +200,7 @@ test('RUN load: a technicians\' refusal is said on its own — the fleet still l
     assert.deepEqual(st.vehicles, [{ id: 'imp_v1' }]);
     assert.deepEqual(st.equipment, []);
     assert.equal(st.techs, null, 'their names stay as last read');
+    assert.equal(st.techsRead, false, 'and none is "not in your technicians" over them (state §0.443)');
     assert.equal(st.techsError, "The technicians couldn't be read (Internal error (ref req_7)), so who is assigned to what may not show. Refresh to try again.");
     assert.equal(st.loading, false);
     // The import plans by the vehicles and equipment alone: known, and only the missing rows.
@@ -210,9 +211,10 @@ test('RUN load: a technicians\' refusal is said on its own — the fleet still l
     const garbled = await loadOf({ ...fleet, 'dispatch-technicians': answer(200, null, { json: false }) })();
     assert.equal(garbled.fleetLoaded, true);
     assert.match(garbled.techsError, /answer couldn't be read/);
+    assert.equal(garbled.techsRead, false);
     // All answered: no words, the technicians read.
     const all = await loadOf({ ...fleet, 'dispatch-technicians': answer(200, { technicians: [{ id: 't1' }] }) })();
-    assert.deepEqual([all.fleetLoaded, all.loadError, all.techsError, all.techs], [true, '', '', [{ id: 't1' }]]);
+    assert.deepEqual([all.fleetLoaded, all.loadError, all.techsError, all.techs, all.techsRead], [true, '', '', [{ id: 't1' }], true]);
 });
 
 test('RUN load: a vehicles or equipment refusal still fails the fleet, in the server\'s words', async () => {

@@ -22,6 +22,10 @@ import { planWeekDrop } from '../utils/weekDrop.js';
 import { licenseLevelsOf, licenseFit } from '../utils/licenseRank.js';
 import { entryIdOf, notListed } from '../utils/listLinks.js';   // what a row holds that the org's list lacks now (state §0.410)
 import { propertyTypesOf } from '../utils/propertyTypes.js';
+import { blockTypeLabel, blockTypeInWords } from '../utils/blockTypes.js';   // a time-off entry's reason, one label for every reader (state §0.443)
+import { heldWords, heldEntry } from '../utils/heldWords.js';   // what a record holds that its list lacks, in words (guide §18b153)
+import { EMPLOYMENT_TYPES, TECH_STATUSES, JOB_PRIORITIES, TIME_SLOTS } from '../utils/dispatchWords.js';   // the fixed lists, the server's too
+import HeldSelect from '../components/ui/HeldSelect.jsx';
 import { COLUMN_MAX } from '../utils/columnFit.js';   // the typed fields' lengths (state §0.420)
 import { techChanges } from '../utils/techChanges.js';   // a technician's edit sends only what was changed (state §0.325), a customer's too (§0.392)
 // An office save names only what it changed, a status move where it moved from (state §0.286).
@@ -119,13 +123,7 @@ const fmt12 = (h) => h === 12 ? '12p' : h > 12 ? `${h-12}p` : `${h}a`;
 // Priority vocabulary — ONE set, matching the schema: low | normal | high | emergency.
 // Three incompatible vocabularies previously coexisted (schema, these colour maps,
 // and the create form), so every new consumer picked one at random. Stored values
-// are normalised; legacy rows are translated on read by PRIORITY_ALIASES.
-const PRIORITIES = [
-    { label: 'Low',       value: 'low' },
-    { label: 'Normal',    value: 'normal' },
-    { label: 'High',      value: 'high' },
-    { label: 'Emergency', value: 'emergency' },
-];
+// are normalised; legacy rows are translated on read by PRIORITY_ALIASES. The words: dispatchWords.js JOB_PRIORITIES.
 // Legacy -> canonical. Applied at the read boundary only; nothing downstream
 // should ever see 'urgent' or 'standard' again.
 const PRIORITY_ALIASES = { urgent: 'emergency', standard: 'normal', medium: 'normal' };
@@ -135,6 +133,8 @@ const PRIORITY_RANK = { low: 0, normal: 1, high: 2, emergency: 3 };
 // the label ('en_route' -> 'En route') — one rule, a job's status's (jobChanges.js).
 const labelise = jobStatusLabel;
 const normalisePriority = (p) => PRIORITY_ALIASES[p] || p || 'normal';
+// A job template's, for the job it starts: none where it is no priority of ours — a job sent with one is refused (state §0.443).
+const templatePriority = (p) => { const prio = normalisePriority(p); return JOB_PRIORITIES.some(x => x.value === prio) ? prio : null; };
 const URGENT_PRIORITIES = ['emergency'];
 const prioColor = (p) => ({ emergency: T.danger, high: T.warn, normal: T.inkMid, low: T.inkMuted }[normalisePriority(p)] || T.inkMuted);
 
@@ -175,8 +175,8 @@ const applyJobTemplate = (form, tmpl, { skills = [], licLevels = [], equipCatego
     const hrs = parseFloat(tmpl.hrs);
     if (hrs > 0) { next.durationHrs = hrs; applied.push(`${hrs}h`); }
 
-    const prio = normalisePriority(tmpl.priority);
-    if (PRIORITIES.some(p => p.value === prio)) {
+    const prio = templatePriority(tmpl.priority);
+    if (prio) {
         next.priority = prio;
         applied.push(prio);
     } else if (tmpl.priority) {
@@ -327,8 +327,20 @@ const describeConflict = (c) => {
 // A reserved unit, for readers: its name, then its asset tag if it has one.
 const unitLabel = (id, units = []) => {
     const u = (units || []).find(x => x.id === id);
-    return u ? (u.assetTag ? `${u.name} (${u.assetTag})` : u.name) : id;
+    return u ? (u.assetTag ? `${u.name} (${u.assetTag})` : u.name) : heldWords('A unit', 'not in your equipment');
 };
+
+// What a record names that this tab's lists lack — a row deleted, a skill removed in Settings — said in words, never by its
+// bare id (state §0.443). Every list is loaded, or the tab draws none.
+// A row it holds with no name is one with no name, not one it lacks.
+const nameIn = (rows, id, noun, held, unnamed = noun) => {
+    const row = (rows || []).find(x => x.id === id);
+    return row ? row.name || `${unnamed} with no name` : heldWords(noun, held);
+};
+const techNameIn    = (techs, id) => nameIn(techs, id, 'A technician', 'not in your technicians');
+const vehicleNameIn = (vehicles, id) => nameIn(vehicles, id, 'A vehicle', 'not in your vehicles');
+const skillNameIn   = (skills, id) => nameIn(skills, id, heldEntry(id, 'A skill'), 'not in your skills', 'A skill');
+const PLAN_GONE = heldWords('A plan', 'not in your service plans');
 
 // ── Customer typeahead ───────────────────────────────────────────────
 // A name typed and not picked is decided by one rule, in the field and at its Save (state §0.214;
@@ -536,7 +548,7 @@ const ScoreBadge = ({ score }) => {
 
 // What a row holds of a list that the org's list lacks now — an id removed since, a certification from before the list —
 // drawn as itself, for a press to take it off (state §0.410); an untouched Save keeps it.
-const HeldChips = ({ held, list, listName, onRemove }) => {
+const HeldChips = ({ held, list, noun, listName, onRemove }) => {
     const strays = notListed(held, list);
     return strays.length === 0 ? null : (
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, marginTop: 5 }}>
@@ -545,7 +557,7 @@ const HeldChips = ({ held, list, listName, onRemove }) => {
                     style={{ padding: '4px 9px', fontSize: 11.5, fontWeight: 600, cursor: 'pointer', borderRadius: 999,
                         border: `1px dashed ${T.inkMuted}`, color: T.inkMid, fontFamily: T.sans }}
                     role="checkbox" aria-checked={true} title="Click to remove">
-                    ✓ {typeof x === 'object' ? x.name || x.id || 'Unnamed' : String(x)} (not in your {listName})
+                    ✓ {heldWords(typeof x === 'object' ? x.name || (x.id ? heldEntry(x.id, noun) : 'Unnamed') : heldEntry(x, noun), `not in your ${listName}`)}
                 </span>
             ))}
         </div>
@@ -560,6 +572,10 @@ const SkillPill = ({ skill }) => (
         {skill.name}
     </span>
 );
+// A job's required skills: one the list lacks is drawn too, in grey — it blocks every technician (state §0.443).
+const SkillPills = ({ ids, skills }) => (ids || []).map(id => (
+    <SkillPill key={id} skill={{ color: T.inkMuted, ...(skills || []).find(s => s.id === id), name: skillNameIn(skills, id) }}/>
+));
 
 // ── Avatar ────────────────────────────────────────────────────────────────────
 const Avatar = ({ name, size = 32 }) => {
@@ -604,7 +620,7 @@ const scoreTech = (tech, job, allJobs, skills, avail = {}) => {
         if (jobSkillIds.length > 0) why.push(`All skills${tech.license ? ` · ${tech.license}` : ''}`);
     } else {
         const missing = jobSkillIds.filter(s => !techSkillIds.has(s))
-            .map(s => skills.find(sk => sk.id === s)?.name || `${s} (not in your skills)`);
+            .map(s => skillNameIn(skills, s));
         blockers.push(`Missing skill · ${missing.join(', ')}`);
         score += (covered.length / jobSkillIds.length) * 20;
     }
@@ -622,8 +638,7 @@ const scoreTech = (tech, job, allJobs, skills, avail = {}) => {
         const dayBlocks = blocksOnDate(avail.blocks, tech.id, availDate);
         const allDayBlock = dayBlocks.find(b => b.allDay !== false);
         if (allDayBlock) {
-            const name = (avail.blockTypes || []).find(t => t.id === allDayBlock.blockType)?.name || 'Time off';
-            blockers.push(`Off · ${name}`);
+            blockers.push(`Off · ${blockTypeLabel(avail.blockTypes, allDayBlock.blockType)}`);
         }
     }
 
@@ -731,7 +746,6 @@ const scoreTech = (tech, job, allJobs, skills, avail = {}) => {
 // ── Unassigned job card (left rail on board) ──────────────────────────────────
 const UnassignedCard = ({ job, skills, onClick }) => {
     const pc = prioColor(job.priority);
-    const jobSkills = (job.needSkills || []).map(id => skills.find(s => s.id === id)).filter(Boolean);
     return (
         <div onClick={onClick} style={{ padding: '10px 12px', background: T.surface,
             border: `1px solid ${T.border}`, borderLeft: `3px solid ${pc}`,
@@ -747,7 +761,7 @@ const UnassignedCard = ({ job, skills, onClick }) => {
             </div>
             <div style={{ fontSize: 10.5, color: T.inkMuted, marginBottom: 6 }}>{job.address}</div>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 3, marginBottom: 6 }}>
-                {jobSkills.map(s => <SkillPill key={s.id} skill={s}/>)}
+                <SkillPills ids={job.needSkills} skills={skills}/>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 10.5, color: T.inkMid }}>
                 <span>{job.window}</span>
@@ -921,7 +935,7 @@ const BoardView = ({ jobs, techs, skills, blocks, blockTypes, dateStr, onJobClic
                         const dayBlocks = dateStr ? blocksOnDate(blocks, tech.id, dateStr) : [];
                         const allDayOff = dayBlocks.find(b => b.allDay !== false);
                         const offLabel  = allDayOff
-                            ? ((blockTypes || []).find(t => t.id === allDayOff.blockType)?.name || 'Time off')
+                            ? blockTypeLabel(blockTypes, allDayOff.blockType)
                             : (dateStr && !dayShift ? 'Not rostered' : null);
                         return (
                             <div key={tech.id} style={{ display: 'flex', borderBottom: `1px solid ${T.border}`,
@@ -946,7 +960,7 @@ const BoardView = ({ jobs, techs, skills, blocks, blockTypes, dateStr, onJobClic
                                         </div>
                                         <div style={{ fontSize: 9.5, color: T.inkMuted, marginTop: 1, fontFamily: T.sans,
                                             overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                            {(tech.dispatchSkills || []).slice(0, 3).map(id => skills.find(s => s.id === id)?.name).filter(Boolean).join(' · ')}
+                                            {(tech.dispatchSkills || []).slice(0, 3).map(id => skillNameIn(skills, id)).join(' · ')}
                                         </div>
                                         <div style={{ marginTop: 3 }}>
                                             <HoursBar used={tech.hoursThisWeek || 0} cap={tech.hoursCap || 40}/>
@@ -1121,6 +1135,7 @@ const CrewBuilderView = ({ jobs, techs, allTechs, skills, equipUnits = [], vehic
     // Full roster, independent of the board filters, so the preference note can
     // tell "filtered out of this view" apart from "not on the roster".
     const roster = (allTechs && allTechs.length) ? allTechs : techs;
+    const crewNameOf = (id) => techNameIn(roster, id);   // a crew member the filter hides is named too (state §0.443: by raw id, the Audit log's entry with it)
 
     // Why the customer's preferred technician is not the top suggestion. The
     // preference is worth 7 points and never blocks, so without this the tech
@@ -1128,7 +1143,7 @@ const CrewBuilderView = ({ jobs, techs, allTechs, skills, equipUnits = [], vehic
     const preferredNote = useMemo(() => {
         if (!selectedJob || !selectedJob.preferredTechId) return null;
         const pt = roster.find(t => t.id === selectedJob.preferredTechId);
-        if (!pt) return { tone: 'warn', text: 'The preferred technician on this customer is no longer on the roster.' };
+        if (!pt) return { tone: 'warn', text: 'The preferred technician on this customer is not in your technicians.' };
 
         const topId = candidates[0]?.tech.id;
         if (topId === pt.id) return null;
@@ -1186,8 +1201,7 @@ const CrewBuilderView = ({ jobs, techs, allTechs, skills, equipUnits = [], vehic
                 .filter(b => b.allDay === false && b.startTime && b.endTime)
                 .find(b => startNum < hhToNum(b.endTime) && endNum > hhToNum(b.startTime));
             if (clash) {
-                const nm = (blockTypes || []).find(x => x.id === clash.blockType)?.name || 'time off';
-                setScheduleError(`${t.name} is out (${nm}) ${clash.startTime}–${clash.endTime} that day.`);
+                setScheduleError(`${t.name} is out (${blockTypeInWords(blockTypes, clash.blockType)}) ${clash.startTime}–${clash.endTime} that day.`);
                 return;
             }
         }
@@ -1260,7 +1274,7 @@ const CrewBuilderView = ({ jobs, techs, allTechs, skills, equipUnits = [], vehic
             const overridden = candidates
                 .filter(c => addedIds.includes(c.tech.id) && c.blockers.length > 0)
                 .map(c => `${c.tech.name}: ${c.blockers.join('; ')}`);
-            const crewNames = addedIds.map(id => techs.find(t => t.id === id)?.name || id);
+            const crewNames = addedIds.map(crewNameOf);
 
             // The parent owns jobs state and the audit logger.
             onScheduled({
@@ -1328,7 +1342,7 @@ const CrewBuilderView = ({ jobs, techs, allTechs, skills, equipUnits = [], vehic
                 }
                 if (!stillOrg(askedOrg)) return;
             }
-            const crewNames = ids.map(id => techs.find(t => t.id === id)?.name || id);
+            const crewNames = ids.map(crewNameOf);
             if (onHeld) onHeld({ jobId: selectedJob.id, jobName: selectedJob.title || selectedJob.customer, techIds: ids, crewNames, serverJob, sent: body ? sentOf(body) : null });
             setAddedTechs(Object.fromEntries(ids.map(id => [id, true])));
             showNotice(ids.length
@@ -1399,10 +1413,7 @@ const CrewBuilderView = ({ jobs, techs, allTechs, skills, equipUnits = [], vehic
                                     </span>
                                 </div>
                                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 3, marginBottom: 5 }}>
-                                    {(j.needSkills || []).map(id => {
-                                        const s = skills.find(sk => sk.id === id);
-                                        return s ? <SkillPill key={id} skill={s}/> : null;
-                                    })}
+                                    <SkillPills ids={j.needSkills} skills={skills}/>
                                 </div>
                                 <div style={{ fontSize: 10.5, color: T.inkMid, display: 'flex', gap: 6 }}>
                                     <span>◷ {j.window}</span>
@@ -1480,7 +1491,7 @@ const CrewBuilderView = ({ jobs, techs, allTechs, skills, equipUnits = [], vehic
                                     { l: 'Duration',    v: selectedJob.durationHrs > 0 ? `${selectedJob.durationHrs}h` : 'Not set' },
                                     { l: 'Min license', v: selectedJob.minLicense || 'Not set' },
                                     { l: 'Vehicle',     v: selectedJob.requiredVehicleType ? labelise(selectedJob.requiredVehicleType) : 'Any' },
-                                    { l: 'Preferred',   v: selectedJob.preferredTechId ? roster.find(t => t.id === selectedJob.preferredTechId)?.name?.split(' ')[0] || 'Unknown' : '—' },
+                                    { l: 'Preferred',   v: selectedJob.preferredTechId ? roster.find(t => t.id === selectedJob.preferredTechId)?.name?.split(' ')[0] || crewNameOf(selectedJob.preferredTechId) : '—' },
                                 ].map(s => (
                                     <div key={s.l}>
                                         <div style={{ fontSize: 9.5, fontWeight: 700, color: T.inkMuted, textTransform: 'uppercase', letterSpacing: 0.7, marginBottom: 3 }}>{s.l}</div>
@@ -1491,10 +1502,7 @@ const CrewBuilderView = ({ jobs, techs, allTechs, skills, equipUnits = [], vehic
                             <CustomerNotifyTrail job={selectedJob}/>
                             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, alignItems: 'center', marginTop: 10 }}>
                                 <span style={{ fontSize: 10.5, fontWeight: 600, color: T.inkMid, marginRight: 4 }}>Required:</span>
-                                {(selectedJob.needSkills || []).map(id => {
-                                    const s = skills.find(sk => sk.id === id);
-                                    return s ? <SkillPill key={id} skill={s}/> : null;
-                                })}
+                                <SkillPills ids={selectedJob.needSkills} skills={skills}/>
                                 {(selectedJob.equipCategories || []).length > 0 && <>
                                     <span style={{ fontSize: 10.5, fontWeight: 600, color: T.inkMid, marginLeft: 12, marginRight: 4 }}>Equip:</span>
                                     <span style={{ fontSize: 11, color: T.inkMid }}>
@@ -1526,7 +1534,7 @@ const CrewBuilderView = ({ jobs, techs, allTechs, skills, equipUnits = [], vehic
                             )}
                             {addedCount > 0 && (
                                 <CrewNextStep
-                                    crewNames={addedIdsNow.map(id => techs.find(t => t.id === id)?.name || id)}
+                                    crewNames={addedIdsNow.map(crewNameOf)}
                                     addedCount={addedCount} crewSlots={crewSlots} held={isHeld}
                                     dateStr={scheduleDate || selectedJob.scheduledDate || ''}
                                     onDate={v => { setScheduleDate(v); setScheduleError(''); }}
@@ -1599,7 +1607,7 @@ const CrewBuilderView = ({ jobs, techs, allTechs, skills, equipUnits = [], vehic
                                             <div style={{ fontSize: 13, fontWeight: 700, color: T.ink, marginBottom: 4 }}>
                                                 {c.tech.name}
                                                 <span style={{ fontSize: 10.5, color: T.inkMuted, fontWeight: 500, marginLeft: 8 }}>
-                                                    {c.tech.license || 'No licence'} · {c.tech.vehicle || 'No vehicle'}
+                                                    {c.tech.license || 'No licence'} · {c.tech.vehicle ? vehicleNameIn(vehicles, c.tech.vehicle) : 'No vehicle'}
                                                 </span>
                                             </div>
                                             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
@@ -1698,7 +1706,7 @@ const CrewBuilderView = ({ jobs, techs, allTechs, skills, equipUnits = [], vehic
                                 {selectedJob.start ? `${fmt12(selectedJob.start)} – ${fmt12(selectedJob.start + selectedJob.durationHrs)}` : 'No time set'}
                                 {selectedJob.preferredTechId && (
                                     <span style={{ marginLeft: 8, fontSize: 11, color: T.inkMuted }}>
-                                        Preferred: {roster.find(t => t.id === selectedJob.preferredTechId)?.name || 'unknown technician'}
+                                        Preferred: {crewNameOf(selectedJob.preferredTechId)}
                                     </span>
                                 )}
                             </div>
@@ -2003,7 +2011,7 @@ const WeekBoardView = ({ jobs, techs, skills, blocks, blockTypes, anchor, onJobC
                                             <div key={b.id} style={{ padding: '2px 6px', borderRadius: T.r,
                                                 background: `${col}1e`, borderLeft: `3px solid ${col}` }}>
                                                 <div style={{ fontSize: 10, fontWeight: 700, color: col, fontFamily: T.sans }}>
-                                                    {bt?.name || 'Time off'}
+                                                    {blockTypeLabel(blockTypes, b.blockType)}
                                                     {b.allDay === false && b.startTime ? ` ${b.startTime}–${b.endTime}` : ''}
                                                 </div>
                                             </div>
@@ -2116,6 +2124,9 @@ const propertyTypesFor = (settings, customers) => {
         .map(id => ({ id, label: labelise(id), icon: 'building', unlisted: true }));
     return [...configured, ...orphans];
 };
+// A type as a label: one the org's list has lost says so, as its held option does (state §0.443).
+const NOT_A_TYPE = 'not in your property types';
+const propertyTypeShown = (t) => (t.unlisted ? heldWords(t.label, NOT_A_TYPE) : t.label);
 const CustFieldRow = ({ label, children }) => (
     <div style={{ marginBottom: 12 }}>
         <label style={{ display: 'block', fontSize: 11, fontWeight: 700, color: T.inkMid,
@@ -2235,7 +2246,7 @@ const buildWonBridgeJobs = ({ opportunities, jobs, customers, accounts, template
                 crewSize:        crew > 0 ? crew : null,
                 durationHrs:     hrs  > 0 ? hrs  : null,
                 minLicense:      tmpl?.minLicense || null,
-                priority:        tmpl ? normalisePriority(tmpl.priority) : 'normal',
+                priority:        templatePriority(tmpl?.priority) || 'normal',
                 window:          'Not scheduled',
                 value:           parseFloat(o.arr || o.revenue || 0) || 0,
                 preferredTechId: cust?.preferredTechId || null,
@@ -2475,8 +2486,8 @@ const ServiceDueView = ({ rows, renewals, exceptions, today, onStart, onOpenJob,
                             <div key={s.visit.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 12px', marginTop: 6,
                                 border: `1px dashed ${T.border}`, borderRadius: T.r, fontSize: 11.5, color: T.inkMid, fontFamily: T.sans }}>
                                 <span style={{ flex: 1 }}>
-                                    <strong style={{ color: T.ink }}>{s.customer?.name || s.visit.customerId}</strong>
-                                    {s.plan ? ` · ${s.plan.name}` : ''}
+                                    <strong style={{ color: T.ink }}>{s.customer?.name || heldWords('A customer', 'not in your customers')}</strong>
+                                    {` · ${s.plan?.name || PLAN_GONE}`}
                                     <span style={{ fontFamily: T.mono, marginLeft: 8 }}>{s.visit.dueDate}</span>
                                     {deferred
                                         ? <> · deferred to <span style={{ fontFamily: T.mono }}>{s.visit.deferredTo}</span> — back in the queue {lead} day{lead === 1 ? '' : 's'} before</>
@@ -2586,7 +2597,7 @@ const coverageOf = (c, plans) => {
         const plan = (plans || []).find(p => p.id === c.servicePlanId);
         return plan
             ? { kind: 'plan', id: plan.id, label: plan.name, plan }
-            : { kind: 'missing', id: c.servicePlanId, label: 'Unknown plan', plan: null };
+            : { kind: 'missing', id: c.servicePlanId, label: PLAN_GONE, plan: null };
     }
     if (c.serviceAgreement && c.serviceAgreement !== 'none') {
         return { kind: 'legacy', id: 'legacy:' + c.serviceAgreement, label: labelise(c.serviceAgreement), plan: null };
@@ -2679,6 +2690,10 @@ const planPresentation = (plans, customers) => {
         r.color = PLAN_SWATCHES[i % PLAN_SWATCHES.length];
         r.fill  = hexFill(r.color, 0.14);
     });
+    // A plan a customer holds that the list lacks (state §0.443): it read as "No plan", its customers in no row of the rail.
+    const known = new Set((plans || []).map(p => p.id));
+    [...inUse].filter(id => !known.has(id)).forEach(id => rows.push({ id, label: PLAN_GONE, plan: null, value: 0,
+        color: NO_PLAN_COLOR, fill: hexFill(NO_PLAN_COLOR, 0.10) }));
     rows.push({ id: 'none', label: 'No plan', plan: null, value: 0,
         color: NO_PLAN_COLOR, fill: hexFill(NO_PLAN_COLOR, 0.10) });
     return rows;
@@ -2727,7 +2742,7 @@ const PropertyTag = ({ type, types }) => {
     const ptype = (types || []).find(x => x.id === (type || 'commercial'));
     return (
     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, color: ptype?.unlisted ? T.warn : T.inkMid, fontFamily: T.sans }}>
-        <DIcon name={ptype?.icon || 'building'} size={11} color={ptype?.unlisted ? T.warn : T.inkMuted}/>{ptype?.label || labelise(type || 'commercial')}
+        <DIcon name={ptype?.icon || 'building'} size={11} color={ptype?.unlisted ? T.warn : T.inkMuted}/>{ptype ? propertyTypeShown(ptype) : labelise(type || 'commercial')}
     </span>
     );
 };
@@ -2848,7 +2863,7 @@ const CustomerEditForm = ({ draft, set, accounts, accountsById, takenBy, techs, 
                             propertyTypesFor lists one still on a customer, this one's among them, `unlisted` for the rail.
                             Drawn as itself, disabled — seen, never picked anew (guide §18b24.3, state §0.320). */}
                         {draft.customerType && !(propertyTypes || []).some(t => !t.unlisted && t.id === draft.customerType) && (
-                            <option value={draft.customerType} disabled>Unlisted type ({draft.customerType})</option>
+                            <option value={draft.customerType} disabled>{heldWords(labelise(draft.customerType), NOT_A_TYPE)}</option>
                         )}
                         {(propertyTypes || []).filter(t => !t.unlisted).map(t => <option key={t.id} value={t.id}>{t.label}</option>)}
                     </select>
@@ -2856,15 +2871,16 @@ const CustomerEditForm = ({ draft, set, accounts, accountsById, takenBy, techs, 
                 <CustFieldRow label="Service plan">
                     <select value={draft.servicePlanId || ''} onChange={e => set('servicePlanId', e.target.value || null)} style={custInput}>
                         <option value="">— No plan —</option>
-                        {/* A deleted plan must not fall through to "No plan":
-                            that clears real coverage on the next save. Disabled: seen, never picked anew (§0.320). */}
+                        {/* A plan the list lacks must not fall through to "No plan":
+                            that clears real coverage on the next save. Disabled: seen, never picked anew (§0.320) — as an inactive
+                            plan the customer holds is (state §0.443; Jeff: greyed, not pickable). */}
                         {draft.servicePlanId && !(plans || []).some(p => p.id === draft.servicePlanId) && (
-                            <option value={draft.servicePlanId} disabled>Deleted plan ({draft.servicePlanId})</option>
+                            <option value={draft.servicePlanId} disabled>{PLAN_GONE}</option>
                         )}
                         {(plans || [])
                             .filter(p => p.active !== false || p.id === draft.servicePlanId)
                             .map(p => (
-                                <option key={p.id} value={p.id}>
+                                <option key={p.id} value={p.id} disabled={p.active === false}>
                                     {p.name}{p.active === false ? ' (inactive)' : ''}
                                 </option>
                             ))}
@@ -2926,21 +2942,18 @@ const CustomerEditForm = ({ draft, set, accounts, accountsById, takenBy, techs, 
             </div>
 
             <CustFieldRow label="Preferred technician">
-                <select value={draft.preferredTechId || ''} onChange={e => set('preferredTechId', e.target.value || null)} style={custInput}>
+                <HeldSelect value={draft.preferredTechId || ''} label="A technician" held="not in your technicians" onChange={e => set('preferredTechId', e.target.value || null)} style={custInput}>
                     <option value="">— No preference —</option>
-                    {/* A stale id must not fall through to the first option: an
-                        unmatched select value renders as "No preference" and the
-                        next save would clear a real preference without saying so. Disabled: seen, never picked anew (§0.320). */}
-                    {prefMissing && <option value={draft.preferredTechId} disabled>Unknown technician ({draft.preferredTechId})</option>}
+                    {/* One held who is not active is disabled: seen, never picked anew (state §0.443). */}
                     {prefOptions.map(t => (
-                        <option key={t.id} value={t.id}>
+                        <option key={t.id} value={t.id} disabled={t.status !== 'active'}>
                             {t.name}{t.status !== 'active' ? ` (${labelise(t.status || 'inactive')})` : ''}
                         </option>
                     ))}
-                </select>
+                </HeldSelect>
                 {prefMissing && (
                     <div style={{ marginTop: 5, fontSize: 11, fontFamily: T.sans, color: T.danger }}>
-                        This technician is no longer on the roster. Pick another, or set no preference and save to clear it.
+                        This technician is not in your technicians. Pick another, or set no preference and save to clear it.
                     </div>
                 )}
                 {prefTech && prefTech.status !== 'active' && (
@@ -3300,7 +3313,8 @@ const CustomersView = ({ customers, accounts, techs, jobs, plans, planVisits, pr
     const recent = custJobs
         .filter(j => j.status === 'completed' && j.scheduledDate)
         .sort((a, b) => b.scheduledDate.localeCompare(a.scheduledDate)).slice(0, 4);
-    const techName = (id) => (techs || []).find(t => t.id === id)?.name || 'Unassigned';
+    // `jobs` are the board's, a crew each, its lead first: read as `assignedTechId`, every one read "Unassigned" (state §0.443).
+    const techName = (id) => (id ? techNameIn(techs, id) : 'Unassigned');
 
     const HIST = [
         { k: 'repeat', label: 'Repeat (2+)' },
@@ -3360,7 +3374,7 @@ const CustomersView = ({ customers, accounts, techs, jobs, plans, planVisits, pr
                         {(propertyTypes || []).map(t => {
                             const n = countExcluding('type', c => (c.customerType || 'commercial') === t.id);
                             if (n === 0 && !showEmpty && !fTypes.has(t.id)) return null;
-                            return <CheckFacet key={t.id} label={t.unlisted ? `${t.label} (unlisted)` : t.label}
+                            return <CheckFacet key={t.id} label={propertyTypeShown(t)}
                                 count={n} dim={n === 0}
                                 checked={fTypes.has(t.id)} onClick={() => toggle(setFTypes)(t.id)}/>;
                         })}
@@ -3525,7 +3539,7 @@ const CustomersView = ({ customers, accounts, techs, jobs, plans, planVisits, pr
                                     <DIcon name="shield" size={15} color={pres.color}/>
                                     <span style={{ fontSize: 13, fontWeight: 800, letterSpacing: 0.4, textTransform: 'uppercase',
                                         color: pres.color, fontFamily: T.sans }}>
-                                        {selPlan ? `${pres.label} contract` : 'No service contract'}
+                                        {selPlan ? `${pres.label} contract` : selected.servicePlanId ? pres.label : 'No service contract'}
                                     </span>
                                     <div style={{ flex: 1 }}/>
                                     {rDays != null && rDays <= 30 && (
@@ -3584,7 +3598,7 @@ const CustomersView = ({ customers, accounts, techs, jobs, plans, planVisits, pr
                                     )}
                                     {upcoming.map(j => (
                                         <WorkRow key={j.id} icon="calendar" label={j.title || 'Job'}
-                                            meta={`${shortDate(j.scheduledDate)} · ${techName(j.assignedTechId)}`}/>
+                                            meta={`${shortDate(j.scheduledDate)} · ${techName(j.assignedTechIds?.[0])}`}/>
                                     ))}
                                 </div>
                                 <div>
@@ -3594,7 +3608,7 @@ const CustomersView = ({ customers, accounts, techs, jobs, plans, planVisits, pr
                                     )}
                                     {recent.map(j => (
                                         <WorkRow key={j.id} icon="wrench" label={j.title || 'Job'}
-                                            meta={`${shortDate(j.scheduledDate)} · ${techName(j.assignedTechId)}`}/>
+                                            meta={`${shortDate(j.scheduledDate)} · ${techName(j.assignedTechIds?.[0])}`}/>
                                     ))}
                                 </div>
                             </div>
@@ -3613,9 +3627,6 @@ const CustomersView = ({ customers, accounts, techs, jobs, plans, planVisits, pr
 // a subcontractor who never logs in does not — so being schedulable never costs
 // a Clerk seat. The old settings.users[].dispatch* fields are a separate, board-
 // invisible store and are being retired in favour of this table.
-const EMPLOYMENT_TYPES = ['employee', 'subcontractor'];
-const TECH_STATUSES    = ['active', 'inactive', 'on_leave'];
-
 const TechniciansView = ({ techsRaw, users, vehicles, skills, certs, licenseLevels, onSaved, onSaid, confirmDiscard }) => {
     const [query,      setQuery]      = React.useState('');
     const [selectedId, setSelectedId] = React.useState(null);
@@ -3760,6 +3771,8 @@ const TechniciansView = ({ techsRaw, users, vehicles, skills, certs, licenseLeve
     // refuses a member not of this org, one not signed in yet, or one another technician holds (state §0.201).
     // Re-picking the member the row already names restores the row's own login: nothing changed.
     const linkedUser = draft && draft.memberId ? (users || []).find(u => u.id === draft.memberId) : null;
+    // A member the list this page loaded lacks: one who joined since (state §0.443: the login read "No login").
+    const loginOff = !!draft?.memberId && !linkedUser;
 
     // While a save is out the hold is shown: the list and the form dimmed and out of the pointer's reach, a wait
     // cursor (state §0.201 — it was silent: typing and clicks did nothing, with no sign why).
@@ -3830,17 +3843,19 @@ const TechniciansView = ({ techsRaw, users, vehicles, skills, certs, licenseLeve
                         </div>
 
                         <CustFieldRow label="Linked app user">
-                            <select value={draft.memberId || (draft.userId ? '__held__' : '')}
+                            <HeldSelect value={draft.memberId || (draft.userId ? '__held__' : '')} label="A member" held="not in your member list"
                                 onChange={e => { if (saving) return; const v = e.target.value; setDraft(d => { const row = (techsRaw || []).find(t => t.id === d.id);
                                     return { ...d, userId: v && row && row.memberId === v ? row.userId : v, memberId: v || null }; }); }}
                                 style={custInput}>
                                 <option value="">— No login (subcontractor) —</option>
                                 {draft.userId && !draft.memberId && <option value="__held__" disabled>Unknown login — no member of this organization has it</option>}
                                 {(users || []).map(u => <option key={u.id} value={u.id}>{u.name || u.email}</option>)}
-                            </select>
+                            </HeldSelect>
                             <div style={{ marginTop: 5, fontSize: 11, color: T.inkMuted, fontFamily: T.sans }}>
                                 {linkedUser
                                     ? 'Signs in to the app. Required for mobile access to their own jobs.'
+                                    : loginOff
+                                    ? 'Signs in to the app as a member who is not in the member list this page loaded. Reload the page to see their name.'
                                     : draft.userId && !draft.memberId
                                         ? 'No member of your organization has this login, so no one signs in as this technician. Pick a member, or No login to clear it.'
                                         : 'Schedulable without an app login — no seat is consumed.'}
@@ -3873,14 +3888,16 @@ const TechniciansView = ({ techsRaw, users, vehicles, skills, certs, licenseLeve
 
                         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 12 }}>
                             <CustFieldRow label="Employment">
-                                <select value={draft.employmentType || 'employee'} onChange={e => set('employmentType', e.target.value)} style={custInput}>
+                                <HeldSelect value={draft.employmentType || 'employee'} label={labelise(draft.employmentType)} held="not an employment type"
+                                    onChange={e => set('employmentType', e.target.value)} style={custInput}>
                                     {EMPLOYMENT_TYPES.map(t => <option key={t} value={t}>{labelise(t)}</option>)}
-                                </select>
+                                </HeldSelect>
                             </CustFieldRow>
                             <CustFieldRow label="Status">
-                                <select value={draft.status || 'active'} onChange={e => set('status', e.target.value)} style={custInput}>
+                                <HeldSelect value={draft.status || 'active'} label={labelise(draft.status)} held="not a technician status"
+                                    onChange={e => set('status', e.target.value)} style={custInput}>
                                     {TECH_STATUSES.map(s => <option key={s} value={s}>{labelise(s)}</option>)}
-                                </select>
+                                </HeldSelect>
                             </CustFieldRow>
                             <CustFieldRow label="Home zip">
                                 <input value={draft.homeZip || ''} onChange={e => set('homeZip', e.target.value)} style={custInput}/>
@@ -3914,7 +3931,7 @@ const TechniciansView = ({ techsRaw, users, vehicles, skills, certs, licenseLeve
                                     })}
                                 </div>
                             )}
-                            <HeldChips held={draft.skills} list={skills} listName="skills" onRemove={x => set('skills', draft.skills.filter(y => y !== x))}/>
+                            <HeldChips held={draft.skills} list={skills} noun="A skill" listName="skills" onRemove={x => set('skills', draft.skills.filter(y => y !== x))}/>
                         </CustFieldRow>
 
                         <CustFieldRow label="Certifications">
@@ -3943,7 +3960,7 @@ const TechniciansView = ({ techsRaw, users, vehicles, skills, certs, licenseLeve
                                     })}
                                 </div>
                             )}
-                            <HeldChips held={draft.certifications} list={certs} listName="certifications" onRemove={x => set('certifications', draft.certifications.filter(y => y !== x))}/>
+                            <HeldChips held={draft.certifications} list={certs} noun="A certification" listName="certifications" onRemove={x => set('certifications', draft.certifications.filter(y => y !== x))}/>
                         </CustFieldRow>
 
                         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 12 }}>
@@ -3954,10 +3971,11 @@ const TechniciansView = ({ techsRaw, users, vehicles, skills, certs, licenseLeve
                                 <input type="number" step="0.01" min="0" value={draft.overtimeRate ?? ''} onChange={e => set('overtimeRate', e.target.value)} style={custInput}/>
                             </CustFieldRow>
                             <CustFieldRow label="Assigned vehicle">
-                                <select value={draft.assignedVehicleId || ''} onChange={e => set('assignedVehicleId', e.target.value)} style={custInput}>
+                                <HeldSelect value={draft.assignedVehicleId || ''} label="A vehicle" held="not in your vehicles"
+                                    onChange={e => set('assignedVehicleId', e.target.value)} style={custInput}>
                                     <option value="">— None —</option>
-                                    {(vehicles || []).map(v => <option key={v.id} value={v.id}>{v.name || v.label || v.id}</option>)}
-                                </select>
+                                    {(vehicles || []).map(v => <option key={v.id} value={v.id}>{v.name || 'Unnamed vehicle'}</option>)}
+                                </HeldSelect>
                             </CustFieldRow>
                         </div>
 
@@ -3996,7 +4014,10 @@ const TechniciansView = ({ techsRaw, users, vehicles, skills, certs, licenseLeve
 // so saving an address is create-or-update on that row. Editing an address that
 // other jobs share updates it for all of them — that is usually the intent (the
 // site address was wrong), and the UI says so.
-const JOB_STATUSES = ['unscheduled', 'scheduled', 'en_route', 'on_site', 'paused', 'completed', 'cancelled'];
+// The statuses this screen sets: every one of the app's but the follow-up, which only the API sets — a job holding it draws it
+// disabled, and the list's filter offers it while a loaded job has it (state §0.443).
+const JOB_STATUSES = KNOWN_STATUSES.filter(s => s !== 'requires_follow_up');
+const heldStatusWords = (status) => (KNOWN_STATUSES.includes(status) ? 'not one to pick here' : 'not a job status');
 
 // Types are scoped to a category. A type with no categoryId is shared and shows
 // under every category, so partially-categorised lists still work.
@@ -4005,7 +4026,7 @@ const typesForCategory = (allTypes, categoryId) =>
 // A type a job holds that its category does not offer: another category's, or one the org no longer has.
 const heldJobTypeLabel = (allTypes, id, categoryId) => {
     const type = (allTypes || []).find(t => t.id === id);
-    if (!type) return `${id} (not in your job types)`;
+    if (!type) return heldWords(heldEntry(id, 'A job type'), 'not in your job types');
     return `${type.name} (${categoryId ? 'not in this job category' : 'pick its job category first'})`;
 };
 
@@ -4412,6 +4433,9 @@ const JobsView = ({ jobsRaw, customers, techs, skills, licenseLevels, categories
         .slice()
         .sort((a, b) => (b.scheduledDate || '').localeCompare(a.scheduledDate || ''));
 
+    // The filter's statuses: the ones set here, then any other a loaded job has.
+    const statusChoices = [...new Set([...JOB_STATUSES, ...(jobsRaw || []).map(j => j.status).filter(Boolean)])];
+
     const selected = (jobsRaw || []).find(j => j.id === selectedId) || null;
 
     // The job as the editor opened it (state §0.286): a Save sends only what the draft changed from it, and a status move the
@@ -4572,11 +4596,11 @@ const JobsView = ({ jobsRaw, customers, techs, skills, licenseLevels, categories
                 <div style={{ padding: 12, borderBottom: `1px solid ${T.border}`, display: 'flex', flexDirection: 'column', gap: 8 }}>
                     <input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search title or job number"
                         style={{ ...custInput, padding: '7px 9px', fontSize: 12.5 }}/>
-                    <select value={statusFilt} onChange={e => setStatusFilt(e.target.value)}
+                    <HeldSelect value={statusFilt} label={labelise(statusFilt)} held="no job has it now" onChange={e => setStatusFilt(e.target.value)}
                         style={{ ...custInput, padding: '6px 9px', fontSize: 12 }}>
                         <option value="all">All statuses</option>
-                        {JOB_STATUSES.map(s2 => <option key={s2} value={s2}>{labelise(s2)}</option>)}
-                    </select>
+                        {statusChoices.map(s2 => <option key={s2} value={s2}>{labelise(s2)}</option>)}
+                    </HeldSelect>
                 </div>
                 <div style={{ flex: 1, overflowY: 'auto' }}>
                     {list.length === 0 && (
@@ -4645,7 +4669,7 @@ const JobsView = ({ jobsRaw, customers, techs, skills, licenseLevels, categories
                                     <option value="">— None —</option>
                                     {/* One its lists lack is drawn as itself, disabled; an untouched Save keeps it (state §0.320, §0.410). */}
                                     {draft.trade && !(categories || []).some(c => c.id === draft.trade) && (
-                                        <option value={draft.trade} disabled>{draft.trade} (not in your job categories)</option>
+                                        <option value={draft.trade} disabled>{heldWords(heldEntry(draft.trade, 'A job category'), 'not in your job categories')}</option>
                                     )}
                                     {(categories || []).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
                                 </select>
@@ -4668,14 +4692,16 @@ const JobsView = ({ jobsRaw, customers, techs, skills, licenseLevels, categories
 
                         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 12 }}>
                             <CustFieldRow label="Priority">
-                                <select value={normalisePriority(draft.priority)} onChange={e => set('priority', e.target.value)} style={custInput}>
-                                    {PRIORITIES.map(pp => <option key={pp.value} value={pp.value}>{pp.label}</option>)}
-                                </select>
+                                <HeldSelect value={normalisePriority(draft.priority)} label={labelise(normalisePriority(draft.priority))} held="not a job priority"
+                                    onChange={e => set('priority', e.target.value)} style={custInput}>
+                                    {JOB_PRIORITIES.map(pp => <option key={pp.value} value={pp.value}>{pp.label}</option>)}
+                                </HeldSelect>
                             </CustFieldRow>
                             <CustFieldRow label="Status">
-                                <select value={draft.status || 'unscheduled'} onChange={e => set('status', e.target.value)} style={custInput}>
+                                <HeldSelect value={draft.status || 'unscheduled'} label={labelise(draft.status)} held={heldStatusWords(draft.status)}
+                                    onChange={e => set('status', e.target.value)} style={custInput}>
                                     {JOB_STATUSES.map(s2 => <option key={s2} value={s2}>{labelise(s2)}</option>)}
-                                </select>
+                                </HeldSelect>
                             </CustFieldRow>
                             <CustFieldRow label="Scheduled date">
                                 <input type="date" value={draft.scheduledDate || ''} onChange={e => set('scheduledDate', e.target.value)} style={custInput}/>
@@ -4686,15 +4712,11 @@ const JobsView = ({ jobsRaw, customers, techs, skills, licenseLevels, categories
                                 <TimeDropdown value={draft.scheduledStart || ''} onChange={v => set('scheduledStart', v)} stepMinutes={30} ariaLabel="Preferred start time"/>
                             </CustFieldRow>
                             <CustFieldRow label="Time window">
-                                <select value={draft.scheduledStart ? 'exact' : (draft.timeSlot && draft.timeSlot !== 'exact' ? draft.timeSlot : 'anytime')}
+                                <HeldSelect value={draft.scheduledStart ? 'exact' : (draft.timeSlot && draft.timeSlot !== 'exact' ? draft.timeSlot : 'anytime')} held="not a time window"
                                     disabled={!!draft.scheduledStart}
                                     onChange={e => set('timeSlot', e.target.value)} style={{ ...custInput, opacity: draft.scheduledStart ? 0.6 : 1 }}>
-                                    <option value="anytime">Any time that day</option>
-                                    <option value="morning">Morning</option>
-                                    <option value="afternoon">Afternoon</option>
-                                    <option value="evening">Evening</option>
-                                    <option value="exact">Exact time (set a start)</option>
-                                </select>
+                                    {TIME_SLOTS.map(w => <option key={w.value} value={w.value}>{w.label}</option>)}
+                                </HeldSelect>
                             </CustFieldRow>
                         </div>
 
@@ -4743,7 +4765,7 @@ const JobsView = ({ jobsRaw, customers, techs, skills, licenseLevels, categories
                                     })}
                                 </div>
                             )}
-                            <HeldChips held={draft.needSkills} list={skills} listName="skills" onRemove={x => set('needSkills', draft.needSkills.filter(y => y !== x))}/>
+                            <HeldChips held={draft.needSkills} list={skills} noun="A skill" listName="skills" onRemove={x => set('needSkills', draft.needSkills.filter(y => y !== x))}/>
                         </CustFieldRow>
 
                         {/* Required equipment (§0.116). The requirement is a list of equipment
@@ -4800,7 +4822,7 @@ const JobsView = ({ jobsRaw, customers, techs, skills, licenseLevels, categories
                                             <strong>Click a kind to require it; click again to drop it.</strong> A kind is the <strong>Category</strong> on each unit under Vehicles &amp; equipment — name it the way a
                                             technician asks for it (Pressure Tester, Recovery Machine), not by trade. Scheduling reserves one
                                             in-service unit of each kind that no overlapping job holds that day.
-                                            {reserved.length > 0 && <> <strong>Reserved for this job:</strong> {reserved.map(id => { const u = units.find(x => x.id === id); return u ? (u.assetTag ? `${u.name} (${u.assetTag})` : u.name) : id; }).join(', ')}.</>}
+                                            {reserved.length > 0 && <> <strong>Reserved for this job:</strong> {reserved.map(id => unitLabel(id, units)).join(', ')}.</>}
                                         </div>
                                     </div>
                                 );
@@ -5314,7 +5336,7 @@ const ScheduleView = ({ techsRaw, jobs, blocks, blockTypes, anchor, onPrev, onNe
                                                     background: `${col}1e`, borderLeft: `3px solid ${col}` }}>
                                                 <div style={{ fontSize: 10.5, fontWeight: 600, color: col, fontFamily: T.sans,
                                                     whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                                                    {bt?.name || 'Unlisted type'}
+                                                    {blockTypeLabel(blockTypes, b.blockType)}
                                                 </div>
                                                 {!b.allDay && b.startTime && (
                                                     <div style={{ fontSize: 9.5, color: T.inkMuted, fontFamily: T.mono }}>
@@ -5408,7 +5430,7 @@ const ScheduleView = ({ techsRaw, jobs, blocks, blockTypes, anchor, onPrev, onNe
                                 {/* A type this time off holds that the org's list has since lost: drawn as itself, disabled
                                     (state §0.321, §0.320) — it showed the first type, and an untouched Save kept the old one. */}
                                 {editing.blockType && !typeOf(editing.blockType) && (
-                                    <option value={editing.blockType} disabled>Unlisted type ({editing.blockType})</option>
+                                    <option value={editing.blockType} disabled>{blockTypeLabel(blockTypes, editing.blockType)}</option>
                                 )}
                                 {/* None held while the org has types (a row stored with none): said, so the first type is a
                                     pick that changes the value, never a display of one it does not hold. */}
@@ -5741,14 +5763,11 @@ const TechnicianView = ({ jobs, customers, blocks, blockTypes, myTech, onUpdate,
                 <div style={{ marginBottom: 22 }}>
                     <div style={{ fontSize: 11, fontWeight: 700, color: T.inkMuted, textTransform: 'uppercase',
                         letterSpacing: 0.6, marginBottom: 8, fontFamily: T.sans }}>Your time off</div>
-                    {myBlocks.map(b => {
-                        const bt = (blockTypes || []).find(t => t.id === b.blockType);
-                        return (
-                            <div key={b.id} style={{ fontSize: 12.5, color: T.inkMid, fontFamily: T.sans, marginBottom: 4 }}>
-                                {bt?.name || 'Time off'} · {b.startDate}{b.endDate !== b.startDate ? ` \u2013 ${b.endDate}` : ''}
-                            </div>
-                        );
-                    })}
+                    {myBlocks.map(b => (
+                        <div key={b.id} style={{ fontSize: 12.5, color: T.inkMid, fontFamily: T.sans, marginBottom: 4 }}>
+                            {blockTypeLabel(blockTypes, b.blockType)} · {b.startDate}{b.endDate !== b.startDate ? ` \u2013 ${b.endDate}` : ''}
+                        </div>
+                    ))}
                 </div>
             )}
 
@@ -6167,7 +6186,7 @@ export default function DispatchTab() {
         }
         setNewJobForm(form);
         setAppliedTemplate(note);
-        setNewJobError(tmpl ? '' : `${row.plan.visitTemplateId ? "This plan's visit template was deleted" : 'This plan has no visit template'}, so crew, duration and skills are unset.`);
+        setNewJobError(tmpl ? '' : `${row.plan.visitTemplateId ? "This plan's visit template is not in your job templates" : 'This plan has no visit template'}, so crew, duration and skills are unset.`);
         setShowNewJobForm(true);
     };
 
@@ -7613,7 +7632,7 @@ export default function DispatchTab() {
                                     <select value={newJobForm.priority}
                                         onChange={e => setNewJobForm(f => ({ ...f, priority: e.target.value }))}
                                         style={{ width: '100%', padding: '8px 10px', border: `1px solid ${T.border}`, borderRadius: T.r, fontSize: 13, color: T.ink, fontFamily: T.sans, background: T.bg, outline: 'none' }}>
-                                        {PRIORITIES.map(p => <option key={p.value} value={p.value}>{p.label}</option>)}
+                                        {JOB_PRIORITIES.map(p => <option key={p.value} value={p.value}>{p.label}</option>)}
                                     </select>
                                 </div>
                                 <div>

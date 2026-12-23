@@ -14,7 +14,7 @@ import HiddenLink from './HiddenLink';
 import { parentChoices, parentNote, parentLeftOut, typedParentRefusal } from '../../utils/accountParent.js';
 import { resolveLink, linkRefusal, unarchived, HIDDEN_ACCOUNT, renameTwinOf, nameTakenWords } from '../../utils/pickLink.js';
 import { mergedRecordOf, mergedSaveWords, nearNameAccounts } from '../../utils/pickLink.js';   // a merged-away account said, near names live (state §0.382)
-import { employeesShown } from '../../utils/accountFacts.js';   // its own column (§0.377)
+import { employeesShown, MONTHS, yearEndMonth } from '../../utils/accountFacts.js';   // its own column (§0.377)
 import { accountLinks, belongsToAccount, dealOpen } from '../../utils/accountRecords.js';
 import { COLUMN_MAX } from '../../utils/columnFit.js';   // the typed fields' lengths (state §0.335)
 import { ownerPickNamesOf, heldOwnerPick, HELD_LABEL_WORDS, ownerOptionsOf, heldOwnerOption, openedOwnerOf, ownerSaveOf, adoptedOwnerOf, ownerBlankOf } from '../../utils/ownerPicks.js';
@@ -24,6 +24,8 @@ import { leaveOut } from '../../utils/leaveOut.js';
 import { accountSeedOf, accountSaveOf, untouchedAccountFields, ACCOUNT_GONE_SAVE_WORDS, ACCOUNT_GONE_WORDS } from '../../utils/accountForm.js';   // what an edit sends (§0.379)
 import { unreadWords } from '../../utils/listLoads.js';
 import OwnerSelect from '../ui/OwnerSelect.jsx';
+import HeldSelect from '../ui/HeldSelect.jsx';
+import { segmentDrawn } from '../../utils/accountGroups.js';
 
 // A deal's close date as "Nov 30, 2026"; a value that is not a date shows as it is
 // written. The row read closeDate, which a deal does not have — its close date is
@@ -319,6 +321,10 @@ export default function AccountRail() {
         if (raw.length === 0) return INDUSTRIES;
         return raw.filter(m => !(m && m.hidden)).map(m => typeof m === 'string' ? m : m.k || m.name || '').filter(Boolean).sort();
     })();
+
+    const segments = (settings?.accountSegmentTiers?.length > 0
+        ? settings.accountSegmentTiers.map(t => (t && typeof t === 'object' ? t.tier : t)).filter(Boolean)
+        : ['Enterprise','Mid-Market','Partner','SMB','Strategic']);
 
     const allCustomerTypes = (() => {
         const tiers = settings?.customerTypeTiers;
@@ -835,14 +841,11 @@ export default function AccountRail() {
                                     <Typeahead value={territorySearch} onChange={setTerritorySearch} suggestions={allTerritories} onSelect={setTerritorySearch} placeholder="Select territory…" dropUp maxLength={COLUMN_MAX['accounts.assigned_territory']} />
                                 </FieldGroup>
                                 <FieldGroup label="Segment" wide>
-                                    <select value={formData.accountSegment || ''} onChange={e => hc('accountSegment', e.target.value)}
+                                    <HeldSelect value={segmentDrawn(formData.accountSegment, segments)} held="not in your account segments" onChange={e => hc('accountSegment', e.target.value)}
                                         style={{ width: '100%', padding: '6px 8px', border: `1px solid ${T.border}`, borderRadius: T.r, fontSize: 13, background: T.surface, color: T.ink, fontFamily: T.sans }}>
                                         <option value="">— Not set —</option>
-                                        {(settings?.accountSegmentTiers?.length > 0
-                                            ? settings.accountSegmentTiers.map(t => typeof t === 'object' ? t.tier : t)
-                                            : ['Enterprise','Mid-Market','Partner','SMB','Strategic']
-                                        ).map(t => <option key={t} value={t}>{t}</option>)}
-                                    </select>
+                                        {segments.map(t => <option key={t} value={t}>{t}</option>)}
+                                    </HeldSelect>
                                 </FieldGroup>
                                 <FieldGroup label="Customer type" wide>
                                     {(formData.customerTypes || []).length > 0 && (
@@ -974,13 +977,13 @@ export default function AccountRail() {
                                     <TextInput value={formData.foundedYear} onChange={v => hc('foundedYear', v)} />
                                 </FieldGroup>
                                 <FieldGroup label="Fiscal Year End">
-                                    <select value={formData.fiscalYearEnd || ''} onChange={e => hc('fiscalYearEnd', e.target.value)}
+                                    <HeldSelect value={yearEndMonth(formData.fiscalYearEnd) || formData.fiscalYearEnd} held="not a month" onChange={e => hc('fiscalYearEnd', e.target.value)}
                                         style={{ width: '100%', padding: '6px 8px', border: `1px solid ${T.border}`, borderRadius: T.r, fontSize: 13, background: T.surface, color: T.ink, fontFamily: T.sans }}>
                                         <option value="">— Not set —</option>
-                                        {['January','February','March','April','May','June','July','August','September','October','November','December'].map((m, i) => (
+                                        {MONTHS.map((m, i) => (
                                             <option key={m} value={String(i + 1).padStart(2, '0')}>{m}</option>
                                         ))}
-                                    </select>
+                                    </HeldSelect>
                                 </FieldGroup>
                                 <FieldGroup label="LinkedIn URL" wide>
                                     <TextInput value={formData.linkedInUrl} onChange={v => hc('linkedInUrl', v)} placeholder="https://linkedin.com/company/…" />
@@ -1014,7 +1017,7 @@ export default function AccountRail() {
                                 <ReadRow label="Total Employees" value={employeesShown(account) ?? undefined} />
                                 <ReadRow label="Annual Revenue" value={account?.annualRevenue ? '$' + Number(String(account.annualRevenue).replace(/[^0-9.]/g,'')).toLocaleString() : undefined} />
                                 <ReadRow label="Founded" value={account?.foundedYear} />
-                                <ReadRow label="Fiscal Year End" value={account?.fiscalYearEnd ? (['January','February','March','April','May','June','July','August','September','October','November','December'][parseInt(account.fiscalYearEnd, 10) - 1] || account.fiscalYearEnd) : undefined} />
+                                <ReadRow label="Fiscal Year End" value={MONTHS[yearEndMonth(account?.fiscalYearEnd) - 1] || account?.fiscalYearEnd || undefined} />
                                 <ReadRow label="SIC Code" value={account?.sicCode} />
                                 <ReadRow label="NAICS Code" value={account?.naicsCode} />
                                 {account?.linkedInUrl && (

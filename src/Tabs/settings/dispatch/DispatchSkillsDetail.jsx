@@ -115,7 +115,7 @@ export const DispatchSkillsDetail = ({ settings, setSettings, onBack, setSetting
                             style={{ padding:'6px 10px', border:`1px solid ${T.borderStrong}`, borderRadius:T.r, fontSize:13, fontFamily:T.sans, outline:'none', flex:1, minWidth:120 }}/>
                         <select value={newSkill.category} onChange={e=>setNewSkill(p=>({...p,category:e.target.value}))}
                             style={{ padding:'6px 10px', border:`1px solid ${T.borderStrong}`, borderRadius:T.r, fontSize:12, fontFamily:T.sans, outline:'none' }}>
-                            {SKILL_CATS.map(c=><option key={c}>{c}</option>)}
+                            {SKILL_CATS.map(c=><option key={c} value={c}>{c}</option>)}
                         </select>
                         <div style={{ display:'flex', gap:4 }}>
                             {COLORS.map(c=>(

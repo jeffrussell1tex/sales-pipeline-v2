@@ -10,6 +10,7 @@ import { serverErrorBody, auditAs } from './_lib.mjs';
 import { checkLinks } from './_links.mjs';
 import { licenseLevelsOf, levelRefused } from '../../src/utils/licenseRank.js';   // a level named anew is one of the org's (state §0.325)
 import { listLinksDecided } from '../../src/utils/listLinks.js';   // a skill or certification named anew is one of the org's (state §0.410)
+import { wordsRefused, TECH_WORDS } from '../../src/utils/dispatchWords.js';   // a fixed word named anew is one of its list (state §0.443)
 import { loginAsked, loginDecided } from '../../src/utils/techLogin.js';
 
 const techName = (t) => [t?.firstName, t?.lastName].filter(Boolean).join(' ') || t?.email || 'Technician';
@@ -145,6 +146,8 @@ export const handler = async (event) => {
             if (landed) return landed;
             const shaped = shapeRefusal(TECH_SHAPES, data, headers);
             if (shaped) return shaped;
+            const word = wordsRefused(TECH_WORDS, data, null);
+            if (word) return { statusCode: 400, headers, body: JSON.stringify(word) };
             // A licence level it names is one of the org's, exactly as crew scoring ranks it (state §0.325): none is a pick; the
             // levels are the ones the gate read with the org's settings.
             const badLevel = levelRefused(data.licenseLevel, null, licenseLevelsOf(gate.extra), 'licenseLevel');
@@ -216,6 +219,8 @@ export const handler = async (event) => {
             const [current] = await db.select()
                 .from(dispatchTechnicians).where(and(eq(dispatchTechnicians.id, id), eq(dispatchTechnicians.orgId, orgId)));
             if (!current) return { statusCode: 404, headers, body: JSON.stringify({ error: 'Not found' }) };
+            const word = wordsRefused(TECH_WORDS, data, current);
+            if (word) return { statusCode: 400, headers, body: JSON.stringify(word) };
             // A licence level named anew is one of the org's; the one the technician holds is never asked again — a form opened
             // before a rename and sent whole names the old name anew, and is refused (state §0.325).
             const badLevel = levelRefused(data.licenseLevel, current.licenseLevel, licenseLevelsOf(gate.extra), 'licenseLevel');

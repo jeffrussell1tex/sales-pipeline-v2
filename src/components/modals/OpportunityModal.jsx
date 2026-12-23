@@ -511,7 +511,7 @@ function DealHistoryTab({ opportunity, oppActivities, oppTasks = [], stages, set
                                 <label style={{ ...ey(), display: 'block', marginBottom: 4 }}>Type</label>
                                 <select value={newActivity.type} onChange={e => setNewActivity(p => ({ ...p, type: e.target.value }))}
                                     style={{ width: '100%', padding: '0.5rem 0.625rem', border: `1px solid ${T.border}`, borderRadius: T.r, fontSize: '0.8125rem', fontFamily: T.sans, background: T.surface, color: T.ink }}>
-                                    {activityTypes.map(t => <option key={t}>{t}</option>)}
+                                    {activityTypes.map(t => <option key={t} value={t}>{t}</option>)}
                                 </select>
                             </div>
                             <div>

@@ -10,6 +10,7 @@ import { listHolds } from '../../../utils/settingsRevs.js';
 // Only the server's own refusal is "not"; any other answer may have written (state §0.264, the unknown-save rule, Part 5).
 import { maybeSaid, thrownSaid, failureWords } from '../../../utils/refusalWords.js';
 import { T } from '../shared/tokens.js';
+import { roleLabelOf } from '../../../utils/roles.js';
 import { UserAvatar } from '../shared/ui.jsx';
 // The owner a territory holds that the select's list leaves out, drawn as itself and disabled, and what an Assign owner
 // press writes — an untouched Save kept the id and wrote 'Unassigned' over its name and status (state §0.321).
@@ -233,7 +234,7 @@ const TerritoryModal = ({ mode, territory, settings, setSettings, onStale, onClo
                             <select value={ownerOf(ownerId, owners)?.id ?? ownerId} onChange={e=>setOwnerId(e.target.value)} style={sel} autoFocus>
                                 <option value="">— Unassigned —</option>
                                 {heldOwner && <option value={ownerId} disabled>{heldOwner}</option>}
-                                {owners.map(u => <option key={u.id} value={u.id}>{u.name} · {u.userType||u.role||'User'}</option>)}
+                                {owners.map(u => <option key={u.id} value={u.id}>{u.name} · {roleLabelOf(u.userType||u.role)}</option>)}
                             </select>
                         </div>
                     )}
@@ -251,7 +252,7 @@ const TerritoryModal = ({ mode, territory, settings, setSettings, onStale, onClo
                                             </span>
                                             <div>
                                                 <div style={{ fontSize:12.5, fontWeight:600, color:T.ink }}>{u.name}</div>
-                                                <div style={{ fontSize:10.5, color:T.inkMuted }}>{u.userType||'User'}</div>
+                                                <div style={{ fontSize:10.5, color:T.inkMuted }}>{roleLabelOf(u.userType||u.role)}</div>
                                             </div>
                                         </div>
                                     );

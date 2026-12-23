@@ -15,6 +15,8 @@
 // without the tab. Equipment (§0.116) and the soft eligibility blockers the
 // builder confirms before overriding stay with the caller.
 
+import { blockTypeInWords } from './blockTypes.js';
+
 export const DAY_NAMES = Object.freeze(['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']);
 
 const hhToNum = (t) => { const [h, m] = String(t || '').split(':').map(Number); return (h || 0) + (m || 0) / 60; };
@@ -86,7 +88,7 @@ export function planWeekDrop({ job, fromTechId = null, toTechId = null, toDate, 
     // Who has to be free on the target day: a new member always; the whole crew
     // when the day moves under them.
     const checked = dateChanged ? next.crew : (next.changed ? [toTechId] : []);
-    const typeName = (b) => (blockTypes || []).find(t => t.id === b.blockType)?.name || 'time off';
+    const typeName = (b) => blockTypeInWords(blockTypes, b.blockType);
     for (const techId of checked) {
         const ctx = (typeof lookup === 'function' ? lookup(techId) : null) || {};
         const name = ctx.tech?.name || 'This technician';

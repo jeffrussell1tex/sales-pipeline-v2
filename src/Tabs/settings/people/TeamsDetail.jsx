@@ -12,6 +12,7 @@ import { revsAfter, listChanged } from '../../../utils/settingsRevs.js';
 import { listHolds } from '../../../utils/settingsRevs.js';
 import { T } from '../shared/tokens.js';
 import { UserAvatar } from '../shared/ui.jsx';
+import HeldSelect from '../../../components/ui/HeldSelect.jsx';
 // A team is one record (state §0.222): a list's entries read as the members they name, a save sends only what it
 // changes, and no new team takes a name another has.
 import { holdsMember, namesMember, withoutMember, teamNameRefused, teamSaveMembers, rosterAfterTeamSave, rosterNamed } from '../../../utils/teamMembership.js';
@@ -78,6 +79,8 @@ const TeamModal = ({ team, settings, setSettings, onSave, onStale, onClose }) =>
     const [territory,  setTerritory]  = useState(team?.territory  || '');
     const [vertical,   setVertical]   = useState(team?.vertical   || '');
     const [managerId,  setManagerId]  = useState(team?.managerId  || '');
+    // Whom the id names over every member: one made a Sales Rep or deactivated since is drawn by name, not offered (state §0.443).
+    const heldManager = (settings.users || []).find(u => namesMember(managerId, u));
     const [repIds,     setRepIds]     = useState(team?.repIds     || []);
     // Who the grid offers: everyone but Managers and Admins, and one of those the list held as the window opened or holds now.
     const reps = allUsers.filter(u => {
@@ -208,19 +211,20 @@ const TeamModal = ({ team, settings, setSettings, onSave, onStale, onClose }) =>
                     </div>
                     <div>
                         <label style={lbl}>Manager</label>
-                        <select value={managers.find(u => namesMember(managerId, u))?.id ?? managerId} onChange={e=>setManagerId(e.target.value)} style={sel}>
+                        <HeldSelect value={managers.find(u => namesMember(managerId, u))?.id ?? managerId} onChange={e=>setManagerId(e.target.value)} style={sel}
+                            label={heldManager ? heldManager.name || 'A member' : 'Unknown member'} held={heldManager ? 'not an active Admin or Manager' : 'no longer a member'}>
                             <option value="">— Select manager —</option>
                             {managers.map(u => <option key={u.id} value={u.id}>{u.name} · {u.userType || u.role}</option>)}
-                        </select>
+                        </HeldSelect>
                         {managers.length === 0 && <div style={{ fontSize:11.5, color:T.warn, marginTop:4 }}>No Manager/Admin users found.</div>}
                     </div>
                     <div>
                         <label style={lbl}>Territory</label>
                         {territories.length > 0 ? (
-                            <select value={territory} onChange={e=>setTerritory(e.target.value)} style={sel}>
+                            <HeldSelect value={territory} onChange={e=>setTerritory(e.target.value)} style={sel} held="not in your territories">
                                 <option value="">— None —</option>
                                 {territories.map(t => <option key={t} value={t}>{t}</option>)}
-                            </select>
+                            </HeldSelect>
                         ) : (
                             <input value={territory} onChange={e=>setTerritory(e.target.value)} placeholder="e.g. NAM-West" style={inp}/>
                         )}
@@ -228,10 +232,10 @@ const TeamModal = ({ team, settings, setSettings, onSave, onStale, onClose }) =>
                     <div>
                         <label style={lbl}>Vertical</label>
                         {verticals.length > 0 ? (
-                            <select value={vertical} onChange={e=>setVertical(e.target.value)} style={sel}>
+                            <HeldSelect value={vertical} onChange={e=>setVertical(e.target.value)} style={sel} held="not in your verticals">
                                 <option value="">— None —</option>
                                 {verticals.map(v => <option key={v} value={v}>{v}</option>)}
-                            </select>
+                            </HeldSelect>
                         ) : (
                             <input value={vertical} onChange={e=>setVertical(e.target.value)} placeholder="e.g. Healthcare" style={inp}/>
                         )}

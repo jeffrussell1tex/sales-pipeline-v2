@@ -132,11 +132,11 @@ const runHold = async (selectedJob, ids, answer) => {
     const st = { sent: [], held: [], adopted: [], errors: [], notices: [], reseeds: 0 };
     const dbFetch = async (url, opts) => { const body = JSON.parse(opts.body); st.sent.push([url, opts.method, body]); if (answer instanceof Error) throw answer; return typeof answer === 'function' ? answer(body) : answer; };
     const writeHeldCrew = new Function('selectedJob', 'setScheduleError', 'setScheduleNotice', 'setSaving', 'requestOrg', 'stillOrg', 'dbFetch',
-        'jobChanges', 'heldCrewFields', 'sentOf', 'jobAnswerOf', 'writeRefusalOf', 'refusalError', 'thrownSaid', 'onAdopt', 'onHeld', 'techs',
+        'jobChanges', 'heldCrewFields', 'sentOf', 'jobAnswerOf', 'writeRefusalOf', 'refusalError', 'thrownSaid', 'onAdopt', 'onHeld', 'crewNameOf',
         'setAddedTechs', 'showNotice', 'setReseed', `${fn}\nreturn writeHeldCrew;`)(
         selectedJob, (v) => { if (v) st.errors.push(v); }, () => {}, () => {}, () => 'org_a', () => true, dbFetch,
         jobChanges, heldCrewFields, sentOf, jobAnswerOf, writeRefusalOf, refusalError, thrownSaid, (j) => st.adopted.push(j), (h) => st.held.push(h),
-        [{ id: 't1', name: 'Ann Lee' }, { id: 't2', name: 'Bob Ray' }], () => {}, (m) => st.notices.push(m), (f) => { st.reseeds = f(st.reseeds); });
+        (id) => ({ t1: 'Ann Lee', t2: 'Bob Ray' })[id], () => {}, (m) => st.notices.push(m), (f) => { st.reseeds = f(st.reseeds); });
     await writeHeldCrew(ids);
     return st;
 };
@@ -325,7 +325,7 @@ const builderOf = (raws, server, src = s) => {
     const names = ['jobs', 'selectedJobId', 'isUnscheduled', 'addedTechs', 'setAddedTechs', 'scheduleDate', 'setScheduleDate', 'scheduleTime', 'setScheduleTime', 'reseed', 'setReseed', 'useEffect',
         'setScheduleError', 'setScheduleNotice', 'setSaving', 'showNotice', 'techs', 'shiftForDate', 'hhToNum', 'blocksOnDate', 'blocks', 'blockTypes', 'equipmentConflicts', 'equipUnits',
         'describeConflict', 'pickEquipmentFor', 'overlappingRivals', 'requestOrg', 'stillOrg', 'dbFetch', 'jobChanges', 'scheduleFields', 'heldCrewFields', 'sentOf', 'jobAnswerOf',
-        'writeRefusalOf', 'refusalError', 'thrownSaid', 'onAdopt', 'onHeld', 'onScheduled', 'candidates', 'to12h', 'unitLabel'];
+        'writeRefusalOf', 'refusalError', 'thrownSaid', 'onAdopt', 'onHeld', 'onScheduled', 'candidates', 'to12h', 'unitLabel', 'crewNameOf'];
     const render = new Function(...names, `${selection}\n${dated}\n${effect}\n${presses}\nreturn { selectedJob, handleSchedule, handleHoldCrew, handleClearCrew, isHeld };`);
     const once = () => {
         const run = []; let at = 0;
@@ -333,7 +333,7 @@ const builderOf = (raws, server, src = s) => {
             (fn, deps) => { const k = at++; if (!st.deps[k] || deps.some((d, i) => d !== st.deps[k][i])) run.push(fn); st.deps[k] = deps; },
             put('error'), () => {}, () => {}, () => {}, [{ id: 't1', name: 'Ann Lee' }, { id: 't2', name: 'Bob Ray' }], () => null, () => 0, () => [], [], [], () => [], [],
             () => '', () => ({ picked: [] }), () => [], () => 'org_a', () => true, dbFetch, jobChanges, scheduleFields, heldCrewFields, sentOf, jobAnswerOf,
-            writeRefusalOf, refusalError, thrownSaid, adopt, landed, (o) => { landed(o); st.selectedJobId = null; }, [], (v) => v, (v) => v);
+            writeRefusalOf, refusalError, thrownSaid, adopt, landed, (o) => { landed(o); st.selectedJobId = null; }, [], (v) => v, (v) => v, (id) => ({ t1: 'Ann Lee', t2: 'Bob Ray' })[id]);
         run.forEach((fn) => fn());
         return { ui, ran: run.length > 0 };
     };

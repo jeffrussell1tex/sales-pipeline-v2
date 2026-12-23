@@ -20,6 +20,8 @@ import { NO_LINK, contactSeed, contactCompany, linkedAccount, contactLogContext,
 import { leaveOut } from '../../utils/leaveOut.js';
 import { readRefusal, failureWords } from '../../utils/refusalWords.js';
 import { pressNoticeOf } from '../../utils/pressNotice.js';
+import { personaWords } from '../../utils/personas.js';
+import HeldSelect from '../ui/HeldSelect.jsx';
 import { contactSeedOf, contactSaveOf, untouchedContactFields, CONTACT_GONE_SAVE_WORDS, CONTACT_GONE_WORDS, HIDDEN_CONTACT } from '../../utils/contactForm.js';   // send only what changed (§0.381)
 import { COLUMN_MAX } from '../../utils/columnFit.js';   // the typed persona's length (state §0.335)
 // Assign Rep by id (state §0.366; Q16 A): Pipeline's rule + you over the org's live contacts, a Sales Rep herself alone
@@ -243,6 +245,7 @@ export default function ContactRail() {
     const [ownerPick,       setOwnerPick]       = useState('');
     const openedOwner = useRef(null);
     const [personaSearch,   setPersonaSearch]   = useState('');
+    const openedSeed = useRef(null);   // as the rail opened: a persona box nobody changed is the value as stored (§0.443)
     const [activeTab,       setActiveTab]       = useState('primary');
     const [dupWarning,      setDupWarning]      = useState(null);
     // A new contact's save begins with its duplicate check, before the app's save flag is set (state §0.252): the
@@ -287,6 +290,7 @@ export default function ContactRail() {
             setOwnerPick(snap.ownerPick || '');
             openedOwner.current = null;
             setPersonaSearch(snap.personaSearch || '');
+            openedSeed.current = contactSeedOf(EMPTY_CONTACT);
             setActiveTab(snap.activeTab || 'primary');
             setDupWarning(null);
             setDirty(true);
@@ -297,7 +301,8 @@ export default function ContactRail() {
         const src = contact || { ...EMPTY_CONTACT, ...(isNew && newContactSeed ? { firstName: newContactSeed.firstName || '', lastName: newContactSeed.lastName || '' } : {}) };
         // A new contact's id is given here, once per open (state §0.261, the unknown-save rule's Part 6): a second Save after
         // an answer that proved nothing sends the same contact, so a first that landed is never made twice.
-        const seed = contactSeedOf(src, EMPTY_CONTACT);
+        const seed = contactSeedOf(src, EMPTY_CONTACT, settings?.buyerPersonas);
+        openedSeed.current = seed;
         // A rail on a contact the list lacks keeps its own id, never a fresh one: a fresh one was a new contact on Save (§0.381).
         setFormData(isNew ? { ...seed.form, id: 'id_' + crypto.randomUUID() } : seed.form);
         setCompanySearch(seed.companySearch);
@@ -413,7 +418,7 @@ export default function ContactRail() {
         const own = ownerSaveOf({ picked: ownerPick, opened: openedOwner.current, create: isNew, entity: 'contact', again: wentOut.current.has('ownerId') });
         // Only what changed (§0.381): a field holding what the rail opened with is left out, unless it went out on an answer
         // that proved nothing — then it goes again, the Company too.
-        const body = contactSaveOf(formData, { personaSearch });
+        const body = contactSaveOf(formData, { personaSearch }, openedSeed.current);
         const left = isNew ? [] : [
             ...(link.untouched && !wentOut.current.has('accountId') ? ['company', 'accountId'] : []),
             ...own.leave,
@@ -472,7 +477,8 @@ export default function ContactRail() {
             closeRail();
         } else {
             const src = contact || EMPTY_CONTACT;
-            const seed = contactSeedOf(src, EMPTY_CONTACT);
+            const seed = contactSeedOf(src, EMPTY_CONTACT, settings?.buyerPersonas);
+            openedSeed.current = seed;
             setFormData(seed.form);
             setCompanySearch(seed.companySearch);
             setOwnerPick(openedOwnerOf(src, 'contact'));
@@ -787,10 +793,10 @@ export default function ContactRail() {
                         {isEditing ? (
                             <div style={grid2}>
                                 <FieldGroup label="Prefix">
-                                    <select value={formData.prefix || ''} onChange={e => hc('prefix', e.target.value)}
+                                    <HeldSelect value={formData.prefix} held="not a prefix" onChange={e => hc('prefix', e.target.value)}
                                         style={{ width: '100%', padding: '6px 8px', border: `1px solid ${T.border}`, borderRadius: T.r, fontSize: 13, background: T.surface, color: T.ink, fontFamily: T.sans }}>
                                         {['—','Mr.','Ms.','Mrs.','Dr.','Prof.'].map(p => <option key={p} value={p === '—' ? '' : p}>{p}</option>)}
-                                    </select>
+                                    </HeldSelect>
                                 </FieldGroup>
                                 <FieldGroup label="First Name *">
                                     <TextInput maxLength={COLUMN_MAX['contacts.first_name']} value={formData.firstName} onChange={v => hc('firstName', v)} />
@@ -999,7 +1005,7 @@ export default function ContactRail() {
                         ) : (
                             <div style={grid2}>
                                 <ReadRow label="Assigned Rep" value={ownerLineOf(formData, settings?.users, loads)} />
-                                <ReadRow label="Buyer Persona" value={formData.buyerPersona} />
+                                <ReadRow label="Buyer Persona" value={personaWords(formData.buyerPersona, settings?.buyerPersonas)} />
                                 {formData.doNotContact && (
                                     <div style={{ gridColumn: '1 / -1', marginBottom: 10, background: `${T.danger}14`, border: `1px solid ${T.danger}`, borderRadius: T.r, padding: '6px 10px', fontSize: 12, fontWeight: 600, color: T.danger }}>
                                         🚫 Do Not Contact — flagged

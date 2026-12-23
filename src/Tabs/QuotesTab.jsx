@@ -22,7 +22,8 @@ import { usableQuoteTemplates, templateLineItems, NO_TEMPLATES_NOTE } from '../u
 import { esc } from '../utils/customerNotifications';
 import { printPage, openPrint } from '../utils/printWindow.js';
 // Quote → job (state §0.149): which quotes can be accepted, which become work.
-import { quoteCanBeAccepted, quoteCanBecomeJob, invoiceStatusLabel, fmtMoney, cleanProductTypes, productTypeLabel, DEFAULT_PRODUCT_TYPES } from '../utils/invoices.js';
+import { quoteCanBeAccepted, quoteCanBecomeJob, invoiceStatusLabel, fmtMoney, cleanProductTypes, productTypeWords, productTypeListed, productTypeHeld, DEFAULT_PRODUCT_TYPES } from '../utils/invoices.js';
+import HeldSelect from '../components/ui/HeldSelect.jsx';
 // What may happen to a quote (§0.155): the server's one rule — the buttons, the gauge
 // and the "needs approval" words read it, so a click is never one the server refuses.
 import { quoteDiscountPct, discountShown, approvalTierFor, tierNeedsApproval, quoteNeedsApproval, quoteIsLocked, quoteTermsEditable, quoteMoveAllowed, canApproveQuotes, SEND_BACK_NOTE_MAX, mayDecideQuote, tierApproverWords, quoteTermChanges, quoteIsHeld, DEFAULT_QUOTE_APPROVAL_TIERS } from '../utils/quoteRules.js';
@@ -200,7 +201,7 @@ const TYPE_COLORS = {
 // prop chain.
 const TypeBadge = ({ type }) => {
     const { productTypes } = useQuoteConfig();
-    const c = TYPE_COLORS[type] || { bg: T.surface2, color: T.inkMid, label: productTypeLabel(type, productTypes) };
+    const c = TYPE_COLORS[type] || { bg: T.surface2, color: T.inkMid, label: productTypeWords(type, productTypes) || '—' };
     return <span style={{ background: c.bg, color: c.color, fontSize: '0.5625rem', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.06em', padding: '0.15rem 0.5rem', borderRadius: 999 }}>{c.label}</span>;
 };
 
@@ -1262,11 +1263,11 @@ function CatalogTab({ products, settings, userRole, quotes, opportunities, onSav
                     {search && <button onClick={() => setSearch('')} style={{ position: 'absolute', right: '0.5rem', top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', color: T.inkMuted, cursor: 'pointer', fontSize: '0.875rem', lineHeight: 1, padding: 0 }}>×</button>}
                 </div>
                 {/* Category filter */}
-                <select value={filterCat} onChange={e => setFilterCat(e.target.value)}
+                <HeldSelect value={filterCat} held="no product holds it now" onChange={e => setFilterCat(e.target.value)}
                     style={{ padding: '0.375rem 0.6rem', border: `1px solid ${T.border}`, borderRadius: T.r, fontSize: '0.8125rem', fontFamily: T.sans, background: T.bg, color: T.ink, outline: 'none', cursor: 'pointer' }}>
                     <option value="">All categories</option>
                     {catOpts.map(c => <option key={c} value={c}>{c}</option>)}
-                </select>
+                </HeldSelect>
                 {/* Sort by */}
                 <select value={sortBy} onChange={e => setSortBy(e.target.value)}
                     style={{ padding: '0.375rem 0.6rem', border: `1px solid ${T.border}`, borderRadius: T.r, fontSize: '0.8125rem', fontFamily: T.sans, background: T.bg, color: T.ink, outline: 'none', cursor: 'pointer' }}>
@@ -1294,9 +1295,9 @@ function CatalogTab({ products, settings, userRole, quotes, opportunities, onSav
                     <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr 1fr 1fr', gap: '0.75rem', marginBottom: '0.75rem' }}>
                         <div><label style={lbl}>Product Name</label><input maxLength={COLUMN_MAX['products.name']} value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))} style={inp} placeholder="e.g. Enterprise Platform" /></div>
                         <div><label style={lbl}>Category</label><select value={form.category} onChange={e => setForm(f => ({ ...f, category: e.target.value }))} style={inp}><option value="">— Select —</option>{catOpts.map(c => <option key={c} value={c}>{c}</option>)}</select></div>
-                        <div><label style={lbl}>Type</label><select value={form.productType} onChange={e => setForm(f => ({ ...f, productType: e.target.value }))} style={inp}>{typeOpts.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}{!typeOpts.some(t => t.id === form.productType) && form.productType && <option value={form.productType} disabled>{form.productType} (removed type)</option>}</select></div>
+                        <div><label style={lbl}>Type</label><HeldSelect value={productTypeListed(form.productType, typeOpts)?.id ?? form.productType} label={productTypeHeld(form.productType)} held="not in your product types" onChange={e => setForm(f => ({ ...f, productType: e.target.value }))} style={inp}>{typeOpts.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}</HeldSelect></div>
                         <div><label style={lbl}>Price ($)</label>{form.customPrice ? <div style={{ ...inp, color: T.inkMuted, fontStyle: 'italic', display: 'flex', alignItems: 'center', fontSize: '0.75rem' }}>Rep enters on quote</div> : <input type="number" min="0" value={form.listPrice} onChange={e => setForm(f => ({ ...f, listPrice: e.target.value }))} style={inp} placeholder="0" />}</div>
-                        <div><label style={lbl}>Unit</label><select value={form.unit} onChange={e => setForm(f => ({ ...f, unit: e.target.value }))} style={inp}>{unitOpts.map(u => <option key={u} value={u}>{u}</option>)}</select></div>
+                        <div><label style={lbl}>Unit</label><HeldSelect value={form.unit} held="not a price book unit" onChange={e => setForm(f => ({ ...f, unit: e.target.value }))} style={inp}>{unitOpts.map(u => <option key={u} value={u}>{u}</option>)}</HeldSelect></div>
                     </div>
                     <div style={{ marginBottom: '0.75rem' }}><label style={lbl}>Description</label><input value={form.description || ''} onChange={e => setForm(f => ({ ...f, description: e.target.value }))} style={inp} placeholder="Brief description" /></div>
                     <div style={{ display: 'flex', alignItems: 'flex-start', gap: '0.75rem', background: T.bg, border: '1px solid #e5e2db', borderRadius: 8, padding: '0.75rem 1rem', marginBottom: '0.75rem' }}>
@@ -1369,8 +1370,7 @@ function CatalogTab({ products, settings, userRole, quotes, opportunities, onSav
                                 const dim       = inactive ? { opacity: 0.45 } : null;
                                 const hasData   = intel.quoteCount > 0;
                                 const isLast    = i === groups[cat].length - 1;
-                                const normType  = (prod.productType || prod.type || '').replace('_', '-');
-                                const typeLabel = normType === 'recurring' ? 'Recurring' : normType === 'one-time' ? 'One-time' : normType === 'service' ? 'Service' : normType || '';
+                                const typeLabel = productTypeWords(prod.productType || prod.type, typeOpts);
                                 const unitLabel = prod.unit === 'month' ? '/mo' : prod.unit === 'year' ? '/yr' : prod.unit === 'user' ? '/user' : prod.unit ? `/${prod.unit}` : '';
                                 return (
                                     <div key={prod.id}

@@ -69,7 +69,7 @@ export const ApproverSelect = ({ mode, value, onChange, people, placeholder, off
         {mode === 'role'
             ? <>{APPROVER_ROLES.filter(r => r !== exclude).map(r => <option key={r} value={r}>{r}</option>)}
                 {value && value !== NONE && !APPROVER_ROLES.includes(value) && <option value={value} disabled>{value} (not a role that approves)</option>}</>
-            : people.filter(p => p.id !== exclude && (p.eligible || p.id === value)).map(p => <option key={p.id} value={p.id} disabled={!p.eligible}>{p.name}{p.eligible ? '' : ' — no longer an approver'}</option>)}
+            : people.filter(p => p.id !== exclude && (p.eligible || p.id === value)).map(p => <option key={p.id} value={p.id} disabled={!p.eligible}>{p.name}{p.eligible ? '' : ` (${p.gone ? 'no longer a member' : 'not an active Admin or Manager'})`}</option>)}
     </select>
 );
 
@@ -110,10 +110,11 @@ export const ApprovalTiersDetail = ({ settings, setSettings, onBack, setSettings
     const roster   = settings?.users || [];
     const eligible = roster.filter(u => u.active !== false && APPROVER_ROLES.includes(u.role || u.userType));
     const nameOf   = (id) => roster.find(u => u.id === id)?.name || null;
+    const isHere   = (id) => roster.some(u => u.id === id);
     const heldIds  = [...new Set(tiers.flatMap(t => [t.approverUserId, t.backupUserId]).filter(Boolean))];
     const people   = [
         ...eligible.map(u => ({ id: u.id, name: u.name, eligible: true })),
-        ...heldIds.filter(id => !eligible.some(u => u.id === id)).map(id => ({ id, name: nameOf(id) || 'A former user', eligible: false })),
+        ...heldIds.filter(id => !eligible.some(u => u.id === id)).map(id => ({ id, name: nameOf(id) || (isHere(id) ? 'A member' : 'Unknown member'), gone: !isHere(id), eligible: false })),
     ];
 
     const setTier = (i, patch) => { setTiers(prev => prev.map((t, ti) => (ti === i ? { ...t, ...patch } : t))); setDirty(true); };

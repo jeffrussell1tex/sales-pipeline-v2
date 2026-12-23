@@ -38,7 +38,7 @@ const FORMS = [
 const NOT_TYPED = new Set(['number', 'date', 'time', 'checkbox', 'radio', 'file', 'range', 'color']);
 // Never cut: by the column's name.
 const CODE = /phone|mobile|email|website|url|zip|_code$|founded|revenue|plate|serial|asset_tag|po_number/;
-const PICKERS = new Set(['select', 'option', 'OwnerSelect', 'SourceChipSelect', 'TimeDropdown']);
+const PICKERS = new Set(['select', 'option', 'HeldSelect', 'OwnerSelect', 'SourceChipSelect', 'TimeDropdown']);
 
 const SKIP = new Set(['loc', 'start', 'end', 'extra', 'leadingComments', 'trailingComments', 'innerComments']);
 const parsed = new Map();

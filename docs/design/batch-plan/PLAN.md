@@ -1891,13 +1891,13 @@ From Jeff: Rep helper; stored-maker rule (Decisions: members and profiles); invo
 
 ### 99. Held select values
 
-*selects · L · low*
+*selects · L · low* · **BUILT 23 Dec (§0.443; harness deferred; not pushed)**
 
 Held select values, with Accounts' Industry/Segment/Type (Filed by B6 (e)).
 
 After: Quote PDF, email, Price Book, quote templates and invoices.
 
-From Jeff: Words; inactive holders. Decided 15 Dec: ANSWERS-2.md Q93 A (inactive holders; the words are still asked).
+From Jeff: Words; inactive holders. Decided 15 Dec: ANSWERS-2.md Q93 A (inactive holders). The words: the family Jeff chose for §0.327, used everywhere (§0.443).
 
 - `4.4/held-selects-display-only` — About 30 display-only selects still draw a held value as their first option or None: draw it as itself, disabled *(§4.4 line 3242 (Left by §0.327 (d)); origin line 3221 (Left by §0.320 (a)))*
 - `4.4/held-selects-guard-widen` — Widen THE GUARD (held-options) to compare each select's value with its options *(§4.4 line 3221 (Left by §0.320 (a)))*

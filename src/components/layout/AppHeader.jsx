@@ -10,6 +10,7 @@ import { dbFetch, requestOrg, stillOrg } from '../../utils/storage';
 import { readRefusal, failureWords, maybeSaid, writeRefusal, landedBefore } from '../../utils/refusalWords.js';
 import { profileShown, profileSaveOf, stillTyped, keptOnClose } from '../../utils/profileForm.js';
 import TimeDropdown from '../ui/TimeDropdown.jsx';
+import HeldSelect from '../ui/HeldSelect.jsx';
 import TasksBadges from '../ui/TasksBadges.jsx';
 import { Unread } from '../ui/ListsGate.jsx';
 import { calendarReturnMessage, calendarReturnSurface, calendarOutcomeAfter } from '../../utils/calendarReturn.js';
@@ -885,10 +886,10 @@ export default function AppHeader({
                                                             </button>
                                                             {isInstantOnly && pref.enabled && <span style={{ fontSize: 12, color: T.inkMuted, fontFamily: T.sans }}>Instant</span>}
                                                             {!isDigestOnly && !isInstantOnly && pref.enabled && (
-                                                                <select value={pref.mode} onChange={e => togglePref(alertType, 'mode', e.target.value)} style={{ fontSize: 12, padding: '3px 6px', border: `1px solid ${T.border}`, borderRadius: T.r, fontFamily: T.sans, background: T.surface, cursor: 'pointer' }}>
+                                                                <HeldSelect value={pref.mode} held="not a way to be told" onChange={e => togglePref(alertType, 'mode', e.target.value)} style={{ fontSize: 12, padding: '3px 6px', border: `1px solid ${T.border}`, borderRadius: T.r, fontFamily: T.sans, background: T.surface, cursor: 'pointer' }}>
                                                                     <option value="instant">Instant</option>
                                                                     <option value="digest">Digest</option>
-                                                                </select>
+                                                                </HeldSelect>
                                                             )}
                                                         </div>
                                                     </div>

@@ -7,6 +7,7 @@ import { unarchived } from '../../utils/pickLink.js';
 import { logContactIds } from '../../utils/accountRecords.js';
 import { companyCase, companyResolved, companyOption, ownerCase, ownerResolved } from '../../utils/mergeWindow.js';
 import { rosterById } from '../../utils/recordOwner.js';
+import { personaOf, personaWords } from '../../utils/personas.js';
 import { unreadWords } from '../../utils/listLoads.js';
 
 // ── Palette (Accelerep warm-stone, per style guide) ───────────────────────────
@@ -139,6 +140,13 @@ export default function ContactMergeReviewModal() {
             continue;
         }
         const sv = survivor[key], av = archived[key];
+        // The persona by what it names (§0.443): stored by id on one and by name on the other, it is one persona, no conflict.
+        // The merge writes the picked record's value as stored.
+        if (key === 'buyerPersona' && has(sv) && has(av)) {
+            const personas = settings?.buyerPersonas, read = (v) => norm(personaOf(v, personas)?.name || v);
+            if (read(sv) !== read(av)) conflicts.push({ label, key, sv, av, svShown: personaWords(sv, personas), avShown: personaWords(av, personas) });
+            continue;
+        }
         if (has(sv) && has(av) && norm(sv) !== norm(av)) conflicts.push({ label, key, sv, av });
         else if (!has(sv) && has(av)) fills.push({ label, key, av });
     }

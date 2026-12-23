@@ -17,6 +17,7 @@ import { T } from '../shared/tokens.js';
 import { CategoryDetailChrome } from '../shared/CategoryDetailChrome.jsx';
 import { putSettings, settingsSaid, keptAfterCancel } from '../shared/saveSettings.js';
 import { failureWords } from '../../../utils/refusalWords.js';
+import { heldEntry, heldWords } from '../../../utils/heldWords.js';
 
 const uid = (p) => p + '_' + crypto.randomUUID();
 
@@ -216,7 +217,7 @@ export const DispatchJobTypesDetail = ({ settings, setSettings, onBack, setSetti
                                 style={{ ...inp, padding: '6px 8px', flex: 1 }}>
                                 <option value="">All categories</option>
                                 {cats.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-                                {t.categoryId && !cats.some(c => c.id === t.categoryId) && <option value={t.categoryId} disabled>{t.categoryId} (not in your job categories)</option>}
+                                {t.categoryId && !cats.some(c => c.id === t.categoryId) && <option value={t.categoryId} disabled>{heldWords(heldEntry(t.categoryId, 'A job category'), 'not in your job categories')}</option>}
                             </select>
                             <button onClick={() => { setTypes(p => p.filter(x => x.id !== t.id)); touch(); }}
                                 style={{ background: 'none', border: 'none', color: T.danger, cursor: 'pointer',

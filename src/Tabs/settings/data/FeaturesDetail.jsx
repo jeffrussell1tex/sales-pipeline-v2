@@ -412,10 +412,10 @@ export const FeaturesDetail = ({ settings, setSettings, onBack, setSettingsDirty
                             <FL label="Provider">
                                 <select
                                     style={selSt}
-                                    value={aiSettings.byokProvider || 'Anthropic'}
+                                    value="Anthropic"
                                     onChange={e => { setAiSettings(p => ({ ...p, byokProvider: e.target.value })); setDirty(true); }}
                                 >
-                                    <option>Anthropic</option>
+                                    <option value="Anthropic">Anthropic</option>
                                 </select>
                             </FL>
                             <FL label={keyIsSet ? 'Replace API key' : 'Your Anthropic API key'}>

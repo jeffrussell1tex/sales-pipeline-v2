@@ -130,7 +130,7 @@ test('PF1 the rule: the choices by id, an entry read, Me by id, a held name matc
     assert.deepEqual(viewFiltersOf({ territory: 'East' }, USERS).territory, [], 'not a list: none');
     assert.deepEqual(territoriesKnownOf([], ['  Plain West ', { name: 'Object East' }, '', null]), ['Object East', 'Plain West'], 'a plain-string entry is its own name, as the other screens read it');
     assert.equal(heldTerritoryWords('Plain West', [], territoriesKnownOf([], ['Plain West'])), 'Plain West', 'REGRESSION (§0.355 review): a plain-string territory said to be off the list');
-    assert.equal(heldTerritoryWords('Old West', ['East'], known), 'Old West (not on the territory list)', 'one the org no longer has: said');
+    assert.equal(heldTerritoryWords('Old West', ['East'], known), 'Old West (not in your territories)', 'one the org no longer has: said');
     // the board's note
     assert.match(repFilterNote([HELD + 'Karen Smith'], { me: ADA.id, users: USERS }), /^No member is named "Karen Smith", so this filter's Rep matches no deal/);
     assert.match(repFilterNote([SHARED + 'Sam Twin'], { me: ADA.id, users: USERS }), /^More than one member is named "Sam Twin"/);
@@ -253,10 +253,12 @@ test('PF3 the filter panel: members by id; it opens on the filter as it stands; 
     assert.match(drawPanel({ pipelineRepFilter: [IVY.id] }), /<option value="usr_pf_ivy" disabled="" selected="">Ivy Inactive<\/option>/, 'a member off the choices: by their current name, disabled');
     assert.ok(!/disabled=""[^>]*>[^<]*\(not a member\)/.test(none), 'nothing held: no held option');
     const terr = drawPanel({ pipelineTerritoryFilter: ['Old West'], allTerritories: [] });
-    assert.match(terr, /<option value="Old West" disabled="" selected="">Old West \(not on the territory list\)<\/option>/, 'a held territory: drawn — its box too, with no territories listed');
+    assert.match(terr, /<option value="Old West" disabled="" selected="">Old West \(not in your territories\)<\/option>/, 'a held territory: drawn — its box too, with no territories listed');
     assert.ok(!/Territory/.test(text(drawPanel({ allTerritories: [] }))), 'no territories, none held: no box');
     assert.match(drawPanel({ pipelineTerritoryFilter: ['East'], allTerritories: [] }), /<option value="East" disabled="" selected="">East<\/option>/,
-        'a Sales Rep\'s box (no options) on a view\'s territory the org has: drawn as itself — never "not on the territory list"');
+        'a Sales Rep\'s box (no options) on a view\'s territory the org has: drawn as itself — never "not in your territories"');
+    assert.match(drawPanel({ pipelineQuarterFilter: ['q3'] }), /<option value="q3" disabled="" selected="">q3 \(not a time window\)<\/option>/, 'REGRESSION (§0.443): a view\'s window the tab has no more read "This quarter" over a board it empties');
+    assert.deepEqual(selected(drawPanel({ pipelineQuarterFilter: ['annual'] })).slice(0, 1), ['This year']);
     assert.match(drawPanel({ pipelineTerritoryFilter: ['Empty South'] }), /<option value="Empty South" selected="">Empty South<\/option>/, 'a territory on the saved list no member stands in is a choice');
 });
 

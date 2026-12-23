@@ -24,16 +24,12 @@ import { useEdited } from '../shared/useEdited.js';
 // A legacy label's plan (state §0.223): its name and whether this org has one already — one rule with the tests.
 import { labelise, legacyPlansToCreate } from '../../../utils/planLinks.js';
 import { COLUMN_MAX } from '../../../utils/columnFit.js';
+import HeldSelect from '../../../components/ui/HeldSelect.jsx';
+import { heldWords } from '../../../utils/heldWords.js';
+import { PLAN_CADENCES as CADENCES, BILLING_PERIODS } from '../../../utils/dispatchWords.js';
 
-const CADENCES = [
-    { id: 'monthly',    label: 'Monthly',       days: 30,  visits: 12 },
-    { id: 'quarterly',  label: 'Quarterly',     days: 91,  visits: 4 },
-    { id: 'semiannual', label: 'Twice a year',  days: 182, visits: 2 },
-    { id: 'annual',     label: 'Annual',        days: 365, visits: 1 },
-    { id: 'custom',     label: 'Custom',        days: null, visits: null },
-];
-
-const BILLING = ['monthly', 'quarterly', 'annual', 'per_visit'];
+const templateWords = (t) => t.name || t.ctype || 'Untitled template';
+const HELD_TEMPLATE = heldWords('A template', 'not in your job templates');
 
 const cadenceLabel = (id) => (CADENCES.find(c => c.id === id) || {}).label || labelise(id);
 
@@ -74,7 +70,9 @@ const Field = ({ label, hint, children, span }) => (
 );
 
 const PlanForm = ({ draft, set, templates, jobTypes, holders, busy, error, onSave, onDelete, onCancel }) => {
-    const cad = CADENCES.find(c => c.id === (draft.cadence || 'annual')) || CADENCES[3];
+    // A cadence off the list has no days of its own: the plan keeps the interval and the visits it was stored with (state
+    // §0.443) — it read as Annual, "365 days between visits".
+    const cad = CADENCES.find(c => c.id === (draft.cadence || 'annual')) || { days: draft.intervalDays, visits: draft.visitsPerYear };
     const tmplMissing = !!draft.visitTemplateId && !templates.some(t => t.id === draft.visitTemplateId);
     // A covered job type the list no longer holds shows as itself, as a deleted template does (state §0.223) — unseen, it
     // was sent back on every save; a click takes it off.
@@ -96,10 +94,11 @@ const PlanForm = ({ draft, set, templates, jobTypes, holders, busy, error, onSav
                 </select>
             </Field>
 
-            <Field label="Visit cadence" hint={cad.days ? `${cad.days} days between visits` : 'Set the interval below'}>
-                <select value={draft.cadence || 'annual'} onChange={e => set('cadence', e.target.value)} style={inputSt}>
+            <Field label="Visit cadence" hint={cad.days ? `${cad.days} days between visits` : draft.cadence === 'custom' ? 'Set the interval below' : 'No interval stored — no visit falls due'}>
+                <HeldSelect value={draft.cadence || 'annual'} held="not a visit cadence" label={labelise(draft.cadence)}
+                    onChange={e => set('cadence', e.target.value)} style={inputSt}>
                     {CADENCES.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}
-                </select>
+                </HeldSelect>
             </Field>
             {/* Exactly one of these is editable. Interval and visit count must never
                 contradict each other — a plan reading "quarterly, 6 visits a year"
@@ -144,7 +143,7 @@ const PlanForm = ({ draft, set, templates, jobTypes, holders, busy, error, onSav
                 hint={draft.anchorMode === 'rolling'
                     ? 'Elapsed time since the unit was actually serviced. A late visit pushes everything after it.'
                     : 'The contract grid. Four visits a year stay four even if one runs late — missed visits are counted, not skipped.'}>
-                <select value={draft.anchorMode || 'fixed'} onChange={e => set('anchorMode', e.target.value)} style={inputSt}>
+                <select value={draft.anchorMode === 'rolling' ? 'rolling' : 'fixed'} onChange={e => set('anchorMode', e.target.value)} style={inputSt}>
                     <option value="fixed">Plan start date — fixed schedule</option>
                     <option value="rolling">Last completed visit — rolling</option>
                 </select>
@@ -156,8 +155,8 @@ const PlanForm = ({ draft, set, templates, jobTypes, holders, busy, error, onSav
                     <option value="">— No template (visits created bare) —</option>
                     {/* A template that has since been deleted must not fall through to
                         "no template": that silently drops the staffing rule on save. */}
-                    {tmplMissing && <option value={draft.visitTemplateId} disabled>Deleted template ({draft.visitTemplateId})</option>}
-                    {templates.map(t => <option key={t.id} value={t.id}>{t.name || t.ctype || 'Untitled template'}</option>)}
+                    {tmplMissing && <option value={draft.visitTemplateId} disabled>{HELD_TEMPLATE}</option>}
+                    {templates.map(t => <option key={t.id} value={t.id}>{templateWords(t)}</option>)}
                 </select>
             </Field>
 
@@ -188,7 +187,7 @@ const PlanForm = ({ draft, set, templates, jobTypes, holders, busy, error, onSav
                             <span key={id} onClick={() => set('coveredJobTypes', (draft.coveredJobTypes || []).filter(x => x !== id))}
                                 style={{ fontSize: 11, padding: '3px 9px', borderRadius: 8, cursor: 'pointer', background: `${T.info}20`,
                                     border: `1px dashed ${T.info}`, color: T.info, fontWeight: 700, fontFamily: T.sans }}>
-                                Deleted job type ({id})
+                                {heldWords('A job type', 'not in your job types')}
                             </span>
                         ))}
                     </div>
@@ -215,9 +214,10 @@ const PlanForm = ({ draft, set, templates, jobTypes, holders, busy, error, onSav
                     style={inputSt}/>
             </Field>
             <Field label="Billed">
-                <select value={draft.billingPeriod || 'annual'} onChange={e => set('billingPeriod', e.target.value)} style={inputSt}>
-                    {BILLING.map(b => <option key={b} value={b}>{labelise(b)}</option>)}
-                </select>
+                <HeldSelect value={draft.billingPeriod || 'annual'} held="not a billing period" label={labelise(draft.billingPeriod)}
+                    onChange={e => set('billingPeriod', e.target.value)} style={inputSt}>
+                    {BILLING_PERIODS.map(b => <option key={b} value={b}>{labelise(b)}</option>)}
+                </HeldSelect>
             </Field>
 
             <Field label="Discount on uncovered work (%)">
@@ -483,7 +483,7 @@ export const DispatchServicePlansDetail = ({ settings, onBack, setSettingsDirty 
                              </span>,
                     tmpl:    <span style={{ fontSize: 12, color: T.inkMid }}>
                                  {p.visitTemplateId
-                                     ? (templates.find(t => t.id === p.visitTemplateId)?.name || 'Deleted template')
+                                     ? templates.filter(t => t.id === p.visitTemplateId).map(templateWords)[0] ?? HELD_TEMPLATE
                                      : '—'}
                              </span>,
                     price:   <span style={{ fontSize: 12, color: T.inkMid, fontFamily: 'ui-monospace,Menlo,monospace' }}>

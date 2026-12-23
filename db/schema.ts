@@ -922,8 +922,8 @@ export const automationRuns = pgTable('automation_runs', {
 // login, or may be a sub-contractor). Links to a users row via userId when the
 // tech does have a CRM login.
 //
-// status:        'active' | 'inactive' | 'on_leave'
-// employmentType:'employee' | 'subcontractor' | '1099'
+// status:        'active' | 'inactive' | 'on_leave'         (TECH_STATUSES, src/utils/dispatchWords.js)
+// employmentType:'employee' | 'subcontractor'              (EMPLOYMENT_TYPES)
 // certifications: [{ name, issuedBy, expiresAt }]
 // skills:         ['hvac_install', 'electrical', 'plumbing', ...]
 // workingHours:   { mon:[start,end], tue:[start,end], ... } — null = day off
@@ -957,8 +957,8 @@ export const dispatchTechnicians = pgTable('dispatch_technicians', {
 // ── DISPATCH VEHICLES ─────────────────────────────────────────────────────────
 // Company vehicles and trailers used for field service dispatch.
 //
-// status:  'available' | 'in_use' | 'maintenance' | 'retired'
-// type:    'van' | 'truck' | 'pickup' | 'trailer' | 'car'
+// status:  'available' | 'in_use' | 'maintenance' | 'out_of_service'   (VEHICLE_STATUSES, src/utils/dispatchWords.js)
+// type:    'van' | 'truck' | 'car' | 'trailer' | 'other'               (VEHICLE_TYPES) — or any word the org's old settings list had
 // fuelType:'gas' | 'diesel' | 'electric' | 'hybrid'
 export const dispatchVehicles = pgTable('dispatch_vehicles', {
     id:               text('id').primaryKey(),
@@ -991,7 +991,7 @@ export const dispatchVehicles = pgTable('dispatch_vehicles', {
 // Shared tools and equipment that are checked out to techs or vehicles for a job.
 // Distinct from vehicle inventory — these move between jobs and people.
 //
-// status:        'available' | 'checked_out' | 'maintenance' | 'retired'
+// status:        'available' | 'checked_out' | 'maintenance' | 'out_of_service'   (EQUIP_STATUSES, src/utils/dispatchWords.js)
 // category:      'diagnostic' | 'hvac' | 'plumbing' | 'electrical' | 'safety' | 'general'
 // checkedOutTo:  techId currently holding the item
 export const dispatchEquipment = pgTable('dispatch_equipment', {

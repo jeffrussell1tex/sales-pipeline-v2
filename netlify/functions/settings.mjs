@@ -36,7 +36,7 @@ import { teamNameRefused, teamRenames } from '../../src/utils/teamMembership.js'
 import { listNamesRefused } from '../../src/utils/columnFit.js';
 // The figures inside four settings (state §0.409): a SPIFF's, a commission tier's, a KPI's, a lead source's benchmarks.
 import { spiffsRefused } from '../../src/utils/spiffClaims.js';
-import { commissionTiersRefused, kpiThresholdsRefused, benchmarksRefused } from '../../src/utils/settingsNumbers.js';
+import { commissionTiersRefused, kpiThresholdsRefused, benchmarksRefused, leadScoringRefused } from '../../src/utils/settingsNumbers.js';
 // The territory rules and lead scoring's rules are lists of rules (state §0.409).
 import { ruleListsRefused } from '../../src/utils/ruleLists.js';
 import { painPointsRefused } from '../../src/utils/painPoints.js';
@@ -233,7 +233,7 @@ const handle = async (event, retry) => {
                 companyCity:          row.extra?.companyCity          || '',
                 companyState:         row.extra?.companyState         || '',
                 companyZip:           row.extra?.companyZip           || '',
-                companyCountry:       row.extra?.companyCountry       || 'United States',
+                companyCountry:       row.extra?.companyCountry       || '',
                 companyPhone:         row.extra?.companyPhone         || '',
                 companySupportEmail:  row.extra?.companySupportEmail  || '',
                 quoteHeader:          row.extra?.quoteHeader          || '',
@@ -415,7 +415,8 @@ const handle = async (event, retry) => {
             // A SPIFF's amount, a commission tier's, a KPI's or a benchmark's figures the save names anew (state §0.409): refused
             // naming the row, nothing written; one this org's stored list holds stands. A key not sent asks nothing.
             const figures = spiffsRefused(data.spiffs, existingExtra.spiffs) || commissionTiersRefused(data.quotaData, existingExtra.quotaData)
-                || kpiThresholdsRefused(data.kpiThresholds, existingExtra.kpiThresholds) || benchmarksRefused(data.leadConvBenchmarks, existingExtra.leadConvBenchmarks);
+                || kpiThresholdsRefused(data.kpiThresholds, existingExtra.kpiThresholds) || benchmarksRefused(data.leadConvBenchmarks, existingExtra.leadConvBenchmarks)
+                || leadScoringRefused(data.leadScoring, existingExtra.leadScoring);
             if (figures) return { statusCode: figures.status, headers, body: JSON.stringify({ error: figures.error, field: figures.field }) };
             // The AI blob's model, fallback and "Available to" (state §0.238): one the save names anew must be on the list —
             // refused naming the field, nothing written; a value the row already holds is never asked again.

@@ -20,10 +20,13 @@
 // options (keyed, straight after `=>` or `return` inside a `.map(`), carries a bare `disabled` attribute — unless named in
 // CHOICES, as many times as it is drawn, with why it is a real choice. Comments are read as blanks. What a scan of tags
 // cannot see: a held value built as DATA and drawn through a list's map. Two are greyed and RUN below (the Approval tiers'
-// former approver, the Automations' Assign-to by name); two are kept live, an open question filed for Jeff (OPEN_ITEMS,
-// Left by §0.320): an inactive service plan or technician a customer holds, drawn "(inactive)" among the active ones
-// (DispatchTab.jsx's plan list and `prefOptions`) — a record of the org, which leaves the list once another is picked.
-// Nor a select that draws no escape option at all (guide §16's first bug) — those are filed too.
+// former approver, the Automations' Assign-to by name), and since §0.443 the two that were left live: an inactive service
+// plan or technician a customer holds, drawn "(inactive)" among the active ones (RUN in tests/held-dispatch.test.mjs).
+//
+// This file keeps the options themselves: that an escape option is disabled, and each of §0.320's runs. That EVERY select of
+// src draws what it holds — one with no escape option at all among them (guide §16's first bug), which a scan of options cannot
+// see — is tests/held-selects.test.mjs, since §0.443: a select stands in HeldSelect (src/components/ui/HeldSelect.jsx), whose
+// one held option is drawn there, or in a ledger there that is run. HELD below shrinks as a select moves to HeldSelect.
 //
 // §0.321 (OPEN_ITEMS, Left by §0.320 (a) — the four of those that WROTE what they misread): New Job's Min License
 // started every job at 'Journeyman' with no None, so where the org's list has no Journeyman it showed the first level
@@ -69,6 +72,7 @@ const HELD = [
     // the owner pickers (state §0.366): a value of '' where no none is offered draws a disabled placeholder (CRITIQUE A1),
     // and an owner the options leave out is drawn as itself (§0.320)
     'src/components/ui/OwnerSelect.jsx <option value="" disabled>',
+    'src/components/ui/HeldSelect.jsx <option value={v} disabled>',   // the shared select: every value its own options lack (§0.443)
     'src/components/ui/OwnerSelect.jsx <option value={held.value} disabled>',
     'src/components/modals/OpportunityModal.jsx <option value={held} disabled>',   // why it was lost, why it was won (§0.372)
     'src/components/modals/OpportunityModal.jsx <option value={held} disabled>',
@@ -76,18 +80,17 @@ const HELD = [
     'src/Tabs/DispatchTab.jsx <option value={draft.customerType} disabled>',
     'src/Tabs/DispatchTab.jsx <option value={draft.servicePlanId} disabled>',
     'src/Tabs/DispatchTab.jsx <option value={draft.trade} disabled>',
-    'src/Tabs/DispatchTab.jsx <option value={draft.preferredTechId} disabled>',
     'src/Tabs/DispatchTab.jsx <option value="__held__" disabled>',
     'src/Tabs/AccountsTab.jsx <option value={owner} disabled>',   // an Owner off the choices: a member who owns none here now, an id no member holds (§0.356)
     'src/Tabs/AccountsTab.jsx <option value={assignRep} disabled>',   // an Assign Rep no account holds now (§0.356)
     'src/Tabs/PipelineTab.jsx <option value={draftRep} disabled>',   // a saved view's rep no member holds, or a member off the choices (§0.355)
     'src/Tabs/PipelineTab.jsx <option value={draftStage} disabled>',   // a saved view's stage the org no longer has and no deal is in (§0.374)
     'src/Tabs/PipelineTab.jsx <option value={draftTerritory} disabled>',   // a saved view's territory off the box: the org's on a Sales Rep's box (it offers none), or one the org no longer has (§0.355)
-    'src/Tabs/QuotesTab.jsx <option value={form.productType} disabled>',
     'src/Tabs/QuotesTab.jsx <option value={paymentTerms} disabled>',   // a quote's payment terms off the list (§0.442)
     'src/Tabs/settings/dispatch/DispatchCrewsDetail.jsx <option value={selectedCrew.defaultVehicle} disabled>',
     'src/Tabs/settings/dispatch/DispatchJobTemplatesDetail.jsx <option value={String(selected.vehicleType).toLowerCase()} disabled>',
     'src/Tabs/settings/dispatch/DispatchServicePlansDetail.jsx <option value={draft.visitTemplateId} disabled>',
+    'src/Tabs/settings/dispatch/DispatchVehiclesDetail.jsx <option value={draft.assignedTechId} disabled>',   // a vehicle's technician off the list, or over a list not read (§0.443)
     'src/Tabs/settings/people/UsersDetail.jsx <option value={value || \'\'} disabled>',
     'src/Tabs/settings/people/UsersDetail.jsx <option value={HELD_TEAM} disabled>',
     'src/Tabs/settings/people/UsersDetail.jsx <option value={form.territory} disabled>',
@@ -231,14 +234,14 @@ test('§0.320 the customer type: a type removed from settings, still on this cus
 
     assert.ok(d.includes("(propertyTypes || []).filter(t => !t.unlisted).map(t => <option key={t.id} value={t.id}>{t.label}</option>)"),
         'the options still leave out the unlisted types — never a choice');
-    assert.ok(d.includes('<option value={draft.customerType} disabled>Unlisted type ({draft.customerType})</option>'));
+    assert.ok(d.includes('<option value={draft.customerType} disabled>{heldWords(labelise(draft.customerType), NOT_A_TYPE)}</option>'));
 });
 
 test('§0.320 the job template\'s Required vehicle: its value read as its test and the fleet\'s options read it — lower-cased', () => {
     const s = read('src/Tabs/settings/dispatch/DispatchJobTemplatesDetail.jsx');
     const sel = "<select value={String(selected.vehicleType||'').toLowerCase()} onChange={e=>updateTemplate('vehicleType',e.target.value)}";
     const held = "{selected.vehicleType && !vehicleTypes.includes(String(selected.vehicleType).toLowerCase()) && (";
-    const opt = '<option value={String(selected.vehicleType).toLowerCase()} disabled>{heldClassLabel(selected.vehicleType, fleetError)}</option>';
+    const opt = '<option value={String(selected.vehicleType).toLowerCase()} disabled>{heldClassLabel(selected.vehicleType, fleetError, fleetRead)}</option>';
     const fleet = "() => [...new Set(fleet.map(v => (v.type || '').trim().toLowerCase()).filter(Boolean))].sort(),";
     for (const x of [sel, held, opt, fleet]) assert.ok(s.includes(x), x);
     assert.ok(s.includes(sel) && s.indexOf(sel) < s.indexOf(held) && s.includes(held) && s.indexOf(held) < s.indexOf(opt),'the select, its held test, its held option — in order');
@@ -260,7 +263,7 @@ test('§0.320 the Approval tiers: a former approver a tier holds is drawn only i
     const people = [{ id: 'usr_a', name: 'Ann Admin', eligible: true }, { id: 'usr_m', name: 'Max Manager', eligible: true }, { id: 'usr_f', name: 'Fay Former', eligible: false }];
     const html = (props) => renderToStaticMarkup(createElement(ApproverSelect, { mode: 'person', people, placeholder: 'Choose an approver…', onChange: () => {}, ...props }));
     const holding = html({ value: 'usr_f' });
-    assert.match(holding, /<option value="usr_f" disabled="" selected="">Fay Former — no longer an approver<\/option>/, 'the select holding them: themself, selected, disabled');
+    assert.match(holding, /<option value="usr_f" disabled="" selected="">Fay Former \(not an active Admin or Manager\)<\/option>/, 'the select holding them: themself, selected, disabled');
     assert.match(holding, /<option value="usr_a">Ann Admin<\/option>/, 'an approver: a live choice');
     assert.doesNotMatch(holding, /<option value="usr_a"[^>]*disabled/);
     const other = html({ value: 'usr_a' });
@@ -282,7 +285,7 @@ test('§0.320 the Automations\' Assign-to: a name no single active member has is
         assert.equal(assigneeOptions(roster, {}).options.some(o => o.value === held), false, 'not offered to a rule that holds none');
     }
     const legacy = assigneeOptions(roster, { assignedTo: 'Nobody Here' });
-    assert.deepEqual(legacy.options.at(-1), { value: 'name:Nobody Here', label: 'Nobody Here (by name — not in the roster)', disabled: true });
+    assert.deepEqual(legacy.options.at(-1), { value: 'name:Nobody Here', label: 'Nobody Here (not in your member list)', disabled: true });
     assert.equal(assigneeOptions(roster, { assignedTo: 'Dup Rep' }).options.at(-1).disabled, true, 'more than one user: held too');
     for (const o of assigneeOptions(roster, { assignedTo: 'Bob Rep' }).options) assert.ok(!o.disabled, `a member and the default stay choices: ${o.label}`);
     const s = read('src/Tabs/settings/integrations/AutomationsDetail.jsx');
@@ -366,7 +369,7 @@ test('§0.321 time off: no reason is refused in words, never sent as \'pto\'; a 
     assert.equal(drawsPick({ blockType: '' }, []), false, 'none defined: "No types defined" stands for none');
     assert.equal(drawsPick({ blockType: 'bt_pto' }, types), false);
     const noTypes = '{(blockTypes || []).length === 0 && <option value="">No types defined</option>}';
-    const heldOpt = '<option value={editing.blockType} disabled>Unlisted type ({editing.blockType})</option>';
+    const heldOpt = '<option value={editing.blockType} disabled>{blockTypeLabel(blockTypes, editing.blockType)}</option>';
     const list = '{(blockTypes || []).map(t => <option key={t.id} value={t.id}>{t.name}</option>)}';
     assert.ok(sel.includes(noTypes) && sel.indexOf(noTypes) < sel.indexOf(heldOpt) && sel.includes(heldOpt) && sel.indexOf(heldOpt) < sel.indexOf(list), 'in order');
 });
@@ -432,13 +435,13 @@ test('§0.321 a territory\'s Assign owner: an owner not on the roster is drawn a
     assert.equal(heldOwnerLabel('usr_a', terr('usr_a', 'Ann Rep', 'Active'), users), '', 'a member the list draws');
     assert.equal(heldOwnerLabel('user_ann', terr('user_ann', 'Ann', 'Active'), users), '', 'a member held by Clerk id: their own option, never a second one (as TeamsDetail\'s Manager)');
     assert.equal(heldOwnerLabel('', terr('', 'Unassigned', 'Unassigned'), users), '', 'none');
-    assert.equal(heldOwnerLabel('usr_n', terr('usr_n', 'Old Name', 'Active'), users), 'Old Name — not in the roster', 'a member with no name: the stored name');
-    assert.equal(heldOwnerLabel('user_n', terr('user_n', 'Old Name', 'Active'), users), 'Old Name — not in the roster');
-    assert.equal(heldOwnerLabel('usr_gone', terr('usr_gone', 'Old Name', 'Active'), users), 'Old Name — not in the roster', 'an id no member has');
-    assert.equal(heldOwnerLabel('usr_gone', terr('usr_gone', 'Unassigned', 'Unassigned'), users), 'Unknown member — not in the roster');
-    assert.equal(heldOwnerLabel('usr_gone', terr('usr_gone', undefined, undefined), users), 'Unknown member — not in the roster');
-    assert.equal(heldOwnerLabel('usr_gone', terr('usr_gone', 'X', 'Active'), undefined), 'X — not in the roster', 'no roster read');
-    assert.equal(heldOwnerLabel('usr_other', terr('usr_gone', 'Old Name', 'Active'), users), 'Unknown member — not in the roster', 'the stored name is said only for the owner stored');
+    assert.equal(heldOwnerLabel('usr_n', terr('usr_n', 'Old Name', 'Active'), users), 'Old Name (not in your member list)', 'a member with no name: the stored name');
+    assert.equal(heldOwnerLabel('user_n', terr('user_n', 'Old Name', 'Active'), users), 'Old Name (not in your member list)');
+    assert.equal(heldOwnerLabel('usr_gone', terr('usr_gone', 'Old Name', 'Active'), users), 'Old Name (not in your member list)', 'an id no member has');
+    assert.equal(heldOwnerLabel('usr_gone', terr('usr_gone', 'Unassigned', 'Unassigned'), users), 'Unknown member (no longer a member)');
+    assert.equal(heldOwnerLabel('usr_gone', terr('usr_gone', undefined, undefined), users), 'Unknown member (no longer a member)');
+    assert.equal(heldOwnerLabel('usr_gone', terr('usr_gone', 'X', 'Active'), undefined), 'X (not in your member list)', 'no roster read');
+    assert.equal(heldOwnerLabel('usr_other', terr('usr_gone', 'Old Name', 'Active'), users), 'Unknown member (no longer a member)', 'the stored name is said only for the owner stored');
 
     assert.deepEqual(ownerPatchOf('usr_gone', terr('usr_gone', 'Old Name', 'Active'), users), { ownerId: 'usr_gone' },
         "REGRESSION: an untouched Save wrote 'Unassigned' over the owner's name and status while the territory kept the id");

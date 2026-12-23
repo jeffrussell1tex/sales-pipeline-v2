@@ -129,7 +129,7 @@ test('P6 — the screen: the press reads the plans first, checks the org after t
     assert.ok(s.includes("{seeding ? 'Creating…' : legacyToCreate === 0 ? 'Each label has a plan' : `Create ${legacyToCreate} plan${legacyToCreate === 1 ? '' : 's'}`}"));
     assert.ok(!s.includes('cannot create duplicates'), 'the card no longer promises what the old ids did not keep');
     assert.ok(s.includes('    const staleTypes = (draft.coveredJobTypes || []).filter(id => !jobTypes.some(jt => jt.id === id));'));
-    assert.ok(s.includes('Deleted job type ({id})'), 'a covered type the list no longer holds shows as itself');
+    assert.ok(s.includes("{heldWords('A job type', 'not in your job types')}"), 'a covered type the list no longer holds shows as itself');
     assert.ok(s.includes('{jobTypes.length === 0 && staleTypes.length === 0 ? ('), 'REGRESSION: an org with no job types left hides a plan\'s stale one — sent back on every save');
     assert.ok(s.includes("<span key={id} onClick={() => set('coveredJobTypes', (draft.coveredJobTypes || []).filter(x => x !== id))}"), 'a click takes that one off, and only it');
     assert.ok(s.includes('<button onClick={seedFromLegacy} disabled={seeding || legacyToCreate === 0}'), 'nothing to make: the button is off');

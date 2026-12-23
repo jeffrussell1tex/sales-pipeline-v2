@@ -8,6 +8,7 @@ import { serverErrorBody, auditAs } from './_lib.mjs';
 import { techScopeOf } from './_techScope.mjs';
 import { techUnit } from './_techView.mjs';   // what a Technician is told of a unit (state §0.439)
 import { checkLinks } from './_links.mjs';
+import { wordsRefused, EQUIP_WORDS } from '../../src/utils/dispatchWords.js';   // a fixed word named anew is one of its list (state §0.443)
 
 // A unit's holder — the technician it is checked out to, and the job: live rows of this org when a write
 // names them anew (state §0.201).
@@ -93,6 +94,8 @@ export const handler = async (event) => {
             // A create only (state §0.291): an id this org holds is answered with its row before any link is asked.
             const landed = await heldEquipment(orgId, data.id);
             if (landed) return landed;
+            const word = wordsRefused(EQUIP_WORDS, data, null);
+            if (word) return { statusCode: 400, headers, body: JSON.stringify(word) };
             const linked = await checkLinks(EQUIPMENT_LINKS, data, null, orgId);
             if (linked.error) return { statusCode: linked.status, headers, body: JSON.stringify({ error: linked.error, field: linked.field }) };
 
@@ -148,12 +151,14 @@ export const handler = async (event) => {
             let updates   = { updatedAt: new Date() };
 
             // A holder named anew — by a check-out, or an edit — is this org's; one the unit has is held
-            // (state §0.201). A check-in names none: it clears both.
+            // (state §0.201). A check-in names none: it clears both. An edit's status is asked too (state §0.443).
             const named = action === 'checkin' ? null : data;
-            if (named && EQUIPMENT_LINKS.some((l) => l.key in named)) {
-                const [held] = await db.select({ id: dispatchEquipment.id, checkedOutToId: dispatchEquipment.checkedOutToId, checkedOutJobId: dispatchEquipment.checkedOutJobId })
+            if (named && (EQUIPMENT_LINKS.some((l) => l.key in named) || (!action && 'status' in named))) {
+                const [held] = await db.select({ id: dispatchEquipment.id, checkedOutToId: dispatchEquipment.checkedOutToId, checkedOutJobId: dispatchEquipment.checkedOutJobId, status: dispatchEquipment.status })
                     .from(dispatchEquipment).where(and(eq(dispatchEquipment.id, id), eq(dispatchEquipment.orgId, orgId)));
                 if (!held) return { statusCode: 404, headers, body: JSON.stringify({ error: 'Not found' }) };
+                const word = wordsRefused(EQUIP_WORDS, action ? {} : named, held);
+                if (word) return { statusCode: 400, headers, body: JSON.stringify(word) };
                 const linked = await checkLinks(EQUIPMENT_LINKS, named, held, orgId);
                 if (linked.error) return { statusCode: linked.status, headers, body: JSON.stringify({ error: linked.error, field: linked.field }) };
             }

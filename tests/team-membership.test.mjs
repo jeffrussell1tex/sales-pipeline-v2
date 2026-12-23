@@ -562,7 +562,7 @@ test('C4 the Teams page reads a list through the matcher — the window\'s ticks
     assert.ok(t.includes('const toggleRep = (u) => setRepIds(prev => holdsMember(prev, u) ? withoutMember(prev, u) : [...prev, u.id]);'), 'a tick adds the app id; an untick takes either');
     assert.ok(t.includes('const selected   = holdsMember(repIds, u);'));
     assert.ok(t.includes('const otherTeam  = (settings.teams||[]).find(t => t.id !== team?.id && holdsMember(t.repIds, u));'));
-    assert.ok(t.includes('<select value={managers.find(u => namesMember(managerId, u))?.id ?? managerId} onChange={e=>setManagerId(e.target.value)} style={sel}>'));
+    assert.ok(t.includes('<HeldSelect value={managers.find(u => namesMember(managerId, u))?.id ?? managerId} onChange={e=>setManagerId(e.target.value)} style={sel}'));
     // Moved in §0.407: a manager on the list too is one member (run in tests/member-page.test.mjs UP9).
     assert.ok(t.includes('activeUsers.filter(u => holdsMember(team.repIds, u) || namesMember(team.managerId, u)).length;'));
     assert.equal((t.match(/allUsers\.find\(u => namesMember\(team\.managerId, u\) && u\.active !== false\)/g) || []).length, 2, 'the org chart and the table');

@@ -22,9 +22,10 @@ import { propertyTypesOf } from '../../../utils/propertyTypes.js';
 import { T } from '../shared/tokens.js';
 import { CSectionCard } from '../shared/form.jsx';
 import { CategoryDetailChrome } from '../shared/CategoryDetailChrome.jsx';
+import HeldSelect from '../../../components/ui/HeldSelect.jsx';
 
-// The glyph set DispatchTab can actually draw. A type whose icon is not in this
-// list falls back to 'building' rather than rendering nothing.
+// The glyph set DispatchTab can actually draw. A type with no icon is a building; one off
+// this list draws nothing there, so nothing here, and is kept until another is picked (state §0.443).
 export const PROPERTY_ICONS = ['building', 'home', 'factory', 'gov'];
 
 const ICON_LABEL = { building: 'Building', home: 'House', factory: 'Factory', gov: 'Civic' };
@@ -39,7 +40,8 @@ const PIcon = ({ name, size = 14, color = 'currentColor' }) => {
         case 'home':    return <svg {...p}><path d="M4 11l8-7 8 7v9a1 1 0 01-1 1h-4v-6H9v6H5a1 1 0 01-1-1z"/></svg>;
         case 'factory': return <svg {...p}><path d="M3 21V10l5 3V10l5 3V8l6 3v10z"/><path d="M7 17h1M12 17h1M17 17h1"/></svg>;
         case 'gov':     return <svg {...p}><path d="M3 21h18M4 21V10M20 21V10M12 3l9 5H3z"/><path d="M8 21v-7M12 21v-7M16 21v-7"/></svg>;
-        default:        return <svg {...p}><rect x="4" y="3" width="16" height="18" rx="1"/><path d="M9 7h2M13 7h2M9 11h2M13 11h2M9 15h2M13 15h2"/></svg>;
+        case 'building': return <svg {...p}><rect x="4" y="3" width="16" height="18" rx="1"/><path d="M9 7h2M13 7h2M9 11h2M13 11h2M9 15h2M13 15h2"/></svg>;
+        default:        return <span style={{ width: size, height: size }}/>;
     }
 };
 
@@ -74,13 +76,13 @@ const removeTitleOf = (canRemove, unread) => (canRemove ? 'Remove'
 const TypeRow = ({ type, count, onChange, onRemove, canRemove, unread }) => (
     <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '9px 11px',
         border: `1px solid ${T.border}`, borderRadius: T.r, marginBottom: 6, background: T.surface }}>
-        <PIcon name={type.icon} size={16} color={T.inkMid}/>
+        <PIcon name={type.icon || 'building'} size={16} color={T.inkMid}/>
         <input value={type.label} onChange={e => onChange({ ...type, label: e.target.value })}
             style={{ ...inputSt, flex: 1, padding: '5px 8px' }}/>
-        <select value={type.icon || 'building'} onChange={e => onChange({ ...type, icon: e.target.value })}
+        <HeldSelect value={type.icon || 'building'} held="not an icon Dispatch draws" onChange={e => onChange({ ...type, icon: e.target.value })}
             style={{ ...inputSt, width: 110, padding: '5px 8px', fontSize: 12 }}>
             {PROPERTY_ICONS.map(i => <option key={i} value={i}>{ICON_LABEL[i]}</option>)}
-        </select>
+        </HeldSelect>
         <span style={{ fontSize: 11, color: T.inkMuted, fontFamily: 'ui-monospace,Menlo,monospace',
             minWidth: 70, textAlign: 'right' }}>
             {count == null ? '—' : count} in use
@@ -161,7 +163,7 @@ export const DispatchPropertyTypesDetail = ({ settings, setSettings, onBack, set
 
     const handleSave = useCallback(once(async () => {
         const clean = types
-            .map(t => ({ id: t.id, label: (t.label || '').trim() || t.id, icon: PROPERTY_ICONS.includes(t.icon) ? t.icon : 'building' }))
+            .map(t => ({ id: t.id, label: (t.label || '').trim() || t.id, icon: t.icon || 'building' }))
             .filter(t => t.id);
         // Thrown, not returned (§0.164): the leave guard's "Save changes and
         // continue" runs this too, and only a throw keeps it from moving on as

@@ -24,6 +24,7 @@ import { isDay } from './dateLocal.js';
 import { lineTaxable, cleanTaxRate, roundCents, quoteTotals, pricedQuantity } from './quoteTotals.js';
 import { fitWithTail } from './columnFit.js';
 import { INVOICE_TERMS_FALLBACK } from './paymentTerms.js';
+import { heldWords } from './heldWords.js';
 
 export const INVOICE_STATUSES = Object.freeze(['draft', 'issued', 'paid', 'void']);
 
@@ -122,8 +123,21 @@ export function lineKindFor(productTypeId, types = DEFAULT_PRODUCT_TYPES) {
 
 /** The type's display name, else the id as typed (never blank when an id exists). */
 export function productTypeLabel(productTypeId, types = DEFAULT_PRODUCT_TYPES) {
+    return productTypeListed(productTypeId, types)?.name || productTypeId || '—';
+}
+/** The org's type a stored id names: '-' and '_' alike, as a quote's line and the list have each written it. */
+export function productTypeListed(productTypeId, types = DEFAULT_PRODUCT_TYPES) {
     const id = String(productTypeId || '').replace('-', '_');
-    return (Array.isArray(types) ? types : []).find(x => x?.id === id)?.name || productTypeId || '—';
+    return (Array.isArray(types) ? types : []).find(x => x?.id === id);
+}
+
+/** A product type its org's list lacks, in place of its id: a word as it stands, an id the list made a plain noun. */
+export const productTypeHeld = (productTypeId) => (/^pt[_-]/.test(String(productTypeId)) ? 'A type' : String(productTypeId));
+/** The type as a member reads it (state §0.443): its name, one the list lacks said so; '' for none. A customer's copy never. */
+export function productTypeWords(productTypeId, types = DEFAULT_PRODUCT_TYPES) {
+    if (!productTypeId) return '';
+    const listed = productTypeListed(productTypeId, types);
+    return listed ? listed.name : heldWords(productTypeHeld(productTypeId), 'not in your product types');
 }
 
 // The quote statuses a customer decision can follow. 'Sent' is the server's

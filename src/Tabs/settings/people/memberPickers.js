@@ -4,6 +4,7 @@
 import { memberStatus } from './memberStatus.js';
 import { ROLE_OPTIONS, canSeeAll } from '../../../utils/roles.js';
 import { nameKey } from '../../../utils/memberName.js';
+import { heldWords } from '../../../utils/heldWords.js';
 
 const ROLE_LABEL = Object.fromEntries(ROLE_OPTIONS.map((o) => [o.value, o.label]));
 const blank = (v) => v === null || v === undefined || v === '';
@@ -36,8 +37,8 @@ export function teamPicked(options, id) {
 export function heldTeam(form, options) {
     const id = form?.teamId, name = form?.team;
     if (blank(id) && blank(name)) return null;
-    if (!blank(id)) return (options || []).some((o) => o.value === id) ? null : `${name || 'A team'} (no longer on the team list)`;
-    return (options || []).some((o) => o.name === name) ? `${name} (not linked to the team list \u2014 pick it again)` : `${name} (not on the team list)`;
+    if (!blank(id)) return (options || []).some((o) => o.value === id) ? null : heldWords(name || 'A team', 'not in your teams');
+    return (options || []).some((o) => o.name === name) ? `${name} (not linked to the team list \u2014 pick it again)` : heldWords(name, 'not in your teams');
 }
 
 // Who the Manager box offers: a member of the org with access now whose role holds other members' records — an
@@ -89,4 +90,4 @@ export function heldManager(form, options, users, selfId) {
 }
 
 // The member's territory when the list does not hold it.
-export const heldTerritory = (name, names) => (blank(name) || (names || []).includes(name) ? null : `${name} (not on the territory list)`);
+export const heldTerritory = (name, names) => (blank(name) || (names || []).includes(name) ? null : heldWords(name, 'not in your territories'));

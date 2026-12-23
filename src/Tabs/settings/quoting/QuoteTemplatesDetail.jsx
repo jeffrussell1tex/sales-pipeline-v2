@@ -10,6 +10,7 @@ import { useRegisterSave } from '../shared/useRegisterSave.js';
 import { useTyped } from '../shared/useTyped.js';
 import { usePanelRevs } from '../shared/usePanelRevs.js';
 import { T } from '../shared/tokens.js';
+import { heldWords } from '../../../utils/heldWords.js';
 import { putSettings, settingsSaid, keptAfterCancel } from '../shared/saveSettings.js';
 import { CSectionCard } from '../shared/form.jsx';
 import { CategoryDetailChrome } from '../shared/CategoryDetailChrome.jsx';
@@ -962,14 +963,14 @@ const NewTemplateModal = ({ templates, products, unread = '', onClose, onCreate,
 
 // The five defaults no quote reads yet: their choices, kept as the org picked them.
 const KEPT_DEFAULTS = [
-    { label:'Issue date',        key:'issueDate', opts:['Date sent','Date created','Manual'] },
-    { label:'Default validity',  key:'validity',  opts:['14 days','30 days','45 days','60 days','90 days'] },
-    { label:'Auto-renew clause', key:'autoRenew', opts:['None','30-day notice','60-day notice','90-day notice'] },
-    { label:'Currency',          key:'currency',  opts:['USD','EUR','GBP','CAD','AUD'] },
-    { label:'Sign-off method',   key:'signOff',   opts:['DocuSign','PandaDoc','HelloSign','Manual signature','None'] },
+    { label:'Issue date',        key:'issueDate', held:'not an issue date', opts:['Date sent','Date created','Manual'] },
+    { label:'Default validity',  key:'validity',  held:'not a validity period', opts:['14 days','30 days','45 days','60 days','90 days'] },
+    { label:'Auto-renew clause', key:'autoRenew', held:'not an auto-renew clause', opts:['None','30-day notice','60-day notice','90-day notice'] },
+    { label:'Currency',          key:'currency',  held:'not a currency offered here', opts:['USD','EUR','GBP','CAD','AUD'] },
+    { label:'Sign-off method',   key:'signOff',   held:'not a sign-off method', opts:['DocuSign','PandaDoc','HelloSign','Manual signature','None'] },
 ];
 // One default: "Not set" where the org chose none — never the list's first — and a stored value off the list as itself.
-const DefaultSelect = ({ id, opts, value, unset = 'Not set', onChange }) => {
+const DefaultSelect = ({ id, opts, held, value, unset = 'Not set', onChange }) => {
     const v = value == null ? '' : String(value);
     return (
         <select id={id} value={v} onChange={e => onChange(e.target.value)}
@@ -977,7 +978,7 @@ const DefaultSelect = ({ id, opts, value, unset = 'Not set', onChange }) => {
                 backgroundImage:`url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%238a8378' stroke-width='2'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E")`,
                 backgroundRepeat:'no-repeat', backgroundPosition:'right 10px center', paddingRight:28, appearance:'none' }}>
             <option value="">{unset}</option>
-            {v && !opts.includes(v) && <option value={v} disabled>{v} (not in the list)</option>}
+            {v && !opts.includes(v) && <option value={v} disabled>{heldWords(v, held)}</option>}
             {opts.map(o => <option key={o} value={o}>{o}</option>)}
         </select>
     );
@@ -1222,7 +1223,7 @@ export const QuoteTemplatesDetail = ({ settings, setSettings, onBack, setSetting
                             {/* The one list (paymentTerms.js): a stored 'Net-30' is its 'Net 30'. */}
                             <div style={{ marginBottom:12 }}>
                                 <label htmlFor="qd-terms" style={{ fontSize:11, fontWeight:600, color:T.inkMid, display:'block', marginBottom:3, fontFamily:T.sans }}>Default payment terms</label>
-                                <DefaultSelect id="qd-terms" opts={PAYMENT_TERMS} value={termsOf(defaults.paymentTerms) || defaults.paymentTerms} onChange={v => setfd('paymentTerms', v)}/>
+                                <DefaultSelect id="qd-terms" held="not in your payment terms" opts={PAYMENT_TERMS} value={termsOf(defaults.paymentTerms) || defaults.paymentTerms} onChange={v => setfd('paymentTerms', v)}/>
                                 <span style={{ fontSize:11, color:T.inkMuted, fontFamily:T.sans }}>An invoice takes its quote's terms, else these. Not set: {QUOTE_TERMS_FALLBACK} on quotes, {INVOICE_TERMS_FALLBACK} on invoices.</span>
                             </div>
                             {/* The org's default tax rate (§0.241, R3): filled on each new quote, changeable on the quote. */}
@@ -1239,7 +1240,7 @@ export const QuoteTemplatesDetail = ({ settings, setSettings, onBack, setSetting
                             {KEPT_DEFAULTS.map(f => (
                                 <div key={f.key} style={{ marginBottom:12 }}>
                                     <label htmlFor={`qd-${f.key}`} style={{ fontSize:11, fontWeight:600, color:T.inkMid, display:'block', marginBottom:3, fontFamily:T.sans }}>{f.label}</label>
-                                    <DefaultSelect id={`qd-${f.key}`} opts={f.opts} value={defaults[f.key]} onChange={v => setfd(f.key, v)}/>
+                                    <DefaultSelect id={`qd-${f.key}`} held={f.held} opts={f.opts} value={defaults[f.key]} onChange={v => setfd(f.key, v)}/>
                                 </div>
                             ))}
                         </CSectionCard>

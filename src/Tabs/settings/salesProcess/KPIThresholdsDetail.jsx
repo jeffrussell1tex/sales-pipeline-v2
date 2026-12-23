@@ -8,6 +8,7 @@ import { T } from '../shared/tokens.js';
 import { putSettings, settingsSaid, keptAfterCancel } from '../shared/saveSettings.js';
 import { usePanelRevs } from '../shared/usePanelRevs.js';
 import { CSectionCard } from '../shared/form.jsx';
+import HeldSelect from '../../../components/ui/HeldSelect.jsx';
 import { CategoryDetailChrome } from '../shared/CategoryDetailChrome.jsx';
 import { kpiRowRefused, kpiThresholdsRefused } from '../../../utils/settingsNumbers.js';
 import { plural } from '../../../utils/plural.js';
@@ -17,7 +18,7 @@ const DEFAULT_KPI_THRESHOLDS = [
     { k:'Win rate',             unit:'%',  good:30,  ok:22,  poor:15,  reverse:false },
     { k:'Avg deal size',        unit:'$k', good:50,  ok:35,  poor:25,  reverse:false },
     { k:'Sales cycle length',   unit:'d',  good:35,  ok:50,  poor:70,  reverse:true },
-    { k:'Activities per deal',  unit:'',   good:10,  ok:6,   poor:3,   reverse:false },
+    { k:'Activities per deal',  unit:'count', good:10,  ok:6,   poor:3,   reverse:false },
     { k:'Opportunity pipeline', unit:'$M', good:4,   ok:2.5, poor:1.5, reverse:false },
 ];
 
@@ -205,7 +206,7 @@ export const KPIThresholdsDetail = ({ settings, setSettings, onBack, setSettings
                                         <label style={{ fontSize:10.5, fontWeight:600, color:T.inkMid, display:'block', marginBottom:3, fontFamily:T.sans }}>Unit</label>
                                         <select value={newKPI.unit} onChange={e => setNewKPI(p => ({ ...p, unit:e.target.value }))}
                                             style={{ ...inpSt, width:'100%', appearance:'none', cursor:'pointer' }}>
-                                            {UNITS.map(u => <option key={u}>{u}</option>)}
+                                            {UNITS.map(u => <option key={u} value={u}>{u}</option>)}
                                         </select>
                                     </div>
                                     {[['Poor', 'poor', T.danger], ['Ok', 'ok', T.warn], ['Good', 'good', T.ok]].map(([lbl, field, color]) => (
@@ -248,14 +249,19 @@ export const KPIThresholdsDetail = ({ settings, setSettings, onBack, setSettings
                                             {k.hidden && <span style={{ fontSize:9, fontWeight:700, color:T.inkMuted, background:T.surface2, padding:'1px 5px', borderRadius:2, letterSpacing:0.4, fontFamily:T.sans }}>HIDDEN</span>}
                                         </div>
                                         {editingUnit === i ? (
-                                            <div style={{ display:'flex', alignItems:'center', gap:5, marginTop:3 }}>
+                                            // Closed once the focus leaves the editor (state §0.443): on the select's own blur, a press on "Lower is
+                                            // better" took the box away before the click reached it. That press moves no focus, so a browser
+                                            // that gives a pressed checkbox none keeps the editor too.
+                                            <div onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setEditingUnit(null); }} style={{ display:'flex', alignItems:'center', gap:5, marginTop:3 }}>
                                                 <span style={{ fontSize:10.5, color:T.inkMuted, fontFamily:T.sans }}>Unit:</span>
-                                                <select value={k.unit} onChange={e => { update(i,'unit',e.target.value); }} onBlur={() => setEditingUnit(null)}
+                                                <HeldSelect value={k.unit || 'count'} held="not a KPI unit" onChange={e => { update(i,'unit',e.target.value); }}
                                                     autoFocus style={{ fontSize:11, padding:'2px 6px', border:`1px solid ${T.border}`, borderRadius:T.r, background:T.surface, color:T.ink, fontFamily:T.sans, cursor:'pointer' }}>
-                                                    {UNITS.map(u => <option key={u}>{u}</option>)}
-                                                </select>
-                                                <input type="checkbox" checked={k.reverse||false} onChange={e => update(i,'reverse',e.target.checked)} style={{ cursor:'pointer' }}/>
-                                                <span style={{ fontSize:10.5, color:T.inkMuted, fontFamily:T.sans }}>Lower is better</span>
+                                                    {UNITS.map(u => <option key={u} value={u}>{u}</option>)}
+                                                </HeldSelect>
+                                                <label onMouseDown={e => e.preventDefault()} style={{ display:'inline-flex', alignItems:'center', gap:5, fontSize:10.5, color:T.inkMuted, cursor:'pointer', fontFamily:T.sans }}>
+                                                    <input type="checkbox" checked={k.reverse||false} onChange={e => update(i,'reverse',e.target.checked)} style={{ cursor:'pointer' }}/>
+                                                    Lower is better
+                                                </label>
                                             </div>
                                         ) : (
                                             <div style={{ fontSize:10.5, color:T.inkMuted, marginTop:2, fontFamily:T.sans }}>

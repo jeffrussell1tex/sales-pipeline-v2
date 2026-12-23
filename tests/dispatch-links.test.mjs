@@ -184,7 +184,7 @@ test("THE GUARD: every Dispatch write path asks the links it names anew — afte
     assert.ok(inOrder(v, '            const landed = await heldVehicle(orgId, data.id);', '            if (landed) return landed;',
         '            const linked = await checkLinks(VEHICLE_LINKS, data, null, orgId);', REFUSE, '            const row = {',
         'await db.insert(dispatchVehicles).values(row).onConflictDoNothing({ target: dispatchVehicles.id }).returning();'), 'the create asks its technician with nothing held');
-    assert.ok(inOrder(v, "            if ('assignedTechId' in data) {", "                const [held] = await db.select({ id: dispatchVehicles.id, assignedTechId: dispatchVehicles.assignedTechId })",
+    assert.ok(inOrder(v, "            if (['assignedTechId', 'type', 'status'].some((k) => k in data)) {", "                const [held] = await db.select({ id: dispatchVehicles.id, assignedTechId: dispatchVehicles.assignedTechId, type: dispatchVehicles.type, status: dispatchVehicles.status })",   // its words too (state §0.443)
         '                const linked = await checkLinks(VEHICLE_LINKS, data, held, orgId);', REFUSE, '            const updates = { updatedAt: new Date() };'), 'the update');
 
     const e = fn('dispatch-equipment');
@@ -194,8 +194,8 @@ test("THE GUARD: every Dispatch write path asks the links it names anew — afte
         '            const linked = await checkLinks(EQUIPMENT_LINKS, data, null, orgId);', REFUSE, '            const row = {',
         'await db.insert(dispatchEquipment).values(row).onConflictDoNothing({ target: dispatchEquipment.id }).returning();'), 'the create asks its holder with nothing held');
     assert.ok(inOrder(e, "            const named = action === 'checkin' ? null : data;",
-        '            if (named && EQUIPMENT_LINKS.some((l) => l.key in named)) {',
-        '                const [held] = await db.select({ id: dispatchEquipment.id, checkedOutToId: dispatchEquipment.checkedOutToId, checkedOutJobId: dispatchEquipment.checkedOutJobId })',
+        "            if (named && (EQUIPMENT_LINKS.some((l) => l.key in named) || (!action && 'status' in named))) {",   // an edit's status too (state §0.443)
+        '                const [held] = await db.select({ id: dispatchEquipment.id, checkedOutToId: dispatchEquipment.checkedOutToId, checkedOutJobId: dispatchEquipment.checkedOutJobId, status: dispatchEquipment.status })',
         '                const linked = await checkLinks(EQUIPMENT_LINKS, named, held, orgId);', REFUSE,
         "            if (action === 'checkout') {"), 'a check-out and an edit name what they send (a holder a check-out leaves out is cleared, not asked); a check-in nothing — before the write');
 
@@ -331,7 +331,7 @@ test("THE GUARD: an Admin's restore clears Dispatch's strays on the rows it rest
 test("THE GUARD: the Technicians screen picks a member by their app id and shows the one a login names; mass scheduling says why a job was refused", () => {
     const d = code(read('src/Tabs/DispatchTab.jsx'));
     assert.ok(d.includes("    const linkedUser = draft && draft.memberId ? (users || []).find(u => u.id === draft.memberId) : null;"));
-    assert.ok(inOrder(d, "                            <select value={draft.memberId || (draft.userId ? '__held__' : '')}",
+    assert.ok(inOrder(d, "                            <HeldSelect value={draft.memberId || (draft.userId ? '__held__' : '')} label=\"A member\" held=\"not in your member list\"",
         "                                onChange={e => { if (saving) return; const v = e.target.value; setDraft(d => { const row = (techsRaw || []).find(t => t.id === d.id);",
         "                                    return { ...d, userId: v && row && row.memberId === v ? row.userId : v, memberId: v || null }; }); }}",
         '                                {draft.userId && !draft.memberId && <option value="__held__" disabled>Unknown login — no member of this organization has it</option>}',

@@ -21,6 +21,8 @@ import { readRefusal, failureWords, maybeSaid, writeRefusalOf, refusalError, thr
 import { planImport, importCardShows, IMPORT_UNREAD } from '../src/utils/legacyDispatchImport.js';
 import { techChanges } from '../src/utils/techChanges.js';
 import { COLUMN_MAX } from '../src/utils/columnFit.js';
+import { heldWords } from '../src/utils/heldWords.js';
+import { VEHICLE_TYPES, VEHICLE_STATUSES, EQUIP_STATUSES } from '../src/utils/dispatchWords.js';
 
 const ROOT = new URL('../', import.meta.url);
 const read = (rel) => readFileSync(new URL(rel, ROOT), 'utf8').replace(/\r\n/g, '\n');
@@ -155,6 +157,7 @@ const mount = async ({ vehicles = [], equipment = [], technicians = [], settings
         readRefusal, failureWords, maybeSaid, writeRefusalOf, refusalError, thrownSaid, unknownOf, alreadySaid, heldCreate, overStored, keptSaid, techChanges, COLUMN_MAX,
         planImport, importCardShows, IMPORT_UNREAD, T: new Proxy({}, { get: (_, k) => String(k) }),
         CSectionCard: 'CSectionCard', SPTable: 'SPTable', CategoryDetailChrome: 'CategoryDetailChrome',
+        HeldSelect: 'select', heldWords, VEHICLE_TYPES, VEHICLE_STATUSES, EQUIP_STATUSES,   // the real one is mounted by tests/dispatch-words.test.mjs (state §0.443)
         useEdited: () => false, useRecordGuard: () => () => {}, Held: 'Held',   // tests/panel-drafts.test.mjs and leave-guard.test.mjs LG16 mount them
     };
     assert.deepEqual([...IMPORTED].sort(), Object.keys(env).sort(), 'every name the panel imports is handed to it — the real helper');

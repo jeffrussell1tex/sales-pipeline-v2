@@ -185,14 +185,14 @@ const runSchedule = async (selectedJob, { added = ['t1'], date = '2026-09-15', t
         'blocks', 'blockTypes', 'equipmentConflicts', 'jobs', 'equipUnits', 'describeConflict', 'pickEquipmentFor', 'overlappingRivals',
         'setScheduleNotice', 'setSaving', 'requestOrg', 'stillOrg', 'jobChanges', 'scheduleFields', 'sentOf', 'jobAnswerOf', 'dbFetch',
         'writeRefusalOf', 'refusalError', 'thrownSaid', 'onAdopt', 'candidates', 'onScheduled', 'showNotice', 'to12h', 'unitLabel',
-        'setAddedTechs', 'setScheduleTime', 'setScheduleDate', 'setReseed'];
+        'setAddedTechs', 'setScheduleTime', 'setScheduleDate', 'setReseed', 'crewNameOf'];
     const handleSchedule = new Function(...names, `${fn}\nreturn handleSchedule;`)(
         Object.fromEntries(added.map((id) => [id, true])), selectedJob, date, time, (v) => { if (v) st.errors.push(v); },
         [{ id: 't1', name: 'Ann Lee' }, { id: 't2', name: 'Bob Ray' }], () => null, hhToNum, () => [],
         [], [], () => [], [], [], () => '', () => ({ picked: units }), () => [],
         () => {}, () => {}, () => 'org_a', () => true, jobChanges, scheduleFields, sentOf, jobAnswerOf, fetchOf(st, { [selectedJob.id]: answer }),
         writeRefusalOf, refusalError, thrownSaid, (j) => st.adopted.push(j), [], (o) => st.scheduled.push(o), () => {}, to12h, (id) => id,
-        () => {}, () => {}, () => {}, (f) => { st.reseed = f(st.reseed); });
+        () => {}, () => {}, () => {}, (f) => { st.reseed = f(st.reseed); }, (id) => ({ t1: 'Ann Lee', t2: 'Bob Ray' })[id]);
     await handleSchedule();
     return st;
 };

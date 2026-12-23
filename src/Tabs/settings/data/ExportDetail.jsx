@@ -779,8 +779,8 @@ export const ExportDetail = ({ onBack }) => {
                         <label style={{ display:'block', fontSize:11.5, fontWeight:600, color:T.inkMid, marginBottom:5 }}>Format</label>
                         <select value={adHocFmt} onChange={e => setAdHocFmt(e.target.value)}
                             style={{ padding:'7px 10px', border:`1px solid ${T.border}`, borderRadius:T.r, fontSize:13, color:T.ink, fontFamily:T.sans, outline:'none', background:T.surface, appearance:'none', minWidth:100, cursor:'pointer' }}>
-                            <option>CSV</option>
-                            <option>JSON</option>
+                            <option value="CSV">CSV</option>
+                            <option value="JSON">JSON</option>
                         </select>
                     </div>
                     <DataBtn label={adhocLoading ? 'Exporting…' : '↓ Download now'} primary disabled={adhocLoading} onClick={handleAdHoc}/>

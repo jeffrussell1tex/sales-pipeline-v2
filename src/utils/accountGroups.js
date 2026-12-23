@@ -18,6 +18,10 @@ export function segmentIndex(tiers) {
     for (const t of tiers || []) { const k = heldText(t?.tier, 'accounts.account_segment'); if (k) index.set(k, t.tier); }
     return index;
 }
+/** The listed segment a stored text reads as, for drawing alone (state §0.443): the count and the filter take the two as one
+ *  whatever their letter case, so neither draws it as off the list. A text no segment reads as is itself. */
+export const segmentDrawn = (held, names) => (names.includes(held) ? held
+    : segmentIndex(names.map((tier) => ({ tier }))).get(segmentTextOf({ accountSegment: held })) ?? held);
 // `accounts.vertical_market` is as long as `accounts.industry`: one cut serves both.
 export function industryIndex(industries) {
     const index = new Map();

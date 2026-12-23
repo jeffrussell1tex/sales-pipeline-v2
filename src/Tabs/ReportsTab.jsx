@@ -51,6 +51,8 @@ import ReportChart from '../components/ReportChart.jsx';
 import { useAuth } from '@clerk/clerk-react';
 // A saved report's delivery schedule — the shape the endpoint stores and the
 // hourly job reads (state §0.135) — and the words for it on the card.
+import { personaOf, personaWords } from '../utils/personas.js';
+import { heldWords } from '../utils/heldWords.js';
 import { DELIVERY_CADENCES, WEEKDAYS, DELIVERY_RUN_EVERY_MIN, cleanDelivery, deliverySummary, deliveryHasChannel, isTimezone, timeLabel } from '../utils/reportDelivery.js';
 // A copy's name fits its column (state §0.335): a 255-character name and " (copy)" was refused whole.
 import { fitWithTail, COLUMN_MAX } from '../utils/columnFit.js';
@@ -2354,6 +2356,12 @@ const DeliveryDialog = ({ report, users, slackConfigured, currentUserId, busy, n
     // "HH:MM" from the input → hour and minute together (one state move, never a half-set time)
     const setTime = (hhmm) => { const [h, m] = String(hhmm || '').split(':').map(Number); if (Number.isInteger(h) && h >= 0 && h <= 23 && Number.isInteger(m) && m >= 0 && m <= 59) setDraft(d => ({ ...d, hour: h, minute: m })); };
     const members = (users || []).filter(u => u.active !== false && u.id).sort((a, b) => String(a.name).localeCompare(String(b.name)));
+    // A recipient the list does not offer — deactivated or removed since — is a greyed, ticked row that can only be unticked
+    // (state §0.443): the card counted three over two names, and nothing took the third off.
+    const heldTo = (users || []).length ? draft.emailTo.filter(id => !members.some(u => u.id === id)).map(id => {
+        const u = (users || []).find(x => x.id === id);
+        return { id, words: u ? heldWords(u.name || 'A member', 'not an active member') : heldWords('Unknown member', 'no longer a member') };
+    }) : [];
     const toggleTo = (id) => set('emailTo', draft.emailTo.includes(id) ? draft.emailTo.filter(x => x !== id) : [...draft.emailTo, id]);
     const tzOk = isTimezone(draft.timezone);
     const canSend = tzOk && deliveryHasChannel(draft);
@@ -2402,6 +2410,12 @@ const DeliveryDialog = ({ report, users, slackConfigured, currentUserId, busy, n
                             <label key={u.id} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12.5, fontFamily: T.sans, color: u.email ? T.ink : T.inkMuted, minWidth: 0 }}>
                                 <input type="checkbox" checked={draft.emailTo.includes(u.id)} onChange={() => toggleTo(u.id)}/>
                                 <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={u.email || 'no email on the roster'}>{u.name}{u.email ? '' : ' (no email)'}</span>
+                            </label>
+                        ))}
+                        {heldTo.map(h => (
+                            <label key={h.id} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12.5, fontFamily: T.sans, color: T.inkMuted, minWidth: 0 }}>
+                                <input type="checkbox" checked onChange={() => toggleTo(h.id)}/>
+                                <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={h.words}>{h.words}</span>
                             </label>
                         ))}
                     </div>
@@ -4900,6 +4914,13 @@ function ContactRowKebab({ personaId, buyerPersonas, removeOut, personaSaving, o
                             {personaSaving && (
                                 <div style={{ padding:'8px 14px', fontSize:11.5, color:T.inkMuted, borderBottom:`1px solid ${T.border}` }}>Saving the last pick…</div>
                             )}
+                            {/* A persona the contact holds that the list lacks (state §0.443): seen before a pick takes its place. */}
+                            {personaId && !personaOf(personaId, buyerPersonas) && (
+                                <div aria-disabled="true" style={{ ...itemStyle(false), gap:10, color:T.inkMuted, cursor:'default' }}>
+                                    <span>{personaWords(personaId, buyerPersonas)}</span>
+                                    <span style={{ marginLeft:'auto', fontSize:11 }}>✓</span>
+                                </div>
+                            )}
                             {(buyerPersonas||[]).map(p => {
                                 const active = (personaId === p.id || personaId === p.name);
                                 return (
@@ -5153,7 +5174,7 @@ function DealPeoplePanel({ deal, contacts, logs, buyerPersonas, canEdit, saves }
                         const shownName = p.name || (c ? contactName(c) : UNLISTED_CONTACT);
                         const initials = shownName.split(' ').map(w=>w[0]).join('').slice(0,2).toUpperCase();
                         const personaId = personaOut.get(p.id) ?? c?.buyerPersona ?? '';
-                        const persona = buyerPersonas.find(x => x.id === personaId || x.name === personaId);
+                        const persona = personaOf(personaId, buyerPersonas);
                         const personaColor = persona?.color || T.inkMuted;
                         const eng = touchTier(p.engagement.lastTouch);
                         const ec = eng==='hot' ? T.danger : eng==='cool' ? T.info : (eng==='stale'||eng==='none') ? T.inkMuted : T.warn;
@@ -5191,7 +5212,7 @@ function DealPeoplePanel({ deal, contacts, logs, buyerPersonas, canEdit, saves }
                                             </span>
                                             <span style={{ fontSize:11, fontWeight:600, color:personaColor }}>{persona.name}</span>
                                         </span>
-                                    ) : <span style={{ color:T.inkMuted, fontStyle:'italic', fontSize:11 }}>—</span>}
+                                    ) : <span style={{ color:T.inkMuted, fontStyle:'italic', fontSize:11 }}>{personaWords(personaId, buyerPersonas) || '—'}</span>}
                                 </td>
                                 <td style={{ padding:'12px 16px' }}>
                                     {p.id ? (

@@ -267,10 +267,10 @@ test('S7 (P3) the Team box: each team of the list once, by name, a second of one
     assert.deepEqual(teamPicked(opts, 'team_west'), { team: 'West', teamId: 'team_west' }, 'REGRESSION: a new team keeps the old teamId');
     assert.deepEqual(teamPicked(opts, ''), { team: '', teamId: '' });
     assert.deepEqual(teamPicked(opts, 'team_unknown'), { team: '', teamId: '' });
-    assert.equal(heldTeam(LOU, opts), 'East (no longer on the team list)', 'REGRESSION: a held team reads as unassigned');
+    assert.equal(heldTeam(LOU, opts), 'East (not in your teams)', 'REGRESSION: a held team reads as unassigned');
     assert.equal(heldTeam(NIA, opts), 'East (not linked to the team list — pick it again)', 'REGRESSION: a team name with no id reads as unassigned');
-    assert.equal(heldTeam({ team: 'North' }, opts), 'North (not on the team list)');
-    assert.equal(heldTeam({ teamId: 'team_gone' }, opts), 'A team (no longer on the team list)');
+    assert.equal(heldTeam({ team: 'North' }, opts), 'North (not in your teams)');
+    assert.equal(heldTeam({ teamId: 'team_gone' }, opts), 'A team (not in your teams)');
     assert.equal(heldTeam(TESS, opts), null);
     assert.equal(heldTeam(WES, opts), null, 'an offered id shows as its team; the stale name waits for a pick (P28, filed)');
     assert.equal(heldTeam({}, opts), null);
@@ -301,10 +301,10 @@ test('S8 (P12) the Manager box offers members with access whose role is Admin or
 
 test('S9 (P13) the Territory box shows a stored territory the list does not hold as itself', () => {
     assert.equal(heldTerritory('South', ['North', 'South']), null);
-    assert.equal(heldTerritory('Gone', ['North', 'South']), 'Gone (not on the territory list)', 'REGRESSION: a held territory reads as unassigned');
+    assert.equal(heldTerritory('Gone', ['North', 'South']), 'Gone (not in your territories)', 'REGRESSION: a held territory reads as unassigned');
     assert.equal(heldTerritory('', ['North']), null);
     assert.equal(heldTerritory(null, undefined), null);
-    assert.equal(heldTerritory('West', undefined), 'West (not on the territory list)');
+    assert.equal(heldTerritory('West', undefined), 'West (not in your territories)');
 });
 
 // ── S10 handleSave, run as written ──────────────────────────────────────────

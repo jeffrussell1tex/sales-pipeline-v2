@@ -9,6 +9,7 @@ import { techScopeOf } from './_techScope.mjs';
 import { techPlan } from './_techView.mjs';   // what a Technician is told of a plan (state §0.439)
 import { checkLinks } from './_links.mjs';
 import { coveredJobTypesOf, coveredToStore } from '../../src/utils/planLinks.js';
+import { wordsRefused, PLAN_WORDS, PLAN_CADENCES } from '../../src/utils/dispatchWords.js';   // a fixed word named anew is one of its list (state §0.443)
 // A plan's discount (state §0.242, guide §18b125 rule 3 — Jeff, 10 Nov: "Refuse it"): a percent a write names anew is
 // none (null or blank — stored as none) or a number 0-100, else refused naming the field and nothing is written; the
 // discount the plan already holds is never asked again.
@@ -143,12 +144,14 @@ export const handler = async (event) => {
             // A create only (state §0.291): an id this org holds is answered with its row before any link is asked.
             const landed = await heldPlan(orgId, data.id);
             if (landed) return landed;
+            const word = wordsRefused(PLAN_WORDS, data, null);
+            if (word) return { statusCode: 400, headers, body: JSON.stringify(word) };
             // Its links (state §0.223): every one it names is asked.
             const linked = await checkLinks(PLAN_LINKS, data, null, orgId);
             if (linked.error) return { statusCode: linked.status, headers, body: JSON.stringify({ error: linked.error, field: linked.field }) };
             if (percentRefused(data.discountPercent, null)) return { statusCode: 400, headers, body: JSON.stringify({ error: DISCOUNT_REFUSED, field: 'discountPercent' }) };
 
-            const cadence = data.cadence ?? 'annual';
+            const cadence = data.cadence || 'annual';
             const row = {
                 id:              data.id,
                 orgId,
@@ -200,6 +203,8 @@ export const handler = async (event) => {
             const [current] = await db.select().from(dispatchServicePlans)
                 .where(and(eq(dispatchServicePlans.id, id), eq(dispatchServicePlans.orgId, orgId)));
             if (!current) return { statusCode: 404, headers, body: JSON.stringify({ error: 'Not found' }) };
+            const word = wordsRefused(PLAN_WORDS, data, current);
+            if (word) return { statusCode: 400, headers, body: JSON.stringify(word) };
             const linked = await checkLinks(PLAN_LINKS, data, current, orgId);
             if (linked.error) return { statusCode: linked.status, headers, body: JSON.stringify({ error: linked.error, field: linked.field }) };
             if ('discountPercent' in data && percentRefused(data.discountPercent, current.discountPercent)) return { statusCode: 400, headers, body: JSON.stringify({ error: DISCOUNT_REFUSED, field: 'discountPercent' }) };
@@ -208,7 +213,7 @@ export const handler = async (event) => {
             const updates = { updatedAt: new Date() };
 
             [
-                'name', 'description', 'cadence', 'visitTemplateId', 'includedHours',
+                'name', 'description', 'visitTemplateId', 'includedHours',
                 'responseHours', 'discountPercent', 'price', 'billingPeriod', 'active', 'notes',
                 'leadDays', 'anchorMode',
             ].forEach(f => { if (f in data) updates[f] = data[f]; });
@@ -223,12 +228,16 @@ export const handler = async (event) => {
             // intervalDays and visitsPerYear are derived, so a cadence change has to
             // recompute them — otherwise a plan switched from annual to monthly keeps
             // a 365-day interval and recurrence silently schedules one visit a year.
-            if ('cadence' in data || 'intervalDays' in data) {
-                const cadence  = data.cadence ?? current.cadence ?? 'annual';
-                const interval = deriveInterval(cadence, data.intervalDays ?? current.intervalDays);
+            // Only when the cadence or the interval is named anew (state §0.443): the form sends both with every save, and a
+            // cadence off the list, which a restore lands as filed, derived none — the plan's visits stopped falling due.
+            const cadence = data.cadence || current.cadence || 'annual';
+            const interval = data.intervalDays ?? current.intervalDays;
+            const listed = PLAN_CADENCES.some((c) => c.id === cadence);
+            if (listed && (cadence !== current.cadence || String(interval ?? '') !== String(current.intervalDays ?? ''))) {
+                const days = deriveInterval(cadence, interval);
                 updates.cadence       = cadence;
-                updates.intervalDays  = interval;
-                updates.visitsPerYear = deriveVisits(cadence, interval);
+                updates.intervalDays  = days;
+                updates.visitsPerYear = deriveVisits(cadence, days);
             }
 
             // Answered from its own write (state §0.268): a read after it could fail with the write landed, a 500 over a save that

@@ -12,7 +12,7 @@ import { T } from '../shared/tokens.js';
 import { CategoryDetailChrome } from '../shared/CategoryDetailChrome.jsx';
 import { putSettings, settingsSaid, keptAfterCancel } from '../shared/saveSettings.js';
 import { failureWords } from '../../../utils/refusalWords.js';
-import { newBlockTypeId } from '../../../utils/blockTypes.js';
+import { newBlockTypeId, blockTypeLabel } from '../../../utils/blockTypes.js';
 
 const SWATCHES = ['#4d6b3d', '#9c3a2e', '#3a5a7a', '#b87333', '#7a6a48', '#5a544c', '#8a8378'];
 
@@ -138,7 +138,7 @@ export const DispatchBlockTypesDetail = ({ settings, setSettings, onBack, setSet
                 </div>
 
                 <div style={{ marginTop: 10, fontSize: 11, color: T.inkMuted, fontFamily: T.sans }}>
-                    A type can’t be removed while time off that isn’t over yet uses it. Past entries stay, shown as “Unlisted type” in Work Schedules.
+                    A type can’t be removed while time off that isn’t over yet uses it. Past entries stay, shown as “{blockTypeLabel([], 'gone')}” in Work Schedules.
                 </div>
 
                 {dirty && (

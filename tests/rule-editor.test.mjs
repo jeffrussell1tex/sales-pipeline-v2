@@ -264,18 +264,19 @@ test('RE9 what a rule holds that is off the list is drawn as itself, disabled, a
     const lists = RC.ruleListsOf(SETTINGS);
     const last = (p) => p.options.at(-1);
     assert.deepEqual(last(RC.conditionPicks({ field: 'owner_id', operator: 'eq', value: 'usr_left' }, lists)), { value: 'usr_left', label: 'Lee Left (not an active member)', disabled: true });
-    assert.equal(last(RC.conditionPicks({ field: 'owner_id', operator: 'eq', value: 'usr_gone' }, lists)).label, 'Someone who is no longer a member');
-    assert.deepEqual(last(RC.conditionPicks({ field: 'stage', operator: 'neq', value: 'Old stage' }, lists)), { value: 'Old stage', label: 'Old stage (not one of your stages)', disabled: true });
+    assert.equal(last(RC.conditionPicks({ field: 'owner_id', operator: 'eq', value: 'usr_gone' }, lists)).label, 'Unknown member (no longer a member)');
+    assert.deepEqual(last(RC.conditionPicks({ field: 'stage', operator: 'neq', value: 'Old stage' }, lists)), { value: 'Old stage', label: 'Old stage (not in your stages)', disabled: true });
     assert.equal(RC.conditionPicks({ field: 'stage', operator: 'eq', value: 'proposal' }, lists).value, 'Proposal', 'the engine reads it in any case');
     assert.equal(RC.conditionPicks({ field: 'forecast_category', operator: 'eq', value: 'Best Case' }, lists).options.length, 5);
     assert.equal(RC.conditionPicks({ field: 'arr', operator: 'eq', value: '5' }, lists), null);
     assert.equal(RC.conditionPicks({ field: 'stage', operator: 'contains', value: 'x' }, lists), null);
     assert.equal(last(RC.conditionPicks({ field: 'stage', operator: 'eq', value: 'Proposal ' }, lists)).disabled, true, 'REGRESSION: "Proposal " drawn as a stage it never matches');
-    assert.deepEqual(last(RC.updatePicks({ field: 'vertical', value: 'Mining' }, lists)), { value: 'Mining', label: 'Mining (not on your list)', disabled: true });
-    assert.equal(last(RC.updatePicks({ field: 'territory', value: 'gulf' }, lists)).label, 'gulf (not on your list)', 'REGRESSION: "gulf" is written on the deal, shown as Gulf');
+    assert.deepEqual(last(RC.updatePicks({ field: 'vertical', value: 'Mining' }, lists)), { value: 'Mining', label: 'Mining (not in your verticals)', disabled: true });
+    assert.equal(last(RC.updatePicks({ field: 'territory', value: 'gulf' }, lists)).label, 'gulf (not in your territories)', 'REGRESSION: "gulf" is written on the deal, shown as Gulf');
     assert.equal(RC.updatePicks({ field: 'territory', value: ' Gulf ' }, lists).value, 'Gulf', 'written without its spaces');
     assert.deepEqual(RC.ruleListsOf({ industries: [], verticalMarkets: ['Energy'] }).vertical, ['Energy']);
     assert.equal(RC.updatePicks({ field: 'team', value: 'East' }, lists), null);
+    assert.equal(last(RC.updatePicks({ field: 'team', value: 'East' }, { ...lists, team: ['West'] })).label, 'East (not in your teams)', 'each list by its own name');
     assert.equal(RC.updateWords({ field: 'probability', value: '' }, lists), 'Probability: no value yet');
     assert.equal(RC.updateWords({ field: 'territory', value: '' }, lists), 'Territory: None — clears the field');
     assert.equal(RC.conditionWords({ field: 'owner_id', operator: 'exists', value: 'usr_left' }, lists), 'Owner is not empty');
@@ -287,7 +288,7 @@ test('RE9 what a rule holds that is off the list is drawn as itself, disabled, a
     const words = (p, members = SETTINGS.users) => RC.assigneeWords(p, { members });
     assert.deepEqual([words({}), words({ assignedToId: 'usr_karen', assignedTo: 'Karen Old' })], ["The record's owner (default)", 'Karen Smith']);
     assert.match(words({ assignedTo: 'lee left' }), /^lee left \(not an active member/);
-    assert.match(words({ assignedTo: 'Karen Smith' }, [KAREN, { ...LEFT, name: 'Karen Smith' }]), /more than one user/, 'the engine counts one whose access is off');
+    assert.match(words({ assignedTo: 'Karen Smith' }, [KAREN, { ...LEFT, name: 'Karen Smith' }]), /more than one member has this name/, 'the engine counts one whose access is off');
     assert.match(last(AE.assigneeOptions([], { assignedToId: 'usr_x' })).label, /^Someone \(/);
 });
 

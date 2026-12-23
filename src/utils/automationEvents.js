@@ -41,6 +41,7 @@ import { escapeMrkdwn, cutMrkdwn, cutText } from './escapeMarkup.js';
 import { charCount, COLUMN_MAX } from './columnFit.js';
 import { oneAddress } from './orgIdentity.js';   // one address alone (state §0.343)
 import { isAdmin } from './roles.js';
+import { heldWords } from './heldWords.js';
 import { taskOwnerOptionsOf } from './ownerPicks.js';   // the members a task may be given (state §0.366, Q4)
 // A rule's webhook (state §0.346): the one address rule, and how a post ended in fixed words (state §0.345).
 import { checkDestination, hostOf } from './outboundUrl.js';
@@ -868,7 +869,7 @@ export function assigneeOptions(roster, params) {
         const byName = all.filter(u => String(u.name ?? '').trim().toLowerCase() === name.toLowerCase());
         if (byName.length === 1 && rows.includes(byName[0])) value = byName[0].id;
         // Held, so drawn disabled — seen, never picked anew (state §0.320).
-        else { value = nameValue(name); options.push({ value, label: byName.length === 1 ? `${name} (not an active member — the task goes to the record's owner)` : `${name} (by name — ${byName.length ? 'more than one user' : 'not in the roster'})`, disabled: true }); }
+        else { value = nameValue(name); options.push({ value, label: byName.length === 1 ? `${name} (not an active member — the task goes to the record's owner)` : heldWords(name, byName.length ? 'more than one member has this name' : 'not in your member list'), disabled: true }); }
     }
     return { value, options };
 }

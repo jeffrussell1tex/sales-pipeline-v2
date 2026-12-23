@@ -235,7 +235,7 @@ test('AO2 the tab: each account\'s owner by id in the cell, the Assign Rep only 
 
 const drawPanel = (props) => withStore({}, () => {
     const { AppProvider, FilterPanel } = built();
-    const base = { open: true, onClose: noop, onApply: noop, accounts: LIVE, settings: { users: USERS },
+    const base = { open: true, onClose: noop, onApply: noop, industries: [], settings: { users: USERS },
         currentFilters: { industry: '__all__', owner: '__all__', assignRep: '__all__', hasPipe: '__all__', accountType: '__all__', accountSegment: '__all__' },
         ownerChoices: ownerChoicesOf(USERS, LIVE, { me: ADA.id, orgId: ORG, wholeOrg: true }), assignRepChoices: assignRepChoicesOf(LIVE) };
     return renderToStaticMarkup(createElement(AppProvider, { value: ctxOf() }, createElement(FilterPanel, { ...base, ...props, currentFilters: { ...base.currentFilters, ...(props.currentFilters || {}) } })));
@@ -272,7 +272,7 @@ test('AO4 the wiring: Mine, the Owner and Assign Rep filters, the cell, sort and
     once(a, "        return scope === 'mine' ? live.filter(r => isMineOrOpen(r, myIdHere, { orgId: activeOrgId })) : live;\n    }, [scope, allVisibleAccounts, myIdHere, activeOrgId]);");
     once(a, "        const seen = unarchived(allVisibleAccounts);\n", 'the boxes offer what a live account holds — never a merged-away one');
     // Repointed in §0.368 (F-9): the box's choices carry the removed members' accounts counted over the same live list.
-    once(a, "        return { owners: ownerChoicesOf(settings?.users, seen, { me: myIdHere, orgId: activeOrgId, wholeOrg }), assignReps: assignRepChoicesOf(seen), formerOwned: formerOwnedOf(seen, rosterById(settings?.users)) };");
+    once(a, "        return { owners: ownerChoicesOf(settings?.users, seen, { me: myIdHere, orgId: activeOrgId, wholeOrg }), assignReps: assignRepChoicesOf(seen), industries: [...new Set(seen.map(a => a.verticalMarket || a.industry).filter(Boolean))].sort(), formerOwned: formerOwnedOf(seen, rosterById(settings?.users)) };");
     once(a, "    const wholeOrg   = crmReadScope(userRole) === 'all';");
     once(a, "            list = list.filter(a => ownerFilterHolds(a, panelFilters.owner, { byId: roster, orgId: activeOrgId }));");
     once(a, "            list = list.filter(a => assignRepHolds(a, panelFilters.assignRep));");
