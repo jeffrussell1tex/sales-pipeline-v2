@@ -1,7 +1,7 @@
 import { db } from '../../db/index.js';
 import { products, settings } from '../../db/schema.js';
 import { eq, asc, and, sql } from 'drizzle-orm';
-import { verifyAuth } from './auth.mjs';
+import { verifyAuth, requireRole, isAdmin } from './auth.mjs';
 import { serverErrorBody, auditAs, getCallerName } from './_lib.mjs';
 import { ownIdTaken } from './_lib.mjs';   // a create's taken id, this org's (state §0.261)
 import { listLinksDecided } from '../../src/utils/listLinks.js';
@@ -82,14 +82,13 @@ export const handler = async (event) => {
     if (auth.error) return { statusCode: auth.status || 401, headers, body: JSON.stringify({ error: auth.error, ...(auth.code ? { code: auth.code } : {}) }) };
 
     const { orgId, userRole } = auth;
-    const isAdmin = userRole === 'Admin';
 
     try {
         // ── GET — list all active products for this org ───────────────────────
         if (event.httpMethod === 'GET') {
             const includeInactive = event.queryStringParameters?.includeInactive === 'true';
             let rows;
-            if (includeInactive && isAdmin) {
+            if (includeInactive && isAdmin(userRole)) {
                 rows = await db.select().from(products)
                     .where(eq(products.orgId, orgId))
                     .orderBy(asc(products.sortOrder), asc(products.name));
@@ -103,7 +102,8 @@ export const handler = async (event) => {
 
         // ── POST — create new product (admin only) ────────────────────────────
         if (event.httpMethod === 'POST') {
-            if (!isAdmin) return { statusCode: 403, headers, body: JSON.stringify({ error: 'Admin only' }) };
+            const forbidden = requireRole(auth, ['Admin'], headers);
+            if (forbidden) return forbidden;
             const data = JSON.parse(event.body || '{}');
             if (!data.id) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id is required' }) };
             if (blank(data.name)) return { statusCode: 400, headers, body: JSON.stringify({ error: 'name is required', field: 'name' }) };
@@ -140,7 +140,8 @@ export const handler = async (event) => {
 
         // ── PUT — change a product this org holds (admin only) ────────────────
         if (event.httpMethod === 'PUT') {
-            if (!isAdmin) return { statusCode: 403, headers, body: JSON.stringify({ error: 'Admin only' }) };
+            const forbidden = requireRole(auth, ['Admin'], headers);
+            if (forbidden) return forbidden;
             const data = JSON.parse(event.body || '{}');
             if (!data.id) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id is required' }) };
             // The product as stored, in this org (state §0.242 — Jeff, 10 Nov: "404, write nothing"). A PUT changes a
@@ -174,7 +175,8 @@ export const handler = async (event) => {
 
         // ── DELETE — soft-delete by setting active = false (admin only) ───────
         if (event.httpMethod === 'DELETE') {
-            if (!isAdmin) return { statusCode: 403, headers, body: JSON.stringify({ error: 'Admin only' }) };
+            const forbidden = requireRole(auth, ['Admin'], headers);
+            if (forbidden) return forbidden;
             const id = event.queryStringParameters?.id;
             if (!id) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id query param required' }) };
 

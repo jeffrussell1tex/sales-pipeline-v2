@@ -15,6 +15,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { productForm, productChanges, FORM_FIELDS } from '../src/utils/productChanges.js';
 import { lineDiscountRefusal } from '../src/utils/quoteTotals.js';
+import { ask, load } from './gates/engine.mjs';
 
 const read = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const code = (src) => src.split('\n').filter((l) => !l.trim().startsWith('//')).join('\n');
@@ -134,6 +135,23 @@ test('products PUT: an update read in the org first, 404 for an id it does not h
     const allowed = between(s, 'const ALLOWED_FIELDS = [', '];');
     assert.ok(allowed.includes("'customPrice',"));
     assert.ok(!allowed.includes("'createdBy'"), 'the maker is the server\'s');
+});
+
+// RUN on the gate engine's stand-in database (§0.418): each refusal's return could be left out with every unit test passing.
+test('products POST and PUT: what a product cannot hold is a 400 naming the field, nothing written — RUN', async () => {
+    const handler = await load('products');
+    const run = async (method, body) => {
+        let answer;
+        const x = await ask(async (e, c) => (answer = await handler(e, c)), 'products', { method, body, rows: { products: [{ ...STORED, orgId: 'org_a' }], settings: [{ orgId: 'org_a', extra: {} }] } }, 'Admin');
+        return [answer.statusCode, JSON.parse(answer.body).field ?? null, x.wrote];
+    };
+    const made = { id: 'prod_9', name: 'New', listPrice: 10 };
+    for (const [more, field] of [[{ listPrice: 'ten' }, 'listPrice'], [{ minPrice: 'ten' }, 'minPrice'], [{ customPrice: 'maybe' }, 'customPrice']]) {
+        assert.deepEqual(await run('POST', { ...made, ...more }), [400, field, false], `REGRESSION: a create storing ${JSON.stringify(more)}`);
+        assert.deepEqual(await run('PUT', { id: 'prod_1', ...more }), [400, field, false], `REGRESSION: an edit storing ${JSON.stringify(more)}`);
+    }
+    assert.deepEqual(await run('PUT', { id: 'prod_1', name: ' ' }), [400, 'name', false]);
+    assert.deepEqual((await run('PUT', { id: 'prod_1', name: 'Renamed' })).slice(1), [null, true], 'one it can hold is written');
 });
 
 test('products POST: the maker stamped by the server, a taken id a 409', () => {

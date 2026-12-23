@@ -1,7 +1,7 @@
 import { db }              from '../../db/index.js';
 import { exportSchedules } from '../../db/schema.js';
 import { eq, and, isNull, sql } from 'drizzle-orm';
-import { verifyAuth }      from './auth.mjs';
+import { verifyAuth, requireRole } from './auth.mjs';
 import { serverErrorBody, auditAs, getCallerName } from './_lib.mjs';
 import { ownIdTaken } from './_lib.mjs';   // a create's taken id, this org's (state §0.261)
 // A schedule runs (state §0.342; OPEN_ITEMS §1 item 7.4 part 4e; Jeff, 8 Dec: "Picked Admins", "Stored, emailed link",
@@ -17,12 +17,6 @@ const HEADERS = {
     'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type, Authorization',
 };
-
-// Only Admin users may manage export schedules.
-const requireAdmin = (userRole) =>
-    userRole !== 'Admin'
-        ? { statusCode: 403, headers: HEADERS, body: JSON.stringify({ error: 'Admin role required' }) }
-        : null;
 
 const answer = (statusCode, body) => ({ statusCode, headers: HEADERS, body: JSON.stringify(body) });
 const refusedAs = (r) => answer(r.status, { error: r.error, ...(r.field ? { field: r.field } : {}), ...(r.code ? { code: r.code } : {}) });
@@ -67,12 +61,12 @@ export const handler = async (event) => {
 
     const auth = await verifyAuth(event);
     if (auth.error) return { statusCode: auth.status || 401, headers: HEADERS, body: JSON.stringify({ error: auth.error }) };
-    const { userId, orgId, userRole } = auth;
+    const { userId, orgId } = auth;
 
     // Export is an Admin's (state §0.169), its schedules too: every role could
     // list them, the destinations included. Export lives in Settings, the Admin's.
-    const adminErr = requireAdmin(userRole);
-    if (adminErr) return adminErr;
+    const forbidden = requireRole(auth, ['Admin'], HEADERS);
+    if (forbidden) return forbidden;
 
     try {
         // ── GET — list all schedules for this org ──────────────────────────

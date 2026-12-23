@@ -1,7 +1,7 @@
 import { db }         from '../../db/index.js';
 import { dsrQueue, users, contacts, leads, dispatchTechnicians, dispatchCustomers } from '../../db/schema.js';
 import { eq, and, desc, not } from 'drizzle-orm';
-import { verifyAuth } from './auth.mjs';
+import { verifyAuth, requireRole } from './auth.mjs';
 import { serverErrorBody, auditAs } from './_lib.mjs';
 import { ownIdTaken } from './_lib.mjs';   // a create's taken id, this org's (state §0.261)
 import { moveDayOf } from './_stage.mjs';
@@ -21,12 +21,6 @@ const HEADERS = {
 
 // GDPR SLA: 30 days from submission
 const SLA_DAYS = 30;
-
-// Only Admins may manage the DSR queue
-const requireAdmin = (userRole) =>
-    userRole !== 'Admin'
-        ? { statusCode: 403, headers: HEADERS, body: JSON.stringify({ error: 'Admin role required' }) }
-        : null;
 
 const sanitize = (d) => ({
     id:          d.id,
@@ -69,13 +63,13 @@ export const handler = async (event) => {
 
     const auth = await verifyAuth(event);
     if (auth.error) return { statusCode: auth.status || 401, headers: HEADERS, body: JSON.stringify({ error: auth.error }) };
-    const { userId, orgId, userRole } = auth;
+    const { userId, orgId } = auth;
 
     // The GDPR request queue is an Admin's, its read too (state §0.169): every
     // role could list each request — whose data, access or erasure, its notes.
     // It sits on the Export page, in Settings, the Admin's.
-    const adminErr = requireAdmin(userRole);
-    if (adminErr) return adminErr;
+    const forbidden = requireRole(auth, ['Admin'], HEADERS);
+    if (forbidden) return forbidden;
 
     try {
         // ── GET — list all DSR requests for this org ───────────────────────

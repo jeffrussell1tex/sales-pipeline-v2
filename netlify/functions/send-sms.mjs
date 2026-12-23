@@ -1,4 +1,3 @@
-import { serverErrorBody } from './_lib.mjs';
 // Every link into the app a text carries (state §0.237): appLink, read by App.jsx's one reader.
 import { appLink } from '../../src/utils/appLinks.js';
 /**
@@ -18,6 +17,8 @@ import { appLink } from '../../src/utils/appLinks.js';
  *     to: '+15559876543',
  *     body: smsTemplates.taskReminder({ repName: 'Jane', taskTitle: 'Follow up with Acme' }),
  *   });
+ *
+ * It answers no request (state §0.418): its handler, open to whoever held one shared secret, had no caller.
  *
  * No Twilio SDK — uses the Twilio REST API directly via fetch to avoid
  * adding a dependency. Basic Auth with AccountSID:AuthToken per Twilio docs.
@@ -241,41 +242,4 @@ export const smsTemplates = {
         const label = alertLabels[alertType] || alertType;
         return `Accelerep manager alert: ${repName}'s "${dealName}" has ${label}. View: ${appLink(appUrl, { kind: 'deal', id: opportunityId, org: orgId })}`;
     },
-};
-
-// ─── HTTP handler (internal use only) ────────────────────────────────────────
-// Accepts POST: { to, body } — guarded by INTERNAL_API_SECRET like send-email.mjs.
-
-export const handler = async (event) => {
-    const headers = {
-        'Content-Type':                'application/json',
-        'Access-Control-Allow-Origin': '*',
-        'Access-Control-Allow-Methods': 'POST, OPTIONS',
-        'Access-Control-Allow-Headers': 'Content-Type, Authorization',
-    };
-
-    if (event.httpMethod === 'OPTIONS') return { statusCode: 204, headers, body: '' };
-    if (event.httpMethod !== 'POST') {
-        return { statusCode: 405, headers, body: JSON.stringify({ error: 'Method not allowed' }) };
-    }
-
-    const internalSecret = process.env.INTERNAL_API_SECRET;
-    const authHeader = event.headers?.authorization || event.headers?.Authorization || '';
-    const isInternal = internalSecret && authHeader === `Bearer ${internalSecret}`;
-
-    if (!isInternal) {
-        return { statusCode: 403, headers, body: JSON.stringify({ error: 'Forbidden: use INTERNAL_API_SECRET' }) };
-    }
-
-    try {
-        const { to, body } = JSON.parse(event.body || '{}');
-        if (!to || !body) {
-            return { statusCode: 400, headers, body: JSON.stringify({ error: 'to and body are required' }) };
-        }
-        const result = await sendSms({ to, body });
-        return { statusCode: 200, headers, body: JSON.stringify(result) };
-    } catch (err) {
-        console.error('send-sms handler error:', err.message);
-        return { statusCode: 500, headers, body: serverErrorBody(err, 'send-sms') };
-    }
 };

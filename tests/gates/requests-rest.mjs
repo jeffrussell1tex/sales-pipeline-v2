@@ -1,4 +1,4 @@
-// Documents, calendars, AI, inbound email, the two senders and the two public tokens — the requests tests/gate-matrix.test.mjs asks beside the plain ones (state §0.288): the refusals
+// Documents, calendars, AI, inbound email and the two public tokens — the requests tests/gate-matrix.test.mjs asks beside the plain ones (state §0.288): the refusals
 // the plain requests do not reach, each with the caller it lets through where there is one. rows: what each table answers (by its SQL name), or a function
 // of the operation; env: process.env for that request alone.
 import { createHmac } from 'node:crypto';
@@ -127,19 +127,6 @@ const emailInbound = [
     logged("an org's address with its own signature is taken", `log-org_a-${sigOf('org_a')}@in.example.test`, []),
     logged("an org's address with another org's signature is not", `log-org_a-${sigOf('org_b')}@in.example.test`, []),
 ];
-
-// ── the two senders: INTERNAL_API_SECRET ─────────────────────────────────────
-// The passing request stops at the body check (400), so nothing is sent.
-const SECRET = { INTERNAL_API_SECRET: 'gate-test-secret' };
-const internal = (body) => [
-    { what: 'the internal secret passes', method: 'POST', headers: { authorization: 'Bearer gate-test-secret' }, body, env: SECRET },
-    { what: 'another secret', method: 'POST', headers: { authorization: 'Bearer gate-test-secre' }, body, env: SECRET },
-    { what: 'no header while the secret is set', method: 'POST', body, env: SECRET },
-    { what: 'no secret set: "Bearer undefined" is not it', method: 'POST', headers: { authorization: 'Bearer undefined' }, body },
-    { what: 'no secret set: an empty one is not it', method: 'POST', headers: { authorization: 'Bearer ' }, body, env: { INTERNAL_API_SECRET: '' } },
-];
-const sendEmail = internal({ type: 'noSuchTemplate', to: 'a@example.test', data: {} });
-const sendSms = internal({ to: '+15550100000' });
 
 // ── the two public tokens (a refusal is a 404, the same page or body either way) ─────────────────────
 const T = (n) => 'gatetesttoken00000000000' + n;   // a token each: the rate limit counts by token
@@ -427,7 +414,7 @@ export const REQUESTS = {
     'pipeline-alerts': pipelineAlerts, 'pipeline-alerts-background': pipelineAlertsBackground,   // §0.348
     'report-prompt': reportPrompt, settings: settingsSaves,
     documents, 'calendar-connections': calendarConnections, 'calendar-oauth-start': calendarOauthStart, 'calendar-oauth-callback': calendarOauthCallback,
-    'ai-score': aiScore, 'email-inbound': emailInbound, 'send-email': sendEmail, 'send-sms': sendSms, 'lead-intake': leadIntake, 'dispatch-status': dispatchStatus,
+    'ai-score': aiScore, 'email-inbound': emailInbound, 'lead-intake': leadIntake, 'dispatch-status': dispatchStatus,
     merge, backup,   // §0.318
     'export-dsr': dsr,   // §0.341
     automations: automationsAsked,   // §0.346

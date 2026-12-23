@@ -381,7 +381,7 @@ test('invoices.mjs: technician 403, every read and write by org, totals recomput
     assert.ok(f.includes("invoiceStatus: sql`coalesce(${liveInvoiceCol(orgId, jobId, invoices.status)}, 'none')`,"), 'no live invoice: none');
     assert.ok(f.includes('invoiceAmount: liveInvoiceCol(orgId, jobId, invoices.total),') && f.includes('invoicePaidAt: liveInvoiceCol(orgId, jobId, invoices.paidAt),'));
     assert.ok(f.includes("if (!updated) return reply(404, { error: 'Not found' });"), 'a PUT whose invoice went since it was read: 404, never a crash on its row');
-    assert.ok(f.includes("if (!isAdmin(auth.userRole)) return reply(403, { error: 'Admin only' });"));
+    assert.ok(f.includes("const forbidden = requireRole(auth, ['Admin'], headers);\n            if (forbidden) return forbidden;"));
     assert.ok(f.includes("if (current.status !== 'draft') return reply(422, { error: `${current.invoiceNumber} is ${current.status} — void it instead of deleting it.` });"));
     for (const a of ['invoice.created', 'invoice.issued', 'invoice.paid', 'invoice.voided', 'invoice.updated', 'invoice.deleted']) assert.ok(f.includes(`'${a}'`), a);
     assert.ok(f.includes("paymentTerms = q?.paymentTerms || DEFAULT_PAYMENT_TERMS;"), 'terms from the quote the job came from');

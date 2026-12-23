@@ -13,7 +13,7 @@
  */
 
 import { createClerkClient } from '@clerk/backend';
-import { verifyAuth, APP_ROLES } from './auth.mjs';
+import { verifyAuth, requireRole, APP_ROLES } from './auth.mjs';
 import { serverErrorBody, clerkAddressesOf } from './_lib.mjs';
 import { db } from '../../db/index.js';
 import { users } from '../../db/schema.js';
@@ -33,7 +33,8 @@ export const handler = async (event) => {
     // Auth — Admin only
     const auth = await verifyAuth(event);
     if (auth.error) return { statusCode: auth.status || 401, headers: HEADERS, body: JSON.stringify({ error: auth.error }) };
-    if (auth.userRole !== 'Admin') return { statusCode: 403, headers: HEADERS, body: JSON.stringify({ error: 'Admin role required' }) };
+    const forbidden = requireRole(auth, ['Admin'], HEADERS);
+    if (forbidden) return forbidden;
 
     const { orgId } = auth;
 

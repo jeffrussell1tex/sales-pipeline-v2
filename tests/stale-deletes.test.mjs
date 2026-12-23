@@ -384,8 +384,10 @@ test('§0.273 THE CLASS: each of the five DELETEs answers its 404 `gone`; no PUT
     // role gate stands between (a rep's is a 403, never read as gone). The order is load-bearing.
     for (const f of ['accounts', 'opportunities']) {
         const del = between(read(`netlify/functions/${f}.mjs`), "if (event.httpMethod === 'DELETE') {", 'return { statusCode: 405');
-        const gate = del.lastIndexOf("requireRole(auth, ['Admin'], headers);");
-        assert.ok(gate > 0 && gate < del.indexOf("code: 'gone'"), `${f}: the Admin gate before the gone 404`);
+        // The single delete's own gate, after its owner check: the wipe above it holds one of the same words (§0.418).
+        const own = del.indexOf('await assertOwnership({');
+        const gate = del.indexOf("requireRole(auth, ['Admin'], headers);", own);
+        assert.ok(own > 0 && gate > own && gate < del.indexOf("code: 'gone'"), `${f}: the Admin gate before the gone 404`);
     }
 });
 

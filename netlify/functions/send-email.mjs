@@ -1,4 +1,3 @@
-import { serverErrorBody } from './_lib.mjs';
 // Every template escapes every value it writes into its HTML (state §0.329; guide §18b161): a member's name, a
 // deal's, an account's, a stage, a task's title, a note — typed by people, read in another member's inbox. Until
 // §0.329 only the customer templates (state §0.111), the quote approvals and the report delivery did; the rest wrote
@@ -25,8 +24,8 @@ import { appLink } from '../../src/utils/appLinks.js';
  *     ...emailTemplates.dealAssigned({ repName: 'Jane', dealName: 'Acme Corp', assignedBy: 'Admin' })
  *   });
  *
- * Or POST directly to /.netlify/functions/send-email with:
- *   { type, to, data }
+ * It answers no request (state §0.418): it had a handler that sent any template to any address for whoever held one
+ * shared secret, and nothing called it. A module the other functions import, as score-lead.mjs is.
  */
 
 // ─── Resend API helper ───────────────────────────────────────────────────────
@@ -210,7 +209,7 @@ function formatCurrency(val) {
 // ─── Email templates ─────────────────────────────────────────────────────────
 
 // The templates that take a field as rendered markup, written into the mail as it is (state §0.329): each built only by
-// the server — the internal handler refuses them from a request, and THE GUARD holds every call's field to its one
+// the server, never from a request: THE GUARD holds every call's field to its one
 // renderer (tests/markup-escapes.test.mjs MARKUP_ARGS).
 export const MARKUP_FIELDS = Object.freeze({ reportDelivery: Object.freeze(['tableHtml']) });
 
@@ -747,77 +746,4 @@ export const emailTemplates = {
         `, { org: orgId, notice: `You're receiving this because you are picked on the scheduled export "${name}" in Settings → Data → Export of a workspace on Accelerep; an Admin can take you off it there.` });
         return { subject, html };
     },
-};
-
-//
-// This handler allows other parts of the app (or future scheduled functions)
-// to trigger emails by POSTing to /.netlify/functions/send-email.
-//
-// Body shape:  { type: string, to: string, data: object }
-//
-// Where `type` matches a key in emailTemplates and `data` is the matching arg.
-
-export const handler = async (event) => {
-    const headers = {
-        'Content-Type':                'application/json',
-        'Access-Control-Allow-Origin': '*',
-        'Access-Control-Allow-Methods': 'POST, OPTIONS',
-        'Access-Control-Allow-Headers': 'Content-Type, Authorization',
-    };
-
-    if (event.httpMethod === 'OPTIONS') {
-        return { statusCode: 204, headers, body: '' };
-    }
-
-    if (event.httpMethod !== 'POST') {
-        return { statusCode: 405, headers, body: JSON.stringify({ error: 'Method not allowed' }) };
-    }
-
-    // Internal-only: accept calls from other Netlify functions without a
-    // Clerk token (they pass the shared secret instead), or from the frontend
-    // with a Clerk token for user-initiated sends.
-    const internalSecret = process.env.INTERNAL_API_SECRET;
-    const authHeader = event.headers?.authorization || event.headers?.Authorization || '';
-    const isInternal = internalSecret && authHeader === `Bearer ${internalSecret}`;
-
-    if (!isInternal) {
-        // If not an internal call, you may want to add Clerk auth here.
-        // For now we restrict to internal-only to prevent email abuse.
-        return { statusCode: 403, headers, body: JSON.stringify({ error: 'Forbidden: use INTERNAL_API_SECRET' }) };
-    }
-
-    try {
-        const { type, to, data } = JSON.parse(event.body || '{}');
-
-        if (!type || !to || !data) {
-            return { statusCode: 400, headers, body: JSON.stringify({ error: 'type, to, and data are required' }) };
-        }
-
-        // A template of its own (state §0.329): 'constructor' and the other names every object answers are none — the
-        // Object function handed the body back, its html sent raw. Nor one that takes rendered markup (MARKUP_FIELDS):
-        // the body's own would be sent as HTML.
-        const own = typeof type === 'string' && Object.prototype.hasOwnProperty.call(emailTemplates, type);
-        const templateFn = own && !Object.prototype.hasOwnProperty.call(MARKUP_FIELDS, type) ? emailTemplates[type] : null;
-        if (!templateFn) {
-            return {
-                statusCode: 400,
-                headers,
-                body: JSON.stringify({
-                    error: typeof type !== 'string' ? 'type must be a template name'
-                        : own ? `${type} takes rendered markup — the server sends it, never a request`
-                            : `Unknown template type: ${type}`,
-                    available: Object.keys(emailTemplates).filter((k) => !Object.prototype.hasOwnProperty.call(MARKUP_FIELDS, k)),
-                }),
-            };
-        }
-
-        const { subject, html } = templateFn(data);
-        const result = await sendEmail({ to, subject, html });
-
-        return { statusCode: 200, headers, body: JSON.stringify(result) };
-
-    } catch (err) {
-        console.error('send-email handler error:', err.message);
-        return { statusCode: 500, headers, body: serverErrorBody(err, 'send-email') };
-    }
 };

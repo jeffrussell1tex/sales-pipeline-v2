@@ -425,7 +425,7 @@ test("spiff-claims PUT: the body a JSON object; an id that is no text 400; a sta
         ind(12, 'if (!data) return said(400, { error: NOT_JSON });'),
         ind(12, "if (!data.id || typeof data.id !== 'string') return said(400, { error: 'id required' });"),
         ind(12, "if (Object.hasOwn(data, 'status') && !CLAIM_STATUSES.includes(data.status)) return said(400, { error: 'A claim\\'s status is pending, approved, rejected or paid.', field: 'status' });"),
-        ind(12, "if (['approved','rejected','paid'].includes(data.status) && !isAdmin && !isManager) {"),
+        ind(12, "if (['approved','rejected','paid'].includes(data.status) && !managesClaims) {"),
         ind(12, 'const [existing] = await db.select().from(spiffClaims)'),
         ind(16, '.where(and(eq(spiffClaims.id, data.id), eq(spiffClaims.orgId, orgId)));'),
         ind(12, NOT_HELD),

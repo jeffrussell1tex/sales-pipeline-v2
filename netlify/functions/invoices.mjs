@@ -24,7 +24,7 @@ import { db } from '../../db/index.js';
 import { invoices, quotes, dispatchJobs, dispatchJobLineItems } from '../../db/schema.js';
 import { eq, and, desc, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
-import { verifyAuth, isTechnician, isAdmin } from './auth.mjs';
+import { verifyAuth, isTechnician, requireRole } from './auth.mjs';
 import { dispatchGate } from './_dispatchGate.mjs';
 import { serverErrorBody, withNumberRetry, auditAs } from './_lib.mjs';
 import { normaliseJob } from './dispatch-jobs.mjs';
@@ -249,7 +249,8 @@ export const handler = async (event) => {
         }
 
         if (event.httpMethod === 'DELETE') {
-            if (!isAdmin(auth.userRole)) return reply(403, { error: 'Admin only' });
+            const forbidden = requireRole(auth, ['Admin'], headers);
+            if (forbidden) return forbidden;
             const id = params.id;
             if (!id) return reply(400, { error: 'id required' });
             const [current] = await db.select().from(invoices).where(and(eq(invoices.id, id), eq(invoices.orgId, orgId)));

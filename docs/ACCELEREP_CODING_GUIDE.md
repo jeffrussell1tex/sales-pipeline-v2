@@ -1,6 +1,6 @@
 # Accelerep — Claude Coding Guide
 
-**Updated:** December 21, 2026 · rules current through **§18b231** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
+**Updated:** December 21, 2026 · rules current through **§18b232** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
 A missing date line here is why a reader once judged this file stale from its
 header while the body was current — check the highest §18b number, not the date.
 
@@ -4940,6 +4940,16 @@ THE GUARD: tests/gate-matrix.test.mjs.
 6. **A dedupe is the one read whose failure is an answer, by Jeff's choice** (§0.293, 23 Nov: "Send alert again"): an alert or a reminder not known to have gone goes again, the org's rules with it (pipeline-alerts.mjs `wasRecentlyAlerted`, task-reminders.mjs `wasReminderSent`; held by tests/own-key.test.mjs) — never skipped on a failed read, and no other read takes this shape without his word.
 
 THE GUARD: tests/failed-reads.test.mjs (every function as every role, the caller's read rejected; each other read rejected alone); tests/integration/failed-reads.itest.mjs.
+
+## 18b232. One Way To Ask A Role (hard rule)
+
+**Origin (§0.418, 22 Dec 2026; the batch plan's step 70).** Eleven functions had a role check of their own, in four wordings; two answered whoever held one shared secret.
+
+1. **A gate is `const forbidden = requireRole(auth, [...], headers); if (forbidden) return forbidden;`** — before anything is read. A rule inside a handler asks a predicate of src/utils/roles.js, called with the role: `isAdmin` alone is always true.
+2. **No name of a role helper is bound again**: a local `isAdmin` hides the shared one from every line under it.
+3. **A module that sends as the app answers no request.** A function that must be asked by another function is imported by it; a job's tick is signed for that job (guide §18b171 rule 11), never one secret for all.
+
+THE GUARD: tests/gate-matrix.test.mjs.
 
 ## 18b231. A List Cut At A Page Says So (hard rule)
 

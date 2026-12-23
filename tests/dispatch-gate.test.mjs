@@ -113,7 +113,7 @@ test('invoices.mjs behind the gate (Technicians still 403, delete still Admin-on
     const inv = code(read('netlify/functions/invoices.mjs'));
     assert.ok(inv.includes('const gate = await dispatchGate(auth, event, headers);') && !/\brequireWrite\b/.test(inv));
     assert.ok(inv.includes("if (isTechnician(auth.userRole)) return reply(403, { error: 'Technicians cannot view invoices.' });"));
-    assert.ok(inv.includes("if (!isAdmin(auth.userRole)) return reply(403, { error: 'Admin only' });"));
+    assert.ok(inv.includes("const forbidden = requireRole(auth, ['Admin'], headers);\n            if (forbidden) return forbidden;"));
     const q = code(read('netlify/functions/quote-to-job.mjs'));
     const get = q.indexOf("if (event.httpMethod === 'GET') {"), post = q.indexOf("if (event.httpMethod !== 'POST') return reply(405");
     const gate = q.indexOf('const gate = await dispatchGate(auth, event, headers);');

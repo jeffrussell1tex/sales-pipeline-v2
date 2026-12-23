@@ -9,7 +9,7 @@ import {
 } from '../../db/schema.js';
 import { eq, and, desc, getTableColumns, inArray, sql } from 'drizzle-orm';
 import { randomUUID } from 'crypto';
-import { verifyAuth } from './auth.mjs';
+import { verifyAuth, requireRole } from './auth.mjs';
 import { serverErrorBody, auditAs, memberNamesOf, getCallerName } from './_lib.mjs';
 import { streamAudit } from './_auditStream.mjs';
 // One name per member of an org (state §0.196).
@@ -671,11 +671,10 @@ export const handler = async (event) => {
 
     const auth = await verifyAuth(event);
     if (auth.error) return { statusCode: auth.status || 401, headers, body: JSON.stringify({ error: auth.error }) };
-    const { orgId, userId, userRole } = auth;
+    const { orgId, userId } = auth;
 
-    if (userRole !== 'Admin') {
-        return { statusCode: 403, headers, body: JSON.stringify({ error: 'Admin only' }) };
-    }
+    const forbidden = requireRole(auth, ['Admin'], headers);
+    if (forbidden) return forbidden;
 
     try {
         // ── GET ───────────────────────────────────────────────────────────────

@@ -1,7 +1,7 @@
 import { db } from '../../db/index.js';
 import { apiKeys } from '../../db/schema.js';
 import { eq, and } from 'drizzle-orm';
-import { verifyAuth } from './auth.mjs';
+import { verifyAuth, requireRole } from './auth.mjs';
 import { createHash, randomBytes } from 'crypto';
 import { serverErrorBody, auditAs } from './_lib.mjs';
 
@@ -13,9 +13,6 @@ const generateKey = () => {
     const raw = randomBytes(32).toString('hex');         // 64 hex chars
     return `spt_live_${raw}`;                            // e.g. spt_live_a1b2c3...
 };
-
-// Admin-only guard — API key management is restricted to Admins
-const requireAdmin = (userRole) => userRole === 'Admin';
 
 // ── Handler ───────────────────────────────────────────────────────────────────
 export const handler = async (event) => {
@@ -29,11 +26,11 @@ export const handler = async (event) => {
 
     const auth = await verifyAuth(event);
     if (auth.error) return { statusCode: auth.status || 401, headers, body: JSON.stringify({ error: auth.error }) };
-    const { orgId, userRole, userId } = auth;
+    const { orgId, userId } = auth;
 
-    if (!requireAdmin(userRole)) {
-        return { statusCode: 403, headers, body: JSON.stringify({ error: 'Admin access required.' }) };
-    }
+    // API keys are an Admin's.
+    const forbidden = requireRole(auth, ['Admin'], headers);
+    if (forbidden) return forbidden;
 
     try {
         // ── GET — list all active keys for this org ────────────────────────────

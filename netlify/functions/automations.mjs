@@ -12,7 +12,7 @@
 import { db }          from '../../db/index.js';
 import { automations, automationRuns } from '../../db/schema.js';
 import { eq, and, desc, asc, sql } from 'drizzle-orm';
-import { verifyAuth }  from './auth.mjs';
+import { verifyAuth, requireRole } from './auth.mjs';
 import { serverErrorBody, auditAs } from './_lib.mjs';
 import { checkLinks } from './_links.mjs';
 import { assigneesOf } from '../../src/utils/linkIds.js';
@@ -38,9 +38,6 @@ const headers = {
     'Access-Control-Allow-Headers':'Content-Type, Authorization',
 };
 
-// Admins and Managers manage automations, and only they read them (state §0.169).
-const canWrite = (role) => ['Admin', 'Manager'].includes(role);
-
 // The member a create-task action assigns its task to (params.assignedToId — the one id the engine reads off a
 // rule, dispatch-automations.mjs) is one of this org's — any, deactivated or invited too — when a write names
 // it anew; one the stored rule holds is never asked again (state §0.204 — Jeff: "Any of this org's, refuse").
@@ -56,10 +53,9 @@ export const handler = async (event) => {
 
     // Every method, reads included (state §0.169): the rules — whom they email,
     // what they assign — and every rule's run history were every role's to read.
-    // The panel is in Settings, the Admin's.
-    if (!canWrite(userRole)) {
-        return { statusCode: 403, headers, body: JSON.stringify({ error: 'Insufficient role' }) };
-    }
+    // Admins and Managers manage them, and only they read them.
+    const forbidden = requireRole(auth, ['Admin', 'Manager'], headers);
+    if (forbidden) return forbidden;
 
     try {
         // ── GET /automations?runs=<id> — run history for one rule ─────────────

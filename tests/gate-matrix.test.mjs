@@ -22,6 +22,8 @@
 // a part shows only where a request asks that part.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import { parse } from '@babel/parser';
 import { ROLES, TURNED_OFF, ask, functionFiles, gatesOf, load, loadCut, shapesOf, sourceOf } from './gates/engine.mjs';
 import { ANSWERS, SAID } from './gates/answers.mjs';
 import { REQUESTS as CRM } from './gates/requests-crm.mjs';
@@ -41,7 +43,7 @@ const nameOf = (file) => file.replace('netlify/functions/', '').replace('.mjs', 
 const FUNCTIONS = Object.keys(ANSWERS).map(nameOf);
 
 // Modules of netlify/functions that answer no request.
-const LIBRARIES = ['auth', 'crypto', 'dispatch-automations', 'score-lead'];
+const LIBRARIES = ['auth', 'crypto', 'dispatch-automations', 'score-lead', 'send-email', 'send-sms'];
 // The functions, or their methods, a caller need not be signed in to ask, and what stands in sign-in's place.
 const ALL = METHODS;
 const PUBLIC = {
@@ -54,7 +56,6 @@ const PUBLIC = {
     'email-inbound': [['POST'], "the mail service's webhook: its signature, or the shared secret"],
     'lead-intake': [ALL, "the company's web form: its own token"],
     'public-api': [ALL, 'an API key'],
-    'send-email': [ALL, "the server's own calls: the internal secret"], 'send-sms': [ALL, "the server's own calls: the internal secret"],
 };
 const isPublic = (f, method) => !!PUBLIC[f]?.[0].includes(method);
 // Refusals no request reaches: [function, the `if`, what it returns (its start), why].
@@ -89,6 +90,8 @@ const tableOf = (f) => {
 
 test('the table names every function file, and every request by its words — a new function is asked here, or is named as none', () => {
     assert.deepEqual([...FUNCTIONS, ...LIBRARIES].sort(), functionFiles(), 'every file of netlify/functions: in ANSWERS, or a library');
+    // The two senders had one, open to whoever held a shared secret: any template, any text, to anyone (state §0.418).
+    for (const f of LIBRARIES) assert.ok(!/export\s+(const|let|var|async function|function|default)\s*\bhandler\b|export\s+default|export\s*\{[^}]*\bhandler\b/.test(sourceOf(f)), `REGRESSION: ${f} answers requests — a request can send as the app, or it belongs in ANSWERS`);
     for (const f of Object.keys(REQUESTS)) assert.ok(FUNCTIONS.includes(f), `${f}: requests for a function that is not there`);
     for (const f of FUNCTIONS) {
         const a = ANSWERS[`netlify/functions/${f}.mjs`];
@@ -103,6 +106,50 @@ test('the table names every function file, and every request by its words — a 
         assert.ok(!/^[\dx.]/.test(code), `${code}: never read as a status`);
     }
     assert.equal(CODES.size, Object.keys(SAID).length, 'one code for one refusal');
+});
+
+// A role is asked by the shared helpers alone (state §0.418): five functions had a requireAdmin or a canWrite of their own, two
+// compared the role inline, and four held a local isAdmin that would hide the helper of that name from the lines under it.
+test('no function declares a role helper of its own, nor a name that hides a shared one; under src/ none that it imports is hidden', async () => {
+    const roles = Object.entries(await import('../src/utils/roles.js')).filter(([, v]) => typeof v === 'function').map(([k]) => k);
+    const SHARED = new Set([...roles, 'requireRole', 'requireWrite', 'requireAdmin', 'canWrite']);
+    assert.ok(['isAdmin', 'isManager', 'canSeeAll', 'isReadOnly'].every((k) => SHARED.has(k)));
+    const ROLE_NAMES = new Set(['Admin', 'Manager', 'User', 'Dispatcher', 'Technician', 'ReadOnly']);
+    // A function of one argument that only compares it with role names: a role helper under any other name.
+    const compares = (n, p) => !!n && (n.type === 'LogicalExpression' ? compares(n.left, p) && compares(n.right, p)
+        : n.type === 'BinaryExpression' && /^[!=]==?$/.test(n.operator) && [[n.left, n.right], [n.right, n.left]].some(([a, b]) => a.type === 'Identifier' && a.name === p && b.type === 'StringLiteral' && ROLE_NAMES.has(b.value)));
+    const isHelper = (f) => /^(Arrow)?Function/.test(f?.type || '') && f.params.length === 1 && f.params[0].type === 'Identifier'
+        && compares(f.body.type !== 'BlockStatement' ? f.body : f.body.body.length === 1 && f.body.body[0].type === 'ReturnStatement' ? f.body.body[0].argument : null, f.params[0].name);
+    const found = (src, importedOnly) => {
+        const names = new Set(), out = [], imported = new Set(), helpers = new Set();
+        const bind = (n) => { if (!n) return; if (n.type === 'Identifier') names.add(n.name + ':' + n.loc.start.line); else if (n.type === 'ObjectPattern') n.properties.forEach((p) => bind(p.value || p.argument)); else if (n.type === 'ArrayPattern') n.elements.forEach(bind); else if (n.type === 'AssignmentPattern') bind(n.left); else if (n.type === 'RestElement') bind(n.argument); };
+        const visit = (n) => {
+            if (!n || typeof n.type !== 'string') return;
+            if (n.type === 'ImportSpecifier') imported.add(n.local.name);
+            if (n.type === 'VariableDeclarator') { bind(n.id); if (!importedOnly && isHelper(n.init)) helpers.add(n.id.name + ':' + n.loc.start.line); }
+            if (n.type === 'FunctionDeclaration') { bind(n.id); if (!importedOnly && isHelper(n)) helpers.add(n.id.name + ':' + n.loc.start.line); }
+            if (n.params) n.params.forEach(bind);
+            for (const k of Object.keys(n)) { if (k === 'loc' || /Comments$/.test(k)) continue; const v = n[k]; if (Array.isArray(v)) v.forEach(visit); else if (v && typeof v.type === 'string') visit(v); }
+        };
+        visit(parse(src, { sourceType: 'module', plugins: ['jsx'] }).program);
+        for (const at of names) { const name = at.split(':')[0]; if (SHARED.has(name) && (!importedOnly || imported.has(name))) out.push(at); }
+        return [...new Set([...out, ...helpers])];
+    };
+    assert.deepEqual(found("const requireAdmin = (r) => r === 'Admin';\nexport const h = ({ isAdmin }) => { const canWrite = 1; };"), ['requireAdmin:1', 'isAdmin:2', 'canWrite:2'], 'shown red: each shape');
+    assert.deepEqual(found("import { isAdmin } from './r.js'; const f = (isAdmin) => isAdmin; const isManager = 1;", true), ['isAdmin:1'], 'shown red: a helper hidden by a parameter');
+    assert.deepEqual(found("export const requireAdmin = (r) => r === 'Admin';\nconst boss = (role) => role === 'Admin' || 'Manager' === role;\nfunction low(r) { return r !== 'Admin'; }\nconst fine = (r) => r === 'Closed Won';"), ['requireAdmin:1', 'boss:2', 'low:3'], 'shown red: a shared module\'s export, and a helper under another name');
+    const own = [], dir = new URL('../netlify/functions/', import.meta.url), files = readdirSync(dir).filter((n) => n.endsWith('.mjs') && n !== '_roleGate.mjs');
+    // Two are named. A shared module's option is called canSeeAll (_bulk, _lib, _ownership), where the module imports no helper of
+    // that name; and _lib.mjs keeps canSeeAllRole, for the reason written over it (the integration suites replace auth.mjs whole).
+    const NAMED = (n, at, src) => (n.startsWith('_') && at.startsWith('canSeeAll:') && !/import\s*\{[^}]*\bcanSeeAll\b/.test(src)) || (n === '_lib.mjs' && at.startsWith('canSeeAllRole:'));
+    for (const n of files) { const text = readFileSync(new URL(n, dir), 'utf8'); for (const at of found(text)) if (!NAMED(n, at, text)) own.push(n + ' ' + at); }
+    assert.ok(files.length >= 90, `the functions read (${files.length})`);
+    assert.deepEqual(own, [], 'REGRESSION: a role helper of its own — requireRole(auth, [...], headers), or the predicates of src/utils/roles.js');
+    const src = new URL('../src/', import.meta.url), hidden = [];
+    const screens = readdirSync(src, { recursive: true }).map(String).filter((n) => /\.(mjs|jsx?)$/.test(n));
+    for (const n of screens) for (const at of found(readFileSync(new URL(n.replace(/\\/g, '/'), src), 'utf8'), true)) hidden.push(n + ' ' + at);
+    assert.ok(screens.length >= 200, `the screens read (${screens.length})`);
+    assert.deepEqual(hidden, [], 'REGRESSION: a role helper imported, and hidden by a name of the file\'s own');
 });
 
 // Every function asked once, as it stands: its lines, its shapes' lines, and each answer with who asked what.
@@ -145,7 +192,7 @@ test('every shape a function looks at answers as its method does, or as the tabl
         const labels = new Map(all[f].shapes.map(([r]) => [r.label, r.method]));
         for (const [label, line] of Object.entries(also)) if (!labels.has(label) || line === plain[labels.get(label)]) left.push(`${f} — ${label}`);
     }
-    assert.ok(shapes >= 3340, `the shapes asked (${shapes}; 3,344 on 23 Nov; 3,340 since §0.289 — a body's fromStatus is read in seenIn, src/utils/jobChanges.js, no longer in the function's own file)`);
+    assert.ok(shapes >= 3426, `the shapes asked (${shapes}; 3,344 on 23 Nov; 3,340 since §0.289 — a body's fromStatus is read in seenIn, src/utils/jobChanges.js, no longer in the function's own file; 3,426 on 22 Dec, §0.418)`);
     assert.deepEqual(wrong, [], `REGRESSION: a branch answers other roles than its method does (in order: ${ASKERS.map((r) => r || 'signed out').join(', ')}):\n   ${wrong.join('\n   ')}\n`);
     assert.deepEqual(left, [], 'a line of `also` for a shape that is gone, or that answers as its method does — take it out');
 });
@@ -174,7 +221,7 @@ test('a refusal comes before any write or send; signed out, or refused by sign-i
             if (x.status !== 403 || !/turned off/.test(x.said) || x.asked) open.add(`${f} ${r.method} ${r.what || r.label || ''}, refused by sign-in: ${x.status} ${x.said}, ${x.asked} statements`);
         }
     }
-    assert.ok(refused >= 15884 && out >= 3675 && off >= 3277, `the refusals read (${refused}), the signed-out answers (${out}), sign-in's own (${off})`);
+    assert.ok(refused >= 17525 && out >= 3908 && off >= 3519, `the refusals read (${refused}), the signed-out answers (${out}), sign-in's own (${off})`);
     assert.deepEqual(wrote, [], 'REGRESSION: a write, a Clerk write or a send before its refusal');
     assert.deepEqual([...open], [], 'REGRESSION: answered a caller sign-in refused');
     for (const [f, [methods, why]] of Object.entries(PUBLIC)) assert.ok(FUNCTIONS.includes(f) && methods.length && why.length >= 9, `${f}: a public function that is there`);
@@ -197,8 +244,8 @@ test('THE GUARD — every refusal a function returns, left out in memory, change
         }
     }
     // 233 on 17 Dec (§0.365, counted by this engine over every function ANSWERS names): 224 at a071055, the nine B12a/B12b add — the owner rule's
-    // answer, `if (refusal) return refusal`, in accounts (2), contacts (2), opportunities (3) and tasks (2). Raised by the batch that adds one.
-    assert.ok(gates >= 233, `the refusals found (${gates}; 233 on 17 Dec, §0.365) — a scan that stops finding them fails here`);
+    // answer, `if (refusal) return refusal`, in accounts (2), contacts (2), opportunities (3) and tasks (2). 231 since §0.418: the two senders' handlers went, a refusal each. Raised by the batch that adds one.
+    assert.ok(gates >= 231, `the refusals found (${gates}; 231 on 22 Dec, §0.418) — a scan that stops finding them fails here`);
     assert.deepEqual(unseen, [], 'REGRESSION: a refusal no request reaches — add one to tests/gates/requests-*.mjs (the caller it refuses, and the one it lets by), or name it in UNREACHED with why');
     UNREACHED.forEach(([f, t, r, why], i) => { assert.equal(named.get(i), 1, `${f}: if (${t}) returning ${r} is named as unreached, once — a new one is reached, or named`); assert.ok(why.length > 10); });
 });

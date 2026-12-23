@@ -1,7 +1,7 @@
 import { db } from '../../db/index.js';
 import { spiffClaims, opportunities, settings } from '../../db/schema.js';
 import { eq, and, ne, or, isNull, desc, sql } from 'drizzle-orm';
-import { verifyAuth, requireWrite } from './auth.mjs';
+import { verifyAuth, requireWrite, canSeeAll } from './auth.mjs';
 import { serverErrorBody, auditAs, resolveCaller, getCallerName, rosterUserById } from './_lib.mjs';
 import { ownIdTaken } from './_lib.mjs';   // a create's taken id, this org's (state §0.261)
 import { claimRefused, rowLock } from './_lib.mjs';   // a batch its claim aborted (22012); the row it holds meanwhile (§0.295)
@@ -99,8 +99,8 @@ export const handler = async (event) => {
     if (auth.error) return { statusCode: auth.status || 401, headers, body: JSON.stringify({ error: auth.error, ...(auth.code ? { code: auth.code } : {}) }) };
     const { orgId, userRole } = auth;
 
-    const isAdmin   = userRole === 'Admin';
-    const isManager = userRole === 'Manager';
+    // An Admin's or a Manager's: any member's claim, its approval and its delete. Every other writer is a Sales Rep.
+    const managesClaims = canSeeAll(userRole);
 
     // POST (claim submission) had no role check at all — approve/reject and
     // delete were already gated below.
@@ -138,7 +138,7 @@ export const handler = async (event) => {
             // Whose it is (state §0.367; Q14 A). A Sales Rep's: her own, by her member id and her roster name now — a body's
             // repId or repName is not read (she files for no one else). A row with no name here is no member to file for
             // (the NOT NULL rep_name; CRITIQUE A1).
-            const isRep = !isAdmin && !isManager;
+            const isRep = !managesClaims;
             let caller = null;
             if (isRep) {
                 caller = await resolveCaller(auth.userId, orgId, { fresh: true });   // decided on: a failed read throws (state §0.292)
@@ -226,7 +226,7 @@ export const handler = async (event) => {
             // A status is one of the four (state §0.367) — any text was stored, one too long a 500.
             if (Object.hasOwn(data, 'status') && !CLAIM_STATUSES.includes(data.status)) return said(400, { error: 'A claim\'s status is pending, approved, rejected or paid.', field: 'status' });
             // Only managers/admins can change status to approved/rejected/paid
-            if (['approved','rejected','paid'].includes(data.status) && !isAdmin && !isManager) {
+            if (['approved','rejected','paid'].includes(data.status) && !managesClaims) {
                 return said(403, { error: 'Only managers and admins can approve or reject claims' });
             }
             if (Object.hasOwn(data, 'note') && data.note != null && typeof data.note !== 'string') return said(400, { error: 'A claim\'s note is text.', field: 'note' });
@@ -237,7 +237,7 @@ export const handler = async (event) => {
             if (!existing) return said(404, { error: 'Claim not found in your organization' });
             // The status a screen saw (state §0.276), held in the write below: a status is text.
             if (Object.hasOwn(data, 'fromStatus') && typeof data.fromStatus !== 'string') return said(400, { error: 'fromStatus is the status the claim was seen in.', field: 'fromStatus' });
-            const isRep = !isAdmin && !isManager;
+            const isRep = !managesClaims;
             let caller = null;
             if (isRep) {
                 // A rep edits their own claim — by her member id; one filed before rep_id by her name (state §0.367) —
@@ -300,7 +300,7 @@ export const handler = async (event) => {
 
         // ── DELETE: remove a claim (managers/admins only) ─────────────────────
         if (event.httpMethod === 'DELETE') {
-            if (!isAdmin && !isManager) {
+            if (!managesClaims) {
                 return { statusCode: 403, headers, body: JSON.stringify({ error: 'Only managers and admins can delete claims' }) };
             }
             const id = event.queryStringParameters?.id;

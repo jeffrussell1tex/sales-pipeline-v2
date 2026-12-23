@@ -25,13 +25,8 @@ export const SAID = {
     tmove: "403 Technicians may set status to: en_route, on_site, paused, completed",
     tinv: "403 Technicians cannot view invoices.",
     tquote: "403 Technicians cannot convert quotes.",
-    adm1: "403 Admin role required",
-    adm2: "403 Admin access required.",
-    adm3: "403 Admin only",
-    adm4: "403 Insufficient role",
     hook: "403 Fire webhook (action 1): only an Admin can set or change a webhook's endpoint URL.",   // §0.346
     mrg: "403 Only admins and managers can merge records.",
-    secret: "403 Forbidden: use INTERNAL_API_SECRET",
     sig: "401 Invalid webhook signature",
     tkey: "403 Forbidden: not a tick this site signed (no key)",   // §0.341 D: the backup job's background run
     tjob: "403 Forbidden: not a tick this site signed (another job's tick)",   // §0.342: a tick signed with another job's header and key
@@ -179,7 +174,7 @@ export const ANSWERS = {
         ],
     },
     'netlify/functions/api-keys.mjs': {
-        plain: { GET: ". adm2 adm2 adm2 adm2 adm2 adm2 out", POST: ". adm2 adm2 adm2 adm2 adm2 adm2 out", PUT: "x adm2 adm2 adm2 adm2 adm2 adm2 out", PATCH: "x adm2 adm2 adm2 adm2 adm2 adm2 out", DELETE: ". adm2 adm2 adm2 adm2 adm2 adm2 out", HEAD: "x adm2 adm2 adm2 adm2 adm2 adm2 out" },
+        plain: { GET: ". role role role role role role out", POST: ". role role role role role role out", PUT: "x role role role role role role out", PATCH: "x role role role role role role out", DELETE: ". role role role role role role out", HEAD: "x role role role role role role out" },
     },
     'netlify/functions/audit-log.mjs': {
         plain: { GET: ". . role role role role role out", POST: ". . . . . . . out", PUT: "x x x x x x x out", PATCH: "x x x x x x x out", DELETE: "x x x x x x x out", HEAD: "x x x x x x x out" },
@@ -201,27 +196,27 @@ export const ANSWERS = {
         plain: { GET: ". role role role role role role out", POST: ". role role role role role role out", PUT: ". role role role role role role out", PATCH: "x role role role role role role out", DELETE: ". role role role role role role out", HEAD: "x role role role role role role out" },
     },
     'netlify/functions/automations.mjs': {
-        plain: { GET: ". . adm4 adm4 adm4 adm4 adm4 out", POST: ". . adm4 adm4 adm4 adm4 adm4 out", PUT: ". . adm4 adm4 adm4 adm4 adm4 out", PATCH: "x x adm4 adm4 adm4 adm4 adm4 out", DELETE: ". . adm4 adm4 adm4 adm4 adm4 out", HEAD: "x x adm4 adm4 adm4 adm4 adm4 out" },
+        plain: { GET: ". . role role role role role out", POST: ". . role role role role role out", PUT: ". . role role role role role out", PATCH: "x x role role role role role out", DELETE: ". . role role role role role out", HEAD: "x x role role role role role out" },
         aimed: [   // §0.346: a webhook's address named anew, an Admin's alone (Jeff, 9 Dec: "Admin-only when named")
-            ["a rule naming a webhook's endpoint anew: an Admin's alone", "201 hook adm4 adm4 adm4 adm4 adm4 out"],
-            ["an edit sending back the rule's webhook endpoint as shown: a Manager's too", "200 200 adm4 adm4 adm4 adm4 adm4 out"],
-            ["an edit changing the rule's webhook endpoint: an Admin's alone", "200 hook adm4 adm4 adm4 adm4 adm4 out"],
-            ["a Manager's edit of a rule changed since it was read: stale, nothing written", "404 409 adm4 adm4 adm4 adm4 adm4 out"],
+            ["a rule naming a webhook's endpoint anew: an Admin's alone", "201 hook role role role role role out"],
+            ["an edit sending back the rule's webhook endpoint as shown: a Manager's too", "200 200 role role role role role out"],
+            ["an edit changing the rule's webhook endpoint: an Admin's alone", "200 hook role role role role role out"],
+            ["a Manager's edit of a rule changed since it was read: stale, nothing written", "404 409 role role role role role out"],
         ],
     },
     'netlify/functions/backup.mjs': {
-        plain: { GET: ". adm3 adm3 adm3 adm3 adm3 adm3 out", POST: ". adm3 adm3 adm3 adm3 adm3 adm3 out", PUT: ". adm3 adm3 adm3 adm3 adm3 adm3 out", PATCH: ". adm3 adm3 adm3 adm3 adm3 adm3 out", DELETE: "x adm3 adm3 adm3 adm3 adm3 adm3 out", HEAD: "x adm3 adm3 adm3 adm3 adm3 adm3 out" },
+        plain: { GET: ". role role role role role role out", POST: ". role role role role role role out", PUT: ". role role role role role role out", PATCH: ". role role role role role role out", DELETE: "x role role role role role role out", HEAD: "x role role role role role role out" },
         aimed: [
-            ["a restore of a dispatch customer reads the org's customers first", "200 adm3 adm3 adm3 adm3 adm3 adm3 out"],   // §0.318
-            ["a restore of a technician and a job reads their licence levels against the org's list", "200 adm3 adm3 adm3 adm3 adm3 adm3 out"],   // §0.326
-            ["a restore of a member reads the teams list to pair their team", "200 adm3 adm3 adm3 adm3 adm3 adm3 out"],   // §0.340
-            ["a restore whose chunk is not answered goes row by row", "200 adm3 adm3 adm3 adm3 adm3 adm3 out"],   // §0.340
-            ["a restore under a completed erasure reads what it leaves out first", "200 adm3 adm3 adm3 adm3 adm3 adm3 out"],   // §0.341
-            ["a restore of another workspace's file is refused", "400 adm3 adm3 adm3 adm3 adm3 adm3 out"],   // §0.341 C5
-            ["a restore of a file naming no workspace is refused", "400 adm3 adm3 adm3 adm3 adm3 adm3 out"],
-            ["a restore of a file that is null is refused", "400 adm3 adm3 adm3 adm3 adm3 adm3 out"],
-            ["a restore of a file that is a list is refused", "400 adm3 adm3 adm3 adm3 adm3 adm3 out"],
-            ["a restore of a file that is text is refused", "400 adm3 adm3 adm3 adm3 adm3 adm3 out"],
+            ["a restore of a dispatch customer reads the org's customers first", "200 role role role role role role out"],   // §0.318
+            ["a restore of a technician and a job reads their licence levels against the org's list", "200 role role role role role role out"],   // §0.326
+            ["a restore of a member reads the teams list to pair their team", "200 role role role role role role out"],   // §0.340
+            ["a restore whose chunk is not answered goes row by row", "200 role role role role role role out"],   // §0.340
+            ["a restore under a completed erasure reads what it leaves out first", "200 role role role role role role out"],   // §0.341
+            ["a restore of another workspace's file is refused", "400 role role role role role role out"],   // §0.341 C5
+            ["a restore of a file naming no workspace is refused", "400 role role role role role role out"],
+            ["a restore of a file that is null is refused", "400 role role role role role role out"],
+            ["a restore of a file that is a list is refused", "400 role role role role role role out"],
+            ["a restore of a file that is text is refused", "400 role role role role role role out"],
         ],
     },
     'netlify/functions/backup-runs.mjs': {   // §0.340: scheduled, no caller — off on a site whose JOBS_ENABLED is not "true"
@@ -313,7 +308,7 @@ export const ANSWERS = {
         ],
     },
     'netlify/functions/clerk-mfa-status.mjs': {
-        plain: { GET: ". adm1 adm1 adm1 adm1 adm1 adm1 out", POST: "x x x x x x x x", PUT: "x x x x x x x x", PATCH: "x x x x x x x x", DELETE: "x x x x x x x x", HEAD: "x x x x x x x x" },
+        plain: { GET: ". role role role role role role out", POST: "x x x x x x x x", PUT: "x x x x x x x x", PATCH: "x x x x x x x x", DELETE: "x x x x x x x x", HEAD: "x x x x x x x x" },
     },
     'netlify/functions/coaching-notes.mjs': {
         plain: { GET: ". . . . . . . out", POST: "roster roster role disp tech ro unk out", PUT: ". . . . . . unk out", PATCH: "x x x disp tech ro unk out", DELETE: "roster roster roster disp tech ro unk out", HEAD: "x x x x x x x out" },
@@ -585,10 +580,10 @@ export const ANSWERS = {
         ],
     },
     'netlify/functions/export-dsr.mjs': {
-        plain: { GET: ". adm1 adm1 adm1 adm1 adm1 adm1 out", POST: ". adm1 adm1 adm1 adm1 adm1 adm1 out", PUT: ". adm1 adm1 adm1 adm1 adm1 adm1 out", PATCH: "x adm1 adm1 adm1 adm1 adm1 adm1 out", DELETE: ". adm1 adm1 adm1 adm1 adm1 adm1 out", HEAD: "x adm1 adm1 adm1 adm1 adm1 adm1 out" },
+        plain: { GET: ". role role role role role role out", POST: ". role role role role role role out", PUT: ". role role role role role role out", PATCH: "x role role role role role role out", DELETE: ". role role role role role role out", HEAD: "x role role role role role role out" },
         aimed: [   // §0.341 C6
-            ['an erasure marked completed reads who holds its address, and a missed save reads the request again', '409 adm1 adm1 adm1 adm1 adm1 adm1 out'],
-            ['a completed erasure is not deleted, said', '409 adm1 adm1 adm1 adm1 adm1 adm1 out'],
+            ['an erasure marked completed reads who holds its address, and a missed save reads the request again', '409 role role role role role role out'],
+            ['a completed erasure is not deleted, said', '409 role role role role role role out'],
         ],
     },
     'netlify/functions/export-runs.mjs': {
@@ -603,18 +598,18 @@ export const ANSWERS = {
         ],
     },
     'netlify/functions/export-schedules.mjs': {
-        plain: { GET: ". adm1 adm1 adm1 adm1 adm1 adm1 out", POST: ". adm1 adm1 adm1 adm1 adm1 adm1 out", PUT: ". adm1 adm1 adm1 adm1 adm1 adm1 out", PATCH: "x adm1 adm1 adm1 adm1 adm1 adm1 out", DELETE: ". adm1 adm1 adm1 adm1 adm1 adm1 out", HEAD: "x adm1 adm1 adm1 adm1 adm1 adm1 out" },
+        plain: { GET: ". role role role role role role out", POST: ". role role role role role role out", PUT: ". role role role role role role out", PATCH: "x role role role role role role out", DELETE: ". role role role role role role out", HEAD: "x role role role role role role out" },
         aimed: [   // §0.342
-            ["a Run now of a schedule this org holds: stored, recorded, then its mail (refused: no mail key here), the presser skipped", "200 adm1 adm1 adm1 adm1 adm1 adm1 out"],
-            ["a Run now of a schedule this org does not hold", "404 adm1 adm1 adm1 adm1 adm1 adm1 out"],
-            ["a Run now of a schedule its maker no longer runs: stopped, said", "409 adm1 adm1 adm1 adm1 adm1 adm1 out"],
-            ["a Run now naming more than its schedule and run id", "400 adm1 adm1 adm1 adm1 adm1 adm1 out"],
-            ["a Run now whose id this org's run holds: an earlier press that landed", "409 adm1 adm1 adm1 adm1 adm1 adm1 out"],
-            ["a Run now whose record's answer was lost: read back, marked, then its mail", "200 adm1 adm1 adm1 adm1 adm1 adm1 out"],
-            ["a create: checked, its maker the caller", "201 adm1 adm1 adm1 adm1 adm1 adm1 out"],
-            ["a create on a frequency it does not run", "400 adm1 adm1 adm1 adm1 adm1 adm1 out"],
-            ["a save naming a field the runs set", "400 adm1 adm1 adm1 adm1 adm1 adm1 out"],
-            ["a save of a schedule whose maker left: taken over, over the maker it read", "200 adm1 adm1 adm1 adm1 adm1 adm1 out"],
+            ["a Run now of a schedule this org holds: stored, recorded, then its mail (refused: no mail key here), the presser skipped", "200 role role role role role role out"],
+            ["a Run now of a schedule this org does not hold", "404 role role role role role role out"],
+            ["a Run now of a schedule its maker no longer runs: stopped, said", "409 role role role role role role out"],
+            ["a Run now naming more than its schedule and run id", "400 role role role role role role out"],
+            ["a Run now whose id this org's run holds: an earlier press that landed", "409 role role role role role role out"],
+            ["a Run now whose record's answer was lost: read back, marked, then its mail", "200 role role role role role role out"],
+            ["a create: checked, its maker the caller", "201 role role role role role role out"],
+            ["a create on a frequency it does not run", "400 role role role role role role out"],
+            ["a save naming a field the runs set", "400 role role role role role role out"],
+            ["a save of a schedule whose maker left: taken over, over the maker it read", "200 role role role role role role out"],
         ],
     },
     'netlify/functions/holidays.mjs': {
@@ -624,14 +619,14 @@ export const ANSWERS = {
         plain: { GET: "x x x x x x x x", POST: ". role role role role role role out", PUT: "x x x x x x x x", PATCH: "x x x x x x x x", DELETE: "x x x x x x x x", HEAD: "x x x x x x x x" },
     },
     'netlify/functions/invoices.mjs': {
-        plain: { GET: ". . reps . tinv . dunk out", POST: ". . reps . tinv ro dunk out", PUT: ". . reps . tinv ro dunk out", PATCH: "x x reps x tinv ro dunk out", DELETE: ". adm3 reps adm3 tinv ro dunk out", HEAD: "x x reps x tinv x dunk out" },
+        plain: { GET: ". . reps . tinv . dunk out", POST: ". . reps . tinv ro dunk out", PUT: ". . reps . tinv ro dunk out", PATCH: "x x reps x tinv ro dunk out", DELETE: ". role reps role tinv ro dunk out", HEAD: "x x reps x tinv x dunk out" },
         aimed: [
             ["Dispatch off: everyone refused, an Admin too", "off off off off tinv off off out"],
             ["invoices: Dispatch on - reads", "200 200 reps 200 tinv 200 dunk out"],
             ["invoices: Dispatch on - changes", "200 200 reps 200 tinv ro dunk out"],
             ["invoices: Dispatch open to reps - a rep in", "200 200 200 200 tinv 200 dunk out"],
             ["invoices: Dispatch on - creates", "201 201 reps 201 tinv ro dunk out"],
-            ["invoices: only an Admin deletes a draft", "200 adm3 reps adm3 tinv ro dunk out"],
+            ["invoices: only an Admin deletes a draft", "200 role reps role tinv ro dunk out"],
         ],
     },
     'netlify/functions/job-status.mjs': {
@@ -809,7 +804,7 @@ export const ANSWERS = {
         ],
     },
     'netlify/functions/products.mjs': {
-        plain: { GET: ". . . . . . . out", POST: ". adm3 adm3 adm3 adm3 adm3 adm3 out", PUT: ". adm3 adm3 adm3 adm3 adm3 adm3 out", PATCH: "x x x x x x x out", DELETE: ". adm3 adm3 adm3 adm3 adm3 adm3 out", HEAD: "x x x x x x x out" },
+        plain: { GET: ". . . . . . . out", POST: ". role role role role role role out", PUT: ". role role role role role role out", PATCH: "x x x x x x x out", DELETE: ". role role role role role role out", HEAD: "x x x x x x x out" },
     },
     'netlify/functions/public-api.mjs': {
         plain: { GET: "nokey nokey nokey nokey nokey nokey nokey nokey", POST: "x x x x x x x x", PUT: "x x x x x x x x", PATCH: "x x x x x x x x", DELETE: "x x x x x x x x", HEAD: "x x x x x x x x" },
@@ -849,7 +844,7 @@ export const ANSWERS = {
         ],
     },
     'netlify/functions/quotes.mjs': {
-        plain: { GET: ". . . . . . . out", POST: ". . . disp tech ro unk out", PUT: ". . . disp tech ro unk out", PATCH: "x x x disp tech ro unk out", DELETE: ". adm3 adm3 disp tech ro unk out", HEAD: "x x x x x x x out" },
+        plain: { GET: ". . . . . . . out", POST: ". . . disp tech ro unk out", PUT: ". . . disp tech ro unk out", PATCH: "x x x disp tech ro unk out", DELETE: ". role role disp tech ro unk out", HEAD: "x x x x x x x out" },
         aimed: [
             ["approval statistics are for an Admin or a Manager", "200 200 stats stats stats stats stats out"],
             ["a quote on your own deal is made", "201 201 201 disp tech ro unk out"],
@@ -907,28 +902,8 @@ export const ANSWERS = {
     'netlify/functions/score-leads-batch.mjs': {
         plain: { GET: ". . . . . . . .", POST: ". . . . . . . .", PUT: ". . . . . . . .", PATCH: ". . . . . . . .", DELETE: ". . . . . . . .", HEAD: ". . . . . . . ." },
     },
-    'netlify/functions/send-email.mjs': {
-        plain: { GET: "x x x x x x x x", POST: "secret secret secret secret secret secret secret secret", PUT: "x x x x x x x x", PATCH: "x x x x x x x x", DELETE: "x x x x x x x x", HEAD: "x x x x x x x x" },
-        aimed: [
-            ["the internal secret passes", "400 400 400 400 400 400 400 400"],
-            ["another secret", "secret secret secret secret secret secret secret secret"],
-            ["no header while the secret is set", "secret secret secret secret secret secret secret secret"],
-            ["no secret set: \"Bearer undefined\" is not it", "secret secret secret secret secret secret secret secret"],
-            ["no secret set: an empty one is not it", "secret secret secret secret secret secret secret secret"],
-        ],
-    },
     'netlify/functions/send-slack.mjs': {
         plain: { GET: "x x x x x x x x", POST: ". role role role role role role out", PUT: "x x x x x x x x", PATCH: "x x x x x x x x", DELETE: "x x x x x x x x", HEAD: "x x x x x x x x" },
-    },
-    'netlify/functions/send-sms.mjs': {
-        plain: { GET: "x x x x x x x x", POST: "secret secret secret secret secret secret secret secret", PUT: "x x x x x x x x", PATCH: "x x x x x x x x", DELETE: "x x x x x x x x", HEAD: "x x x x x x x x" },
-        aimed: [
-            ["the internal secret passes", "400 400 400 400 400 400 400 400"],
-            ["another secret", "secret secret secret secret secret secret secret secret"],
-            ["no header while the secret is set", "secret secret secret secret secret secret secret secret"],
-            ["no secret set: \"Bearer undefined\" is not it", "secret secret secret secret secret secret secret secret"],
-            ["no secret set: an empty one is not it", "secret secret secret secret secret secret secret secret"],
-        ],
     },
     'netlify/functions/settings.mjs': {
         plain: { GET: ". . . . . . . out", POST: "x x x x x x x out", PUT: ". role role role role role role out", PATCH: "x x x x x x x out", DELETE: "x x x x x x x out", HEAD: "x x x x x x x out" },
@@ -1053,6 +1028,6 @@ export const ANSWERS = {
         plain: { GET: "x x x x x x x x", POST: ". role role role role role role out", PUT: "x x x x x x x x", PATCH: "x x x x x x x x", DELETE: "x x x x x x x x", HEAD: "x x x x x x x x" },
     },
     'netlify/functions/webhooks.mjs': {
-        plain: { GET: ". adm2 adm2 adm2 adm2 adm2 adm2 out", POST: ". adm2 adm2 adm2 adm2 adm2 adm2 out", PUT: ". adm2 adm2 adm2 adm2 adm2 adm2 out", PATCH: "x adm2 adm2 adm2 adm2 adm2 adm2 out", DELETE: ". adm2 adm2 adm2 adm2 adm2 adm2 out", HEAD: "x adm2 adm2 adm2 adm2 adm2 adm2 out" },
+        plain: { GET: ". role role role role role role out", POST: ". role role role role role role out", PUT: ". role role role role role role out", PATCH: "x role role role role role role out", DELETE: ". role role role role role role out", HEAD: "x role role role role role role out" },
     },
 };

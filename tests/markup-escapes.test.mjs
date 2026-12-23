@@ -189,37 +189,13 @@ test('EMAIL: every member and customer template, every field a tag — none reac
     }
 });
 
-test("EMAIL: the internal sender sends only a template of its own — none every object answers ('constructor'), none taking markup, a type that is a name", async () => {
-    const { handler, MARKUP_FIELDS } = await import(new URL('netlify/functions/send-email.mjs', ROOT).href);
+test('EMAIL: the templates that take rendered markup are the ones the guard holds to a renderer, and no request reaches a template', async () => {
+    const module = await import(new URL('netlify/functions/send-email.mjs', ROOT).href);
     // The guard holds each markup field to its renderer (WIRING's MARKUP_ARGS): the two lists name the same fields.
-    assert.deepEqual(Object.fromEntries(Object.entries(MARKUP_FIELDS).map(([k, v]) => [k, [...v]])),
+    assert.deepEqual(Object.fromEntries(Object.entries(module.MARKUP_FIELDS).map(([k, v]) => [k, [...v]])),
         Object.fromEntries(Object.entries(MARKUP_ARGS).map(([k, v]) => [k, Object.keys(v)])), 'MARKUP_FIELDS and MARKUP_ARGS alike');
-    const sent = [];
-    const fetchWas = globalThis.fetch;
-    const envWas = { secret: process.env.INTERNAL_API_SECRET, key: process.env.RESEND_API_KEY };
-    globalThis.fetch = async (url, init) => { sent.push(JSON.parse(init.body)); return { ok: true, json: async () => ({ id: 'x' }), text: async () => 'ok' }; };
-    process.env.INTERNAL_API_SECRET = 'markup-test-secret';
-    process.env.RESEND_API_KEY = 're_markup_test';
-    const post = (type) => handler({ httpMethod: 'POST', headers: { authorization: 'Bearer markup-test-secret' },
-        body: JSON.stringify({ type, to: 'a@example.test', data: { subject: 's', html: '<img src=x onerror=alert(1)>', name: 'n', tableHtml: '<img src=x onerror=alert(1)>', dealName: 'D' } }) });
-    const answers = [];
-    let one;
-    try {
-        for (const type of ['constructor', 'toString', 'hasOwnProperty', '__proto__', 'valueOf', 'reportDelivery', ['dealAssigned'], { toString: 1 }, 1]) {
-            const r = await post(type);
-            answers.push([JSON.stringify(type), r.statusCode, JSON.parse(r.body).error]);
-        }
-        one = await post('dealAssigned');
-    } finally {
-        globalThis.fetch = fetchWas;
-        for (const [k, v] of [['INTERNAL_API_SECRET', envWas.secret], ['RESEND_API_KEY', envWas.key]]) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
-    }
-    assert.deepEqual(answers.map(([t, code]) => [t, code]), ['"constructor"', '"toString"', '"hasOwnProperty"', '"__proto__"', '"valueOf"', '"reportDelivery"', '["dealAssigned"]', '{"toString":1}', '1'].map((t) => [t, 400]));
-    assert.deepEqual(answers.slice(5).map(([, , words]) => words), ['reportDelivery takes rendered markup — the server sends it, never a request',
-        'type must be a template name', 'type must be a template name', 'type must be a template name'], 'each refusal in words, never a 500');
-    assert.equal(sent.length, 1, 'only the template of its own was sent');
-    assert.equal(one.statusCode, 200);
-    assert.ok(!sent[0].html.includes('<img'), 'its fields escaped');
+    // Its handler sent a template a request named, over a body the request wrote (state §0.329, removed in §0.418).
+    assert.equal(module.handler, undefined, 'REGRESSION: a request can have a template sent');
 });
 
 test('EMAIL: a team note and an activity note keep their lines, escaped first', async () => {
@@ -780,9 +756,6 @@ const strayRefs = (A) => {
     return out;
 };
 const MAIL_NAMED = {
-    'netlify/functions/send-email.mjs': {
-        '{ to, subject, html }': [1, "the internal sender's own template, looked up by its own key and never one of MARKUP_FIELDS — a type no template has, 'constructor' or reportDelivery a 400 (EMAIL's internal-sender test)", 'b9872a054f'],
-    },
     'netlify/functions/_approvalMail.mjs': {
         '{ to: u.email, ...mail }': [1, "each `mail` an emailTemplates.quoteWaiting or quoteDecided call, built into `sends` above (read by hand: the two pushes)", '9440fadb0c'],
     },

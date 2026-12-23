@@ -1387,7 +1387,7 @@ Scoped run and Karen check over the app shell, members and settings group.
 
 ### 70. Server role gates: shared helpers, shadow names and gate residue
 
-*server endpoints (role gates) · M · medium*
+*server endpoints (role gates) · M · medium* · **built 22 Dec (§0.418; harness deferred; not pushed), but for `auth-org-id-fallback`, which waits for Jeff**
 
 Role gates (split from the old 16-item sweep, n=18): automations, webhooks, export-schedules, export-dsr, api-keys, backup and export-runs onto the shared role helpers; local isAdmin/isManager/isReadOnly that shadow the imports renamed; products.mjs's refusal residue and two doubled order pins; the internal send-email/send-sms handlers removed; auth.mjs's payload.org_id fallback - each a tests/gates/answers.mjs line.
 

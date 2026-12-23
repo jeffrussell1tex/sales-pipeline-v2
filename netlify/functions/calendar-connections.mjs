@@ -16,7 +16,7 @@
 import { db } from '../../db/index.js';
 import { userCalendarConnections, orgCalendarConnections } from '../../db/schema.js';
 import { eq, and } from 'drizzle-orm';
-import { verifyAuth } from './auth.mjs';
+import { verifyAuth, isAdmin } from './auth.mjs';
 import { serverErrorBody, auditAs } from './_lib.mjs';
 
 export const handler = async (event) => {
@@ -32,7 +32,6 @@ export const handler = async (event) => {
     const auth = await verifyAuth(event);
     if (auth.error) return { statusCode: auth.status || 401, headers, body: JSON.stringify({ error: auth.error }) };
     const { userId, orgId, userRole } = auth;
-    const isAdmin = userRole === 'Admin';
 
     try {
         // ── GET — list connections for this user and org ──────────────────────
@@ -123,7 +122,7 @@ export const handler = async (event) => {
             }
 
             if (scope === 'org') {
-                if (!isAdmin) {
+                if (!isAdmin(userRole)) {
                     return { statusCode: 403, headers, body: JSON.stringify({ error: 'Only Admins can disconnect the company calendar' }) };
                 }
 

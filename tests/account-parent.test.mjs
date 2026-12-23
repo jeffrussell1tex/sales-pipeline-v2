@@ -638,7 +638,9 @@ test('useAccounts: a new account under a parent takes the lowest tier above it; 
     assert.ok(sub.includes('payload = { ...formData, id: newId, parentAccountId: parentAccountForSub.id, accountTier: tier };'));
     const after = save.indexOf('setAccounts(prev => withTiers(prev, data.retiered));');
     assert.ok(save.includes('setAccounts(prev => prev.map(acc => acc.id === saved.id ? saved : acc));') && after > save.indexOf('setAccounts(prev => prev.map(acc => acc.id === saved.id ? saved : acc));'), 'the accounts under a moved one, as the server wrote them');
-    assert.ok(save.includes('if (!stillOrg(askedOrg)) return;') && after > save.indexOf('if (!stillOrg(askedOrg)) return;'), 'only for the org that asked');
+    // The one after the landed answer is read: the refusal's and the thrown failure's are the same words (§0.418).
+    const landed = save.indexOf('data = await res.json().catch(() => ({}));'), asked = save.indexOf('if (!stillOrg(askedOrg)) return;', landed);
+    assert.ok(landed > 0 && asked > landed && asked < after, 'only for the org that asked');
     const deals = save.indexOf("if (liftedDeals.size) setOpportunities && setOpportunities(prev => prev.map(o => (liftedDeals.has(o.id) ? { ...o, ...liftedDeals.get(o.id) } : o)));");
     assert.ok(deals > after, 'the deals of an account the move made a site, as the server moved them (D22)');
     assert.ok(save.includes('const liftedDeals = new Map((Array.isArray(data.liftedDeals) ? data.liftedDeals : []).map(d => [d.id, d]));'));

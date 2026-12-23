@@ -1,7 +1,7 @@
 import { db } from '../../db/index.js';
 import { quotes, opportunities, auditLog, users, settings as settingsTable, accounts, dispatchCustomers } from '../../db/schema.js';
 import { eq, ne, asc, and, desc, sql, inArray, gte, getTableColumns } from 'drizzle-orm';
-import { verifyAuth, requireWrite } from './auth.mjs';
+import { verifyAuth, requireWrite, requireRole } from './auth.mjs';
 import { serverErrorBody, withNumberRetry, auditAs, getCallerName, getCallerId, resolveCaller, ownerWriteFilter, ownerClaim, claimRefused, rowAsRead } from './_lib.mjs';
 import { rescoreDeals, withDealScore } from './_dealScore.mjs';
 import { ownIdTaken } from './_lib.mjs';   // a create's taken id, this org's (state §0.261)
@@ -280,7 +280,6 @@ export const handler = async (event) => {
     if (auth.error) return { statusCode: auth.status || 401, headers, body: JSON.stringify({ error: auth.error, ...(auth.code ? { code: auth.code } : {}) }) };
 
     const { orgId, userRole } = auth;
-    const isAdmin = userRole === 'Admin';
     // Shared write gate rather than a local ReadOnly-only const: that const
     // shadowed the imported helper and would have let a Technician write quotes.
     const forbiddenWrite = requireWrite(auth, event, headers);
@@ -664,7 +663,8 @@ export const handler = async (event) => {
 
         // ── DELETE — remove a quote version ──────────────────────────────────
         if (event.httpMethod === 'DELETE') {
-            if (!isAdmin) return { statusCode: 403, headers, body: JSON.stringify({ error: 'Admin only' }) };
+            const forbidden = requireRole(auth, ['Admin'], headers);
+            if (forbidden) return forbidden;
             const id = event.queryStringParameters?.id;
             if (!id) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id query param required' }) };
 

@@ -164,7 +164,7 @@ test('SPIFF PUT: over the stored claim; a rep edits her own, while pending, and 
     assert.ok(rep.includes("if (!isOwnClaim(existing, caller)) return said(403, { error: 'You can only edit your own claims.' });"), 'her own claim, by id');
     assert.ok(rep.includes("if (claimStatusOf(existing.status) !== 'pending') return said(403, { error: 'A claim can only be edited while it is pending.' });"), 'while pending');
     // A rep never sets a status but pending (the cappr 403, before the stored claim is read).
-    before(put, "if (['approved','rejected','paid'].includes(data.status) && !isAdmin && !isManager) {", 'const [existing] = await db.select().from(spiffClaims)');
+    before(put, "if (['approved','rejected','paid'].includes(data.status) && !managesClaims) {", 'const [existing] = await db.select().from(spiffClaims)');
     assert.ok(!s.includes('const clean = sanitize('), 'the full-row build is gone — a save sets only what it names');
     assert.ok(s.includes('            if (!updated) {\n') && s.includes("                if (!now) return said(404, { error: 'Claim not found in your organization' });\n"));   // the claim read again, gone first
 });
@@ -196,12 +196,12 @@ test('export: an Admin’s — the runs, the run list and the schedules, before 
     assert.ok(!runs.includes('requireWrite'), 'the writer gate is gone — every writer could export');
     before(runs, "const forbidden = requireRole(auth, ['Admin'], HEADERS);", "if (event.httpMethod === 'GET') {", 'the run list is gated too');
     const sched = code(read('netlify/functions/export-schedules.mjs'));
-    assert.equal(count(sched, 'const adminErr = requireAdmin(userRole);'), 1, 'one gate, for every method');
-    before(sched, 'const adminErr = requireAdmin(userRole);', "if (event.httpMethod === 'GET') {", 'the schedules read is gated');
+    assert.equal(count(sched, "const forbidden = requireRole(auth, ['Admin'], HEADERS);"), 1, 'one gate, for every method');
+    before(sched, "const forbidden = requireRole(auth, ['Admin'], HEADERS);", "if (event.httpMethod === 'GET') {", 'the schedules read is gated');
     // Found in the pane check, folded in (Jeff: "Fold it in"): the GDPR queue on the same page.
     const dsr = code(read('netlify/functions/export-dsr.mjs'));
-    assert.equal(count(dsr, 'const adminErr = requireAdmin(userRole);'), 1, 'one gate, for every method');
-    before(dsr, 'const adminErr = requireAdmin(userRole);', "if (event.httpMethod === 'GET') {", 'the GDPR queue read is gated');
+    assert.equal(count(dsr, "const forbidden = requireRole(auth, ['Admin'], HEADERS);"), 1, 'one gate, for every method');
+    before(dsr, "const forbidden = requireRole(auth, ['Admin'], HEADERS);", "if (event.httpMethod === 'GET') {", 'the GDPR queue read is gated');
 });
 
 // ── The settings autosave (found in the §0.169 pane check; gone in §0.170) ──
@@ -245,10 +245,9 @@ test('settings GET: the Slack webhook URL is an Admin’s; everyone else reads t
 
 test('automations: read by the roles that manage them — one gate, before both reads', () => {
     const s = code(read('netlify/functions/automations.mjs'));
-    assert.ok(s.includes("const canWrite = (role) => ['Admin', 'Manager'].includes(role);"));
-    assert.equal(count(s, 'if (!canWrite(userRole)) {'), 1);
-    before(s, 'if (!canWrite(userRole)) {', "if (event.httpMethod === 'GET' && event.queryStringParameters?.runs) {", 'the run history');
-    before(s, 'if (!canWrite(userRole)) {', '.from(automations)', 'the rules');
+    assert.equal(count(s, "const forbidden = requireRole(auth, ['Admin', 'Manager'], headers);"), 1);
+    before(s, "const forbidden = requireRole(auth, ['Admin', 'Manager'], headers);", "if (event.httpMethod === 'GET' && event.queryStringParameters?.runs) {", 'the run history');
+    before(s, "const forbidden = requireRole(auth, ['Admin', 'Manager'], headers);", '.from(automations)', 'the rules');
 });
 
 // ── 8. The calendar ──────────────────────────────────────────────────────────

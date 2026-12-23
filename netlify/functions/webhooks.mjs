@@ -29,7 +29,7 @@
 import { db } from '../../db/index.js';
 import { webhookSubscriptions } from '../../db/schema.js';
 import { eq, and, sql } from 'drizzle-orm';
-import { verifyAuth } from './auth.mjs';
+import { verifyAuth, requireRole } from './auth.mjs';
 import { createHmac, randomBytes } from 'crypto';
 import { serverErrorBody, auditAs, writeAudit } from './_lib.mjs';
 import { postOutbound } from './_outbound.mjs';
@@ -42,8 +42,6 @@ export { WEBHOOK_EVENTS };
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 const generateSecret = () => 'whsec_' + randomBytes(24).toString('hex');
-
-const requireAdmin = (userRole) => userRole === 'Admin';
 
 const signPayload = (secret, payloadJson) =>
     'sha256=' + createHmac('sha256', secret).update(payloadJson).digest('hex');
@@ -187,11 +185,10 @@ export const handler = async (event) => {
 
     const auth = await verifyAuth(event);
     if (auth.error) return { statusCode: auth.status || 401, headers, body: JSON.stringify({ error: auth.error }) };
-    const { orgId, userRole, userId } = auth;
+    const { orgId, userId } = auth;
 
-    if (!requireAdmin(userRole)) {
-        return { statusCode: 403, headers, body: JSON.stringify({ error: 'Admin access required.' }) };
-    }
+    const forbidden = requireRole(auth, ['Admin'], headers);
+    if (forbidden) return forbidden;
 
     try {
         // ── GET — list all subscriptions ──────────────────────────────────────
