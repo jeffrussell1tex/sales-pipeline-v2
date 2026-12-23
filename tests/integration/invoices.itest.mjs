@@ -21,6 +21,7 @@ process.env.NETLIFY_DATABASE_URL = process.env.DATABASE_URL_TEST;
 
 import { test, before, after, mock } from 'node:test';
 import assert from 'node:assert/strict';
+import { GATES } from './_gates.mjs';
 
 mock.module(new URL('../../netlify/functions/auth.mjs', import.meta.url).href, {
     namedExports: {
@@ -31,22 +32,7 @@ mock.module(new URL('../../netlify/functions/auth.mjs', import.meta.url).href, {
             const userId = event.headers?.['x-test-user'] || 'clerk_' + orgId;
             return { userId, orgId, userRole, managedReps: [], error: null };
         },
-        isAppRole:    (r) => ['Admin', 'Manager', 'User', 'ReadOnly', 'Technician', 'Dispatcher'].includes(r),
-        isAdmin:      (role) => role === 'Admin',
-        isManager:    (role) => role === 'Manager',
-        canSeeAll:    (role) => role === 'Admin' || role === 'Manager',
-        isReadOnly:   (role) => role === 'ReadOnly',
-        isTechnician: (role) => role === 'Technician',
-        requireRole: (auth, allowedRoles, headers) => (
-            allowedRoles.includes(auth?.userRole) ? null
-                : { statusCode: 403, headers, body: JSON.stringify({ error: 'Forbidden: insufficient role' }) }
-        ),
-        requireWrite: (auth, event, headers, opts = {}) => {
-            if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(event?.httpMethod)) return null;
-            if (auth?.userRole === 'ReadOnly') return { statusCode: 403, headers, body: JSON.stringify({ error: 'Forbidden: read-only access' }) };
-            if (auth?.userRole === 'Technician' && !opts.allowTechnician) return { statusCode: 403, headers, body: JSON.stringify({ error: 'Forbidden: read-only access' }) };
-            return null;
-        },
+        ...GATES,
     },
 });
 // dispatch-jobs.mjs (imported for its number generator) pulls the senders in;

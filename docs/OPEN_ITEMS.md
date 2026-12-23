@@ -3992,7 +3992,7 @@ to add meetings. Nothing in the app adds a meeting to Google:
   (c) audit_log is indexed by org alone; an index on org and time would serve the log's pages. An additive index on the shared database: with (a);
   (d) backup-runs.mjs' time for recording a failure (`RECORD_MS`) leaves room for one audit delivery of 4 s, not several. Low;
   (e) a webhook subscription's refusal still tells an Admin to delete it and add it again (`REFUSED_REMEDY`, src/utils/webhookSubs.js), though its address can be edited. Low.
-- **Fifteen integration suites test a stand-in role gate** (counted 7 Oct).
+- **DONE in §0.438** (21 by then): **Fifteen integration suites test a stand-in role gate** (counted 7 Oct).
   - They mock `auth.mjs` with their own `requireWrite` / `canSeeAll`, so their
     role checks test a copy, not the gate.
   - The in-org pattern (`src/utils/roles.js` and the real gate, as in

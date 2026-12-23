@@ -14,6 +14,7 @@ process.env.NETLIFY_DATABASE_URL = process.env.DATABASE_URL_TEST;
 
 import { test, before, after, mock } from 'node:test';
 import assert from 'node:assert/strict';
+import { GATES } from './_gates.mjs';
 
 mock.module(new URL('../../netlify/functions/auth.mjs', import.meta.url).href, {
     namedExports: {
@@ -25,25 +26,7 @@ mock.module(new URL('../../netlify/functions/auth.mjs', import.meta.url).href, {
             const userRole = event.headers?.['x-test-role'] || 'Admin';
             return { userId: 'u_' + orgId, orgId, userRole, managedReps: [], error: null };
         },
-        canSeeAll:    (role) => role === 'Admin' || role === 'Manager',
-        isManager:    (role) => role === 'Manager',
-        isReadOnly:   (role) => role === 'ReadOnly',
-        isTechnician: (role) => role === 'Technician',
-        requireRole: (auth, allowedRoles, headers) => (
-            allowedRoles.includes(auth?.userRole)
-                ? null
-                : { statusCode: 403, headers, body: JSON.stringify({ error: 'Forbidden: insufficient role' }) }
-        ),
-        requireWrite: (auth, event, headers, opts = {}) => {
-            if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(event?.httpMethod)) return null;
-            if (auth?.userRole === 'ReadOnly') {
-                return { statusCode: 403, headers, body: JSON.stringify({ error: 'Forbidden: read-only access' }) };
-            }
-            if (auth?.userRole === 'Technician' && !opts.allowTechnician) {
-                return { statusCode: 403, headers, body: JSON.stringify({ error: 'Forbidden: technicians may only update their own assigned jobs' }) };
-            }
-            return null;
-        },
+        ...GATES,
     },
 });
 // task.completed fires a webhook; stub it so the suite makes no outbound calls. Each stub records what it was handed

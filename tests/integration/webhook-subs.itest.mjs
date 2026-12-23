@@ -15,9 +15,9 @@ process.env.NETLIFY_DATABASE_URL = process.env.DATABASE_URL_TEST;
 
 import { test, before, after, mock } from 'node:test';
 import assert from 'node:assert/strict';
+import { GATES } from './_gates.mjs';
 
 // The caller, by test headers: the endpoint imports verifyAuth and requireRole from auth.mjs.
-const { requireRole } = await import('../../netlify/functions/_roleGate.mjs');   // the real one (§0.418)
 mock.module(new URL('../../netlify/functions/auth.mjs', import.meta.url).href, {
     namedExports: {
         verifyAuth: async (event) => {
@@ -25,7 +25,7 @@ mock.module(new URL('../../netlify/functions/auth.mjs', import.meta.url).href, {
             if (!orgId) return { error: 'no test org', status: 401 };
             return { userId: 'u_' + orgId, orgId, userRole: event.headers?.['x-test-role'] || 'Admin', managedReps: [], error: null };
         },
-        requireRole,
+        ...GATES,
     },
 });
 // The one sender, answered by the test: `answer` is how each post ends; `during` runs once inside a post, before it

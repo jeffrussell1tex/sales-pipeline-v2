@@ -17,6 +17,7 @@ delete process.env.INTEGRATION_REQUESTS_TO;
 
 import { test, before, after, mock } from 'node:test';
 import assert from 'node:assert/strict';
+import { GATES } from './_gates.mjs';
 
 mock.module(new URL('../../netlify/functions/auth.mjs', import.meta.url).href, {
     namedExports: {
@@ -27,19 +28,7 @@ mock.module(new URL('../../netlify/functions/auth.mjs', import.meta.url).href, {
             const userId = event.headers?.['x-test-user'] || 'clerk_' + orgId;
             return { userId, orgId, userRole, managedReps: [], error: null };
         },
-        canSeeAll:    (role) => role === 'Admin' || role === 'Manager',
-        isReadOnly:   (role) => role === 'ReadOnly',
-        isTechnician: (role) => role === 'Technician',
-        isAppRole:    (r) => ['Admin', 'Manager', 'User', 'ReadOnly', 'Technician'].includes(r),
-        requireRole: (auth, allowedRoles, headers) => (
-            allowedRoles.includes(auth?.userRole) ? null
-                : { statusCode: 403, headers, body: JSON.stringify({ error: 'Forbidden: insufficient role' }) }
-        ),
-        requireWrite: (auth, event, headers) => {
-            if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(event?.httpMethod)) return null;
-            if (['ReadOnly', 'Technician'].includes(auth?.userRole)) return { statusCode: 403, headers, body: JSON.stringify({ error: 'Forbidden: read-only access' }) };
-            return null;
-        },
+        ...GATES,
     },
 });
 

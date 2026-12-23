@@ -1775,7 +1775,7 @@ From Jeff: SDK cards. Decided 15 Dec: ANSWERS-2.md Q86 A.
 
 ### 91. Integration suites test the real role gate
 
-*tests · L · medium*
+*tests · L · medium* · **BUILT 23 Dec (§0.438; harness deferred; not pushed)**
 
 Before the sweep and the matrix.
 

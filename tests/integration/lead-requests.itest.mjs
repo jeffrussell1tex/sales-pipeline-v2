@@ -13,12 +13,10 @@ process.env.NETLIFY_DATABASE_URL = process.env.DATABASE_URL_TEST;
 
 import { test, before, after, mock } from 'node:test';
 import assert from 'node:assert/strict';
+import { GATES } from './_gates.mjs';
 
 mock.module(new URL('../../netlify/functions/auth.mjs', import.meta.url).href, {
     namedExports: {
-        // Same reimplemented-not-stubbed-open shape as leads.itest.mjs, plus
-        // x-test-user: this suite needs TWO distinct rep callers in one org
-        // (a requester and a bystander), which 'u_' + orgId alone cannot give.
         verifyAuth: async (event) => {
             const orgId = event.headers?.['x-test-org'];
             if (!orgId) return { error: 'no test org', status: 401 };
@@ -26,24 +24,7 @@ mock.module(new URL('../../netlify/functions/auth.mjs', import.meta.url).href, {
             const userId = event.headers?.['x-test-user'] || 'u_' + orgId;
             return { userId, orgId, userRole, managedReps: [], error: null };
         },
-        canSeeAll:    (role) => role === 'Admin' || role === 'Manager',
-        isReadOnly:   (role) => role === 'ReadOnly',
-        isTechnician: (role) => role === 'Technician',
-        requireRole: (auth, allowedRoles, headers) => (
-            allowedRoles.includes(auth?.userRole)
-                ? null
-                : { statusCode: 403, headers, body: JSON.stringify({ error: 'Forbidden: insufficient role' }) }
-        ),
-        requireWrite: (auth, event, headers, opts = {}) => {
-            if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(event?.httpMethod)) return null;
-            if (auth?.userRole === 'ReadOnly') {
-                return { statusCode: 403, headers, body: JSON.stringify({ error: 'Forbidden: read-only access' }) };
-            }
-            if (auth?.userRole === 'Technician' && !opts.allowTechnician) {
-                return { statusCode: 403, headers, body: JSON.stringify({ error: 'Forbidden: technicians may only update their own assigned jobs' }) };
-            }
-            return null;
-        },
+        ...GATES,
     },
 });
 

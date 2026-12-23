@@ -62868,6 +62868,18 @@ const mutations = [
         "public/api-docs.html",
         "<tr><td>win_chance</td><td>object | null</td>",
         "<tr><td>win_chance</td><td>object</td>"],
+    ["§0.438: the suites' write gate lets everyone write",
+        "tests/integration/_gates.mjs",
+        "requireWrite, requireRole });",
+        "requireWrite: () => null, requireRole });"],
+    ["§0.438: a rule auth.mjs hands on left out of the suites'",
+        "tests/integration/_gates.mjs",
+        "isDispatcher, requireWrite, requireRole });",
+        "requireWrite, requireRole });"],
+    ["§0.438: a suite writes a role rule of its own again",
+        "tests/integration/leads.itest.mjs",
+        "        ...GATES,\n",
+        "        ...GATES,\n        requireWrite: () => null,\n"],
 ];
 
 // ── BASELINE ────────────────────────────────────────────────────────────────

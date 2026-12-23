@@ -25,6 +25,7 @@ delete process.env.RESEND_INBOUND_SECRET;
 
 import { test, before, after, mock } from 'node:test';
 import assert from 'node:assert/strict';
+import { GATES } from './_gates.mjs';
 import crypto from 'node:crypto';
 
 mock.module(new URL('../../netlify/functions/auth.mjs', import.meta.url).href, {
@@ -36,11 +37,7 @@ mock.module(new URL('../../netlify/functions/auth.mjs', import.meta.url).href, {
             const userId = event.headers?.['x-test-user'] || 'clerk_' + orgId;
             return { userId, orgId, userRole, managedReps: [], error: null };
         },
-        canSeeAll:    (role) => role === 'Admin' || role === 'Manager',
-        isReadOnly:   (role) => role === 'ReadOnly',
-        isTechnician: (role) => role === 'Technician',
-        requireRole:  () => null,
-        requireWrite: () => null,
+        ...GATES,
     },
 });
 

@@ -71,8 +71,8 @@ process.env.NETLIFY_DATABASE_URL = process.env.DATABASE_URL_TEST;
 
 import { test, before, after, mock } from 'node:test';
 import assert from 'node:assert/strict';
+import { GATES } from './_gates.mjs';
 
-const gate = await import('../../netlify/functions/_roleGate.mjs');   // the contacts save's own gates (I36)
 
 // The caller: the test org and role from the headers; the Clerk id 'u_' + org (deal-account.itest.mjs's stub).
 mock.module(new URL('../../netlify/functions/auth.mjs', import.meta.url).href, {
@@ -83,11 +83,7 @@ mock.module(new URL('../../netlify/functions/auth.mjs', import.meta.url).href, {
             const userRole = event.headers?.['x-test-role'] || 'Admin';
             return { userId: 'u_' + orgId, orgId, userRole, managedReps: [], error: null };
         },
-        canSeeAll:    (role) => role === 'Admin' || role === 'Manager',
-        isManager:    (role) => role === 'Manager',
-        isReadOnly:   (role) => role === 'ReadOnly',
-        isTechnician: (role) => role === 'Technician',
-        requireWrite: gate.requireWrite, requireRole: gate.requireRole,
+        ...GATES,
     },
 });
 

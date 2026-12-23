@@ -17,8 +17,8 @@ process.env.NETLIFY_DATABASE_URL = process.env.DATABASE_URL_TEST;
 
 import { test, before, after, mock } from 'node:test';
 import assert from 'node:assert/strict';
+import { GATES } from './_gates.mjs';
 
-const { requireRole, requireWrite } = await import('../../netlify/functions/_roleGate.mjs');
 mock.module(new URL('../../netlify/functions/auth.mjs', import.meta.url).href, {
     namedExports: {
         verifyAuth: async (event) => {
@@ -28,10 +28,7 @@ mock.module(new URL('../../netlify/functions/auth.mjs', import.meta.url).href, {
             const userId = event.headers?.['x-test-user'] || 'u_' + orgId;
             return { userId, orgId, userRole, managedReps: [], error: null };
         },
-        canSeeAll:    (role) => role === 'Admin' || role === 'Manager',
-        isReadOnly:   (role) => role === 'ReadOnly',
-        isTechnician: (role) => role === 'Technician',
-        requireRole, requireWrite,   // the real gate (§0.371): which roles may mark a note read is part of what this proves
+        ...GATES,
     },
 });
 

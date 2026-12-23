@@ -27,6 +27,7 @@ process.env.SETTINGS_ENCRYPTION_KEY = process.env.SETTINGS_ENCRYPTION_KEY || 'it
 
 import { test, before, after, mock } from 'node:test';
 import assert from 'node:assert/strict';
+import { GATES } from './_gates.mjs';
 import { createServer, request as httpRequest } from 'node:http';
 import { createHmac, randomUUID } from 'node:crypto';
 
@@ -38,15 +39,7 @@ mock.module(new URL('../../netlify/functions/auth.mjs', import.meta.url).href, {
             const userRole = event.headers?.['x-test-role'] || 'Admin';
             return { userId: 'u_' + orgId, orgId, userRole, managedReps: [], error: null };
         },
-        canSeeAll:    (role) => role === 'Admin' || role === 'Manager',
-        isReadOnly:   (role) => role === 'ReadOnly',
-        isTechnician: (role) => role === 'Technician',
-        requireRole: (auth, allowedRoles, headers) => (
-            allowedRoles.includes(auth?.userRole)
-                ? null
-                : { statusCode: 403, headers, body: JSON.stringify({ error: 'Forbidden: insufficient role' }) }
-        ),
-        requireWrite: () => null,
+        ...GATES,
     },
 });
 

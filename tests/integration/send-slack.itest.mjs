@@ -25,6 +25,7 @@ delete process.env.CLERK_SECRET_KEY;
 
 import { test, before, after, mock } from 'node:test';
 import assert from 'node:assert/strict';
+import { GATES } from './_gates.mjs';
 
 mock.module(new URL('../../netlify/functions/auth.mjs', import.meta.url).href, {
     namedExports: {
@@ -34,10 +35,7 @@ mock.module(new URL('../../netlify/functions/auth.mjs', import.meta.url).href, {
             const userRole = event.headers?.['x-test-role'] || 'Admin';
             return { userId: 'clerk_' + orgId, orgId, userRole, managedReps: [], error: null };
         },
-        requireRole: (auth, allowedRoles, headers) => (
-            allowedRoles.includes(auth?.userRole) ? null
-                : { statusCode: 403, headers, body: JSON.stringify({ error: 'Forbidden: insufficient role' }) }
-        ),
+        ...GATES,
     },
 });
 
