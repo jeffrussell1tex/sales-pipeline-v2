@@ -23,8 +23,8 @@ import { mintRev, extraPatched } from './_settingsRevs.mjs';
 
 /** The engine refuses to train on fewer rows than this (trainLeadModel returns null). */
 export const MODEL_MIN_ROWS = 20;
-/** Lead writes failing one after another that end an org's rescoring: the database is not answering. */
-export const FAILED_IN_A_ROW = 5;
+/** Leads written at once (state §0.422): one after another, a large org's Train now ran past its function's time. */
+export const WRITES_AT_ONCE = 20;
 
 // The model's write, or — when it fails — whether it landed all the same (state §0.421): the new token on the row says it
 // did. A row that cannot be read either throws: what is stored is not known, and the org's run failed.
@@ -51,14 +51,17 @@ async function storedOrRead(orgId, newRevs, write) {
  *          no caller passes it.
  *
  * → { skipped: 'disabled' } when scoring is off for the org, else
- *   { leadsUpdated, leadsFailed, decided, modelTrained, reason, leadScoring, revs }
+ *   { leadsUpdated, leadsFailed, leadsLeft, decided, modelTrained, reason, leadScoring, revs }
  *   reason: null when a model was trained; otherwise why not —
  *     'predictive-off' | 'below-threshold' | 'below-engine-floor' | 'training-failed' | 'config-changed'
  *   revs: the rules' new revision token when the model was written (the Train now screen takes it), else {}.
  *   leadsFailed: leads whose new score could not be written (state §0.421) — the model, once stored, is said all the same;
- *     after FAILED_IN_A_ROW of them the rest wait for the next run.
+ *     a whole group of them failing, the database is not answering and the rest wait for the next run.
+ *   leadsLeft: leads not written because `until` (Train now's or the night's) had come, or the database went.
+ *
+ *   revs also holds the rules' token as they stand on 'config-changed' (state §0.422): the screen shows those rules.
  */
-export async function scoreOrg(orgId, { force = false, beforeWrite = null } = {}) {
+export async function scoreOrg(orgId, { force = false, beforeWrite = null, until = null } = {}) {
     let revs = {};
     // The default rules are an org that stored none: a read that failed throws (state §0.292) — by the defaults every lead
     // of the org was scored by rules not its own, its trained model set aside, an org that turned scoring off scored.
@@ -108,9 +111,10 @@ export async function scoreOrg(orgId, { force = false, beforeWrite = null } = {}
     if (reason === 'config-changed') {
         const [moved] = await db.select({ extra: settingsTable.extra }).from(settingsTable).where(eq(settingsTable.orgId, orgId));
         cfg = moved?.extra?.leadScoring || DEFAULT_LEAD_SCORING;
+        revs = moved?.extra?.revs?.leadScoring ? { leadScoring: moved.extra.revs.leadScoring } : {};
     }
 
-    let leadsUpdated = 0, leadsFailed = 0, inARow = 0;
+    const changed = [];
     for (const lead of rows) {
         const sc = scoreLead(lead, cfg, now, eventsByLead[lead.id] || []);
         if (!sc) continue;
@@ -120,24 +124,32 @@ export async function scoreOrg(orgId, { force = false, beforeWrite = null } = {}
         if (lead.leadScoreFit === sc.leadScoreFit &&
             lead.leadScoreEngagement === sc.leadScoreEngagement &&
             lead.leadScoreBucket === sc.leadScoreBucket && oldProb === newProb) continue;
-        try { await db.update(leads).set({
-            leadScoreFit:        sc.leadScoreFit,
-            leadScoreEngagement: sc.leadScoreEngagement,
-            leadScoreBucket:     sc.leadScoreBucket,
-            scoreBreakdown:      sc.scoreBreakdown,
-            score:               sc.score,
-            scoreUpdatedAt:      new Date(),
-        }).where(and(eq(leads.id, lead.id), eq(leads.orgId, orgId))); } catch (e) {
-            console.error('a lead of org', orgId, 'was not rescored —', e.message);
-            leadsFailed++;
-            if (++inARow === FAILED_IN_A_ROW) break;
-            continue;
-        }
-        inARow = 0;
-        leadsUpdated++;
+        changed.push([lead.id, sc]);
     }
-    return { leadsUpdated, leadsFailed, decided: decided.length, threshold, modelTrained, reason, leadScoring: cfg, revs };
+    const write = async ([id, sc]) => db.update(leads).set({
+        leadScoreFit:        sc.leadScoreFit,
+        leadScoreEngagement: sc.leadScoreEngagement,
+        leadScoreBucket:     sc.leadScoreBucket,
+        scoreBreakdown:      sc.scoreBreakdown,
+        score:               sc.score,
+        scoreUpdatedAt:      new Date(),
+    }).where(and(eq(leads.id, id), eq(leads.orgId, orgId)));
+    let leadsUpdated = 0, leadsFailed = 0;
+    while (leadsUpdated + leadsFailed < changed.length && !(until && Date.now() >= until)) {
+        const at = leadsUpdated + leadsFailed;
+        const failed = (await Promise.allSettled(changed.slice(at, at + WRITES_AT_ONCE).map(write))).filter((r) => r.status === 'rejected');
+        const tried = Math.min(WRITES_AT_ONCE, changed.length - at);
+        leadsFailed += failed.length;
+        leadsUpdated += tried - failed.length;
+        if (failed.length) console.error('leads of org', orgId, 'not rescored:', failed.length, 'of', tried, '—', failed[0].reason?.message);
+        if (failed.length === tried) break;
+    }
+    return { leadsUpdated, leadsFailed, leadsLeft: changed.length - leadsUpdated - leadsFailed, decided: decided.length, threshold, modelTrained, reason, leadScoring: cfg, revs };
 }
+
+// Netlify ends a scheduled function at 30 seconds: the run stops itself first, so what it did not reach is counted and the
+// heartbeat says so (state §0.422). The scores it wrote stand, and the next night goes on from them.
+const NIGHT_MS = 24_000;
 
 // The run itself; `handler` (at the bottom) is this wrapped in a heartbeat stamp (state §0.98).
 const run = async () => {
@@ -145,16 +157,18 @@ const run = async () => {
     let orgsProcessed = 0, leadsUpdated = 0, modelsTrained = 0, orgsFailed = 0;
     try {
         const orgRows = await db.selectDistinct({ orgId: leads.orgId }).from(leads);
-        for (const { orgId } of orgRows) {
+        const until = started + NIGHT_MS;
+        for (const [i, { orgId }] of orgRows.entries()) {
+            if (Date.now() >= until) { orgsFailed += orgRows.length - i; console.error('score-leads-batch: out of time —', orgRows.length - i, 'orgs not reached'); break; }
             // One org that cannot be read never stops the next (as score-deals-batch; state §0.292).
             try {
-                const r = await scoreOrg(orgId);
+                const r = await scoreOrg(orgId, { until });
                 if (r.skipped) continue;
                 orgsProcessed++;
                 leadsUpdated += r.leadsUpdated;
                 if (r.modelTrained) modelsTrained++;
                 // What it did is counted, and the org as failed (state §0.421): the run is a 500, the heartbeat not ok.
-                if (r.leadsFailed || r.reason === 'training-failed') orgsFailed++;
+                if (r.leadsFailed || r.leadsLeft || r.reason === 'training-failed') orgsFailed++;
             } catch (e) {
                 orgsFailed++;
                 console.error('score-leads-batch: org', orgId, 'failed —', e.message);

@@ -7,6 +7,11 @@ export const NEXT_STEP_DAYS = 14;
 // An alert waits this long before it is judged, as it always has.
 export const ALERT_WAIT_DAYS = 3;
 
+// What the log holds and is no recommendation (state §0.422; Jeff, 15 Dec, Q64 A: "Leave them out"): the overdue-task job's
+// rows and the texts of its reminders, kept so neither goes twice. Nothing judges them and the report counts none; the
+// renewal ledger's rows ('renewal…') the same.
+export const NOT_RECOMMENDED = Object.freeze(['taskOverdue', 'taskReminder']);
+
 // An instant's day as the server reads it — the UTC day, from its parts (the server's day counts are UTC's; OPEN_ITEMS §4.2).
 const serverDayOf = (t) => {
     const d = new Date(t);

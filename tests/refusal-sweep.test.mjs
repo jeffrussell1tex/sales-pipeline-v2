@@ -8496,6 +8496,9 @@ test('Part 12b: Reports\' prompt — a refusal says why in the server\'s words, 
     for (const reason of ['no_key', 'key_unreadable']) assert.deepEqual((await p12bPrompt(onceOf(200, { unavailable: true, reason }))).extraNotes, [`${AI_KEY_WORDS[reason]} Read by the built-in interpreter instead.`]);
     for (const answer of [onceOf(200, { unavailable: true, reason: 'refused' }), P11_UNREADABLE()]) {
         assert.deepEqual((await p12bPrompt(answer)).extraNotes, ['Claude could not read this one — read by the built-in interpreter instead.']);
+    // No answer came, or Claude was busy (state §0.422): never worded as the sentence's fault.
+    for (const [status, words] of [[undefined, 'did not answer'], [429, 'did not answer'], [529, 'did not answer'], [400, 'could not read this one']])
+        assert.deepEqual((await p12bPrompt(onceOf(200, { unavailable: true, reason: 'error', status }))).extraNotes, [`Claude ${words} — read by the built-in interpreter instead.`], String(status));
     }
 });
 

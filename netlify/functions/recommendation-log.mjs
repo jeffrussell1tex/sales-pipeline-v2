@@ -1,10 +1,10 @@
 import { db } from '../../db/index.js';
 import { recommendationLog, opportunities, activities, tasks } from '../../db/schema.js';
-import { eq, and, desc, gte, lte, notLike } from 'drizzle-orm';
+import { eq, and, desc, gte, lte, notInArray, notLike } from 'drizzle-orm';
 import { verifyAuth, canSeeAll } from './auth.mjs';
 import { serverErrorBody, resolveCaller } from './_lib.mjs';
 // A next step's window, an alert's wait, a stage day within a window (AI scoring batch 3 — src/utils/nextSteps.js).
-import { NEXT_STEP_DAYS, ALERT_WAIT_DAYS, stageMovedWithin } from '../../src/utils/nextSteps.js';
+import { NEXT_STEP_DAYS, ALERT_WAIT_DAYS, NOT_RECOMMENDED, stageMovedWithin } from '../../src/utils/nextSteps.js';
 
 const headers = {
     'Content-Type': 'application/json',
@@ -137,15 +137,18 @@ export async function verdictOf(log, orgId, now = new Date()) {
     return (await checkResolved(log, orgId)) ? 'resolved' : 'ignored';
 }
 
-// Judge the org's pending rows of the last 30 days — one rep's, or every rep's — and keep each verdict. The renewal
-// ledger's rows are not recommendations (the GET leaves them out) and are left as they are. Each row settles on its own;
+// The rows that are recommendations: the renewal ledger's and the overdue tasks' (state §0.422) are not. The report lists
+// none of those, and nothing judges them.
+const recommended = () => [notLike(recommendationLog.actionType, 'renewal%'), notInArray(recommendationLog.actionType, [...NOT_RECOMMENDED])];
+
+// Judge the org's pending rows of the last 30 days — one rep's, or every rep's — and keep each verdict. Each row settles on its own;
 // one that could not be judged stays pending and is said once the rest are kept (state §0.292). → [{ id, outcome }]
 export async function judgePending(orgId, repName = null, now = new Date()) {
     const pending = await db.select().from(recommendationLog).where(and(
         eq(recommendationLog.orgId, orgId),
         ...(repName ? [eq(recommendationLog.repName, repName)] : []),
         eq(recommendationLog.outcome, 'pending'),
-        notLike(recommendationLog.actionType, 'renewal%'),
+        ...recommended(),
         gte(recommendationLog.dismissedAt, new Date(now.getTime() - 30 * 86400000)),
     ));
     const updates = await Promise.allSettled(pending.map(async (log) => {
@@ -185,7 +188,7 @@ export const handler = async (event) => {
             const base = [
                 eq(recommendationLog.orgId, orgId),
                 gte(recommendationLog.dismissedAt, since),
-                notLike(recommendationLog.actionType, 'renewal%'),
+                ...recommended(),
             ];
             const query = db.select().from(recommendationLog)
                 .where(and(...base, ...(repName ? [eq(recommendationLog.repName, repName)] : [])))

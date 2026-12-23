@@ -2610,6 +2610,8 @@ function SavedReportsTab({ showConfirm, accounts = [], reportData, reportsOpps, 
                     else if (data.unavailable && data.reason === 'off') extraNotes.push(PROMPT_AI_AVAILABLE_NOTE);
                     else if (data.unavailable && data.reason === 'role') extraNotes.push(`${aiAccessWords(settings?.aiSettings)} Read by the built-in interpreter.`);
                     else if (data.unavailable && data.reason === 'error' && (data.status === 401 || data.status === 403)) extraNotes.push('Claude rejected the Anthropic key this workspace uses (invalid or expired) — an Admin can replace it in Settings → Features & AI. Read by the built-in interpreter instead.');
+                    // Asked, and no answer came, or it was busy (state §0.422): the sentence is not what was wrong.
+                    else if (data.unavailable && data.reason === 'error' && (!data.status || data.status === 429 || data.status >= 500)) extraNotes.push('Claude did not answer — read by the built-in interpreter instead.');
                     else extraNotes.push('Claude could not read this one — read by the built-in interpreter instead.');
                 }
             } catch { extraNotes.push('Claude could not be reached — read by the built-in interpreter instead.'); }
@@ -4824,7 +4826,7 @@ function RecommendationReport({ currentUser, canSeeAll, members = [] }) {
                     </>
                 ) : (
                     <div style={{ textAlign: 'center', padding: '3rem', color: '#8a8378', fontSize: '0.875rem', border: '1px dashed #e6ddd0', borderRadius: '8px' }}>
-                        No actions logged yet. Actions are recorded when you dismiss recommendations on the home screen, or when pipeline-alerts sends automated alerts.
+                        Nothing here for these days. Each alert about a deal, and each next step Claude suggests, is listed with whether the deal moved after it.
                     </div>
                 )}
                 </>

@@ -66,7 +66,7 @@ test('THE GUARD: no app code reads a key of the site\'s for Claude, and each req
     assert.deepEqual(asks.sort(), ['netlify/functions/ai-models.mjs', 'netlify/functions/ai-score.mjs', 'netlify/functions/report-prompt.mjs'], 'a new file asks Anthropic: read its key as these do, and name it here');
     for (const f of asks) {
         const s = code(read(f));
-        assert.equal((s.match(/'x-api-key': apiKey\b/g) || []).length, (s.match(/'x-api-key'/g) || []).length, `${f}: the key sent is the one resolved`);
+        assert.equal((s.match(/headers: anthropicHeaders\(apiKey\),/g) || []).length, 1, `${f}: the key sent is the one resolved`);
         assert.equal((s.match(/\bapiKey\b/g) || []).length, 3, `${f}: resolved, checked, sent — once each`);
         assert.equal((s.match(/const \{ apiKey, keyProblem \} = resolveAnthropicKey\((?:row|orgSettingsRow)\?\.extra\);/g) || []).length, 1, f);
         // The read that feeds it, whole, and the file's only settings read: the caller's org's row.
@@ -107,7 +107,7 @@ test('no key, or one that cannot be read: a deal is not explained, no prompt rea
     // Its own key, sent; what Anthropic answered is what is said — never "no key" for a key that is there, never a reading
     // with no definition (the second review).
     const asked = [], realFetch = globalThis.fetch;
-    const answering = async (f, r, reply) => { asked.length = 0; globalThis.fetch = async (url, init) => { asked.push(init.headers['x-api-key']); return reply(); }; try { return (await request(f, r, rowsOf(await sealed('sk-own')))).body; } finally { globalThis.fetch = realFetch; } };
+    const answering = async (f, r, reply) => { asked.length = 0; globalThis.fetch = async (url, init) => { asked.push(init.headers.Authorization.replace(/^Bearer /, '')); return reply(); }; try { return (await request(f, r, rowsOf(await sealed('sk-own')))).body; } finally { globalThis.fetch = realFetch; } };
     const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
     const list = { method: 'GET' }, ask1 = { method: 'POST', body: { prompt: 'deals by stage' } };
     for (const [reply, want] of [

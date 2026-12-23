@@ -231,7 +231,7 @@ test('the guard finds what it was written for: the scorer as it was, and the pan
 test('ai-score.mjs: "Available to" after the deal is yours and before the key — no cached score for a role it leaves out (Q3)', () => {
     const s = read('netlify/functions/ai-score.mjs');
     assert.ok(s.includes("import { modelOf, fallbackOf, modelLabel, mayUseAi, aiAccessWords, AI_KEY_WORDS } from '../../src/utils/aiModels.js';"));
-    assert.ok(s.includes("import { MIN_ATTEMPT_MS, attemptTime, scoreRequestBody, attemptOutcome, causeWords } from '../../src/utils/aiCall.js';"));
+    assert.ok(s.includes("import { MIN_ATTEMPT_MS, anthropicHeaders, attemptTime, scoreRequestBody, attemptOutcome, causeWords } from '../../src/utils/aiCall.js';"));
     const gate = "if (!mayUseAi(auth.userRole, aiSettings)) return { statusCode: 403, headers, body: JSON.stringify({ error: aiAccessWords(aiSettings), code: 'ai_role' }) };";
     assert.ok(s.includes('const aiSettings = orgSettingsRow?.extra?.aiSettings;'), "this org's own settings row");
     before(s, 'if (notYours) return notYours;', gate, 'the deal is yours first');
@@ -243,12 +243,11 @@ test('ai-score.mjs: the Admin\'s model, then once more on the fallback — the s
     const s = read('netlify/functions/ai-score.mjs');
     const ask = between(s, 'const ask = async (m) => {', '\n        };\n');
     assert.equal(count(s, "fetch('https://api.anthropic.com/v1/messages'"), 1, 'one request site, run per attempt');
-    assert.ok(ask.includes("'x-api-key': apiKey,"), 'the one key resolved for this org');
-    assert.ok(ask.includes("'anthropic-version': '2023-06-01',"));
+    assert.ok(ask.includes('headers: anthropicHeaders(apiKey),'), 'the one key resolved for this org');
     assert.ok(ask.includes('body: JSON.stringify(scoreRequestBody(m, prompt)),'), 'the same prompt each time');
     assert.ok(ask.includes('signal: AbortSignal.timeout(attemptTime(Date.now() - startedAt)),'), 'each attempt has its time, inside the budget');
     assert.ok(s.includes('const startedAt = Date.now();') && s.indexOf('const startedAt = Date.now();') < s.indexOf('const auth = await verifyAuth(event);'), "the budget counts from the request's start");
-    assert.ok(ask.includes("if (e?.name === 'TimeoutError' || e?.name === 'AbortError') throw e; return null;"), 'a body cut by the time is busy, not unreadable');
+    assert.ok(ask.includes('if (e instanceof SyntaxError) return null; throw e;'), 'a body cut off, by the time or the connection, is busy, not unreadable (state §0.422)');
     assert.ok(ask.includes('catch (thrown) {\n                return attemptOutcome({ thrown });'), 'a network failure is an outcome, not a 500');
     assert.ok(s.includes('const model = modelOf(aiSettings);') && s.includes('const fallback = fallbackOf(aiSettings);'));
     assert.ok(s.includes('const attempts = [{ model, outcome: await ask(model) }];'));

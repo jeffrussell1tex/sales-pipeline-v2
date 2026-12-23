@@ -273,6 +273,27 @@ test('PD9 Lead scoring is held while its model trains, and its next save names t
     assert.ok(reached(s).length > 2, 'live again');
     st.edit(); await st.press('Save changes');
     assert.equal(tokenOf(st.puts[0]), 'r7');
+    // Rules another Admin saved while it trained (state §0.422): shown, with their token, and the next save lands.
+    const moved = open('salesProcess/LeadScoringDetail');
+    moved.post = true;
+    await moved.press('Train now');
+    moved.post(200, { ok: false, reason: 'config-changed', leadScoring: { ...moved.settings.leadScoring, enabled: false }, revs: { leadScoring: 'r8' } });
+    await moved.s.turns(12);
+    assert.ok(moved.s.text().includes('Lead scoring disabled') && moved.s.text().includes('This page shows them as they are now.'), 'REGRESSION: the page keeps rules that were replaced');
+    moved.edit(); await moved.press('Save changes');
+    assert.equal(moved.puts[0].body.ifRevs.leadScoring, 'r8', 'REGRESSION: its next save is refused');
+});
+
+test('PD9b a model the workspace\'s key cannot call is drawn, said and never picked; unchecked, each is offered (state §0.422)', async () => {
+    const drawn = async (check) => {
+        const { s } = open('data/FeaturesDetail', { get: (url) => (url.includes('ai-models') ? check : null) });
+        await s.turns(6);
+        return s.all((n) => n.type === 'option' && /^claude-/.test(String(n.props.value))).map((o) => [o.props.value, !!o.props.disabled, s.textOf(o).includes('not available to this key')]);
+    };
+    const free = await drawn({ checked: false }), ids = [...new Set(free.map(([id]) => id))];
+    assert.ok(ids.length >= 2 && free.length === ids.length * 2 && free.every(([, off, said]) => !off && !said), JSON.stringify(free));
+    const some = await drawn({ checked: true, callable: [ids[0]] });
+    assert.deepEqual(some, [...ids, ...ids].map((id) => [id, id !== ids[0], id !== ids[0]]), 'REGRESSION: a model the key cannot call can be picked');
 });
 
 // ── Text typed and not added ─────────────────────────────────────────────────────────────────────────────────────────

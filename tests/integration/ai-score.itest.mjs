@@ -198,7 +198,7 @@ test('a rep asks Claude to explain their own deal by its id — Claude asked onc
     const r = await call(FN.score, WHO.rep, 'POST', { opportunityId: DEAL });
     assert.equal(r.status, 200, JSON.stringify(r.body));
     assert.equal(MODEL.calls.length, 1, 'one call to the model');
-    assert.equal(MODEL.calls[0].headers['x-api-key'], OWN_A, "org A's own key");
+    assert.equal(MODEL.calls[0].headers.Authorization, 'Bearer ' + OWN_A, "org A's own key");
     const prompt = MODEL.calls[0].body.messages[0].content;
     assert.match(prompt, /Name: Aiscore deal/, 'the deal went in the prompt');
     const win = r.body.winChance;
@@ -363,7 +363,7 @@ test('busy, missing, refused or a dropped connection: the fallback answers, once
         const r = await call(FN.score, WHO.rep, 'POST', { opportunityId: DEAL, forceRefresh: true });
         assert.equal(r.status, 200, `${words}: ${JSON.stringify(r.body)}`);
         assert.deepEqual(MODEL.calls.map((c) => c.body.model), ['claude-opus-5-5', 'claude-haiku-5-5'], words);
-        assert.deepEqual(MODEL.calls.map((c) => c.headers['x-api-key']), [OWN_A, OWN_A]);
+        assert.deepEqual(MODEL.calls.map((c) => c.headers.Authorization?.replace('Bearer ', '')), [OWN_A, OWN_A]);
         assert.equal(MODEL.calls[0].body.messages[0].content, MODEL.calls[1].body.messages[0].content, 'the same prompt');
         assert.equal((await kept(DEAL)).model, 'claude-haiku-5-5', 'the model that answered');
         hasRow(await auditsOf('ai.deal_scored'), explainedRow('claude-haiku-5-5', r.body.winChance, ` · after claude-opus-5-5: ${words}`));
@@ -496,7 +496,7 @@ test("the key check: an Admin's; the models of the list this org's key lists —
     const r = await call(FN.models, WHO.admin, 'GET');
     assert.equal(r.status, 200, JSON.stringify(r.body));
     assert.deepEqual(r.body, { checked: true, callable: ['claude-haiku-5-5', 'claude-opus-5-5'] });
-    assert.equal(MODEL.listCalls[0].headers['x-api-key'], OWN_A);
+    assert.equal(MODEL.listCalls[0].headers.Authorization, 'Bearer ' + OWN_A);
     assert.ok(!JSON.stringify(r.body).includes(OWN_A), 'never the key');
     assert.equal((await call(FN.models, WHO.rep, 'GET')).status, 403, "a rep's is not to ask");
     assert.equal(MODEL.listCalls.length, 1);
@@ -542,7 +542,7 @@ test('an org whose own key cannot be read stops and says so — never the site\'
     await setAi({});
     MODEL.calls.length = 0; MODEL.reply = reply('own key back');
     assert.equal((await call(FN.score, WHO.rep, 'POST', { opportunityId: DEAL, forceRefresh: true })).status, 200, 'entered again, it asks');
-    assert.equal(MODEL.calls[0].headers['x-api-key'], OWN_A);
+    assert.equal(MODEL.calls[0].headers.Authorization, 'Bearer ' + OWN_A);
 });
 
 test("each org's requests carry its own key: org B's deal is explained on B's key, A's key never sent", async () => {
@@ -550,15 +550,15 @@ test("each org's requests carry its own key: org B's deal is explained on B's ke
     MODEL.calls.length = 0; MODEL.reply = reply('B');
     const r = await call(FN.score, WHO.repB, 'POST', { opportunityId: DEAL_B }, B);
     assert.equal(r.status, 200, JSON.stringify(r.body));
-    assert.deepEqual(MODEL.calls.map((c) => c.headers['x-api-key']), [OWN_B]);
+    assert.deepEqual(MODEL.calls.map((c) => c.headers.Authorization?.replace('Bearer ', '')), [OWN_B]);
     // The key check too, and Ask AI.
     MODEL.listCalls.length = 0;
     assert.equal((await call(FN.models, WHO.admin, 'GET', undefined, B)).status, 200);
-    assert.deepEqual(MODEL.listCalls.map((c) => c.headers['x-api-key']), [OWN_B]);
+    assert.deepEqual(MODEL.listCalls.map((c) => c.headers.Authorization?.replace('Bearer ', '')), [OWN_B]);
     await db.update(settings).set({ extra: { aiReportPromptsEnabled: true, ...KEY_B } }).where(eq(settings.orgId, B));
     MODEL.calls.length = 0;
     await call(FN.prompt, WHO.repB, 'POST', { prompt: 'deals by stage' }, B);
-    assert.deepEqual(MODEL.calls.map((c) => c.headers['x-api-key']), [OWN_B]);
+    assert.deepEqual(MODEL.calls.map((c) => c.headers.Authorization?.replace('Bearer ', '')), [OWN_B]);
     // Off with no key: off is why.
     await db.update(settings).set({ extra: { aiScoringEnabled: false } }).where(eq(settings.orgId, B));
     assert.deepEqual((await call(FN.score, WHO.repB, 'POST', { opportunityId: DEAL_B }, B)).body, { disabled: true });

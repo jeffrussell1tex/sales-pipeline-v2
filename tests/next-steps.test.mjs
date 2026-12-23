@@ -26,7 +26,7 @@ test('a next step\'s window: 14 days; a stage day inside it counts, by the day',
 test('the outcome pass: exported, run each night after the scores, org by org — the renewal ledger left as it is', () => {
     const r = code(read('netlify/functions/recommendation-log.mjs'));
     assert.ok(r.includes('export async function judgePending(orgId, repName = null, now = new Date()) {'));
-    assert.ok(r.includes("        notLike(recommendationLog.actionType, 'renewal%'),\n        gte(recommendationLog.dismissedAt, new Date(now.getTime() - 30 * 86400000)),"), 'renewal rows and rows past 30 days left alone');
+    assert.ok(r.includes("        ...recommended(),\n        gte(recommendationLog.dismissedAt, new Date(now.getTime() - 30 * 86400000)),"), 'renewal rows and rows past 30 days left alone');
     assert.ok(!r.includes('evaluated') && !/db\.insert\(/.test(r), 'no request runs the pass or writes the log (state §0.419)');
     const b = code(read('netlify/functions/score-deals-batch.mjs'));
     const scoreAt = b.indexOf('const r = await scoreOrgDeals(orgId, { train: true });'), judgeAt = b.indexOf('try { judged += (await judgePending(orgId)).length; }');

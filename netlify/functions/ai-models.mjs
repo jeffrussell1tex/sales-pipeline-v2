@@ -20,6 +20,7 @@ import { eq } from 'drizzle-orm';
 import { verifyAuth, requireRole } from './auth.mjs';
 import { serverErrorBody } from './_lib.mjs';
 import { resolveAnthropicKey } from './_aiKey.mjs';
+import { anthropicHeaders } from '../../src/utils/aiCall.js';
 import { AI_MODELS } from '../../src/utils/aiModels.js';
 
 const headers = {
@@ -48,7 +49,7 @@ export const handler = async (event) => {
         let response;
         try {
             response = await fetch('https://api.anthropic.com/v1/models?limit=100', {
-                headers: { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' },
+                headers: anthropicHeaders(apiKey),
                 signal: AbortSignal.timeout(8000),
             });
         } catch {

@@ -357,8 +357,8 @@ test('Train now: a save made while it trained is never put back; rules changed w
     } });
     assert.equal(r.modelTrained, false);
     assert.equal(r.reason, 'config-changed');
-    assert.deepEqual(r.revs, {});
     row = await rowOf(TRAIN);
+    assert.deepEqual(r.revs, { leadScoring: row.extra.revs.leadScoring }, 'the token of the rules that stand (state §0.422)');
     assert.equal(row.extra.leadScoring.predictive.minClosedRecords, 99, 'the rules as saved');
     assert.equal(row.extra.leadScoring.predictive.model, null, 'no model written over them');
     await bUntouched();

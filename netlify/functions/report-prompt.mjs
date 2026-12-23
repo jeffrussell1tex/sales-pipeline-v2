@@ -42,6 +42,7 @@ import { promptVocabulary } from '../../src/utils/reportPrompt.js';
 import { openStagesOf } from '../../src/utils/stageOrder.js';
 import { fiscalStartOf } from '../../src/utils/quarters.js';
 import { mayUseAi } from '../../src/utils/aiModels.js';
+import { ATTEMPT_MS, anthropicHeaders, attemptOutcome } from '../../src/utils/aiCall.js';
 
 const headers = {
     'Content-Type':                 'application/json',
@@ -83,31 +84,40 @@ export const handler = async (event) => {
         const people = [...new Set(roster.filter(u => u.active !== false && u.name).map(u => String(u.name).trim()).filter(Boolean))].slice(0, 200);
 
         const system = systemPromptFor({ vocabulary: promptVocabulary(), today, fiscalStart, stages, people });
-        const response = await fetch('https://api.anthropic.com/v1/messages', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' },
-            body: JSON.stringify({
-                model: REPORT_PROMPT_MODEL,
-                max_tokens: 1024,
-                output_config: { effort: 'low' },
-                system,
-                tools: [SET_REPORT_TOOL],
-                tool_choice: { type: 'auto', disable_parallel_tool_use: true },
-                messages: [{ role: 'user', content: `Sentence: ${prompt}` }],
-            }),
-        });
+        // A request that got no answer, or none in its time, is an outcome as a refusal is (state §0.422): it was a 500 with
+        // no row in the log, though the sentence had left the app.
+        let response = null, result = null, failed = null;
+        try {
+            response = await fetch('https://api.anthropic.com/v1/messages', {
+                method: 'POST',
+                headers: anthropicHeaders(apiKey),
+                body: JSON.stringify({
+                    model: REPORT_PROMPT_MODEL,
+                    max_tokens: 1024,
+                    output_config: { effort: 'low' },
+                    system,
+                    tools: [SET_REPORT_TOOL],
+                    tool_choice: { type: 'auto', disable_parallel_tool_use: true },
+                    messages: [{ role: 'user', content: `Sentence: ${prompt}` }],
+                }),
+                signal: AbortSignal.timeout(ATTEMPT_MS),
+            });
+            if (!response.ok) failed = attemptOutcome({ status: response.status, text: await response.text().catch(() => '') });
+            // Whole and not JSON is unreadable; cut off — by the time, or the connection — is no answer.
+            else result = await response.json().catch((e) => { if (e instanceof SyntaxError) return null; throw e; });
+        } catch (thrown) { failed = attemptOutcome({ thrown }); }
         // Every outcome past this point is ONE answer and ONE audit row — the
-        // sentence left the app, and the log says as whom, on which key, and how it went (§0.143).
+        // sentence left the app, and the log says as whom, on which key, how it went and why (§0.143, §0.422) — never the key.
         let outcome = 'read', reply;
-        if (!response.ok) {
-            const text = await response.text().catch(() => '');
-            console.error('report-prompt: Anthropic API error', response.status, text.slice(0, 300));
-            outcome = `error ${response.status}`;
-            reply = { unavailable: true, reason: 'error', status: response.status };
+        if (failed) {
+            console.error('report-prompt: no reading —', failed.detail);
+            outcome = `error · ${failed.detail}`;
+            reply = { unavailable: true, reason: 'error', ...(response && !response.ok && { status: response.status }) };
         } else {
-            const result = await response.json();
             const call = Array.isArray(result?.content) ? result.content.find(b => b?.type === 'tool_use' && b?.name === SET_REPORT_TOOL.name) : null;
-            if (result?.stop_reason === 'refusal') { outcome = 'refused'; reply = { unavailable: true, reason: 'refused' }; }
+            if (result?.stop_reason === 'refusal') { outcome = attemptOutcome({ status: 200, json: result }).detail; reply = { unavailable: true, reason: 'refused' }; }
+            // Cut short, a report is not the one asked for — even where what came of it reads (as aiCall.js).
+            else if (result?.stop_reason === 'max_tokens') { outcome = 'unreadable · stopped at max_tokens'; reply = { unavailable: true, reason: 'unreadable' }; }
             else if (!call || !call.input || typeof call.input !== 'object') { outcome = 'unreadable'; reply = { unavailable: true, reason: 'unreadable' }; }
             else {
                 // One line per reading in the function log: what the model said BEFORE

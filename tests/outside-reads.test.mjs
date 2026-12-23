@@ -275,13 +275,13 @@ test('OR11 a lead model whose write failed: landed all the same, it is trained; 
     await assert.rejects(scored({ storeModel: down, reread: down }), /the model may have been stored/);
     assert.equal(G.ops.filter((o) => o.kind === 'update' && o.table === 'leads').length, 0, 'no lead scored by a model nobody knows is there');
 });
-test('OR12 a lead whose score could not be written is counted, the rest scored; five in a row end the org\'s run; Train now says so; the night is a 500 with its counts — RUN', async () => {
+test('OR12 a lead whose score could not be written is counted, the rest scored; a whole group of them ends the org\'s run; Train now says so; the night is a 500 with its counts — RUN', async () => {
     const some = await scored({ leadFails: (n) => n % 4 === 0 });
     assert.deepEqual([some.leadsUpdated, some.leadsFailed, some.tried, some.modelTrained], [18, 6, 24, true]);
     const all = await scored({ leadFails: () => true });
-    assert.deepEqual([all.leadsUpdated, all.leadsFailed, all.tried], [0, 5, 5], 'REGRESSION: a database that does not answer asked for every lead');
-    const four = await scored({ leadFails: (n) => n % 5 !== 0 });
-    assert.equal(four.tried, 24, 'five in a row, never five in all');
+    assert.deepEqual([all.leadsUpdated, all.leadsFailed, all.tried], [0, 20, 20], 'REGRESSION: a database that does not answer asked for every lead');
+    const most = await scored({ leadFails: (n) => n !== 20 });
+    assert.deepEqual([most.tried, most.leadsUpdated], [24, 1], 'one of the group written: the rest are asked');
     const now = await asked('train-lead-model', { method: 'POST', rows: leadRows({ leadFails: (n) => n === 1 }) });
     assert.deepEqual([now.status, now.body.ok, now.body.leadsFailed, now.body.leadsUpdated], [200, true, 1, 23]);
     const said = trainNowMessage(now.body);

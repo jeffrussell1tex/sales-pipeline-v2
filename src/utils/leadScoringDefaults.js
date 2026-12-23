@@ -9,6 +9,8 @@
 // Fit and engagement are two independent axes, never blended; each rule's
 // points are summed and normalised against `max`. The engine's `evalRule`
 // understands the ops used here; the panel offers the same op list.
+import { plural } from './plural.js';
+
 export const DEFAULT_LEAD_SCORING = {
     enabled: true,
     scoredEntity: 'lead',
@@ -61,7 +63,8 @@ export const isDecidedLead = (lead) => DECIDED_STATUSES.includes(lead?.status);
 // Pure, so the wording is a unit test.
 export const trainNowMessage = (data) => {
     const said = trainSaid(data || {});
-    return data?.leadsFailed > 0 ? { ok: false, text: `${said.text} ${SCORES_NOT_SAVED}` } : said;
+    if (data?.leadsFailed > 0) return { ok: false, text: `${said.text} ${SCORES_NOT_SAVED}` };
+    return data?.leadsLeft > 0 ? { ok: said.ok, text: `${said.text} ${plural(data.leadsLeft, 'lead')} not scored again yet — press Train now again to go on, or tonight's run will.` } : said;   // state §0.422
 };
 const SCORES_NOT_SAVED = "Some leads' new scores could not be saved — tonight's run scores them again.";   // state §0.421
 const trainSaid = (d) => {
@@ -73,7 +76,7 @@ const trainSaid = (d) => {
         case 'scoring-off':        return { ok: false, text: 'Lead scoring is off for this workspace.' };
         case 'training-failed':    return { ok: false, text: 'Training failed on the server — nothing changed. Try again; if it repeats, check the function log.' };
         // The rules were saved while the model trained (state §0.224 — J-B9): nothing is written over them.
-        case 'config-changed':     return { ok: false, text: 'The lead scoring rules changed while training — nothing was trained. Train again.' };
+        case 'config-changed':     return { ok: false, text: 'The lead scoring rules changed while training — nothing was trained. This page shows them as they are now. Train again.' };
         default:                   return { ok: false, text: d.error || 'Nothing was trained.' };
     }
 };

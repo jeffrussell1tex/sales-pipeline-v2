@@ -42,6 +42,10 @@ export const SCORE_SCHEMA = Object.freeze({
     additionalProperties: false,
 });
 
+// The headers of every request to Anthropic, with the org's own key (state §0.422): `Authorization: Bearer`, the current
+// one — `x-api-key` is its legacy fallback (Anthropic's API overview, read 22 Dec).
+export const anthropicHeaders = (apiKey) => ({ 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}`, 'anthropic-version': '2023-06-01' });
+
 export const scoreRequestBody = (model, prompt) => ({
     model,
     max_tokens: 4000,

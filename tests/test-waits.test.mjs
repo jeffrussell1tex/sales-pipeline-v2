@@ -57,6 +57,9 @@ const NAMED = [
     { file: 'tests/backup-store.test.mjs',
       text: 'AbortSignal.timeout',
       why: "the real one saved to be put back: BS52's spy records the bound each store call asks for (60 s for the background's put, the store's own for the rest); the signals it hands the fake store never fire and nothing waits on them (state §0.341)" },
+    { file: 'tests/ai-calls.test.mjs',
+      text: 'AbortSignal.timeout',
+      why: 'the real one saved, never called, and put back: AC1 reads the limit report-prompt asks for its one request, and hands it a signal that never fires (state §0.422)' },
 ];
 
 const CLOCK = new Set(['setTimeout', 'setInterval']);

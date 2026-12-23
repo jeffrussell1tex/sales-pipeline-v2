@@ -1,6 +1,6 @@
 # Accelerep — Claude Coding Guide
 
-**Updated:** December 21, 2026 · rules current through **§18b235** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
+**Updated:** December 21, 2026 · rules current through **§18b236** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
 A missing date line here is why a reader once judged this file stale from its
 header while the body was current — check the highest §18b number, not the date.
 
@@ -4940,6 +4940,17 @@ THE GUARD: tests/gate-matrix.test.mjs.
 6. **A dedupe is the one read whose failure is an answer, by Jeff's choice** (§0.293, 23 Nov: "Send alert again"): an alert or a reminder not known to have gone goes again, the org's rules with it (pipeline-alerts.mjs `wasRecentlyAlerted`, task-reminders.mjs `wasReminderSent`; held by tests/own-key.test.mjs) — never skipped on a failed read, and no other read takes this shape without his word.
 
 THE GUARD: tests/failed-reads.test.mjs (every function as every role, the caller's read rejected; each other read rejected alone); tests/integration/failed-reads.itest.mjs.
+
+## 18b236. A Request To Claude Leaves One Row, And A Long Job Stops Itself (hard rule)
+
+**Origin (§0.422, 22 Dec 2026; the batch plan's step 76).** A sentence Claude never answered left no row, and a job that wrote one row after another was ended by the platform with nothing said.
+
+1. **Once words have left for Claude, one audit row says how it ended** — read, declined, unreadable, or the failure's own cause (`attemptOutcome`'s `detail`) — on every path, never the key. Its headers are `anthropicHeaders(apiKey)`; no file writes its own.
+2. **Only a whole body that is not JSON is unreadable** (`SyntaxError`). Cut off, by the time or the connection, it is no answer.
+3. **A job over many rows writes in groups** (`WRITES_AT_ONCE`, `Promise.allSettled`) **and stops before the platform stops it** (`until`): a request has 60 seconds, a scheduled function 30, a background one 15 minutes. What is left is counted and said, and no message promises another run will finish it.
+4. **A ledger that shares a table is left out by name in one list** (`NOT_RECOMMENDED`), read by the report and by the judging alike.
+
+THE GUARD: tests/ai-calls.test.mjs (AC1-AC5).
 
 ## 18b235. What An Outside Service Did Not Hand Over Is Said As That (hard rule)
 

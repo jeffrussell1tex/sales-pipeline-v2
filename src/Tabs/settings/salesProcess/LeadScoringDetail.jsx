@@ -147,7 +147,9 @@ export const LeadScoringDetail = ({ settings, setSettings, onBack, setSettingsDi
             const trained = await res.json().catch(() => null);
             if (!stillOrg(askedOrg)) return;
             if (!trained) { setTrainMsg({ ok: false, text: 'Its answer could not be read. Reload the page to see whether a model was trained.' }); return; }
-            if (trained.ok && trained.leadScoring) setSettings(prev => ({ ...prev, leadScoring: trained.leadScoring, revs: revsAfter(prev.revs, trained.revs) }));
+            // On rules changed meanwhile, those and their token too (state §0.422): the page kept the old ones, and its next
+            // save was refused.
+            if ((trained.ok || trained.reason === 'config-changed') && trained.leadScoring) setSettings(prev => ({ ...prev, leadScoring: trained.leadScoring, revs: revsAfter(prev.revs, trained.revs) }));
             setTrainMsg(trainNowMessage(trained));
         } catch (e) {
             if (!stillOrg(askedOrg)) return;

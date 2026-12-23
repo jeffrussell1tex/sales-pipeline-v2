@@ -45,7 +45,7 @@ import { resolveAnthropicKey } from './_aiKey.mjs';
 import { withHistory, cutAtWord } from '../../src/utils/aiScore.js';
 // The Admin's model and who may ask (state §0.238); one attempt's request and what its answer means.
 import { modelOf, fallbackOf, modelLabel, mayUseAi, aiAccessWords, AI_KEY_WORDS } from '../../src/utils/aiModels.js';
-import { MIN_ATTEMPT_MS, attemptTime, scoreRequestBody, attemptOutcome, causeWords } from '../../src/utils/aiCall.js';
+import { MIN_ATTEMPT_MS, anthropicHeaders, attemptTime, scoreRequestBody, attemptOutcome, causeWords } from '../../src/utils/aiCall.js';
 // A deal's people and who was engaged, by contact id — the deal window's own rule (state §0.192).
 import { activityContactIds, dealCommittee, engagedContacts, engagedLabel, personLabel } from '../../src/utils/dealEngagement.js';
 // The number is the deal's win chance, the server's (AI scoring batch 2B, state §0.257 — Jeff, 17 Nov, Q1: Claude's own
@@ -234,17 +234,13 @@ Provide 3-5 signals, each tied to a factor above. Be specific — reference actu
             try {
                 const response = await fetch('https://api.anthropic.com/v1/messages', {
                     method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        'x-api-key': apiKey,
-                        'anthropic-version': '2023-06-01',
-                    },
+                    headers: anthropicHeaders(apiKey),
                     body: JSON.stringify(scoreRequestBody(m, prompt)),
                     signal: AbortSignal.timeout(attemptTime(Date.now() - startedAt)),
                 });
                 if (!response.ok) return attemptOutcome({ status: response.status, text: await response.text().catch(() => '') });
                 // A body that is not JSON is unreadable; a body still arriving when the time runs out is busy (the catch below).
-                return attemptOutcome({ status: 200, json: await response.json().catch((e) => { if (e?.name === 'TimeoutError' || e?.name === 'AbortError') throw e; return null; }) });
+                return attemptOutcome({ status: 200, json: await response.json().catch((e) => { if (e instanceof SyntaxError) return null; throw e; }) });
             } catch (thrown) {
                 return attemptOutcome({ thrown });
             }

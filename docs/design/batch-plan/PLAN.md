@@ -1466,7 +1466,7 @@ From Jeff: Go per index on the TEST database during the batch; the main apply is
 
 ### 76. AI calls, lead scoring and the recommendation log
 
-*AI · L · medium*
+*AI · L · medium* · **built 22 Dec (§0.422; harness deferred; not pushed), but for the owner id column (`reclog-rep-by-name`, `reclog-owner-id-column`), which waits for Jeff's go**
 
 Recommendation log (owner id column, DESIGN.md §6) and the AI calls.
 

@@ -20,7 +20,12 @@ const HEADERS = {
     'Access-Control-Allow-Headers': 'Content-Type, Authorization',
 };
 
+// The request has 60 seconds (Netlify's, not configurable): the rescoring stops here, the model kept, and another
+// press or tonight's run goes on with the leads left (state §0.422). A function ended by the platform answered a crash page over a model it had stored.
+const RESCORE_UNTIL_MS = 40_000;
+
 export const handler = async (event) => {
+    const startedAt = Date.now();
     if (event.httpMethod === 'OPTIONS') return { statusCode: 204, headers: HEADERS, body: '' };
     if (event.httpMethod !== 'POST') return { statusCode: 405, headers: HEADERS, body: JSON.stringify({ error: 'Method not allowed' }) };
 
@@ -31,10 +36,10 @@ export const handler = async (event) => {
     const { orgId } = auth;
 
     try {
-        const r = await scoreOrg(orgId, { force: true });
+        const r = await scoreOrg(orgId, { force: true, until: startedAt + RESCORE_UNTIL_MS });
         if (r.skipped) return { statusCode: 200, headers: HEADERS, body: JSON.stringify({ ok: false, reason: 'scoring-off', minRows: MODEL_MIN_ROWS }) };
         // An Admin's Train now re-scores every lead in the org (§0.143).
-        await auditAs(orgId, auth.userId, { action: 'lead_model.trained', entityType: 'lead_model', entityId: orgId, entityName: 'Lead scoring model', detail: r.modelTrained ? `trained on ${r.decided} decided leads · ${r.leadsUpdated} leads re-scored` : `not trained (${r.reason}) · ${r.leadsUpdated} leads re-scored on the rules` });
+        await auditAs(orgId, auth.userId, { action: 'lead_model.trained', entityType: 'lead_model', entityId: orgId, entityName: 'Lead scoring model', detail: `${r.modelTrained ? `trained on ${r.decided} decided leads · ${r.leadsUpdated} leads re-scored` : `not trained (${r.reason}) · ${r.leadsUpdated} leads re-scored on the rules`}${r.leadsFailed ? ` · ${r.leadsFailed} could not be saved` : ''}${r.leadsLeft ? ` · ${r.leadsLeft} not re-scored yet` : ''}` });
         return {
             statusCode: 200, headers: HEADERS,
             body: JSON.stringify({
@@ -46,6 +51,7 @@ export const handler = async (event) => {
                 leadsUpdated: r.leadsUpdated,
                 // Scores that could not be written (state §0.421): the model's own answer stands, and the screen says so.
                 leadsFailed:  r.leadsFailed,
+                leadsLeft:    r.leadsLeft,   // not scored again yet (state §0.422)
                 // The org's saved config after the run — the model on it when trained —
                 // so the panel reflects the server's truth without a reload.
                 leadScoring:  r.leadScoring,

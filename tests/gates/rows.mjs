@@ -761,18 +761,18 @@ export const ROWS = {
     ],
     'recommendation-log': [
         ['GET no query', [
-            'Admin Manager: logs=mine,theirs,none {summary} ; from recommendation_log where (org_id = \'org_a\' and dismissed_at >= \'a time\' and action_type not like \'renewal%\') order by dismissed_at desc',
-            'User Dispatcher Technician ReadOnly Nonsense: logs=mine,theirs,none {summary} ; from recommendation_log where (org_id = \'org_a\' and dismissed_at >= \'a time\' and action_type not like \'renewal%\' and rep_name = \'Me Rep\') order by dismissed_at desc',
+            'Admin Manager: logs=mine,theirs,none {summary} ; from recommendation_log where (org_id = \'org_a\' and dismissed_at >= \'a time\' and action_type not like \'renewal%\' and action_type not in (\'taskOverdue\', \'taskReminder\')) order by dismissed_at desc',
+            'User Dispatcher Technician ReadOnly Nonsense: logs=mine,theirs,none {summary} ; from recommendation_log where (org_id = \'org_a\' and dismissed_at >= \'a time\' and action_type not like \'renewal%\' and action_type not in (\'taskOverdue\', \'taskReminder\') and rep_name = \'Me Rep\') order by dismissed_at desc',
         ], {
             'logs': 'actionType arrAtRisk createdAt daysToResolve dealName dismissedAt id opportunityId orgId outcome repName resolvedAt signal stage',
         }],
         ['GET ?rep=true', [
-            'Admin Manager: logs=mine,theirs,none {summary} ; from recommendation_log where (org_id = \'org_a\' and dismissed_at >= \'a time\' and action_type not like \'renewal%\' and rep_name = \'true\') order by dismissed_at desc',
-            'User Dispatcher Technician ReadOnly Nonsense: logs=mine,theirs,none {summary} ; from recommendation_log where (org_id = \'org_a\' and dismissed_at >= \'a time\' and action_type not like \'renewal%\' and rep_name = \'Me Rep\') order by dismissed_at desc',
+            'Admin Manager: logs=mine,theirs,none {summary} ; from recommendation_log where (org_id = \'org_a\' and dismissed_at >= \'a time\' and action_type not like \'renewal%\' and action_type not in (\'taskOverdue\', \'taskReminder\') and rep_name = \'true\') order by dismissed_at desc',
+            'User Dispatcher Technician ReadOnly Nonsense: logs=mine,theirs,none {summary} ; from recommendation_log where (org_id = \'org_a\' and dismissed_at >= \'a time\' and action_type not like \'renewal%\' and action_type not in (\'taskOverdue\', \'taskReminder\') and rep_name = \'Me Rep\') order by dismissed_at desc',
         ]],
         ['a caller with no row here', [
-            'Admin Manager: logs=mine,theirs,none {summary} ; from recommendation_log where (org_id = \'org_a\' and dismissed_at >= \'a time\' and action_type not like \'renewal%\') order by dismissed_at desc',
-            'User Dispatcher Technician ReadOnly Nonsense: logs= {summary} ; from recommendation_log where (org_id = \'org_a\' and dismissed_at >= \'a time\' and action_type not like \'renewal%\') order by dismissed_at desc',
+            'Admin Manager: logs=mine,theirs,none {summary} ; from recommendation_log where (org_id = \'org_a\' and dismissed_at >= \'a time\' and action_type not like \'renewal%\' and action_type not in (\'taskOverdue\', \'taskReminder\')) order by dismissed_at desc',
+            'User Dispatcher Technician ReadOnly Nonsense: logs= {summary} ; from recommendation_log where (org_id = \'org_a\' and dismissed_at >= \'a time\' and action_type not like \'renewal%\' and action_type not in (\'taskOverdue\', \'taskReminder\')) order by dismissed_at desc',
         ]],
     ],
     'report-deliveries': [
