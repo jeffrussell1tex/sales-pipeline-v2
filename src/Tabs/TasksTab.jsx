@@ -313,7 +313,7 @@ function applyFilters(feed, { source, type, range, account, scope, search, me, o
 
 // ── Calendar view (unchanged from original) ─────────────────────
 // Defined at module scope to avoid remount
-function CalendarView({ calDay, calDayStr, todayStr, today, weekStart, dayNames, monthNames, calendarConnected, calendarError, calendarLoading, calendarRead, calTodayTasks, unscheduled, calEvts, weekSummary, setCalDayOffset, calendarHiddenFor }) {
+function CalendarView({ calDay, calDayStr, todayStr, today, weekStart, dayNames, monthNames, calendarConnected, calendarPartial, calendarError, calendarLoading, calendarRead, calTodayTasks, unscheduled, calEvts, weekSummary, setCalDayOffset, calendarHiddenFor, fetchCalendarEvents }) {
     const hours    = Array.from({ length: 11 }, (_, i) => i + 8);
     const nowMins  = new Date().getHours() * 60 + new Date().getMinutes();
     const isToday  = calDayStr === todayStr;
@@ -390,7 +390,7 @@ function CalendarView({ calDay, calDayStr, todayStr, today, weekStart, dayNames,
             {/* Week summary rail */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                 <div style={{ background: 'rgba(58,90,122,0.07)', border: '1px solid rgba(58,90,122,0.18)', borderRadius: T.rMd, padding: '10px 12px', display: 'flex', alignItems: 'center', gap: 8 }}>
-                    {!calendarHiddenFor && <div style={{ width: 7, height: 7, borderRadius: '50%', background: calendarError ? T.danger : calendarConnected ? T.ok : T.inkMuted, flexShrink: 0 }}/>}
+                    {!calendarHiddenFor && <div style={{ width: 7, height: 7, borderRadius: '50%', background: calendarError ? T.danger : calendarPartial ? T.warn : calendarConnected ? T.ok : T.inkMuted, flexShrink: 0 }}/>}
                     <div style={{ flex: 1 }}>
                         {/* Under the Viewing slice the calendar is the viewer's own, not the rep's: not shown, and said (§0.354). */}
                         {calendarHiddenFor ? (<div role="status" style={{ fontSize: 11, color: T.inkMuted, fontFamily: T.sans }}>Your calendar is not shown while viewing {calendarHiddenFor}</div>) : (<>
@@ -398,11 +398,14 @@ function CalendarView({ calDay, calDayStr, todayStr, today, weekStart, dayNames,
                         {calendarError
                             ? (<div role="alert" style={{ fontSize: 11, fontWeight: 600, color: T.danger, fontFamily: T.sans }}>{calendarError}</div>)
                             : calendarConnected
-                            ? (<><div style={{ fontSize: 11, fontWeight: 600, color: T.ok, fontFamily: T.sans }}>Synced</div><div style={{ fontSize: 10, color: T.inkMuted, fontFamily: T.sans }}>Google · 2m ago</div></>)
+                            ? (calendarPartial ? null : <div style={{ fontSize: 11, fontWeight: 600, color: T.ok, fontFamily: T.sans }}>Synced</div>)
                             : calendarLoading || !calendarRead
                             ? (<div role="status" style={{ fontSize: 11, color: T.inkMuted, fontFamily: T.sans }}>Checking the calendar…</div>)
                             : (<div style={{ fontSize: 11, color: T.inkMuted, fontFamily: T.sans }}>Calendar not connected</div>)
                         }
+                        {/* The calendars that could not be read, beside the others' events (state §0.421). */}
+                        {calendarPartial && <div role="alert" style={{ fontSize: 11, fontWeight: 600, color: T.danger, fontFamily: T.sans }}>{calendarPartial}{' '}
+                            {!calendarLoading && <button onClick={() => fetchCalendarEvents()} style={{ padding: 0, background: 'none', border: 'none', color: T.inkMid, textDecoration: 'underline', fontSize: 11, fontWeight: 600, cursor: 'pointer', fontFamily: T.sans }}>Try again</button>}</div>}
                         </>)}
                     </div>
                 </div>
@@ -426,7 +429,7 @@ function CalendarView({ calDay, calDayStr, todayStr, today, weekStart, dayNames,
                                     </div>
                                     <div style={{ flex: 1 }}>
                                         <div style={{ fontSize: 11, color: T.inkMid, fontFamily: T.sans, fontWeight: 500 }}>{dayTasks} task{dayTasks !== 1 ? 's' : ''}</div>
-                                        {!calendarHiddenFor && <div style={{ fontSize: 10, color: T.inkMuted, fontFamily: T.sans }}>{dayMeetings} meeting{dayMeetings !== 1 ? 's' : ''}</div>}
+                                        {!calendarHiddenFor && (dayMeetings > 0 || !(calendarPartial || calendarError)) && <div style={{ fontSize: 10, color: T.inkMuted, fontFamily: T.sans }}>{dayMeetings} meeting{dayMeetings !== 1 ? 's' : ''}</div>}
                                     </div>
                                     {dayTasks > 0 && <div style={{ width: 5, height: 5, borderRadius: '50%', background: isTodayDay ? T.info : T.borderStrong, flexShrink: 0 }}/>}
                                 </div>
@@ -456,7 +459,7 @@ export default function TasksTab() {
         getStageColor,
         visibleTasks,
         handleCompleteTask, setTasks,
-        calendarEvents, calendarConnected, calendarLoading, calendarError,
+        calendarPartial, calendarEvents, calendarConnected, calendarLoading, calendarError,
         calendarRead, fetchCalendarEvents,
         allPipelines, activePipeline,
         setEditingTask,
@@ -909,6 +912,8 @@ export default function TasksTab() {
                         monthNames={monthNames}
                         calendarConnected={calendarConnected}
                         calendarError={calendarError}
+                        calendarPartial={calendarPartial}
+                        fetchCalendarEvents={fetchCalendarEvents}
                         calendarLoading={calendarLoading}
                         calendarRead={calendarRead}
                         calendarHiddenFor={viewingRep ? viewingName : null}

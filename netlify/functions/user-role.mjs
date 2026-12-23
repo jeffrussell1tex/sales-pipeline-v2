@@ -95,11 +95,15 @@ export const handler = async (event) => {
             const clerk = createClerkClient({ secretKey: process.env.CLERK_SECRET_KEY });
             let isMember = false;
             try {
-                const memberships = await clerk.users.getOrganizationMembershipList({ userId: target.clerkUserId });
+                // Every org they are in: Clerk hands 10 at a time unless asked (state §0.421).
+                const memberships = await clerk.users.getOrganizationMembershipList({ userId: target.clerkUserId, limit: 500 });
                 isMember = (memberships?.data || memberships || [])
                     .some(m => (m.organization?.id || m.organizationId) === orgId);
             } catch (e) {
-                return { statusCode: 404, headers, body: JSON.stringify({ error: 'User not found.' }) };
+                if (e?.status === 404) return { statusCode: 404, headers, body: JSON.stringify({ error: 'Clerk has no such user any more.' }) };
+                // Clerk could not be asked: nothing was written, and said so — a 4xx, as the screens read a refusal (state §0.421).
+                console.warn('user-role: the memberships could not be read from Clerk:', e.message);
+                return { statusCode: 424, headers, body: JSON.stringify({ error: 'Clerk could not be reached, so the role was not changed. Try again in a moment.' }) };
             }
             if (!isMember) {
                 return { statusCode: 403, headers, body: JSON.stringify({ error: 'That user is not a member of this organization.' }) };

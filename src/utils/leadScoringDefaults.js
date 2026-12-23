@@ -60,7 +60,11 @@ export const isDecidedLead = (lead) => DECIDED_STATUSES.includes(lead?.status);
 // off, a failure — and the panel prints it, so a click is never a silent no-op.
 // Pure, so the wording is a unit test.
 export const trainNowMessage = (data) => {
-    const d = data || {};
+    const said = trainSaid(data || {});
+    return data?.leadsFailed > 0 ? { ok: false, text: `${said.text} ${SCORES_NOT_SAVED}` } : said;
+};
+const SCORES_NOT_SAVED = "Some leads' new scores could not be saved — tonight's run scores them again.";   // state §0.421
+const trainSaid = (d) => {
     const model = d.leadScoring?.predictive?.model;
     if (d.ok) return { ok: true, text: `Model trained on ${model?.n ?? d.decided} decided leads · ${model?.accuracy ?? '?'}% training accuracy.` };
     switch (d.reason) {

@@ -182,7 +182,7 @@ test('THE GUARD: the task, contact and account rails, Quick Log and the document
     assert.ok(read('src/components/layout/ModalLayer.jsx').includes('                                                    if (spiffClaimBusy) return;\n') && read('src/components/layout/ModalLayer.jsx').includes("disabled={!!spiffClaimBusy}\n                                                style={{ width:'100%'"), 'one SPIFF claim at a time — every Submit drawn held while one is out (the button\'s own, since §0.367 the Claim for picker holds one too)');
     const c = read('src/components/rails/ContactRail.jsx');
     assert.ok(c.includes('    const handleSave = async () => {\n        if (contactModalSaving || checkingDupRef.current) return;'), 'a second Create during the check sends nothing');
-    assert.ok(c.includes('            checkingDupRef.current = true; setCheckingDup(true);\n            let dups;\n            try { dups = await checkDuplicate(saveData); } finally { checkingDupRef.current = false; setCheckingDup(false); }'), 'held through the check');
+    assert.ok(c.includes('            checkingDupRef.current = true; setCheckingDup(true);\n            let dups;\n            try { ({ matches: dups, unread: unchecked = \'\' } = await checkDuplicate(saveData)); } finally { checkingDupRef.current = false; setCheckingDup(false); }'), 'held through the check');
     assert.ok(c.includes('<button onClick={handleSave} disabled={contactModalSaving || checkingDup || held}'))   // and a contact gone (§0.381) or merged away (§0.382);
     const q = read('src/components/layout/QuickLogFab.jsx');
     assert.ok(q.includes('    const [logging, setLogging] = React.useState(false);\n    const loggingRef = React.useRef(false);'));

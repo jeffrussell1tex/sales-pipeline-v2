@@ -30,7 +30,7 @@ const open = async (panel, { result = null, role = 'Admin', on = none, live = fa
         Object.assign(did, { outcome, leave: () => setThere(false), show });
         const ctx = { settings, setSettings, userRole: role, currentUser: 'Ann Admin', clerkUser: null, activeOrgId: 'org_a', loads: Object.fromEntries(['users', 'settings', 'profile'].map((k) => [k, { read: true }])),
             accounts: [], contacts: [], opportunities: [], tasks: [], activeTab: 'home', setActiveTab: none, setTaskRailId: none, setTaskRailMode: none, setQuickLogOpen: none, setProfileTabAsk: none, calendarEvents: [], calendarRead: true, calendarConnected: connected,
-            fetchCalendarEvents: () => did.home.push('read'), dropCalendarReads: () => did.home.push('drop'), setCalendarConnected: setConnected, setCalendarEvents: none, calConnectResult: outcome, setCalConnectResult: setOutcome, setShowProfilePanel: none, escapeBlocked: () => false, anyLayerOpen: () => false };
+            fetchCalendarEvents: () => did.home.push('read'), dropCalendarReads: () => did.home.push('drop'), setCalendarConnected: setConnected, setCalendarEvents: (l) => did.home.push(`shows ${l.length}`), calConnectResult: outcome, setCalConnectResult: setOutcome, setShowProfilePanel: none, escapeBlocked: () => false, anyLayerOpen: () => false };
         return createElement(B.AppProvider, { value: ctx }, there && (panel
             ? createElement(B.AdminView, { activeOrgId: 'org_a', settings, setSettings, currentUser: 'Ann Admin', openPanelId: ask, onOpenedPanel: () => setAsk(null), settingsDirtyRef: { current: false }, setSettingsDirty: none, settingsSaveRef: { current: null }, setActiveTab: none })
             : createElement(B.AppHeader, { notifications: [], showProfilePanel: shown, setShowProfilePanel: none, setShowNotifications: none, setShowModal: none, setEditingOpp: none, setGlobalSearch: none, setShowSearchResults: none, globalSearch: '', profileForm: {}, setProfileForm: none, overdueTaskCount: 0, mentionCount: 0 })));
@@ -154,7 +154,7 @@ test('CC5 a landed Disconnect takes its row whatever the read after it does; ref
         for (const [result, stands] of [[{ status: 'success', provider: 'google', scope: 'org', from }, false], [{ status: 'success', provider: 'google', scope: 'user', from }, true], [{ status: 'error', provider: 'google', scope: 'org', from, said: 'No.' }, true]]) {
             const { did, press: go } = await open(panel, { result, on: (m) => (m === 'DELETE' ? res(200, { success: true }) : undefined) });
             await go('Disconnect');
-            assert.deepEqual([!!did.outcome, did.home], [stands, ['drop', 'read']], `REGRESSION: ${panel}: ${result.status} ${result.scope}`);
+            assert.deepEqual([!!did.outcome, did.home], [stands, ['drop', 'shows 0', 'read']], `REGRESSION: ${panel}: ${result.status} ${result.scope}`);
         }
     }
 });

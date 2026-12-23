@@ -17,6 +17,8 @@ export function useCalendarState(activeOrgId) {
     const [calendarEvents, setCalendarEvents] = useOrgBoundState(resets, []);
     const [calendarLoading, setCalendarLoading] = useOrgBoundState(resets, false);
     const [calendarError, setCalendarError] = useOrgBoundState(resets, null);
+    // The calendars the last read could not read, in words (state §0.421): the others' events are drawn beside them.
+    const [calendarPartial, setCalendarPartial] = useOrgBoundState(resets, null);
     const [calendarConnected, setCalendarConnected] = useOrgBoundState(resets, false);
     // A read landed in this org (state §0.249, review fixes, round 3): until one has, no screen draws "not connected" —
     // calendarConnected's false is only its starting value. Put back with it on a switch.
@@ -82,6 +84,7 @@ export function useCalendarState(activeOrgId) {
         calendarEvents: calendarHere ? calendarEvents : NO_EVENTS, setCalendarEvents,
         calendarLoading: calendarHere && calendarLoading, setCalendarLoading,
         calendarError: calendarHere ? calendarError : null, setCalendarError,
+        calendarPartial: calendarHere ? calendarPartial : null, setCalendarPartial,
         calendarConnected: calendarHere && calendarConnected, setCalendarConnected,
         calendarRead: calendarHere && calendarRead, setCalendarRead,
         calView, setCalView,

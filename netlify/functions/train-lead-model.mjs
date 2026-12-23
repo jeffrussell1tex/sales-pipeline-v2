@@ -44,6 +44,8 @@ export const handler = async (event) => {
                 threshold:    r.threshold,
                 minRows:      MODEL_MIN_ROWS,
                 leadsUpdated: r.leadsUpdated,
+                // Scores that could not be written (state §0.421): the model's own answer stands, and the screen says so.
+                leadsFailed:  r.leadsFailed,
                 // The org's saved config after the run — the model on it when trained —
                 // so the panel reflects the server's truth without a reload.
                 leadScoring:  r.leadScoring,

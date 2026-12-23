@@ -972,6 +972,9 @@ export const ANSWERS = {
     },
     'netlify/functions/train-lead-model.mjs': {
         plain: { GET: "x x x x x x x x", POST: ". role role role role role role out", PUT: "x x x x x x x x", PATCH: "x x x x x x x x", DELETE: "x x x x x x x x", HEAD: "x x x x x x x x" },
+        aimed: [
+            ["a model whose write failed: training failed, the leads scored by the rules that stand", "200_training-failed role role role role role role out"],
+        ],
     },
     'netlify/functions/user-role.mjs': {
         plain: { GET: "x x x x x x x x", POST: "x x x x x x x x", PUT: ". role role role role role role out", PATCH: "x x x x x x x x", DELETE: "x x x x x x x x", HEAD: "x x x x x x x x" },

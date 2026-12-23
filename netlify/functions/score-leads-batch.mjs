@@ -23,6 +23,21 @@ import { mintRev, extraPatched } from './_settingsRevs.mjs';
 
 /** The engine refuses to train on fewer rows than this (trainLeadModel returns null). */
 export const MODEL_MIN_ROWS = 20;
+/** Lead writes failing one after another that end an org's rescoring: the database is not answering. */
+export const FAILED_IN_A_ROW = 5;
+
+// The model's write, or — when it fails — whether it landed all the same (state §0.421): the new token on the row says it
+// did. A row that cannot be read either throws: what is stored is not known, and the org's run failed.
+class ModelUnread extends Error {}
+async function storedOrRead(orgId, newRevs, write) {
+    try { return await write(); }
+    catch (e) {
+        const [row] = await db.select({ extra: settingsTable.extra }).from(settingsTable).where(eq(settingsTable.orgId, orgId))
+            .catch(() => { throw new ModelUnread(`the model may have been stored: ${e.message}`); });
+        if (row?.extra?.revs?.leadScoring === newRevs.leadScoring) return [{ id: orgId }];
+        throw e;
+    }
+}
 
 /**
  * Score every lead of ONE org and, when the predictive gate allows, train its
@@ -36,10 +51,12 @@ export const MODEL_MIN_ROWS = 20;
  *          no caller passes it.
  *
  * → { skipped: 'disabled' } when scoring is off for the org, else
- *   { leadsUpdated, decided, modelTrained, reason, leadScoring, revs }
+ *   { leadsUpdated, leadsFailed, decided, modelTrained, reason, leadScoring, revs }
  *   reason: null when a model was trained; otherwise why not —
  *     'predictive-off' | 'below-threshold' | 'below-engine-floor' | 'training-failed' | 'config-changed'
  *   revs: the rules' new revision token when the model was written (the Train now screen takes it), else {}.
+ *   leadsFailed: leads whose new score could not be written (state §0.421) — the model, once stored, is said all the same;
+ *     after FAILED_IN_A_ROW of them the rest wait for the next run.
  */
 export async function scoreOrg(orgId, { force = false, beforeWrite = null } = {}) {
     let revs = {};
@@ -78,14 +95,14 @@ export async function scoreOrg(orgId, { force = false, beforeWrite = null } = {}
                 // trained is never put back. Then nothing is trained, and the leads are scored on the rules as they stand.
                 const newRevs = revsMinted(['leadScoring'], mintRev);
                 if (beforeWrite) await beforeWrite();
-                const landed = srow ? await db.update(settingsTable).set({ extra: extraPatched({ leadScoring: trained }, newRevs), updatedAt: new Date() })
+                const landed = srow ? await storedOrRead(orgId, newRevs, () => db.update(settingsTable).set({ extra: extraPatched({ leadScoring: trained }, newRevs), updatedAt: new Date() })
                     .where(and(eq(settingsTable.orgId, orgId), sql`jsonb_typeof(${settingsTable.extra}) = 'object'`,
                         sql`(${settingsTable.extra}->'leadScoring') is not distinct from ((${srow.asRead}::jsonb)->'leadScoring')`))
-                    .returning({ id: settingsTable.id }) : [];
+                    .returning({ id: settingsTable.id })) : [];
                 if (landed.length) { cfg = trained; modelTrained = true; revs = newRevs; }
                 else reason = 'config-changed';
             } else reason = 'below-engine-floor';
-        } catch (e) { console.warn('lead model training failed for org', orgId, e.message); reason = 'training-failed'; }
+        } catch (e) { if (e instanceof ModelUnread) throw e; console.warn('lead model training failed for org', orgId, e.message); reason = 'training-failed'; }
     }
     // Outside the training's own catch (state §0.292): rules that moved and cannot be read again are never the replaced ones.
     if (reason === 'config-changed') {
@@ -93,7 +110,7 @@ export async function scoreOrg(orgId, { force = false, beforeWrite = null } = {}
         cfg = moved?.extra?.leadScoring || DEFAULT_LEAD_SCORING;
     }
 
-    let leadsUpdated = 0;
+    let leadsUpdated = 0, leadsFailed = 0, inARow = 0;
     for (const lead of rows) {
         const sc = scoreLead(lead, cfg, now, eventsByLead[lead.id] || []);
         if (!sc) continue;
@@ -103,17 +120,23 @@ export async function scoreOrg(orgId, { force = false, beforeWrite = null } = {}
         if (lead.leadScoreFit === sc.leadScoreFit &&
             lead.leadScoreEngagement === sc.leadScoreEngagement &&
             lead.leadScoreBucket === sc.leadScoreBucket && oldProb === newProb) continue;
-        await db.update(leads).set({
+        try { await db.update(leads).set({
             leadScoreFit:        sc.leadScoreFit,
             leadScoreEngagement: sc.leadScoreEngagement,
             leadScoreBucket:     sc.leadScoreBucket,
             scoreBreakdown:      sc.scoreBreakdown,
             score:               sc.score,
             scoreUpdatedAt:      new Date(),
-        }).where(and(eq(leads.id, lead.id), eq(leads.orgId, orgId)));
+        }).where(and(eq(leads.id, lead.id), eq(leads.orgId, orgId))); } catch (e) {
+            console.error('a lead of org', orgId, 'was not rescored —', e.message);
+            leadsFailed++;
+            if (++inARow === FAILED_IN_A_ROW) break;
+            continue;
+        }
+        inARow = 0;
         leadsUpdated++;
     }
-    return { leadsUpdated, decided: decided.length, threshold, modelTrained, reason, leadScoring: cfg, revs };
+    return { leadsUpdated, leadsFailed, decided: decided.length, threshold, modelTrained, reason, leadScoring: cfg, revs };
 }
 
 // The run itself; `handler` (at the bottom) is this wrapped in a heartbeat stamp (state §0.98).
@@ -130,6 +153,8 @@ const run = async () => {
                 orgsProcessed++;
                 leadsUpdated += r.leadsUpdated;
                 if (r.modelTrained) modelsTrained++;
+                // What it did is counted, and the org as failed (state §0.421): the run is a 500, the heartbeat not ok.
+                if (r.leadsFailed || r.reason === 'training-failed') orgsFailed++;
             } catch (e) {
                 orgsFailed++;
                 console.error('score-leads-batch: org', orgId, 'failed —', e.message);

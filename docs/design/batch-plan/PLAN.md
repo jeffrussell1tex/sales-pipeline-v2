@@ -1428,7 +1428,7 @@ After: Server create input checks: foreign and non-text ids, typed names. The co
 
 ### 73. Failed reads in the app: automations, residue and test gaps
 
-*server endpoints (failed reads) · L · medium*
+*server endpoints (failed reads) · L · medium* · **built 22 Dec (§0.421, with step 74; harness deferred; not pushed)**
 
 Failed reads inside the app (n=18), under tests/failed-reads.test.mjs: dispatchAutomations answering a failed rules read as none (its ledger row first, the rule lost for 7 days); the residue in duplicates, train-lead-model, email-inbound, score-leads-batch and integration-requests; the missing tests of modelsTrained and the caller cache's bound.
 
@@ -1440,7 +1440,7 @@ After: Single PUTs never re-create a deleted row.
 
 ### 74. External reads of the failed-read shape
 
-*server endpoints (external reads) · L · medium*
+*server endpoints (external reads) · L · medium* · **built 22 Dec (§0.421, with step 73; harness deferred; not pushed)**
 
 External reads of the failed-read shape (n=18): email-inbound's fetch, user-role, clerk-mfa-status, calendar-events, users-sync, pending invitations, auth and public-api - each a failure said, never read as none.
 

@@ -74,9 +74,14 @@ export const handler = async (event) => {
         }
 
         // 2. Resolve full user detail for each member (email and name live on the user).
-        const detail = await Promise.allSettled(
-            allMembers.map((m) => clerk.users.getUser(m.publicUserData?.userId || m.userId))
-        );
+        const readMember = (m) => clerk.users.getUser(m.publicUserData?.userId || m.userId);
+        const detail = await Promise.allSettled(allMembers.map(readMember));
+        // Asked for all at once, Clerk may refuse some for asking too fast: those are asked once more, one after another
+        // (state §0.421).
+        for (let i = 0; i < detail.length; i++) {
+            if (detail[i].status !== 'fulfilled') [detail[i]] = await Promise.allSettled([readMember(allMembers[i])]);
+        }
+        const unread = detail.filter((d) => d.status !== 'fulfilled').length;
 
         // 3. Load current DB roster once. Index by Clerk id AND by email --
         //    the Clerk link is the reliable key once it exists, and email is
@@ -215,6 +220,9 @@ export const handler = async (event) => {
         const dbOnly = dbRows
             .filter((r) => !(r.clerkUserId && clerkIds.has(r.clerkUserId)))
             .filter((r) => r.email && !clerkEmails.has(r.email.toLowerCase()))
+            // With a member unread their address is not known, and a row not linked yet may be theirs (state §0.421): it is
+            // not said to be missing from Clerk. A linked row's id is in the list of members, read or not.
+            .filter((r) => !unread || r.clerkUserId)
             // An invitation not yet accepted is not drift: its person has not
             // joined, so Clerk has no member for it yet (state §0.165).
             .filter((r) => !isOpenInvitationRow(r))
@@ -243,7 +251,8 @@ export const handler = async (event) => {
             body: JSON.stringify({
                 success: true,
                 counts: {
-                    clerkMembers: clerkEmails.size,
+                    clerkMembers: allMembers.length,   // the members, not their addresses (state §0.421)
+                    unread,                            // members Clerk did not hand over: nothing done or said about them
                     created:      summary.created.length,
                     updated:      summary.updated.length,
                     unchanged:    summary.unchanged.length,

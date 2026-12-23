@@ -45,20 +45,20 @@ const json = (statusCode, body) => ({ statusCode, headers: HEADERS, body: JSON.s
 
 
 // Who asked, for the mail and the record. users.clerk_user_id is the Clerk
-// identity verifyAuth hands back; users.id is the app id — separate spaces.
+// identity verifyAuth hands back; users.id is the app id — separate spaces. A
+// roster that cannot be read throws, to the 500 (state §0.421): the request is
+// recorded once, and it was stored for good with nobody's name on it.
 async function requesterOf(orgId, clerkUserId, orgRole) {
-    try {
-        const rows = await db
-            .select({ name: users.name, email: users.email })
-            .from(users)
-            .where(and(eq(users.orgId, orgId), eq(users.clerkUserId, clerkUserId)))
-            .limit(1);
-        if (rows[0]) return rows[0];
-        // No roster row yet — a fresh workspace whose Admin has not pressed Sync
-        // (state §0.108): provision it now, so the mail and the record carry a name.
-        const made = await ensureRosterRow({ clerkUserId, orgId, orgRole });
-        return made ? { name: made.name, email: made.email } : null;
-    } catch { return null; }
+    const rows = await db
+        .select({ name: users.name, email: users.email })
+        .from(users)
+        .where(and(eq(users.orgId, orgId), eq(users.clerkUserId, clerkUserId)))
+        .limit(1);
+    if (rows[0]) return rows[0];
+    // No roster row yet — a fresh workspace whose Admin has not pressed Sync
+    // (state §0.108): provision it now, so the mail and the record carry a name.
+    const made = await ensureRosterRow({ clerkUserId, orgId, orgRole });
+    return made ? { name: made.name, email: made.email } : null;
 }
 
 // Mail the owner. Never throws — the request is recorded whether or not the

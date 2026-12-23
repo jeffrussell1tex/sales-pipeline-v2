@@ -97,7 +97,7 @@ export default function AppHeader({
         exportToCSV, exportingCSV,
         setCsvImportType, setShowCsvImportModal,
         quickLogOpen, setQuickLogOpen,
-        calendarConnected, calendarEvents, calendarLoading, calendarError, fetchCalendarEvents,
+        calendarPartial, calendarConnected, calendarEvents, calendarLoading, calendarError, fetchCalendarEvents,
         setCalendarConnected, setCalendarEvents,
         calendarRead, dropCalendarReads,
         calConnectResult, setCalConnectResult,
@@ -965,10 +965,19 @@ export default function AppHeader({
                                                     Treat this address like a password: anyone who has it can log email into your account. It stops working if your account is deactivated.
                                                 </div>
                                             </>
-                                        ) : myBcc?.configured && !myBcc.myAddress ? (
+                                        ) : myBcc?.configured && !myBcc.myAddress && !myBcc.myAddressUnread ? (
                                             <div style={{ fontSize: '0.8125rem', color: T.inkMuted, fontFamily: T.sans }}>Your account has no roster row in this workspace yet, so it has no address. An Admin can add you under Settings → Team.</div>
                                         ) : (
-                                            <div style={{ fontSize: '0.8125rem', color: T.inkMuted, fontFamily: T.sans }}>{myBcc?.error ? `Could not load your address — ${myBcc.error}` : 'Email logging is not available on this site.'}</div>
+                                            <div style={{ fontSize: '0.8125rem', color: T.inkMuted, fontFamily: T.sans }}>{myBcc?.myAddressUnread ? 'Your address could not be read just now.' : myBcc?.error ? `Could not load your address — ${myBcc.error}` : 'Email logging is not available on this site.'}
+                                                {/* A read that failed is asked again here (state §0.421): it stood until a reload. */}
+                                                {(myBcc?.myAddressUnread || myBcc?.error) && (
+                                                    <button onClick={() => setMyBccLoaded(false)}
+                                                        style={{ display: 'block', marginTop: '0.625rem', padding: '0.375rem 0.75rem', background: 'transparent', color: T.inkMid, border: `1px solid ${T.border}`,
+                                                            borderRadius: T.r, fontSize: '0.75rem', fontWeight: 600, cursor: 'pointer', fontFamily: T.sans }}>
+                                                        Try again
+                                                    </button>
+                                                )}
+                                            </div>
                                         )}
                                     </div>
                                 )}
@@ -1014,8 +1023,15 @@ export default function AppHeader({
                                         {calendarConnected && !calendarError && (
                                             <div style={{ fontSize: '0.75rem', color: T.inkMid, marginBottom: '0.875rem', fontFamily: T.sans }}>
                                                 {(calendarEvents || []).length > 0
-                                                    ? `${calendarEvents.length} event${calendarEvents.length === 1 ? '' : 's'} in the next 7 days.`
+                                                    ? `${calendarEvents.length} event${calendarEvents.length === 1 ? '' : 's'} in the next 7 days${calendarPartial ? ' in the calendars that were read' : ''}.`
+                                                    : calendarPartial ? 'No events in the next 7 days in the calendars that were read.'
                                                     : 'No events in the next 7 days — nothing will appear on Home until there are.'}
+                                            </div>
+                                        )}
+
+                                        {calendarPartial && (
+                                            <div role="alert" style={{ fontSize: '0.75rem', color: T.danger, marginBottom: '0.875rem', fontWeight: 600, fontFamily: T.sans }}>
+                                                {calendarPartial}
                                             </div>
                                         )}
 

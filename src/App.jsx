@@ -64,6 +64,7 @@ import { pushLayer, removeLayer, onTopOfPlace, placesOpen, samePlaces } from './
 import { T } from './tokens.js';
 import { csvFile } from './utils/csvCells.js';   // the one CSV rule (state §0.332), the file's mark (§0.337)
 import { recordExport } from './utils/exportRecord.js';   // an export recorded before its file is saved (state §0.337)
+import { failedCalendarsSaid } from './utils/calendarReads.js';   // the calendars that could not be read (state §0.421)
 import { pressNoticeOf, elsewhereNoticeOf, withElsewhere, elsewhereGoneOf } from './utils/pressNotice.js';
 import { mayOfferClaim, claimableSpiffsOf } from './utils/spiffClaims.js';   // who is offered a won deal's SPIFF claim, and which (state §0.367)
 import { parentStackOf } from './utils/pickLink.js';   // Back's parent: one the list holds, a merged-away one as its survivor (state §0.382)
@@ -312,7 +313,7 @@ function App() {
 
     const {
         calendarEvents, setCalendarEvents, calendarLoading, setCalendarLoading,
-        calendarError, setCalendarError, calendarConnected, setCalendarConnected,
+        calendarError, setCalendarError, calendarPartial, setCalendarPartial, calendarConnected, setCalendarConnected,
         calendarRead, setCalendarRead,
         calConnectResult, setCalConnectResult,
         calView, setCalView, calOffset, setCalOffset, showCalConfig, setShowCalConfig,
@@ -1318,6 +1319,7 @@ loadMyProfile(organization?.id || null);
         const gen = ++calendarReadGen.current;
         setCalendarLoading(true);
         setCalendarError(null);
+        setCalendarPartial(null);
         try {
             await waitForToken();
             const now = new Date();
@@ -1336,7 +1338,11 @@ loadMyProfile(organization?.id || null);
                 setCalendarConnected(false);
                 setCalendarEvents([]);
             } else {
-                setCalendarEvents(data.events || []);
+                // A calendar that could not be read is said (state §0.421) — beside the others' events; with none read, as a
+                // read that failed, the events last read kept.
+                const unread = failedCalendarsSaid(data.failed);
+                if (unread && !data.read) setCalendarError(unread);
+                else { setCalendarEvents(data.events || []); setCalendarPartial(unread); }
                 setCalendarConnected(true);
             }
             // A read landed in this org: from here "not connected" is the server's word, never a calendar unread.
@@ -1994,7 +2000,7 @@ loadMyProfile(organization?.id || null);
         meetingPrepEvent, setMeetingPrepEvent,
         meetingPrepOpen, setMeetingPrepOpen,
         meetingPrepOppId, setMeetingPrepOppId,
-        calendarEvents, setCalendarEvents, calendarConnected, setCalendarConnected, calendarLoading, setCalendarLoading, calendarError, setCalendarError,
+        calendarEvents, setCalendarEvents, calendarConnected, setCalendarConnected, calendarLoading, setCalendarLoading, calendarError, setCalendarError, calendarPartial,
         calConnectResult, setCalConnectResult, settingsOpenPanel, setSettingsOpenPanel,
         profileTabAsk, setProfileTabAsk, setShowProfilePanel,
         fetchCalendarEvents,

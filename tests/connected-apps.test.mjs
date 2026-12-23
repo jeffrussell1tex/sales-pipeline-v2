@@ -261,7 +261,7 @@ test('email-inbound: a personal address names an ACTIVE roster row and owns the 
     assert.ok(s.includes('.where(eq(users.orgId, orgId));'), 'sender attribution is org-scoped');
     assert.ok(s.includes('ownerId: owner?.id || null,'), 'the activity carries the owner');
     assert.ok(s.includes('author: fitColumn(activities.author, owner?.name || fromEmail || null),'));   // cut to its column since §0.335
-    assert.ok(s.includes('const myAddress = caller?.id ? userAddress(caller.id) : null;'), 'the GET resolves the caller through resolveCaller');
+    assert.ok(s.includes('                myAddress = caller?.id ? userAddress(caller.id) : null;'), 'the GET resolves the caller through resolveCaller');
     assert.ok(s.includes("import { serverErrorBody, resolveCaller } from './_lib.mjs';"));
 });
 

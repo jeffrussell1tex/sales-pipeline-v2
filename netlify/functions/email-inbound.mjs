@@ -165,15 +165,23 @@ function headerAddresses(full) {
     return wanted.flatMap(name => extractEmails(map[name]));
 }
 
+// A read of the provider that FAILED — it refused us, was too busy, did not answer in time, or its answer broke off — is
+// not a message with nothing in it (state §0.421): the webhook is answered 503, so the provider sends it again. A read it
+// answered as "no such message" stays that. The activity's id is the message's own, so a second delivery logs it once.
+const READ_MS = 8_000;
+class ProviderUnread extends Error {}
+const isUnread = (status) => [401, 403, 408, 429].includes(status) || status >= 500;
+
 // Last resort: if neither the structured fields nor the headers map surface a
 // usable recipient, download the raw RFC822 message (signed, short-lived URL)
 // and parse To/Cc out of its header block. Header parsing only — bounded work.
+// null: it could not be read (state §0.421).
 async function rawRecipients(full) {
     const url = full && full.raw && full.raw.download_url;
     if (!url) return [];
     try {
-        const res = await fetch(url);
-        if (!res.ok) { console.log(`email-inbound: raw download -> ${res.status}`); return []; }
+        const res = await fetch(url, { signal: AbortSignal.timeout(READ_MS) });
+        if (!res.ok) { console.log(`email-inbound: raw download -> ${res.status}`); return isUnread(res.status) ? null : []; }
         const raw = await res.text();
         // Header block ends at the first blank line; unfold folded continuation lines.
         const headerBlock = raw.split(/\r?\n\r?\n/, 1)[0] || '';
@@ -185,8 +193,8 @@ async function rawRecipients(full) {
         }
         return addrs;
     } catch (e) {
-        console.warn('email-inbound: raw parse failed:', e.message);
-        return [];
+        console.warn('email-inbound: raw download failed:', e.message);
+        return null;
     }
 }
 
@@ -206,9 +214,10 @@ async function fetchReceivedEmail(emailId) {
     const key = process.env.RESEND_API_KEY;
     if (!key || !emailId) return null;
     const get = async (url) => {
-        const res = await fetch(url, { headers: { Authorization: `Bearer ${key}` } });
+        const res = await fetch(url, { headers: { Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(READ_MS) });
         if (!res.ok) {
             console.log(`email-inbound: GET ${url} -> ${res.status}`);
+            if (isUnread(res.status)) throw new ProviderUnread(`the provider answered ${res.status}`);
             return null;
         }
         return res.json();
@@ -221,7 +230,7 @@ async function fetchReceivedEmail(emailId) {
         return null;
     } catch (e) {
         console.warn('email-inbound: fetch of received email failed:', e.message);
-        return null;
+        throw new ProviderUnread(e.message);
     }
 }
 
@@ -243,10 +252,14 @@ export const handler = async (event) => {
                 return { statusCode: 200, headers, body: JSON.stringify({ address: null, myAddress: null, configured: false }) };
             }
             // The caller's personal address needs their roster row (app id), which
-            // resolveCaller finds through users.clerk_user_id, org-scoped.
-            const caller = await resolveCaller(auth.userId, auth.orgId);
-            const myAddress = caller?.id ? userAddress(caller.id) : null;
-            return { statusCode: 200, headers, body: JSON.stringify({ address: orgAddress(auth.orgId), myAddress, configured: true }) };
+            // resolveCaller finds through users.clerk_user_id, org-scoped. A row that could not be read is said as that
+            // (`myAddressUnread`), never as no row — and the org's address, which needs no read, is handed all the same (state §0.421).
+            let myAddress = null, myAddressUnread = false;
+            try {
+                const caller = await resolveCaller(auth.userId, auth.orgId);
+                myAddress = caller?.id ? userAddress(caller.id) : null;
+            } catch (e) { console.warn('email-inbound: the caller could not be read:', e.message); myAddressUnread = true; }
+            return { statusCode: 200, headers, body: JSON.stringify({ address: orgAddress(auth.orgId), myAddress, ...(myAddressUnread && { myAddressUnread }), configured: true }) };
         }
 
         if (event.httpMethod !== 'POST') {
@@ -324,7 +337,10 @@ export const handler = async (event) => {
         // Only download the raw message if the parsed fields yielded nothing to match.
         let usedRaw = false;
         if (recipients.length === 0 && full) {
-            recipients = (await rawRecipients(full)).filter(isExternal);
+            const raw = await rawRecipients(full);
+            // Whom it was sent to was not read (state §0.421): never filed on its sender, or on nobody, for good.
+            if (raw === null) throw new ProviderUnread('the raw message could not be downloaded');
+            recipients = raw.filter(isExternal);
             usedRaw = true;
         }
 
@@ -408,6 +424,10 @@ export const handler = async (event) => {
 
         return { statusCode: 200, headers, body: JSON.stringify({ ok: true, matched: true, activityId: inserted.id, ownerId: owner?.id || null }) };
     } catch (error) {
+        if (error instanceof ProviderUnread) {
+            console.error('email-inbound: not logged, to be sent again —', error.message);
+            return { statusCode: 503, headers, body: JSON.stringify({ error: 'The message could not be read from the email provider. Send it again.' }) };
+        }
         console.error('email-inbound error:', error);
         return { statusCode: 500, headers, body: serverErrorBody(error) };
     }

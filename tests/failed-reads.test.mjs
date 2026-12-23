@@ -153,12 +153,14 @@ test("WIRING: each read that decides is this org's alone, and the caller's is ke
 const methodsOf = (list) => list.flatMap((x) => x.split(' ').slice(1).map((m) => `${x.split(' ')[0]} ${m}`)).sort();
 const EXPECT_THREW = [
     'accounts DELETE GET POST PUT', 'activities DELETE GET POST PUT', 'ai-score POST', 'contacts DELETE GET POST PUT',
-    'dispatch-plan-visits POST', 'documents DELETE GET PATCH POST PUT', 'duplicates GET', 'email-inbound GET',
+    'dispatch-plan-visits POST', 'documents DELETE GET PATCH POST PUT', 'duplicates GET',
     'lead-requests DELETE GET POST PUT', 'leads DELETE GET POST PUT', 'mention-sms POST', 'opportunities DELETE GET POST PUT',
     'quote-email POST', 'quote-pdf POST', 'quote-to-job GET POST', 'quotes GET POST PUT', 'recommendation-log GET',
     'spiff-claims GET POST PUT', 'tasks DELETE GET POST PUT', 'users PUT',
 ];
 const EXPECT_NAMED = [
+    // §0.421: their own address, said to be unread beside the org's (tests/outside-reads.test.mjs OR8).
+    'email-inbound GET',
     // §0.416: every audit row carries its member's name — read, and none on a failure.
     'accounts DELETE POST', 'activities DELETE POST', 'coaching-notes DELETE POST', 'contacts DELETE POST PUT', 'leads DELETE POST', 'tasks DELETE POST',
     'api-keys POST', 'audit-log POST', 'automations POST PUT', 'backup PATCH POST PUT', 'quote-pdf POST', 'calendar-connections DELETE', 'dispatch-customers DELETE POST PUT',

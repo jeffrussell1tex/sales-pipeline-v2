@@ -78,7 +78,7 @@ const call = (path) => new Proxy(function () {}, { get: (_, k) => (k === 'then' 
     return Promise.resolve({ data: orgs.map((id) => ({ organization: { id }, role: 'org:member' })), totalCount: orgs.length });
 } });
 export const createClerkClient = () => call([]);
-export const verifyToken = async () => ({});
+export const verifyToken = async (token, options) => (globalThis.__gates.verifyToken ? globalThis.__gates.verifyToken(token, options) : {});
 `);
 
 // The file store: a command sent is a write; a presigned address is made without one.

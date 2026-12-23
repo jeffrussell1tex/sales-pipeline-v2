@@ -476,7 +476,7 @@ async function sendDealAlert(it, run) {
                 await textRep(smsTemplates.dealSilent({ opportunityId: opp.id, orgId, dealName: name, daysSilent }), `dealSilent/${repName}`);
                 await logAlert(orgId, repName, 'stale', opp, `No activity in ${daysSilent} days`, run);
                 await sendSlackToOrg(orgId, slackTemplates.dealSilent({ opportunityId: opp.id, orgId, repName, dealName: name, account: opp.account, arr, stage: opp.stage, daysSilent }), 'dealSilent');
-                await dispatchAutomations(orgId, 'opportunity.silent', dealEventData(opp, { days_silent: daysSilent }), { deadline: run.orgEnd - followMs(it), clock: run.clock });
+                await dispatchAutomations(orgId, 'opportunity.silent', dealEventData(opp, { days_silent: daysSilent }), { deadline: run.orgEnd - followMs(it), clock: run.clock, rules: run.orgRules });
                 console.log(`dealSilent → ${repUser.email} (${name}, ${daysSilent}d)`);
                 await mailManager(emailTemplates.managerDealAlert({ orgId, managerName: manager?.name, repName, dealName: name, account: opp.account, arr, stage: opp.stage, alertType: 'silent', detail: `No activity in ${daysSilent} days`, opportunityId: opp.id }));
                 await textManager(smsTemplates.managerDealAlert({ opportunityId: opp.id, orgId, repName, dealName: name, alertType: 'silent' }), `managerAlert-silent/${manager?.name}`);
@@ -492,7 +492,7 @@ async function sendDealAlert(it, run) {
                 await textRep(smsTemplates.dealStuck({ opportunityId: opp.id, orgId, dealName: name, stage: opp.stage, daysInStage }), `dealStuck/${repName}`);
                 await logAlert(orgId, repName, 'stuck', opp, `${daysInStage} days in ${opp.stage}${avgForStage ? ` (avg ${avgForStage}d)` : ''}`, run);
                 await sendSlackToOrg(orgId, slackTemplates.dealStuck({ opportunityId: opp.id, orgId, repName, dealName: name, account: opp.account, arr, stage: opp.stage, daysInStage, avgDays: avgForStage }), 'dealStuck');
-                await dispatchAutomations(orgId, 'opportunity.stuck', dealEventData(opp, { days_in_stage: daysInStage, avg_days_in_stage: avgForStage }), { deadline: run.orgEnd - followMs(it), clock: run.clock });
+                await dispatchAutomations(orgId, 'opportunity.stuck', dealEventData(opp, { days_in_stage: daysInStage, avg_days_in_stage: avgForStage }), { deadline: run.orgEnd - followMs(it), clock: run.clock, rules: run.orgRules });
                 console.log(`dealStuck → ${repUser.email} (${name}, ${daysInStage}d)`);
                 await mailManager(emailTemplates.managerDealAlert({ orgId, managerName: manager?.name, repName, dealName: name, account: opp.account, arr, stage: opp.stage, alertType: 'stuck', detail: `${daysInStage} days in ${opp.stage}${avgForStage ? ` (avg ${avgForStage}d)` : ''}`, opportunityId: opp.id }));
                 await textManager(smsTemplates.managerDealAlert({ opportunityId: opp.id, orgId, repName, dealName: name, alertType: 'stuck' }), `managerAlert-stuck/${manager?.name}`);
@@ -508,7 +508,7 @@ async function sendDealAlert(it, run) {
                 await textRep(smsTemplates.closeDateLapsed({ opportunityId: opp.id, orgId, dealName: name, daysLapsed }), `closeLapsed/${repName}`);
                 await logAlert(orgId, repName, 'lapsed', opp, `Close date ${opp.forecastedCloseDate} passed ${daysLapsed} days ago`, run);
                 await sendSlackToOrg(orgId, slackTemplates.closeDateLapsed({ opportunityId: opp.id, orgId, repName, dealName: name, account: opp.account, arr, stage: opp.stage, daysLapsed, originalCloseDate: opp.forecastedCloseDate }), 'closeLapsed');
-                await dispatchAutomations(orgId, 'opportunity.close_lapsed', dealEventData(opp, { days_lapsed: daysLapsed }), { deadline: run.orgEnd - followMs(it), clock: run.clock });
+                await dispatchAutomations(orgId, 'opportunity.close_lapsed', dealEventData(opp, { days_lapsed: daysLapsed }), { deadline: run.orgEnd - followMs(it), clock: run.clock, rules: run.orgRules });
                 console.log(`closeLapsed → ${repUser.email} (${name}, ${daysLapsed}d overdue)`);
                 await mailManager(emailTemplates.managerDealAlert({ orgId, managerName: manager?.name, repName, dealName: name, account: opp.account, arr, stage: opp.stage, alertType: 'lapsed', detail: `Close date ${opp.forecastedCloseDate} passed ${daysLapsed} days ago`, opportunityId: opp.id }));
                 await textManager(smsTemplates.managerDealAlert({ opportunityId: opp.id, orgId, repName, dealName: name, alertType: 'lapsed' }), `managerAlert-lapsed/${manager?.name}`);
@@ -522,7 +522,7 @@ async function sendDealAlert(it, run) {
                 await mailRep(emailTemplates.dealMomentum({ orgId, repName, dealName: name, account: opp.account, arr, stage: opp.stage, stageCount, daysSinceCreated: createdDays, opportunityId: opp.id }));
                 await logAlert(orgId, repName, 'velocity', opp, `${stageCount} stages in ${createdDays} days`, run);
                 await sendSlackToOrg(orgId, slackTemplates.dealMomentum({ opportunityId: opp.id, orgId, repName, dealName: name, account: opp.account, arr, stage: opp.stage, stageCount, daysSinceCreated: createdDays }), 'dealMomentum');
-                await dispatchAutomations(orgId, 'opportunity.momentum', dealEventData(opp, { stage_count: stageCount, days_since_created: createdDays }), { deadline: run.orgEnd - followMs(it), clock: run.clock });
+                await dispatchAutomations(orgId, 'opportunity.momentum', dealEventData(opp, { stage_count: stageCount, days_since_created: createdDays }), { deadline: run.orgEnd - followMs(it), clock: run.clock, rules: run.orgRules });
                 console.log(`dealMomentum → ${repUser.email} (${name})`);
             } catch (err) {
                 console.error(`dealMomentum error (${name}):`, err.message);
@@ -570,7 +570,7 @@ async function sendDealAlert(it, run) {
                 await logAlert(orgId, repName, 'scoreDrop', opp, fall.log, run);
                 await sendSlackToOrg(orgId, slackTemplates.scoreDrop({ opportunityId: opp.id, orgId, repName, dealName: name, account: opp.account, arr, stage: opp.stage, score: winScore.score, verdict: fall.band }), 'scoreDropAlert');
                 // The trigger's key stays (saved automations keep working); `score` is the win chance, `verdict` the band.
-                await dispatchAutomations(orgId, 'opportunity.score_drop', dealEventData(opp, { score: winScore.score, verdict: 'Critical' }), { deadline: run.orgEnd - followMs(it), clock: run.clock });
+                await dispatchAutomations(orgId, 'opportunity.score_drop', dealEventData(opp, { score: winScore.score, verdict: 'Critical' }), { deadline: run.orgEnd - followMs(it), clock: run.clock, rules: run.orgRules });
                 console.log(`scoreDropAlert → ${repUser.email} (${name}, win chance ${winScore.score}%)`);
                 await mailManager(emailTemplates.managerDealAlert({ orgId, managerName: manager?.name, repName, dealName: name, account: opp.account, arr, stage: opp.stage, alertType: 'score-critical', detail: `Win chance ${winScore.score}% — ${fall.band} (the stage's usual is ${winScore.weight}%): ${fall.why}`, opportunityId: opp.id }));
             } catch (err) {
@@ -599,7 +599,7 @@ async function sendOverdue(it, run) {
         await logAlert(orgId, assignee.name, 'taskOverdue',
             { id: task.id, opportunityName: task.title || 'Task', arr: null, stage: 'task' },
             `Overdue ${daysOverdue} day${daysOverdue === 1 ? '' : 's'} (due ${task.dueDate})`, run);
-        await dispatchAutomations(orgId, 'task.overdue', taskEventData(task, { days_overdue: daysOverdue }), { deadline: run.orgEnd, clock: run.clock });
+        await dispatchAutomations(orgId, 'task.overdue', taskEventData(task, { days_overdue: daysOverdue }), { deadline: run.orgEnd, clock: run.clock, rules: run.orgRules });
         run.overdueFired++;
         console.log(`taskOverdue → rule (${task.title}, ${daysOverdue}d, ${assignee.name})`);
     } catch (err) {
@@ -652,8 +652,9 @@ async function alertOrg(orgId, run, snap) {
         ? await db.select().from(tasks).where(and(eq(tasks.orgId, orgId), inArray(tasks.id, plannedTasks)))
         : [];
     // Its own active rules on the job's events, read in its turn to price each alert (state §0.348): a read the turn decides
-    // on — one that fails ends this org's turn, said; never every org's run.
-    const orgRules = await db.select({ triggerEvent: automations.triggerEvent, actions: automations.actions })
+    // on — one that fails ends this org's turn, said; never every org's run. Handed to each alert's rules (state
+    // §0.421), which run on a fresh read and on these only when it fails: after the ledger row, a failed read lost them for good.
+    const orgRules = run.orgRules = await db.select()
         .from(automations)
         .where(and(eq(automations.orgId, orgId), eq(automations.active, true), inArray(automations.triggerEvent, [...ALERT_EVENTS])));
     const rulesOf = rulesOfOrg(orgRules);

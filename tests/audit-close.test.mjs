@@ -206,8 +206,8 @@ test('duplicates: the org-wide scan is the merge’s roles’; the on-create pro
     for (const f of ['netlify/functions/accounts.mjs', 'netlify/functions/contacts.mjs']) {
         assert.ok(code(read(f)).includes('results = results.filter(r => !r.ownerId || r.ownerId === callerId);'), `${f}: the same rule the probe follows`);
     }
-    const probe = between(code(read('src/components/rails/ContactRail.jsx')), 'const checkDuplicate = async (data) => {', 'return null; // fail open');
-    assert.ok(probe.includes('if (!res.ok) return null;'), 'a refused probe never blocks a save');
+    const probe = between(code(read('src/components/rails/ContactRail.jsx')), 'const checkDuplicate = async (data) => {', 'const handleSave = async () => {');
+    assert.ok(probe.includes('if (!res.ok) throw new Error(await readRefusal(res));') && probe.includes('return { matches: null, unread: failureWords(e) };'), 'a refused probe never blocks a save (its notice: tests/outside-reads.test.mjs OR15)');
 });
 
 // ── 8. A Technician's dispatch reads — the real rule, then the four reads ────

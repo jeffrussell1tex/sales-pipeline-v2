@@ -46,6 +46,24 @@ export const pendingSessionRefusal = (payload) =>
         : null;
 
 
+// ── A TOKEN REFUSED, OR A CHECK NOT MADE ─────────────────────────────────────
+//
+// verifyToken throws both ways (state §0.421): the token is no good — expired,
+// not ours, tampered with — or its signature could not be checked at all: Clerk's
+// key service did not answer, or this site's own key is wrong. Only the first is
+// the member's to fix by signing in again. Any reason not named here is the
+// second: a 503, and nobody is told their sign-in is no longer valid. The
+// library's own words (its key ids, its URLs) go to the log, never the answer.
+const TOKEN_REFUSED = new Set([
+    'token-expired', 'token-invalid', 'token-invalid-algorithm', 'token-invalid-authorized-parties', 'token-invalid-signature',
+    'token-not-active-yet', 'token-iat-in-the-future', 'token-verification-failed', 'jwk-kid-mismatch',
+]);
+const partOf = (part) => { const v = JSON.parse(Buffer.from(part, 'base64url').toString('utf8')); return !!v && typeof v === 'object'; };
+const isJwt = (token) => { try { const [head, body, sig, ...more] = token.split('.'); return !more.length && !!sig && partOf(head) && partOf(body); } catch { return false; } };
+export const signInRefusal = (err, token) => (TOKEN_REFUSED.has(err?.reason) || !isJwt(token)
+    ? { error: 'Your sign-in is no longer valid. Refresh the page and sign in again.', status: 401 }
+    : { error: 'Your sign-in could not be checked — try again shortly.', status: 503 });
+
 // Short-lived in-memory cache keyed by token to avoid a role lookup per record
 // during bulk imports (97 records × 3 concurrent — it was a Clerk getUser per
 // call, and the rate limit, before the role moved to the roster, §0.163)
@@ -172,8 +190,8 @@ async function signedInAs(event) {
         return result;
 
     } catch (err) {
-        console.error('Auth verification error:', err.message);
-        return { error: 'Auth error: ' + err.message, status: 401 };
+        console.error('Auth verification error:', err.reason || '', err.message);
+        return signInRefusal(err, token);
     }
 }
 

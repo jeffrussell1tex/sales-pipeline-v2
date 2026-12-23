@@ -46,7 +46,7 @@ test('the self-profile GET provisions when nothing matched; the request function
     assert.ok(linkEnd > 0 && u.indexOf(line) > linkEnd && u.indexOf(line) < ret, 'after the link attempt, before the answer — the Clerk user already fetched is handed in');
     const r = code(read('netlify/functions/integration-requests.mjs'));
     assert.match(r, /import \{ [^}]*ensureRosterRow[^}]* \} from '\.\/_lib\.mjs';/);
-    assert.ok(r.includes('        const made = await ensureRosterRow({ clerkUserId, orgId, orgRole });'), 'REGRESSION: a request from an unrostered user provisions the row, so the mail and the record carry a name');
+    assert.ok(r.includes('    const made = await ensureRosterRow({ clerkUserId, orgId, orgRole });'), 'REGRESSION: a request from an unrostered user provisions the row, so the mail and the record carry a name');
     assert.ok(r.includes('        const requester = await requesterOf(orgId, userId, auth.orgRole);'), 'with the org role from the token, so the first-Admin rule is the same everywhere');
-    assert.ok(r.includes('        return made ? { name: made.name, email: made.email } : null;'));
+    assert.ok(r.includes('    return made ? { name: made.name, email: made.email } : null;'));
 });

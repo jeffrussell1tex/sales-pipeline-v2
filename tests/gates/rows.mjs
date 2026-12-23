@@ -126,13 +126,13 @@ export const ROWS = {
     ],
     'calendar-events': [
         ['GET no query', [
-            'Admin Manager User Dispatcher Technician ReadOnly Nonsense: events= {connected} ; from user_calendar_connections where (user_id = \'user_me\' and org_id = \'org_a\') (x2) ; from org_calendar_connections where org_id = \'org_a\' (x2)',
+            'Admin Manager User Dispatcher Technician ReadOnly Nonsense: events= {connected} ; from user_calendar_connections where (user_id = \'user_me\' and org_id = \'org_a\') ; from org_calendar_connections where org_id = \'org_a\'',
         ]],
         ['GET ?calScope=org', [
-            'Admin Manager User Dispatcher Technician ReadOnly Nonsense: events= {connected} ; from org_calendar_connections where org_id = \'org_a\' (x2) ; from user_calendar_connections where (user_id = \'user_me\' and org_id = \'org_a\')',
+            'Admin Manager User Dispatcher Technician ReadOnly Nonsense: events= {connected} ; from org_calendar_connections where org_id = \'org_a\'',
         ]],
         ['GET ?calScope=user', [
-            'Admin Manager User Dispatcher Technician ReadOnly Nonsense: events= {connected} ; from user_calendar_connections where (user_id = \'user_me\' and org_id = \'org_a\') (x2) ; from org_calendar_connections where org_id = \'org_a\'',
+            'Admin Manager User Dispatcher Technician ReadOnly Nonsense: events= {connected} ; from user_calendar_connections where (user_id = \'user_me\' and org_id = \'org_a\')',
         ]],
     ],
     'clerk-mfa-status': [
@@ -926,7 +926,7 @@ export const UNREACHED = {
     'report-prompt.mjs': 1,
     'saved-reports.mjs': 1,
     'score-deals-batch.mjs': 1,
-    'score-leads-batch.mjs': 3,
+    'score-leads-batch.mjs': 2,
     'settings.mjs': 3,
     'spiff-claims.mjs': 1,
     'task-reminders.mjs': 4,

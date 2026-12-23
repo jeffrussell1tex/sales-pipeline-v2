@@ -734,7 +734,7 @@ export const handler = async (event) => {
                 try {
                     mine = (await pendingInvitationsOf(clerk, orgId)).filter((inv) => inviteEmail(inv) === email);
                 } catch (e) {
-                    return { statusCode: 502, headers, body: JSON.stringify({ error: 'Could not reach Clerk. Nothing was revoked.' }) };
+                    return { statusCode: 424, headers, body: JSON.stringify({ error: 'Clerk could not be reached, so nothing was revoked. Try again in a moment.' }) };
                 }
                 // Fails closed: a revoke Clerk refuses keeps the row, because the
                 // invitation may still be live.
@@ -754,7 +754,7 @@ export const handler = async (event) => {
                         const done = await clerk.organizations.getOrganizationInvitationList({ organizationId: orgId, status: ['accepted'], limit: 500 });
                         accepted = (done?.data || (Array.isArray(done) ? done : [])).some((inv) => inviteEmail(inv) === email);
                     } catch (e) {
-                        return { statusCode: 502, headers, body: JSON.stringify({ error: 'Could not reach Clerk. Nothing was revoked.' }) };
+                        return { statusCode: 424, headers, body: JSON.stringify({ error: 'Clerk could not be reached, so nothing was revoked. Try again in a moment.' }) };
                     }
                     if (accepted) return { statusCode: 409, headers, body: JSON.stringify({ error: 'They have already joined. Deactivate them instead.' }) };
                     // Nothing pending (state §0.271): an earlier Revoke landed though its answer was lost — code 'gone', read as done.
@@ -800,11 +800,13 @@ export const handler = async (event) => {
                 // acceptance), not application invitations — app-level invites create an
                 // account with NO org, which strands invitees on Clerk's
                 // “Setup your organization” screen.
-                let pendingInvitations = [];
+                // Not read, nothing is sent (state §0.421): each resend failed one by one, as a duplicate Clerk refused.
+                let pendingInvitations;
                 try {
                     pendingInvitations = await pendingInvitationsOf(clerk, orgId);
                 } catch (e) {
                     console.warn('users.mjs: could not list pending org invitations:', e.message);
+                    return { statusCode: 424, headers, body: JSON.stringify({ error: 'Clerk could not be reached, so no invitation was sent. Try again in a moment.' }) };
                 }
 
                 const results = [];

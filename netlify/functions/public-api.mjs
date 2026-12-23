@@ -94,11 +94,18 @@ export const handler = async (event) => {
     const plaintextKey = match[1];
     const keyHash      = sha256(plaintextKey);
 
-    // Look up the key in DB
-    const [keyRow] = await db
-        .select()
-        .from(apiKeys)
-        .where(eq(apiKeys.keyHash, keyHash));
+    // Look up the key in DB. A lookup that fails is the site's failure, said as every other of this endpoint's (state
+    // §0.421): it threw out of the handler — a crash page, for a customer's program to read — and is never "invalid key".
+    let keyRow;
+    try {
+        [keyRow] = await db
+            .select()
+            .from(apiKeys)
+            .where(eq(apiKeys.keyHash, keyHash));
+    } catch (err) {
+        console.error('public-api: the key could not be looked up:', err.message);
+        return { statusCode: 500, headers, body: JSON.stringify({ error: 'Internal server error.' }) };
+    }
 
     if (!keyRow) {
         return { statusCode: 401, headers, body: JSON.stringify({ error: 'Invalid API key.' }) };

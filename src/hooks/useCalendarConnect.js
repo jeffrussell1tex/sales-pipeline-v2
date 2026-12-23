@@ -26,12 +26,14 @@ export function useCalendarConnect() {
 }
 
 // After a Disconnect in Settings has landed (state §0.415): "connected" is no longer said of that calendar, and Home's
-// meetings are read again — it drew the calendar gone until the page was loaded again. The profile panel does its own.
+// meetings are read again — it drew the calendar gone until the page was loaded again; cleared first, or a read of the
+// others that fails would leave them standing (state §0.421). The profile panel does its own.
 export function useCalendarGone() {
-    const { setCalConnectResult = () => {}, dropCalendarReads = () => {}, fetchCalendarEvents = () => {} } = useApp();
+    const { setCalConnectResult = () => {}, dropCalendarReads = () => {}, setCalendarEvents = () => {}, fetchCalendarEvents = () => {} } = useApp();
     return (gone) => {
         setCalConnectResult((r) => calendarOutcomeAfter(r, gone));
         dropCalendarReads();   // a read sent before it holds the calendar that is gone
+        setCalendarEvents([]);
         fetchCalendarEvents();
     };
 }

@@ -253,7 +253,10 @@ const kindOf = (c) => {
     // Since §0.348 the hourly alert job names its time and nothing else — its keys exactly deadline and clock, no outside:
     // an event of the org's own. Any other key beside them, outside among them, is unknown.
     const keys = a?.type === 'ObjectExpression' && a.properties.every((p) => p.type === 'ObjectProperty' && !p.computed && p.key.type === 'Identifier') ? a.properties.map((p) => p.key.name).sort().join() : null;
-    if (c.arguments.length === 4 && keys === 'clock,deadline') return 'own, timed';
+    // Since §0.421 it hands the rules it read in the org's turn too, and no other list under that name.
+    const rules = keys === 'clock,deadline,rules' ? a.properties.find((p) => p.key.name === 'rules').value : null;
+    const handed = rules?.type === 'MemberExpression' && !rules.computed && rules.object.name === 'run' && rules.property.name === 'orgRules';
+    if (c.arguments.length === 4 && (keys === 'clock,deadline' || handed)) return 'own, timed';
     if (c.arguments.length !== 4 || a?.type !== 'ObjectExpression' || a.properties.length !== 1) return 'unknown';
     const p = a.properties[0];
     if (p.type !== 'ObjectProperty' || p.computed || p.key.type !== 'Identifier' || p.key.name !== 'outside') return 'unknown';
@@ -399,6 +402,8 @@ test('WIRING: the wiring itself — what it counts, on made-up sources', () => {
     // §0.348: a time alone, its two keys either way about, is the org's own; outside, or any other key, beside them is not.
     assert.equal(k("dispatchAutomations(o, 'e', d, { deadline: t, clock: c })"), 'own, timed');
     assert.equal(k("dispatchAutomations(o, 'e', d, { clock: c, deadline: t })"), 'own, timed');
+    assert.equal(k("dispatchAutomations(o, 'e', d, { deadline: t, clock: c, rules: run.orgRules })"), 'own, timed');
+    for (const bad of ['mine', 'it.orgRules', 'run.rules', "run['orgRules']", 'other.run.orgRules']) assert.equal(k(`dispatchAutomations(o, 'e', d, { deadline: t, clock: c, rules: ${bad} })`), 'unknown', bad);
     for (const bad of ["dispatchAutomations(o, 'e', d, { deadline: t, clock: c, outside: true })", "dispatchAutomations(o, 'e', d, { deadline: t, clock: c, x: 1 })", "dispatchAutomations(o, 'e', d, { deadline: t })",
         "dispatchAutomations(o, 'e', d, { ['deadline']: t, clock: c })", "dispatchAutomations(o, 'e', d, { deadline: t, ...more })", "dispatchAutomations(o, 'e', d, { deadline: t, clock: c }, x)"]) {
         assert.ok(!['own', 'outside', 'webLead', 'own, timed'].includes(k(bad)), bad);

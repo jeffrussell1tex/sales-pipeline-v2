@@ -6,6 +6,10 @@
 //   2. Org-wide connection in org_calendar_connections (scoped to orgId)
 //   3. Neither → returns { connected: false } so the UI can prompt the user to connect
 //
+// The answer: { events, connected } — and, when a connection could not be read (state §0.421), `failed`: each one's
+// { provider, scope, reconnect }, never its address or the provider's words, with `read`, how many were. The events of the
+// others are handed all the same; the screens say which are missing (src/utils/calendarReads.js).
+//
 // Query parameters:
 //   timeMin    — ISO 8601 start of range (defaults to start of today)
 //   timeMax    — ISO 8601 end of range (defaults to 7 days from now)
@@ -25,6 +29,15 @@ const headers = {
 
 // ── Token exchange helpers ────────────────────────────────────────────────────
 
+// One provider that never answers no longer takes the whole answer with it (state §0.421).
+const READ_MS = 8_000;
+// The provider no longer takes this connection — its access withdrawn, or expired: only connecting again helps.
+class ConnectionRefused extends Error {}
+// The words each provider uses for it: the token's, then the calendar's own (a member who left its permission unticked).
+const refreshRefused = (name, body) => new (/invalid_grant|interaction_required|consent_required/.test(body) ? ConnectionRefused : Error)(`${name} token refresh failed: ${body}`);
+const NO_PERMISSION = /insufficientPermissions|insufficient authentication scopes|ACCESS_TOKEN_SCOPE_INSUFFICIENT|ErrorAccessDenied/i;
+const eventsRefused = (name, status, body) => new (status === 401 || (status === 403 && NO_PERMISSION.test(body)) ? ConnectionRefused : Error)(`${name} Calendar API error: ${body}`);
+
 async function getGoogleAccessToken(refreshToken) {
     const res = await fetch('https://oauth2.googleapis.com/token', {
         method: 'POST',
@@ -35,10 +48,11 @@ async function getGoogleAccessToken(refreshToken) {
             refresh_token: refreshToken,
             grant_type:    'refresh_token',
         }),
+        signal: AbortSignal.timeout(READ_MS),
     });
     if (!res.ok) {
         const body = await res.text();
-        throw new Error(`Google token refresh failed: ${body}`);
+        throw refreshRefused('Google', body);
     }
     const data = await res.json();
     return data.access_token;
@@ -55,10 +69,11 @@ async function getOutlookAccessToken(refreshToken) {
             grant_type:    'refresh_token',
             scope:         'https://graph.microsoft.com/Calendars.Read',
         }),
+        signal: AbortSignal.timeout(READ_MS),
     });
     if (!res.ok) {
         const body = await res.text();
-        throw new Error(`Outlook token refresh failed: ${body}`);
+        throw refreshRefused('Outlook', body);
     }
     const data = await res.json();
     return data.access_token;
@@ -80,11 +95,11 @@ async function fetchGoogleEvents(accessToken, timeMin, timeMax, source) {
     });
     const res = await fetch(
         `https://www.googleapis.com/calendar/v3/calendars/primary/events?${params}`,
-        { headers: { Authorization: `Bearer ${accessToken}` } }
+        { headers: { Authorization: `Bearer ${accessToken}` }, signal: AbortSignal.timeout(READ_MS) }
     );
     if (!res.ok) {
         const body = await res.text();
-        throw new Error(`Google Calendar API error: ${body}`);
+        throw eventsRefused('Google', res.status, body);
     }
     const data = await res.json();
     return (data.items || []).filter(isEvent).map((ev) => ({
@@ -110,11 +125,11 @@ async function fetchOutlookEvents(accessToken, timeMin, timeMax, source) {
     });
     const res = await fetch(
         `https://graph.microsoft.com/v1.0/me/calendarView?${params}`,
-        { headers: { Authorization: `Bearer ${accessToken}` } }
+        { headers: { Authorization: `Bearer ${accessToken}` }, signal: AbortSignal.timeout(READ_MS) }
     );
     if (!res.ok) {
         const body = await res.text();
-        throw new Error(`Outlook Calendar API error: ${body}`);
+        throw eventsRefused('Outlook', res.status, body);
     }
     const data = await res.json();
     return (data.value || []).filter(isEvent).map((ev) => ({
@@ -128,6 +143,28 @@ async function fetchOutlookEvents(accessToken, timeMin, timeMax, source) {
         provider:      'outlook',
         source,
     }));
+}
+
+// ── One connection ────────────────────────────────────────────────────────────
+
+// Yahoo uses CalDAV — to be implemented in a future iteration: read by nothing yet, so no failure.
+const READERS = {
+    google:  async (token, ...range) => fetchGoogleEvents(await getGoogleAccessToken(token), ...range),
+    outlook: async (token, ...range) => fetchOutlookEvents(await getOutlookAccessToken(token), ...range),
+};
+
+/** { events } of one connection, or { failed } — one that errors never fails the rest. */
+async function readConnection(row, source, timeMin, timeMax) {
+    const failed = (reconnect) => ({ failed: { provider: row.provider, scope: source, reconnect } });
+    const read = Object.hasOwn(READERS, row.provider) ? READERS[row.provider] : null;
+    if (!read) return { events: [] };
+    const refreshToken = decrypt(row.encryptedRefreshToken);
+    if (!refreshToken) { console.error(`The stored ${row.provider} ${source} connection ${row.id} cannot be read`); return failed(true); }
+    try { return { events: await read(refreshToken, timeMin, timeMax, source) }; }
+    catch (err) {
+        console.error(`Failed to fetch ${row.provider} ${source} events for connection ${row.id}:`, err.message);
+        return failed(err instanceof ConnectionRefused);
+    }
 }
 
 // ── Main handler ──────────────────────────────────────────────────────────────
@@ -152,7 +189,8 @@ export const handler = async (event) => {
     const calScope = event.queryStringParameters?.calScope || 'all';
 
     try {
-        const allEvents = [];
+        // The member's own first: an event on both is shown as theirs (the de-duplication below keeps the first).
+        const asked = [];
 
         // ── 1. Personal connections ───────────────────────────────────────────
         if (calScope === 'user' || calScope === 'all') {
@@ -165,27 +203,7 @@ export const handler = async (event) => {
                         eq(userCalendarConnections.orgId, orgId)
                     )
                 );
-
-            for (const row of userRows) {
-                const refreshToken = decrypt(row.encryptedRefreshToken);
-                if (!refreshToken) continue;
-
-                try {
-                    if (row.provider === 'google') {
-                        const accessToken = await getGoogleAccessToken(refreshToken);
-                        const events = await fetchGoogleEvents(accessToken, timeMin, timeMax, 'user');
-                        allEvents.push(...events);
-                    } else if (row.provider === 'outlook') {
-                        const accessToken = await getOutlookAccessToken(refreshToken);
-                        const events = await fetchOutlookEvents(accessToken, timeMin, timeMax, 'user');
-                        allEvents.push(...events);
-                    }
-                    // Yahoo uses CalDAV — to be implemented in a future iteration
-                } catch (providerErr) {
-                    // Don't fail the whole request if one provider errors — log and continue
-                    console.error(`Failed to fetch ${row.provider} events for user ${userId}:`, providerErr.message);
-                }
-            }
+            asked.push(...userRows.map((row) => [row, 'user']));
         }
 
         // ── 2. Org connections ────────────────────────────────────────────────
@@ -194,29 +212,15 @@ export const handler = async (event) => {
                 .select()
                 .from(orgCalendarConnections)
                 .where(eq(orgCalendarConnections.orgId, orgId));
-
-            for (const row of orgRows) {
-                const refreshToken = decrypt(row.encryptedRefreshToken);
-                if (!refreshToken) continue;
-
-                try {
-                    if (row.provider === 'google') {
-                        const accessToken = await getGoogleAccessToken(refreshToken);
-                        const events = await fetchGoogleEvents(accessToken, timeMin, timeMax, 'org');
-                        allEvents.push(...events);
-                    } else if (row.provider === 'outlook') {
-                        const accessToken = await getOutlookAccessToken(refreshToken);
-                        const events = await fetchOutlookEvents(accessToken, timeMin, timeMax, 'org');
-                        allEvents.push(...events);
-                    }
-                } catch (providerErr) {
-                    console.error(`Failed to fetch ${row.provider} org events for org ${orgId}:`, providerErr.message);
-                }
-            }
+            asked.push(...orgRows.map((row) => [row, 'org']));
         }
 
+        const answers = await Promise.all(asked.map(([row, source]) => readConnection(row, source, timeMin, timeMax)));
+        const allEvents = answers.flatMap((a) => a.events || []);
+        const failed = answers.flatMap((a) => a.failed || []);
+
         // ── 3. No connections at all ──────────────────────────────────────────
-        if (allEvents.length === 0) {
+        if (asked.length === 0) {
             const userRows = await db
                 .select({ id: userCalendarConnections.id })
                 .from(userCalendarConnections)
@@ -258,7 +262,7 @@ export const handler = async (event) => {
         return {
             statusCode: 200,
             headers,
-            body: JSON.stringify({ events: dedupedEvents, connected: true }),
+            body: JSON.stringify({ events: dedupedEvents, connected: true, ...(failed.length && { failed, read: answers.length - failed.length }) }),
         };
 
     } catch (err) {

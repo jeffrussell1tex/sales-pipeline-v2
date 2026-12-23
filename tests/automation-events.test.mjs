@@ -184,7 +184,7 @@ test('the engine refuses an unknown trigger, builds the task from the shared mod
     assert.ok(s.includes("import { resolveOwnerId } from './_lib.mjs';"));
     assert.ok(s.includes("} from '../../src/utils/automationEvents.js';"));
     assert.ok(s.includes('        if (!isAutomationTrigger(triggerEvent)) {'), 'fail closed on a trigger outside the vocabulary');
-    assert.ok(s.includes('if (!isAutomationTrigger(triggerEvent))') && s.indexOf('if (!isAutomationTrigger(triggerEvent))') < s.indexOf('.from(automations)'), 'before any read');
+    assert.ok(s.includes('if (!isAutomationTrigger(triggerEvent))') && s.indexOf('if (!isAutomationTrigger(triggerEvent))') < s.indexOf('await rulesFor('), 'before any read');   // the read is rulesFor's since §0.421
     // create_task
     assert.ok(s.includes('            const row = taskFromAction(action, triggerEvent, data);'));
     assert.ok(s.includes('                    const named = await resolveOwnerId(row.assignedTo, orgId);'), 'the assignee\'s id from the org roster');
@@ -255,11 +255,11 @@ test('the hourly job fires opportunity.silent / .stuck / .close_lapsed right aft
     const pairs = [
         // Since §0.348 each in its deal alert's send (sendDealAlert, after the ledger read), its time the org's share less what
         // follows it (tests/alert-share.test.mjs).
-        ["'dealSilent');",  "                await dispatchAutomations(orgId, 'opportunity.silent', dealEventData(opp, { days_silent: daysSilent }), { deadline: run.orgEnd - followMs(it), clock: run.clock });"],
-        ["'dealStuck');",   "                await dispatchAutomations(orgId, 'opportunity.stuck', dealEventData(opp, { days_in_stage: daysInStage, avg_days_in_stage: avgForStage }), { deadline: run.orgEnd - followMs(it), clock: run.clock });"],
-        ["'closeLapsed');", "                await dispatchAutomations(orgId, 'opportunity.close_lapsed', dealEventData(opp, { days_lapsed: daysLapsed }), { deadline: run.orgEnd - followMs(it), clock: run.clock });"],
-        ["'dealMomentum');",   "                await dispatchAutomations(orgId, 'opportunity.momentum', dealEventData(opp, { stage_count: stageCount, days_since_created: createdDays }), { deadline: run.orgEnd - followMs(it), clock: run.clock });"],
-        ["'scoreDropAlert');", "                await dispatchAutomations(orgId, 'opportunity.score_drop', dealEventData(opp, { score: winScore.score, verdict: 'Critical' }), { deadline: run.orgEnd - followMs(it), clock: run.clock });"],   // the win chance since AI scoring batch 2C
+        ["'dealSilent');",  "                await dispatchAutomations(orgId, 'opportunity.silent', dealEventData(opp, { days_silent: daysSilent }), { deadline: run.orgEnd - followMs(it), clock: run.clock, rules: run.orgRules });"],
+        ["'dealStuck');",   "                await dispatchAutomations(orgId, 'opportunity.stuck', dealEventData(opp, { days_in_stage: daysInStage, avg_days_in_stage: avgForStage }), { deadline: run.orgEnd - followMs(it), clock: run.clock, rules: run.orgRules });"],
+        ["'closeLapsed');", "                await dispatchAutomations(orgId, 'opportunity.close_lapsed', dealEventData(opp, { days_lapsed: daysLapsed }), { deadline: run.orgEnd - followMs(it), clock: run.clock, rules: run.orgRules });"],
+        ["'dealMomentum');",   "                await dispatchAutomations(orgId, 'opportunity.momentum', dealEventData(opp, { stage_count: stageCount, days_since_created: createdDays }), { deadline: run.orgEnd - followMs(it), clock: run.clock, rules: run.orgRules });"],
+        ["'scoreDropAlert');", "                await dispatchAutomations(orgId, 'opportunity.score_drop', dealEventData(opp, { score: winScore.score, verdict: 'Critical' }), { deadline: run.orgEnd - followMs(it), clock: run.clock, rules: run.orgRules });"],   // the win chance since AI scoring batch 2C
     ];
     for (const [slackTail, dispatch] of pairs) {
         const slack = s.indexOf(slackTail);
@@ -496,7 +496,7 @@ test('the hourly job scans overdue tasks for orgs that have a rule, at the assig
     const send  = s.indexOf("        else if (it.kind === 'task') await sendOverdue(it, run);");
     const sendFn = s.indexOf('async function sendOverdue(it, run) {');
     const log   = s.indexOf("        await logAlert(orgId, assignee.name, 'taskOverdue',", sendFn);
-    const fire  = s.indexOf("        await dispatchAutomations(orgId, 'task.overdue', taskEventData(task, { days_overdue: daysOverdue }), { deadline: run.orgEnd, clock: run.clock });", sendFn);
+    const fire  = s.indexOf("        await dispatchAutomations(orgId, 'task.overdue', taskEventData(task, { days_overdue: daysOverdue }), { deadline: run.orgEnd, clock: run.clock, rules: run.orgRules });", sendFn);
     assert.ok(gate > 0 && dedup > 0 && dedup < send && sendFn > 0 && sendFn < log && log < fire, 'gate → dedup → ledger → the rule');
     assert.ok(s.includes("            dedupe: { who: assignee.name, id: task.id, type: 'taskOverdue' },"), 'once per task per week, by its assignee');
     assert.ok(s.includes('            kind: \'task\', orgId, task, assignee, daysOverdue: daysBetween(task.dueDate, todayStr),'), 'days overdue = today minus the due date');

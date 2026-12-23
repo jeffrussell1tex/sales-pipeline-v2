@@ -18,6 +18,8 @@ import { standsFor } from '../../utils/pickLink.js';
 import { mergedRecordOf, mergedSaveWords } from '../../utils/pickLink.js';   // a merged-away contact said (state §0.382)
 import { NO_LINK, contactSeed, contactCompany, linkedAccount, contactLogContext, outOfList } from '../../utils/railLinks.js';
 import { leaveOut } from '../../utils/leaveOut.js';
+import { readRefusal, failureWords } from '../../utils/refusalWords.js';
+import { pressNoticeOf } from '../../utils/pressNotice.js';
 import { contactSeedOf, contactSaveOf, untouchedContactFields, CONTACT_GONE_SAVE_WORDS, CONTACT_GONE_WORDS, HIDDEN_CONTACT } from '../../utils/contactForm.js';   // send only what changed (§0.381)
 import { COLUMN_MAX } from '../../utils/columnFit.js';   // the typed persona's length (state §0.335)
 // Assign Rep by id (state §0.366; Q16 A): Pipeline's rule + you over the org's live contacts, a Sales Rep herself alone
@@ -216,6 +218,7 @@ export default function ContactRail() {
         escapeBlocked,
         openMeetingPrep,
         loads,   // an owner is named from the team, once it was read (state §0.295)
+        setPressNotices,
     } = useApp();
 
     // ── Resolve the contact being viewed/edited ───────────────────────────────
@@ -367,7 +370,8 @@ export default function ContactRail() {
     // On-create duplicate check — uses the authoritative backend probe
     // (/duplicates mode=create), the same detector the Settings scan uses, so it
     // reflects the live DB rather than the in-memory contacts list. Returns an
-    // array of candidate contacts (duplicates first, then looser matches), or null.
+    // array of candidate contacts (duplicates first, then looser matches), or null, as `matches` — with `unread`,
+    // why, when the check could not be made.
     const checkDuplicate = async (data) => {
         const params = new URLSearchParams({
             entityType: 'contact', mode: 'create',
@@ -378,13 +382,13 @@ export default function ContactRail() {
         if (contact?.id) params.set('excludeId', contact.id);
         try {
             const res = await dbFetch('/.netlify/functions/duplicates?' + params.toString());
+            if (!res.ok) throw new Error(await readRefusal(res));
             const d = await res.json();
-            if (!res.ok) return null;
             const matches = [...(d.duplicates || []), ...(d.related || [])];
-            return matches.length > 0 ? matches : null;
+            return { matches: matches.length > 0 ? matches : null };
         } catch (e) {
-            console.error('Contact duplicate check failed:', e);
-            return null; // fail open — never block creation on a check error
+            // Never blocks the create; said once the contact is saved (state §0.421) — it passed for "no duplicates".
+            return { matches: null, unread: failureWords(e) };
         }
     };
 
@@ -425,10 +429,11 @@ export default function ContactRail() {
         // switch it wrote this rail's contact in the org switched to.
         const askedOrg = requestOrg();
         // Duplicate check for new contacts — email match or same / near name.
+        let unchecked = '';
         if (isNew && !dupWarning) {
             checkingDupRef.current = true; setCheckingDup(true);
             let dups;
-            try { dups = await checkDuplicate(saveData); } finally { checkingDupRef.current = false; setCheckingDup(false); }
+            try { ({ matches: dups, unread: unchecked = '' } = await checkDuplicate(saveData)); } finally { checkingDupRef.current = false; setCheckingDup(false); }
             if (!stillOrg(askedOrg)) return;   // switched while the check was out: the save would go to the new org
             if (dups) { setDupWarning(dups); return; }
         }
@@ -453,6 +458,8 @@ export default function ContactRail() {
         if (answered && answered.current) openedOwner.current = adoptedOwnerOf(answered.current);
         // An answer that proved nothing (§0.381): what was sent goes again on the next Save.
         if (answered && answered.unproven) Object.keys(saveData).filter((k) => !left.includes(k)).forEach((k) => wentOut.current.add(k));
+        // The check that could not be made, once there is a contact to look for doubles of (state §0.421).
+        if (answered && answered.made && unchecked && stillOrg(askedOrg)) setPressNotices?.((list) => [...list, pressNoticeOf(`${saveData.firstName || ''} ${saveData.lastName || ''}`.trim() || 'The contact', `Saved, but it was not checked for duplicates — ${unchecked}`)]);
         if (answered && answered.made && newContactSeed?.forDeal && stillOrg(askedOrg)) setMadeContact({ contact: answered.made, forDeal: newContactSeed.forDeal });
     };
 

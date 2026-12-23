@@ -95,6 +95,7 @@ import { jobChanges, scheduleFields, heldCrewFields, unassignFields, editorField
 import { heldCreate, overStored, keptSaid } from '../src/utils/createResend.js';
 import { techChanges } from '../src/utils/techChanges.js';   // a technician's edit sends its changes (state §0.325)
 import { T } from '../src/tokens.js';
+import { failedCalendarsSaid } from '../src/utils/calendarReads.js';
 import { readRefusal, failureWords, refusalWords, heardRefusal, landedBefore, alreadySaid, maybeSaid, writeRefusal, writeRefusalOf, refusalError, unknownOf, saidError, thrownSaid } from '../src/utils/refusalWords.js';
 import { withIfRevs, staleOf, STALE_ERROR, teamsGoneSaid } from '../src/utils/settingsRevs.js';
 import { refusalOf, NETWORK_ERROR, currentOwnerOf } from '../src/utils/storage.js';
@@ -9013,13 +9014,13 @@ test('Part 12b: WIRING — the profile panel and the layer: no "HTTP N", no raw 
 
 // ── App's calendar reads ──
 const p12bCalendar = async ({ answer, switchOrg = false }) => {
-    const did = { sent: [], errors: [], connected: [], events: [], loading: [], read: [] };
+    const did = { sent: [], errors: [], connected: [], events: [], loading: [], read: [], partial: [] };
     const org = { now: 'org_a' };
     const h = p12aFn('src/App.jsx', '    const fetchCalendarEvents = async () => {', '\n    };', '\n    };',
         ['requestOrg', 'stillOrg', 'setCalendarLoading', 'setCalendarError', 'waitForToken', 'dbFetch', 'readRefusal', 'failureWords', 'setCalendarConnected', 'setCalendarEvents',
-            'calendarReadGen', 'setCalendarRead'], 'fetchCalendarEvents')(   // moved in §0.249 (review fixes, round 3): its sequence and the read flag
+            'calendarReadGen', 'setCalendarRead', 'failedCalendarsSaid', 'setCalendarPartial'], 'fetchCalendarEvents')(   // moved in §0.249 (review fixes, round 3): its sequence and the read flag; in §0.421, the calendars that failed
         () => 'org_a', (o) => o === org.now, (v) => did.loading.push(v), (v) => did.errors.push(v), async () => {}, p10Fetch(did, answer, org, switchOrg), readRefusal, failureWords,
-        (v) => did.connected.push(v), (v) => did.events.push(v), { current: 0 }, (v) => did.read.push(v));
+        (v) => did.connected.push(v), (v) => did.events.push(v), { current: 0 }, (v) => did.read.push(v), failedCalendarsSaid, (v) => did.partial.push(v));
     await h();
     return { ...did, said: did.errors.filter(Boolean) };
 };
@@ -9056,6 +9057,19 @@ test('Part 12b: App\'s calendar reads — a refusal in the house words, never "F
         const r = await p12bCalendar({ answer, switchOrg: true });
         assert.deepEqual([r.said, r.connected, r.events, r.loading], [[], [], [], [true]], 'REGRESSION: the last org\'s calendar said or shown after a switch');
     }
+});
+
+test('§0.421: a calendar that could not be read is said beside the events of the others — none read, as a read that failed, the events last read kept; the next read clears it; not after an org switch — RUN', async () => {
+    const EV = { id: 'ev_1', summary: 'Acme call' }, mine = { provider: 'google', scope: 'user', reconnect: true }, org = { provider: 'outlook', scope: 'org', reconnect: false };
+    const some = await p12bCalendar({ answer: onceOf(200, { connected: true, events: [EV], failed: [mine], read: 1 }) });
+    assert.deepEqual([some.said, some.connected, some.events, some.partial], [[], [true], [[EV]], [null, failedCalendarsSaid([mine])]]);
+    const noneToday = await p12bCalendar({ answer: onceOf(200, { connected: true, events: [], failed: [org], read: 1 }) });
+    assert.deepEqual([noneToday.said, noneToday.events, noneToday.partial], [[], [[]], [null, failedCalendarsSaid([org])]], 'one read and empty is a read');
+    const none = await p12bCalendar({ answer: onceOf(200, { connected: true, events: [], failed: [mine, org], read: 0 }) });
+    assert.deepEqual([none.said, none.connected, none.events, none.partial], [[failedCalendarsSaid([mine, org])], [true], [], [null]], 'REGRESSION: a calendar nobody read drawn as a day with no meetings');
+    const all = await p12bCalendar({ answer: onceOf(200, { connected: true, events: [EV] }) });
+    assert.deepEqual(all.partial, [null, null]);
+    assert.deepEqual((await p12bCalendar({ answer: onceOf(200, { connected: true, events: [EV], failed: [mine], read: 1 }), switchOrg: true })).partial, [null], "the last org's calendar said in the new one");
 });
 
 // ── Part 12c — the utils, Q4 and THE GUARD ──
@@ -10024,7 +10038,7 @@ test('Part 12 fix C: WIRING — Home and Tasks say a failed calendar read, never
     assert.ok(tasks.includes('calendarEvents, calendarConnected, calendarLoading, calendarError,'), 'Tasks reads calendarError');
     assert.ok(tasks.includes('calendarError={calendarError}'), 'REGRESSION: CalendarView never told the read failed');
     order(tasks, '{calendarError\n', '{calendarError}</div>)', ': calendarConnected\n', 'Synced', 'Calendar not connected');
-    assert.ok(tasks.includes("background: calendarError ? T.danger : calendarConnected ? T.ok : T.inkMuted"));
+    assert.ok(tasks.includes("background: calendarError ? T.danger : calendarPartial ? T.warn : calendarConnected ? T.ok : T.inkMuted"));
 });
 
 // ── Part 12 — the review's fixes (S — Sales Manager Q4 words) ──
@@ -10976,9 +10990,9 @@ const p12fxC2Flow = async ({ deleteAnswer, readAnswer, switchOrg = false }) => {
     const gen = { current: 0 };
     const fetchCal = p12aFn('src/App.jsx', '    const fetchCalendarEvents = async () => {', '\n    };', '\n    };',
         ['requestOrg', 'stillOrg', 'setCalendarLoading', 'setCalendarError', 'waitForToken', 'dbFetch', 'readRefusal', 'failureWords', 'setCalendarConnected', 'setCalendarEvents',
-            'calendarReadGen', 'setCalendarRead'], 'fetchCalendarEvents')(
+            'calendarReadGen', 'setCalendarRead', 'failedCalendarsSaid', 'setCalendarPartial'], 'fetchCalendarEvents')(
         () => 'org_a', (o) => o === org.now, (v) => { st.loading = v; }, (v) => { st.error = v; }, async () => {}, p10Fetch(st, readAnswer, org, false), readRefusal, failureWords,
-        (v) => { st.connected = v; }, (v) => { st.events = v; }, gen, (v) => { st.read = v; });
+        (v) => { st.connected = v; }, (v) => { st.events = v; }, gen, (v) => { st.read = v; }, failedCalendarsSaid, (v) => { st.partial = v; });
     const disconnect = p12aFn(P12B_HEADER, '    const disconnectCalendar = async () => {', '\n    };', '\n    };',
         ['calConn', 'requestOrg', 'stillOrg', 'setDisconnecting', 'setCalActionError', 'dbFetch', 'readRefusal', 'failureWords', 'setCalConn', 'fetchCalendarEvents',
             'setCalendarConnected', 'setCalendarEvents', 'setCalDisconnected', 'dropCalendarReads', 'calendarLoading', 'maybeSaid', 'writeRefusal', 'landedBefore', 'setCalConnectResult', 'calendarOutcomeAfter'], 'disconnectCalendar')(
@@ -11951,7 +11965,7 @@ test('Part 12 fix I3: WIRING — the roster taken only once its shape is read; i
 const P12FXC3_APP = 'src/App.jsx';
 const p12fxC3Ev = { id: 'ev_9', summary: 'Old connection meeting' };
 const P12FXC3_FETCH_PARAMS = ['requestOrg', 'stillOrg', 'setCalendarLoading', 'setCalendarError', 'waitForToken', 'dbFetch', 'readRefusal', 'failureWords',
-    'setCalendarConnected', 'setCalendarEvents', 'calendarReadGen', 'setCalendarRead'];
+    'setCalendarConnected', 'setCalendarEvents', 'calendarReadGen', 'setCalendarRead', 'failedCalendarsSaid', 'setCalendarPartial'];
 const P12FXC3_DISCONNECT_PARAMS = ['calConn', 'requestOrg', 'stillOrg', 'setDisconnecting', 'setCalActionError', 'dbFetch', 'readRefusal', 'failureWords', 'setCalConn',
     'fetchCalendarEvents', 'setCalendarConnected', 'setCalendarEvents', 'setCalDisconnected', 'dropCalendarReads', 'calendarLoading', 'maybeSaid', 'writeRefusal', 'landedBefore', 'setCalConnectResult', 'calendarOutcomeAfter'];   // as p12bHeaderDisconnect's: p12aFn keeps one build a handler
 // App's dropCalendarReads, built from its own source over the sequence handed in.
@@ -11973,7 +11987,7 @@ const p12fxC3Build = (st, { reads = [], del = null } = {}) => {
     };
     const fetchCal = p12aFn(P12FXC3_APP, '    const fetchCalendarEvents = async () => {', '\n    };', '\n    };', P12FXC3_FETCH_PARAMS, 'fetchCalendarEvents')(
         () => 'org_a', (o) => o === org.now, (v) => { st.loading = v; }, (v) => { st.error = v; }, async () => {}, dbFetch, readRefusal, failureWords,
-        (v) => { st.connected = v; }, (v) => { st.events = v; }, gen, (v) => { st.read = v; });
+        (v) => { st.connected = v; }, (v) => { st.events = v; }, gen, (v) => { st.read = v; }, failedCalendarsSaid, (v) => { st.partial = v; });
     return { org, gen, dbFetch, fetchCal };
 };
 const p12fxC3State = (over = {}) => ({ connected: true, events: [p12fxC3Ev], error: null, loading: false, disconnected: false, conn: { id: 'cc_1' },
@@ -12188,6 +12202,8 @@ test('Part 12 fix C3: WIRING — calendarRead is the org\'s (reset on a switch),
     assert.ok(between(app, '    const {\n        calendarEvents, setCalendarEvents, calendarLoading', '} = calState;').includes('calendarRead, setCalendarRead,'), 'App takes it from the hook');
     assert.ok(between(app, '    const appContextValue = {', '\n    };').includes('        calendarRead, dropCalendarReads,\n'), 'REGRESSION: the screens never get calendarRead or dropCalendarReads');
     assert.equal(count(app, 'setCalendarRead('), 1, 'set by a landed read alone');
+    assert.ok(between(app, '    const appContextValue = {', '\n    };').includes('setCalendarError, calendarPartial,'), 'REGRESSION (§0.421): no screen hears which calendar could not be read');
+    assert.ok(hook.includes('        calendarPartial: calendarHere ? calendarPartial : null, setCalendarPartial,\n'), 'and never the last organization\'s');
     order(app, 'const calendarReadGen = useRef(0);', 'const dropCalendarReads = ', 'const fetchCalendarEvents = async () => {', 'const gen = ++calendarReadGen.current;',
         'if (gen !== calendarReadGen.current) return;', 'setCalendarRead(true);', 'if (gen !== calendarReadGen.current) return;', 'if (gen === calendarReadGen.current) {');
     const h = code(read(P12B_HEADER));
@@ -14192,7 +14208,7 @@ test('§0.271 THE CLASS — each delete-like server says "gone already" with a c
     const rv = between(fnSrc('users'), 'if (!mine.length && !removeRow) {', "code: 'gone' }) };");
     order(rv, "status: ['accepted']", 'accepted = (done?.data || (Array.isArray(done) ? done : [])).some((inv) => inviteEmail(inv) === email);',
         "if (accepted) return { statusCode: 409, headers, body: JSON.stringify({ error: 'They have already joined. Deactivate them instead.' }) };");
-    assert.ok(rv.includes("return { statusCode: 502, headers, body: JSON.stringify({ error: 'Could not reach Clerk. Nothing was revoked.' }) };"), 'Clerk unread: nothing said as revoked');
+    assert.ok(rv.includes("return { statusCode: 424, headers, body: JSON.stringify({ error: 'Clerk could not be reached, so nothing was revoked. Try again in a moment.' }) };"), 'Clerk unread: nothing said as revoked');
     const sendBack = between(fnSrc('quotes'), 'const sendBack = data.sendBack === true;', 'if (sendBack) {\n');
     assert.ok(sendBack.includes("if (sendBack && from === 'Draft' && !!existing.approvalNote && existing.approvalNote === String(data.sendBackNote ?? '').trim()) {"),
         'only a Draft holding this very note is a send back that landed');

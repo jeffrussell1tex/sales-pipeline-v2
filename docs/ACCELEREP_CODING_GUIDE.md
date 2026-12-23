@@ -1,6 +1,6 @@
 # Accelerep — Claude Coding Guide
 
-**Updated:** December 21, 2026 · rules current through **§18b234** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
+**Updated:** December 21, 2026 · rules current through **§18b235** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
 A missing date line here is why a reader once judged this file stale from its
 header while the body was current — check the highest §18b number, not the date.
 
@@ -4940,6 +4940,20 @@ THE GUARD: tests/gate-matrix.test.mjs.
 6. **A dedupe is the one read whose failure is an answer, by Jeff's choice** (§0.293, 23 Nov: "Send alert again"): an alert or a reminder not known to have gone goes again, the org's rules with it (pipeline-alerts.mjs `wasRecentlyAlerted`, task-reminders.mjs `wasReminderSent`; held by tests/own-key.test.mjs) — never skipped on a failed read, and no other read takes this shape without his word.
 
 THE GUARD: tests/failed-reads.test.mjs (every function as every role, the caller's read rejected; each other read rejected alone); tests/integration/failed-reads.itest.mjs.
+
+## 18b235. What An Outside Service Did Not Hand Over Is Said As That (hard rule)
+
+**Origin (§0.421, 22 Dec 2026; the batch plan's steps 73 and 74).** A calendar nobody could read looked like a day with no meetings; a key service that did not answer signed a member out; a busy email provider lost a customer's reply. §18b138 is the same rule for our own database.
+
+1. **A call to an outside service has an end** (`AbortSignal.timeout`), and its failure is told from "there is none": 401, 403, 408, 429, a 5xx, a timeout and an answer cut off are failures; only the service's own "no such thing" is none.
+2. **One of several that failed never takes the others with it, and never disappears**: the answer names it — what it is and what to do, never the service's own words, an address or a key.
+3. **A figure beside a source that was not read says so** ("in the calendars that were read"): never "none", "0" or "Synced" over it, and the screen that says "try again" has the button.
+4. **"Connect again" only where it is the cure** (`ConnectionRefused`): a busy service is "try again in a moment". The words lead to the screen that does it for that provider.
+5. **A webhook that could not read what it was sent about answers a 5xx and writes nothing**, so the sender sends it again; its row's id is the message's own.
+6. **Clerk not reached is a 424 in words, nothing written** — a 4xx, as the screens read a refusal (§18b134).
+7. **An event's rules run on a fresh read**; what its caller read before stands in only when that read fails.
+
+THE GUARD: tests/outside-reads.test.mjs (OR1-OR17).
 
 ## 18b234. A Name Stops At Its Length, A Code Is Refused In Words (hard rule)
 

@@ -715,8 +715,6 @@ const BODY_FIRST = [
         why: 'Resend: the per-invite `errors` read at any status, by design; the refusal said in refusalWords\' words after it' },
     { file: 'src/components/layout/ModalLayer.jsx', text: 'd = await res.json().catch(() => ({}));',
         why: 'the invitation import: the per-invite `errors` read at any status, by design; a refusal stops the run in refusalWords\' words' },
-    { file: 'src/components/rails/ContactRail.jsx', text: 'const d = await res.json();',
-        why: 'the on-create duplicate check fails open by design — a refusal or an unreadable answer is no candidates, never a block on the save' },
     { file: 'src/Tabs/settings/integrations/ConnectedAppsDetail.jsx', text: 'const data = await res.json();',
         why: 'the jobs line is silent by design: drawn only when `res.ok` and its list read — a failed read draws no line and claims nothing' },
 ];

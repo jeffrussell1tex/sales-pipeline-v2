@@ -43,7 +43,7 @@
 
 import { db }          from '../../db/index.js';
 import { automations, automationRuns, tasks, opportunities, users } from '../../db/schema.js';
-import { eq, and }     from 'drizzle-orm';
+import { eq, and, sql } from 'drizzle-orm';
 import { sendEmail }   from './send-email.mjs';
 import { sendSlackToOrg, slackTemplates } from './send-slack.mjs';
 import { resolveOwnerId } from './_lib.mjs';
@@ -247,6 +247,28 @@ const executeAction = async (action, orgId, triggerEvent, data, rule = {}, outsi
 };
 
 // ── Main export ───────────────────────────────────────────────────────────────
+/**
+ * The rules an event runs, as they stand now (state §0.421) — one an Admin turned off a minute ago does not run. An event
+ * happens once, and a rule not read then never runs for it: a read that fails falls back on the rules its caller read (the
+ * alert job, which writes its ledger row before its rules run and never comes back for them), else is asked once more.
+ */
+const rulesFor = async (orgId, triggerEvent, handed) => {
+    const read = () => db
+        .select()
+        .from(automations)
+        .where(and(
+            eq(automations.orgId, orgId),
+            eq(automations.active, true),
+            eq(automations.triggerEvent, triggerEvent),
+        ));
+    try { return await read(); }
+    catch (e) {
+        console.warn(`dispatchAutomations: the rules of ${orgId} on ${triggerEvent} could not be read:`, e.message);
+        if (Array.isArray(handed)) return handed.filter((r) => r.orgId === orgId && r.active && r.triggerEvent === triggerEvent);
+        return await read();
+    }
+};
+
 export const dispatchAutomations = async (orgId, triggerEvent, data, opts) => {
     try {
         const outside = !!(opts && opts.outside);   // an event from outside the org (state §0.330)
@@ -265,15 +287,8 @@ export const dispatchAutomations = async (orgId, triggerEvent, data, opts) => {
         }
         const payload = data && typeof data === 'object' ? data : {};
 
-        // Load all active automations for this org that subscribe to this event
-        const rules = await db
-            .select()
-            .from(automations)
-            .where(and(
-                eq(automations.orgId, orgId),
-                eq(automations.active, true),
-                eq(automations.triggerEvent, triggerEvent),
-            ));
+        // All active automations of this org that subscribe to this event
+        const rules = await rulesFor(orgId, triggerEvent, opts && opts.rules);
 
         if (rules.length === 0) return;
 
@@ -353,7 +368,7 @@ export const dispatchAutomations = async (orgId, triggerEvent, data, opts) => {
                     createdAt:        new Date(),
                 }),
                 db.update(automations)
-                    .set({ runCount: (rule.runCount || 0) + 1, lastRunAt: new Date(), updatedAt: new Date() })
+                    .set({ runCount: sql`coalesce(${automations.runCount}, 0) + 1`, lastRunAt: new Date(), updatedAt: new Date() })
                     .where(and(eq(automations.id, rule.id), eq(automations.orgId, orgId))),
             ]);
         }));

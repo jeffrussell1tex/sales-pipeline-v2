@@ -167,7 +167,8 @@ const WRAPPERS = {
 // A wrapper whose callers hand it no text: what it merges it reads from the database by what it is handed. Not in NAMES —
 // its calls are not read — and named here with the parameters that reach the text and why; a parameter more is refused.
 const READS_STORED = {
-    dispatchAutomations: { feeds: [1, 2], why: 'its org and event pick the org\'s own active rules from the database; the text merged is the rule\'s, never what a caller hands it (its data is the record, merged into the rule\'s text)' },
+    // The fourth since §0.421: the hourly job's rules, whole rows of the org as it read them in its turn (slack-verbatim holds the name).
+    dispatchAutomations: { feeds: [1, 2, 4], why: 'its org and event pick the org\'s own active rules, from the database or from the rows the hourly job read there; the text merged is the rule\'s, never what a caller hands it (its data is the record, merged into the rule\'s text)' },
 };
 // A `{{` token, counted where it is written (the reviews of 4 Dec): every string, template (String.raw's too) and regex
 // whose text holds two opening braces however escaped; a regex — or a `RegExp(…)` of text written in pieces, a const

@@ -407,7 +407,18 @@ const automationsAsked = [
         rows: (op) => (op.kind === 'update' ? [] : HOOK_RULE(op)) },
 ];
 
+// ── train-lead-model (state §0.421) ──────────────────────────────────────────
+// A model whose write failed is asked for again on the row before it is said not to be there.
+const TRAINED_ON = Array.from({ length: 24 }, (_, i) => ({ id: 'l' + i, orgId: 'org_a', firstName: 'A', lastName: 'B', email: i % 2 ? 'a@example.test' : '', status: i % 2 ? 'Converted' : 'Dead', source: i % 2 ? 'Web' : 'Event' }));
+const trainLeadModel = [
+    { what: 'a model whose write failed: training failed, the leads scored by the rules that stand', method: 'POST', rows: (op) => {
+        if (op.kind === 'update' && op.table === 'settings') throw new Error('TEST write down');
+        return op.kind !== 'select' ? [] : op.table === 'leads' ? TRAINED_ON : op.table === 'settings' ? [{ id: 's1', orgId: 'org_a', extra: { leadScoring: { predictive: { enabled: true, minClosedRecords: 1 } } }, asRead: '{}' }] : [];
+    } },
+];
+
 export const REQUESTS = {
+    'train-lead-model': trainLeadModel,
     'backup-runs': backupRuns, 'backup-runs-background': backupRunsBackground,   // §0.341
     'export-schedules': exportSchedules, 'export-runs': exportRunsAsked,   // §0.342
     'export-schedule-runs': exportScheduleRuns, 'export-schedule-runs-background': exportScheduleRunsBackground,

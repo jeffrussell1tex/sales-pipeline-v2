@@ -336,8 +336,8 @@ test('AS12 §0.348 WIRING: the trigger hands the tick on; the background runs th
     assert.ok(pa.includes("export const handler = async () => dispatchJob(ALERTS_JOB, { timeoutMs: DISPATCH_TIMEOUT_MS });"));
     assert.ok(pa.includes("        await sendSms({ to: phone, body, signal: AbortSignal.timeout(SMS_TIMEOUT_MS) });"), 'a text bounded');
     assert.equal(pa.split('signal: AbortSignal.timeout(MAIL_TIMEOUT_MS)').length - 1, 3, 'the rep\'s mail, the manager\'s, a renewal\'s');
-    assert.equal(pa.split('{ deadline: run.orgEnd - followMs(it), clock: run.clock }').length - 1, 5, 'each deal alert\'s rules: the share less what follows');
-    assert.equal(pa.split('{ deadline: run.orgEnd, clock: run.clock }').length - 1, 1, 'an overdue task\'s rules: the share');
+    assert.equal(pa.split('{ deadline: run.orgEnd - followMs(it), clock: run.clock, rules: run.orgRules }').length - 1, 5, 'each deal alert\'s rules: the share less what follows');
+    assert.equal(pa.split('{ deadline: run.orgEnd, clock: run.clock, rules: run.orgRules }').length - 1, 1, 'an overdue task\'s rules: the share');
     // The gates, in their order, on every item: room for the ledger read, the read, room for the item's worst case.
     const gates = ['        if (!fits(DB_STEP_MS)) return run.outOfTime(orgId, items.slice(i));\n        // Already', '        if (await wasRecentlyAlerted(orgId, it.dedupe.who, it.dedupe.id, it.dedupe.type)) {', '        if (!fits(itemCostMs(it))) return run.outOfTime(orgId, items.slice(i));'];
     assert.ok(gates.every((g) => pa.includes(g)) && gates.every((g, i) => i === 0 || pa.indexOf(gates[i - 1]) < pa.indexOf(g)));

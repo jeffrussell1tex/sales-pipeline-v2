@@ -208,7 +208,7 @@ export default function HomeTab() {
         getStageColor,
         getKpiColor,
         visibleAllPipelines, stages,   // every pipeline the caller may see (state §0.328) — the deal links' list
-        calendarEvents, calendarConnected, calendarLoading, calendarError, fetchCalendarEvents, calendarRead,
+        calendarEvents, calendarConnected, calendarLoading, calendarError, fetchCalendarEvents, calendarRead, calendarPartial,
         setActiveTab, isMobile,
         coachingNotes, coachingNotesError, markCoachingNoteRead, currentUserId, setPressNotices,
         myProfile, myProfileHere, myIdHere, leads,   // myIdHere: my app id once my row is this org's (state §0.350)
@@ -948,16 +948,19 @@ export default function HomeTab() {
                         </div>
                     ) : (
                         <div style={{ display: 'flex', alignItems: 'center', gap: 10, background: T.surface, border: `1px solid ${T.border}`, borderRadius: T.rMd, padding: '10px 12px', marginTop: '0.25rem' }}>
-                            <span style={{ width: 7, height: 7, borderRadius: '50%', background: T.ok, flexShrink: 0 }}/>
+                            <span style={{ width: 7, height: 7, borderRadius: '50%', background: calendarPartial ? T.warn : T.ok, flexShrink: 0 }}/>
                             <div style={{ flex: 1, minWidth: 0 }}>
                                 <div style={{ fontSize: '0.8125rem', color: T.ink, fontWeight: 600, fontFamily: T.sans }}>
                                     {todayCalEvents.length > 0
                                         ? `${todayCalEvents.length} meeting${todayCalEvents.length === 1 ? '' : 's'} today`
-                                        : 'Calendar connected — no meetings today'}
+                                        : calendarPartial ? 'No meetings today in the calendars that were read' : 'Calendar connected — no meetings today'}
                                 </div>
+                                {/* The calendars that could not be read, beside what the others hold (state §0.421). */}
+                                {calendarPartial && <div role="alert" style={{ fontSize: '0.75rem', color: T.danger, fontWeight: 600, marginTop: 2, fontFamily: T.sans }}>{calendarPartial}</div>}
                                 <div style={{ fontSize: '0.75rem', color: T.inkMuted, marginTop: 2, fontFamily: T.sans }}>
                                     {nextCalEvent
                                         ? `Next: ${nextCalEvent.summary || 'Untitled'} · ${new Date((nextCalEvent.start?.dateTime || (nextCalEvent.start?.date + 'T12:00:00'))).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}`
+                                        : calendarPartial ? 'Nothing else in the next 7 days in the calendars that were read.'
                                         : upcomingCalEvents.length === 0
                                             ? 'Nothing scheduled in the next 7 days.'
                                             : 'Nothing further scheduled this week.'}
@@ -965,6 +968,9 @@ export default function HomeTab() {
                             </div>
                             {calendarLoading && (
                                 <span style={{ fontSize: '0.6875rem', color: T.inkMuted, fontFamily: T.sans }}>Refreshing…</span>
+                            )}
+                            {calendarPartial && !calendarLoading && (
+                                <button onClick={() => fetchCalendarEvents()} style={{ padding: '5px 12px', fontSize: '0.75rem', fontWeight: 600, background: 'transparent', color: T.inkMid, border: `1px solid ${T.border}`, borderRadius: T.r, cursor: 'pointer', fontFamily: T.sans }}>Try again</button>
                             )}
                         </div>
                     )}

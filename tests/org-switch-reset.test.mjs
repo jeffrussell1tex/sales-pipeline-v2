@@ -147,7 +147,7 @@ test('useUIState: a record, an id, a name or a form is the org\'s (29); the tab,
 
 // Moved in §0.249 (review fixes, round 3): calendarRead joins the org's values (22 -> 23) — a read landed in the org it
 // was asked in; kept, the last org's read stood for the new one.
-test('useCalendarState: the org\'s events, connections, deals and rep are the org\'s (23); the view\'s choices stay (9)', () => {
+test('useCalendarState: the org\'s events, connections, deals and rep are the org\'s (24); the view\'s choices stay (9)', () => {
     const src = read('src/hooks/useCalendarState.js');
     hookShape(src, 'useCalendarState');
     const states = statesOf(src);
@@ -156,8 +156,8 @@ test('useCalendarState: the org\'s events, connections, deals and rep are the or
     // tests/refusal-sweep.test.mjs (Part 12 fix C4).
     assert.deepEqual(states.filter((s) => !s.bound).map((s) => s.name), ['calendarStripOrg', ...CAL_KEPT],
         'a new plain state: decide whether it is the org\'s (useOrgBoundState) or the view\'s choice (add it to CAL_KEPT)');
-    assert.equal(states.filter((s) => s.bound).length, 23);
-    for (const name of ['calendarEvents', 'calendarConnected', 'calendarRead', 'calRepFilter', 'userCalConnections', 'orgCalConnections',
+    assert.equal(states.filter((s) => s.bound).length, 24);
+    for (const name of ['calendarEvents', 'calendarPartial', 'calendarConnected', 'calendarRead', 'calRepFilter', 'userCalConnections', 'orgCalConnections',
         'logFromCalOppMap', 'loggedCalendarIds', 'meetingPrepOppId', 'calConnectResult']) {
         assert.ok(states.some((s) => s.name === name && s.bound), `${name} is org-bound`);
     }

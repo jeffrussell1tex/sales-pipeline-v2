@@ -1890,7 +1890,7 @@ export const UsersDetail = ({ settings, onBack, askLeave = (go) => go(), setSett
                 const d = await res.json();
                 if (cancelled) return;
                 const c = d.counts || {};
-                if ((c.created || 0) + (c.updated || 0) + (c.dbOnly || 0) > 0) setDrift(c);
+                if ((c.created || 0) + (c.updated || 0) + (c.dbOnly || 0) + (c.unread || 0) > 0) setDrift(c);
             } catch (e) { /* drift banner is advisory */ }
         })();
         return () => { cancelled = true; };
@@ -1915,6 +1915,7 @@ export const UsersDetail = ({ settings, onBack, askLeave = (go) => go(), setSett
                 const c = synced.counts || {};
                 msg = `Synced: ${c.created} added, ${c.updated} updated, ${c.unchanged} unchanged`;
                 if (c.dbOnly > 0) msg += ` · ${c.dbOnly} in Accelerep not in Clerk (review)`;
+                if (c.unread > 0) msg += ` · ${c.unread} not checked: Clerk could not be read for them — sync again in a moment`;   // state §0.421
                 const erased = (synced.skipped || []).filter(s => s.reason === 'erased address').map(s => s.email);   // state §0.406
                 if (erased.length) msg += ` · left out, covered by a completed erasure request: ${erased.join(', ')}`;
                 const kept = (reason) => (synced.skipped || []).filter(s => s.reason === reason).map(s => `${s.name} (${s.email})`).join(', ');
@@ -2063,12 +2064,13 @@ export const UsersDetail = ({ settings, onBack, askLeave = (go) => go(), setSett
                 <div style={{ margin:'0 0 12px', padding:'9px 12px', background:`${T.warn}12`,
                     border:`1px solid ${T.warn}55`, borderRadius:T.r, fontSize:12.5, color:T.ink,
                     fontFamily:T.sans, display:'flex', alignItems:'center', gap:10 }}>
-                    <span style={{ fontWeight:700, color:T.warn }}>Out of sync with Clerk</span>
+                    <span style={{ fontWeight:700, color:T.warn }}>{drift.created || drift.updated || drift.dbOnly ? 'Out of sync with Clerk' : 'Not fully checked against Clerk'}</span>
                     <span style={{ color:T.inkMid }}>
                         {[
                             drift.created ? `${drift.created} in Clerk not here` : null,
                             drift.updated ? `${drift.updated} with different details` : null,
                             drift.dbOnly  ? `${drift.dbOnly} here not in Clerk` : null,
+                            drift.unread  ? `${drift.unread} not checked` : null,
                         ].filter(Boolean).join(' · ')}
                     </span>
                     <button onClick={runClerkSync} disabled={syncing}
