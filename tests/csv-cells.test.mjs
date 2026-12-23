@@ -220,16 +220,18 @@ test('PARSE: linear — a record of many quoted cells and a cell of many quote m
     }
     // §0.333: the guard after a break looks past whitespace, apostrophes and double quotes only as far as the next
     // ;, CR or LF — a look past a line break reads each run again from every break in it (§0.333's review: 2.4 s on
-    // 60,000 LFs, 4.7 s on 60,000 LF-and-apostrophes).
-    for (const [what, text] of [['one ; and 600,000 marks after it', ';' + `${TAB}'"`.repeat(200000)], ['300,000 breaks', ';\n '.repeat(300000)],
-        ['300,000 LFs', '\n'.repeat(300000)], ['300,000 LFs and spaces', '\n '.repeat(300000)], ['300,000 LFs and apostrophes', "\n'".repeat(300000)],
-        ['300,000 CRs and quotes', `${CR}"`.repeat(300000)]]) {
+    // 60,000 LFs, 4.7 s on 60,000 LF-and-apostrophes). 60,000 first, held to 1 s: at 300,000 it is 25 times that, past the
+    // harness's limit under load (22 Dec, a mutant that read HUNG).
+    const shapes = [['one ; and marks after it', (n) => ';' + `${TAB}'"`.repeat(n)], ['breaks', (n) => ';\n '.repeat(n)], ['LFs', (n) => '\n'.repeat(n)], ['LFs and spaces', (n) => '\n '.repeat(n)],
+        ['LFs and apostrophes', (n) => "\n'".repeat(n)], ['CRs and quotes', (n) => `${CR}"`.repeat(n)]];
+    for (const [n, within] of [[60000, 1000], [300000, 3000]]) for (const [shape, made] of shapes) {
+        const what = `${n} ${shape}`, text = made(n);
         const t0 = performance.now();
         csvCell(text);
         cellOf(text);
         cellOf(`;'${text}`);
         const ms = performance.now() - t0;
-        assert.ok(ms < 3000, `${what}: ${Math.round(ms)} ms — one pass`);
+        assert.ok(ms < within, `${what}: ${Math.round(ms)} ms — one pass`);
     }
 });
 

@@ -15402,10 +15402,6 @@ const mutations = [
         "src/components/layout/AppHeader.jsx",
         "<div style={{ overflowY: 'auto', flex: '1 1 auto', minHeight: 0 }}>",
         "<div style={{ flex: '1 1 auto', minHeight: 0 }}>"],
-    ["§0.213 rounded box: the profile panel, named for its auto height, gets a max height — it would scroll itself, rounded",
-        "src/components/layout/AppHeader.jsx",
-        "bottom: isMobile ? 0 : 'auto', width: isMobile ? '100%' : 420",
-        "bottom: isMobile ? 0 : 'auto', maxHeight: 640, width: isMobile ? '100%' : 420"],
     ["§0.213 rounded box: the team editor drops its clip — its header's and footer's square backgrounds paint over its rounded corners",
         "src/Tabs/settings/people/TeamsDetail.jsx",
         "maxHeight:'90vh', overflow:'hidden', display:'flex'",
@@ -60075,6 +60071,14 @@ const mutations = [
         "netlify/functions/recommendation-log.mjs",
         ".where(and(eq(users.orgId, orgId), eq(users.id, opp.ownerId)))",
         ".where(and(eq(users.id, opp.ownerId)))"],
+    ["§0.426: a menu's onClose clears nothing",
+        "src/Tabs/LeadsTab.jsx",
+        "<AnchoredMenu anchor={badgeRef.current} onClose={() => setOpen(false)}",
+        "<AnchoredMenu anchor={badgeRef.current} onClose={() => setOpen(true)}"],
+    ["§0.426: a row's ⋯ is not told which row",
+        "src/Tabs/settings/integrations/shared.jsx",
+        "setActiveMenu(open => (open === id ? null : id))",
+        "setActiveMenu(id)"],
 ];
 
 // ── BASELINE ────────────────────────────────────────────────────────────────

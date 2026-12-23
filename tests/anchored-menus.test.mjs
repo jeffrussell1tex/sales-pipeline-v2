@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { createElement } from 'react';
+import { parse } from '@babel/parser';
 import { bundleOf, mount, page } from './helpers/mounted.mjs';
 import { popoverPlacement } from '../src/utils/popoverPlacement.js';
 
@@ -14,6 +15,8 @@ const read = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8').re
 let built;
 const app = () => (built ??= bundleOf(`export { default as AnchoredMenu } from './src/components/ui/AnchoredMenu.jsx';
     export { default as HouseDialog } from './src/components/ui/HouseDialog.jsx';
+    export { default as DocumentsTab } from './src/Tabs/DocumentsTab.jsx';
+    export { useRowMenu } from './src/Tabs/settings/integrations/shared.jsx';
     export { PolicySelect } from './src/Tabs/settings/security/shared.jsx';
     export { AppProvider } from './src/AppContext.jsx';`));
 // A node, as a listener asks for one: what it holds is the test's to say.
@@ -99,6 +102,25 @@ test('AM5 the Audit log’s filters: the button opens its list and shuts it', ()
     assert.ok(!s.text().includes('warn only'));
 });
 
+test('AM9 a document’s ⋯: a press elsewhere shuts its menu, and so does the ⋯ again', () => {
+    globalThis.Node = Node; const pg = page();
+    const doc = { id: 'x1', name: 'Proposal', ext: 'pdf', category: 'Note', sizeKb: 10, ownerId: 'user_me', ownerName: 'Me', links: [], modifiedAt: '2026-12-01T12:00:00Z' };
+    const value = { documents: [doc], accounts: [], contacts: [], opportunities: [], tasks: [], activities: [], userRole: 'Admin', escapeBlocked: () => false, settings: { users: [] } };
+    const s = mount(() => createElement(app().AppProvider, { value }, createElement(app().DocumentsTab)), { nodeOf: () => Object.assign(new Node(), { offsetWidth: 150, offsetHeight: 120 }) });
+    const anchor = button(at(100)), up = () => s.text().includes('Open details');
+    const dots = () => { s.one((n) => n.props.title === 'More').props.onClick({ stopPropagation() {}, currentTarget: anchor }); s.settle(); };
+    dots(); assert.ok(up());
+    pg.fire('mousedown', { type: 'mousedown', target: new Node() }); s.settle();
+    assert.ok(!up(), 'REGRESSION: a menu left open over the list');
+    dots(); assert.ok(up()); dots(); assert.ok(!up());
+});
+
+test('AM10 a row’s ⋯ in Settings: its own row’s menu, moved by another row’s, shut by its own again', () => {
+    let m; const One = () => { m = app().useRowMenu(); return null; };
+    const s = mount(() => createElement(One)), press = (id) => { m.toggleMenu({ currentTarget: `the ${id} button` }, id); s.settle(); return [m.activeMenu, m.menuAt]; };
+    assert.deepEqual([press('a'), press('b'), press('b'), press('b')], [['a', 'the a button'], ['b', 'the b button'], [null, 'the b button'], ['b', 'the b button']]);
+});
+
 test('AM6 the house dialog: over everything, clipped round a box that scrolls; a sheet on a phone; the backdrop shuts it, a press in it does not', () => {
     let shut = 0, stopped = 0;
     const box = (isMobile) => mount(() => createElement(app().HouseDialog, { onClose: () => { shut++; }, isMobile, maxWidth: 420 }, 'Sure?'));
@@ -136,4 +158,32 @@ test('THE GUARD: a menu hung from a button is AnchoredMenu — whatever else mea
     const found = Object.fromEntries(files.map((f) => [f, read(f).split('.getBoundingClientRect(').length - 1]).filter(([, n]) => n));
     assert.deepEqual(found, Object.fromEntries(Object.entries(MEASURES).map(([f, [n]]) => [f, n]).sort(([a], [b]) => files.indexOf(a) - files.indexOf(b))),
         'a new popup placed by hand: hand AnchoredMenu its button instead');
+});
+
+// A menu shuts by clearing the state that keeps it drawn. One whose onClose clears nothing stays up over the page, whatever is
+// pressed; the scan names every one, those drawn through a component of their own too (a row's menu handed its onClose).
+test('THE GUARD: every menu\'s onClose clears the state it is drawn by', () => {
+    const files = walk('src').map((f) => ({ f, src: read(f) })).filter((x) => x.src.includes('<AnchoredMenu')).map((x) => ({ ...x, ast: parse(x.src, { sourceType: 'module', plugins: ['jsx'] }) }));
+    const visit = (n, up, seen) => { if (!n || typeof n.type !== 'string') return; seen(n, up); for (const k of Object.keys(n)) for (const c of [n[k]].flat()) if (c && typeof c.type === 'string') visit(c, [...up, n], seen); };
+    const handing = new Set(['* AnchoredMenu']), found = new Map(), bad = [];
+    const nameOf = (up) => { const v = up.findLast((n) => (n.type === 'VariableDeclarator' || n.type === 'FunctionDeclaration') && /^[A-Z]/.test(n.id?.name || '')); return v?.id.name; };
+    // Until no more components are found to hand their own onClose to a menu.
+    for (let more = true; more;) {
+        more = false;
+        for (const { f, src, ast } of files) visit(ast.program, [], (n, up) => {
+            const tag = n.type === 'JSXOpeningElement' && n.name.name;
+            if (!tag || !(handing.has('* ' + tag) || handing.has(`${f} ${tag}`)) || found.has(`${f}:${n.start}`)) return;
+            more = true;
+            const v = n.attributes.find((a) => a.name?.name === 'onClose')?.value?.expression, text = v ? src.slice(v.start, v.end) : 'none';
+            found.set(`${f}:${n.start}`, text);
+            if (text === 'onClose') { handing.add(`${f} ${nameOf(up)}`); return; }
+            const said = (name) => new RegExp(`const ${name} = (?:useCallback\\()?([^;]+?)(?:, \\[\\]\\))?;`).exec(src)?.[1] || '';   // a name read as what it is made of
+            const state = /^\(\)\s*=>\s*set([A-Z]\w*)\((?:null|false)\)$/.exec(/^\w+$/.test(text) ? said(text) : text)?.[1];
+            // What must be so for it to be drawn: the conditions of every && and ?: around it.
+            const drawnBy = up.flatMap((p, i) => (p.type === 'LogicalExpression' && up[i + 1] === p.right ? [src.slice(p.left.start, p.left.end)] : p.type === 'ConditionalExpression' && up[i + 1] !== p.test ? [src.slice(p.test.start, p.test.end)] : []));
+            if (!state || !drawnBy.some((c) => new RegExp(`\\b${state[0].toLowerCase()}${state.slice(1)}\\b`).test(/^\w+$/.test(c) ? `${c} ${said(c)}` : c))) bad.push(`${f} <${tag} onClose=${text}> drawn by ${JSON.stringify(drawnBy)}`);
+        });
+    }
+    assert.deepEqual(bad, [], 'a menu that nothing shuts');
+    assert.equal(found.size, 29, [...found.keys()].join(' '));
 });
