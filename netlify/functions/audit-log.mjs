@@ -1,8 +1,9 @@
 import { db } from '../../db/index.js';
 import { auditLog, dispatchJobs, dispatchTechnicians } from '../../db/schema.js';
-import { desc, and, eq } from 'drizzle-orm';
+import { desc, and, eq, or, like, inArray, notInArray, sql } from 'drizzle-orm';
 import { verifyAuth, requireRole } from './auth.mjs';
-import { serverErrorBody, getCallerName } from './_lib.mjs';
+import { serverErrorBody, getCallerName, memberNamesOf } from './_lib.mjs';
+import { SECURITY_PREFIXES, SECURITY_ACTIONS, NOT_SECURITY } from '../../src/utils/auditTrail.js';
 import { streamAudit } from './_auditStream.mjs';
 import { dispatchGate } from './_dispatchGate.mjs';
 import { clientAuditKind, MANY_JOBS } from './_auditClientEntries.mjs';
@@ -31,6 +32,16 @@ const wordsOf = (detail) => {
     return charCount(said) > WORDS_MAX ? `${fitText(said, WORDS_MAX - 1)}…` : said || null;
 };
 
+// An entry stored with its actor's Clerk id and no name (every CRM delete until state §0.416): named from this org's own members
+// as it is read. The stored row stands. A failed read leaves it with none (the screens say "A member"), and the log is still handed out.
+async function withNames(orgId, entries) {
+    if (!entries.some((e) => e.userId && !e.userName)) return entries;
+    let names = new Map();
+    try { names = new Map((await memberNamesOf(orgId)).filter((m) => m.clerkUserId && m.name).map((m) => [m.clerkUserId, m.name])); }
+    catch (e) { console.warn('audit-log: the members were not read:', e.message); }
+    return entries.map((e) => (e.userId && !e.userName && names.has(e.userId) ? { ...e, userName: names.get(e.userId) } : e));
+}
+
 export const handler = async (event) => {
     const headers = { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type, Authorization' };
     if (event.httpMethod === 'OPTIONS') return { statusCode: 204, headers, body: '' };
@@ -49,11 +60,30 @@ export const handler = async (event) => {
             if (denied) return denied;
             // One record's own last entries (state §0.407 — a member's page): asked of the trail, never looked for in the newest 500.
             const entityId = event.queryStringParameters?.entityId;
-            const entries = await db.select().from(auditLog).where(and(eq(auditLog.orgId, orgId), entityId ? eq(auditLog.entityId, String(entityId)) : undefined))
-                .orderBy(desc(auditLog.timestamp)).limit(entityId ? 5 : 500);
+            // The org's latest security events (Settings → Users → Security health): asked of the whole trail, as one record's are.
+            const security = event.queryStringParameters?.security === 'true';
+            // The rows older than one the screen holds (state §0.417): by that row of this org, its time compared as stored, the id
+            // breaking a tie — a batch writes several rows in one millisecond. Never an offset: rows written meanwhile move nothing.
+            const before = event.queryStringParameters?.before;
+            let from = null;
+            if (before) {
+                [from] = await db.select({ id: auditLog.id, at: sql`${auditLog.timestamp}::text` }).from(auditLog)
+                    .where(and(eq(auditLog.id, String(before)), eq(auditLog.orgId, orgId))).limit(1);
+                if (!from) return { statusCode: 404, headers, body: JSON.stringify({ error: 'That event is not in this audit log. Reload the page.' }) };
+            }
+            const page = entityId ? 5 : security ? 8 : 500;
+            const read = await db.select().from(auditLog).where(and(eq(auditLog.orgId, orgId),
+                entityId ? eq(auditLog.entityId, String(entityId)) : undefined,
+                security ? or(...SECURITY_PREFIXES.map((p) => like(auditLog.action, `${p}%`)), inArray(auditLog.action, SECURITY_ACTIONS)) : undefined,
+                security ? notInArray(auditLog.action, NOT_SECURITY) : undefined,
+                from ? sql`(${auditLog.timestamp}, ${auditLog.id}) < (${from.at}::timestamp, ${from.id})` : undefined))
+                .orderBy(desc(auditLog.timestamp), desc(auditLog.id)).limit(page + 1);
+            // One more is read than is handed out: whether older ones stand is known, never guessed from a full page.
+            const more = read.length > page;
+            const entries = await withNames(orgId, read.slice(0, page));
             // A note's words an entry kept until §0.298 are an Admin's: a note to people is not every Manager's (§0.82).
             const shown = userRole === 'Admin' ? entries : entries.map((e) => (e.entityType === 'coaching_note' ? { ...e, detail: null } : e));
-            return { statusCode: 200, headers, body: JSON.stringify({ entries: shown }) };
+            return { statusCode: 200, headers, body: JSON.stringify({ entries: shown, more }) };
         }
         // An export the browser builds, recorded before its file is saved (state §0.337, guide §18b168; _exportAudit.mjs):
         // the body names a kind, a format and a count of rows, each checked; the entry is built from them alone, by the

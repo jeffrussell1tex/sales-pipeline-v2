@@ -67,6 +67,7 @@ import { cardWordsOf, readingOf } from '../utils/settingsCards';
 import PanelGate from '../components/ui/PanelGate.jsx';
 import { useApp } from '../AppContext';
 import { areRead, failedOf } from '../utils/listLoads.js';
+import { actorOf } from '../utils/auditTrail.js';
 
 // "Recently changed" when the audit log could not be read (state §0.247, Q18): never an empty card, as though nothing changed.
 const RECENT_UNREAD = 'The recent changes could not be read.';
@@ -407,10 +408,10 @@ export const AdminView = ({ activeOrgId = null, settings, setSettings, currentUs
                     return d.toLocaleDateString('en-US', { month:'short', day:'numeric' });
                 };
                 const mapped = entries.slice(0, 4).map(e => ({
-                    who:  e.userName || e.userId || 'System',
+                    who:  actorOf(e),
                     // A job or a form is the actor (no signed-in user) — its whole name
                     // prints; "Report delivery job" read as "Report" (Jeff, 16 Sep).
-                    system: !e.userId,
+                    system: !e.userId || !e.userName,   // "A member", with no name on record, prints whole too (state §0.417)
                     what: (e.action || '').replace(/[._]/g, ' '),
                     when: fmtAge(e.timestamp),
                 }));

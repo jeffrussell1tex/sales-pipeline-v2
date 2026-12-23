@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parse } from '@babel/parser';
 
 const root = new URL('../', import.meta.url);
 const read = (p) => readFileSync(new URL(p, root), 'utf8');
@@ -20,12 +21,27 @@ const walk = (dir, out = []) => {
     return out;
 };
 
-test('no native confirm() or prompt() survives anywhere under src/', () => {
+// Parsed since §0.417, alert() with them (a refused choice was one; no caller could reach it): words in a string are no call.
+const NATIVE = ['alert', 'confirm', 'prompt'];
+const nativeIn = (src) => {
+    const out = [], see = (n) => {
+        if (!n || typeof n !== 'object') return;
+        if (Array.isArray(n)) return n.forEach(see);
+        const c = /^(Optional)?CallExpression$/.test(n.type || '') ? n.callee : null;
+        const name = c?.type === 'Identifier' ? c.name : /^(Optional)?MemberExpression$/.test(c?.type || '') && /^(window|globalThis|self)$/.test(c.object.name || '') ? c.property.name ?? c.property.value : null;
+        if (NATIVE.includes(name)) out.push(`${name} at line ${n.loc.start.line}`);
+        for (const k of Object.keys(n)) if (k !== 'loc') see(n[k]);
+    };
+    see(parse(src, { sourceType: 'module', plugins: ['jsx'] }).program);
+    return out;
+};
+
+test('no native alert(), confirm() or prompt() survives anywhere under src/', () => {
+    assert.deepEqual(nativeIn("const a = <i onClick={() => alert('x')}/>;\nwindow.confirm?.('y'); self['prompt']('z'); const s = 'alert(s)'; o.alert();"), ['alert at line 1', 'confirm at line 2', 'prompt at line 2']);
     const offenders = [];
-    for (const f of walk(fileURLToPath(new URL('src', root)))) {
-        const src = readFileSync(f, 'utf8');
-        for (const m of src.matchAll(/(?<![\w.$])(?:window\.)?(confirm|prompt)\(/g)) offenders.push(`${f}: ${m[0]}`);
-    }
+    const files = walk(fileURLToPath(new URL('src', root)));
+    assert.ok(files.length >= 365, `every source under src/ (${files.length})`);
+    for (const f of files) offenders.push(...nativeIn(readFileSync(f, 'utf8')).map((x) => `${f}: ${x}`));
     assert.deepEqual(offenders, [], 'native dialogs');
 });
 

@@ -76,26 +76,23 @@ export const SecCard = ({ title, desc, children, headAction }) => (
     </div>
 );
 
-export const DropdownOption = ({ label, sub, selected, recommended, danger, blocked, onClick }) => (
-    <div onClick={blocked ? ()=>alert('Blocked by workspace policy') : onClick}
-        style={{ display:'grid', gridTemplateColumns:'18px 1fr auto', gap:10, alignItems:'center',
-            padding:'8px 10px', borderRadius:3, cursor: blocked ? 'not-allowed' : 'pointer',
+export const DropdownOption = ({ label, sub, selected, onClick }) => (
+    <div onClick={onClick}
+        style={{ display:'grid', gridTemplateColumns:'18px 1fr', gap:10, alignItems:'center',
+            padding:'8px 10px', borderRadius:3, cursor:'pointer',
             background: selected ? 'rgba(200,185,154,0.18)' : 'transparent' }}
-        onMouseEnter={e=>{ if (!selected && !blocked) e.currentTarget.style.background='rgba(200,185,154,0.10)'; }}
+        onMouseEnter={e=>{ if (!selected) e.currentTarget.style.background='rgba(200,185,154,0.10)'; }}
         onMouseLeave={e=>{ e.currentTarget.style.background = selected ? 'rgba(200,185,154,0.18)' : 'transparent'; }}>
         <span style={{ fontSize:12, color: selected ? T.goldInk : 'transparent', textAlign:'center', fontWeight:700 }}>✓</span>
         <div style={{ minWidth:0 }}>
             <div style={{ fontSize:12.5, fontWeight: selected ? 700 : 500,
-                color: (danger || blocked) ? T.danger : T.ink, lineHeight:1.2 }}>{label}</div>
+                color: T.ink, lineHeight:1.2 }}>{label}</div>
             {sub && <div style={{ fontSize:10.5, color:T.inkMuted, marginTop:2, lineHeight:1.4 }}>{sub}</div>}
         </div>
-        {recommended && (
-            <span style={{ fontSize:9, fontWeight:700, letterSpacing:0.6, textTransform:'uppercase',
-                color:T.goldInk, padding:'2px 6px', background:'rgba(200,185,154,0.25)', borderRadius:2, flexShrink:0 }}>Rec.</span>
-        )}
     </div>
 );
 
+// Its children are handed the menu's close: a pick shuts it, typing in it does not (state §0.417).
 export const PolicySelect = ({ label, value, children, width=260 }) => {
     const [open, setOpen] = React.useState(false);
     const btnRef = React.useRef(null);
@@ -114,7 +111,7 @@ export const PolicySelect = ({ label, value, children, width=260 }) => {
                 </svg>
             </button>
             {open && (
-                <AnchoredMenu anchor={btnRef.current} onClose={() => setOpen(false)} maxHeight={360} style={{ width, padding:4 }}>{children}</AnchoredMenu>
+                <AnchoredMenu anchor={btnRef.current} onClose={() => setOpen(false)} maxHeight={360} style={{ width, padding:4 }}>{children(() => setOpen(false))}</AnchoredMenu>
             )}
         </div>
     );

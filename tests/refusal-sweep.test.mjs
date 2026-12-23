@@ -80,6 +80,7 @@ import { test } from 'node:test';
 import { claimRepNameOf, claimRepSendable, claimKeyOf, claimBodyOf, CHOOSE_MEMBER_WORDS } from '../src/utils/spiffClaims.js';   // a claim's member drawn by name now, and named by id at the press (state §0.367)
 import { HELD_NAME } from '../src/utils/ownerPicks.js';
 import assert from 'node:assert/strict';
+import * as auditTrail from '../src/utils/auditTrail.js';
 import { AI_KEY_WORDS } from '../src/utils/aiModels.js';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { parse } from '@babel/parser';
@@ -3651,9 +3652,9 @@ const recentFeed = async (answer, { switchOrg = false } = {}) => {
     const chain = between(av, "        dbFetch('/.netlify/functions/audit-log')\n            .then(", '\n        return () => { cancelled = true; };');
     const unread = between(av, "const RECENT_UNREAD = '", "';").slice("const RECENT_UNREAD = '".length);
     const feed = stateOf([]), err = stateOf('');
-    const h = new Function('dbFetch', 'setRecentFeed', 'setRecentError', 'RECENT_UNREAD',
+    const h = new Function('dbFetch', 'setRecentFeed', 'setRecentError', 'RECENT_UNREAD', 'actorOf',
         `let cancelled = false; return { cancel: () => { cancelled = true; }, go: () => ${chain.trim().replace(/;$/, '')} };`)(
-        async () => { if (switchOrg) h.cancel(); if (answer instanceof Error) throw answer; return answer; }, feed.set, err.set, unread);
+        async () => { if (switchOrg) h.cancel(); if (answer instanceof Error) throw answer; return answer; }, feed.set, err.set, unread, auditTrail.actorOf);
     await h.go();
     await settle();
     return { feed: feed.value, error: err.value, unread };
@@ -3668,6 +3669,10 @@ test('Part 9a: Recently changed — a read that failed says "The recent changes 
     }
     const landed = await recentFeed(answerOf(200, { entries: [{ userName: 'Jeff Ruiz', userId: 'usr_1', action: 'settings.saved', timestamp: new Date().toISOString() }] }));
     assert.deepEqual([landed.error, landed.feed.length, landed.feed[0].who, landed.feed[0].what], ['', 1, 'Jeff Ruiz', 'settings saved']);
+    // One with no name on record (state §0.417): it drew the Clerk id.
+    const nameless = await recentFeed(answerOf(200, { entries: [{ userName: null, userId: 'user_3ASC', action: 'a.b', timestamp: new Date().toISOString() }, { userName: 'Backup job', userId: null, action: 'c.d', timestamp: new Date().toISOString() }] }));
+    assert.deepEqual(nameless.feed.map((r) => [r.who, r.system]), [['A member', true], ['Backup job', true]], 'printed whole');
+    assert.equal(landed.feed[0].system, false);
     for (const answer of [answerOf(500, { error: 'x' }), UNSENT()]) {
         const switched = await recentFeed(answer, { switchOrg: true });
         assert.deepEqual([switched.feed, switched.error], [[], ''], 'an answer for an org switched away from says nothing');
@@ -7671,10 +7676,12 @@ const auditActions = (did, answer) => {
     // Moved pin (§0.249, the review's fixes, round 3): a PUT's or a test's refusal is read once (refusalWords) and judged by
     // the module's destRefusedOwn — the server's own 4xx says "not saved", any other answer "may have been".
     const params = ['setDestError', 'setBusyId', 'setTestResult', 'dbFetch', 'STREAM_URL', 'readRefusal', 'failureWords', 'setDestsRead', 'setDestsUnread', 'setDests', 'setShowAddDest', 'setReveal', 'setStatusUnread',
-        'refusalWords', 'destRefusedOwn'];
+        'refusalWords', 'destRefusedOwn', 'setMaybeGone'];   // since §0.417 an answer that shows the row takes off its "may have been removed"
+    const maybeGone = stateOf(did.goneBefore ?? []);
+    did.maybeGone = maybeGone;
     const destRefusedOwn = new Function(`return ${between(code(read(P12A_AUDIT)), 'const destRefusedOwn = ', ';\n').slice('const destRefusedOwn = '.length)};`)();
     const args = [(v) => did.errors.push(v), (v) => did.busy.push(v), (v) => did.tests.push(v), fetch, '/.netlify/functions/audit-stream', readRefusal, failureWords,
-        (v) => did.read.push(v), unread.set, dests.set, (v) => did.modal.push(v), (v) => did.reveal.push(v), statusUnread.set, refusalWords, destRefusedOwn];
+        (v) => did.read.push(v), unread.set, dests.set, (v) => did.modal.push(v), (v) => did.reveal.push(v), statusUnread.set, refusalWords, destRefusedOwn, maybeGone.set];
     const fn = (start, name) => p12aFn(P12A_AUDIT, start, '\n    };', '\n    };', params, name)(...args);
     return {
         sendTest: fn('    const sendTest = async (dest) => {', 'sendTest'),
@@ -7732,14 +7739,16 @@ test('Part 12a: the Audit log\'s Pause / Rotate and Add — offline said in plai
 });
 
 // The page's reads: the audit log (in the effect) and the destinations (loadDests).
+// Moved in §0.417: each entry is drawn by the module's eventOf (its older pages too), and the answer says whether older ones stand.
+const AUDIT_EVENT_OF = new Function('fmtEventAge', 'mapEntityTypeToCat', 'actorOf', 'severityOf', `return ${between(code(read(P12A_AUDIT)), 'const eventOf = ', ';\n').slice('const eventOf = '.length)};`)(() => 'now', () => 'admin', auditTrail.actorOf, auditTrail.severityOf);
 const auditLoad = async ({ answer, dests = async () => {} }) => {
-    const did = { events: [], errors: [], loading: [], destErrors: [], destsLoading: [], loads: 0 };
+    const did = { events: [], more: [], errors: [], loading: [], destErrors: [], destsLoading: [], loads: 0 };
     const h = p12aFn(P12A_AUDIT, "        (async () => {\n            try {\n                const auditRes", '\n        })();', '\n        });',
         ['dbFetch', 'readRefusal', 'failureWords', 'setEvents', 'setEventsError', 'setEventsLoading', 'loadDests', 'setDestsUnread', 'setDestsLoading',
-            'fmtEventAge', 'mapEntityTypeToCat', 'mapActionToSev'], `{ run, ...${P12A_CANCEL} }`, 'let cancelled = false;\nconst run =')(
+            'eventOf', 'setMore'], `{ run, ...${P12A_CANCEL} }`, 'let cancelled = false;\nconst run =')(
         async () => { if (answer instanceof Error) throw answer; return answer; }, readRefusal, failureWords, (v) => did.events.push(v), (v) => did.errors.push(v),
         (v) => did.loading.push(v), async () => { did.loads++; await dests(); }, (v) => did.destErrors.push(v), (v) => did.destsLoading.push(v),
-        () => 'now', () => 'admin', () => 'info');
+        AUDIT_EVENT_OF, (v) => did.more.push(v));
     await h.run();
     return did;
 };
@@ -7756,7 +7765,8 @@ test('Part 12a: the Audit log\'s read — a refusal or failure in the house word
         assert.deepEqual((await auditLoad({ answer })).errors, ['Its answer could not be read.'], 'REGRESSION: a landed answer with no list drawn as no events');
     }
     const landed = await auditLoad({ answer: onceOf(200, { entries: [{ id: 'e1', action: 'user.invited', userName: 'Ann' }] }) });
-    assert.deepEqual([landed.errors, landed.events.length, landed.events[0][0].actor], [[], 1, 'Ann']);
+    assert.deepEqual([landed.errors, landed.events.length, landed.events[0][0].actor, landed.events[0][0].sev, landed.more], [[], 1, 'Ann', 'warn', [false]]);
+    assert.deepEqual((await auditLoad({ answer: onceOf(200, { entries: [], more: true }) })).more, [true]);
     // Moved pin (§0.249, the review's fixes, round 3): the destinations' own effect says their failure.
     const offline = await p12fxA3DestsLoad(async () => { throw UNSENT(); });
     assert.deepEqual([offline.destErrors, offline.destsLoading], [['Destinations did not load — The server could not be reached.'], [false]], 'REGRESSION: the destinations\' failure said as "Failed to fetch"');
@@ -9294,7 +9304,7 @@ test('Part 12c: WIRING — no source under src/ says "check your connection" or 
     walk('src/');
     // 360 since §0.411. Moved floor (§0.249, the review's fixes, round 4: G4): 242, the .js and .jsx sources measured under src/ (it was 240
     // — two sources could drop out of the walk and go unsearched with nothing said). Fewer: say the new count, and why.
-    assert.ok(files.length >= 360, `every .js and .jsx source (${files.length})`);
+    assert.ok(files.length >= 365, `every .js and .jsx source (${files.length})`);
     // No file named since the review's fixes L (§0.249): the app's outage banner (listLoads.js loadsBanner since §0.294) said
     // "Check your connection and refresh." over a server that answered — it says the server's failure now.
     const said = files.filter((f) => /check your connection|Network error — the change was not saved/i.test(code(read(f))));
@@ -9357,20 +9367,20 @@ test('Part 12 fixes (A): the Audit log\'s Pause / Rotate — a refusal in readRe
 const p12fxARemove = async (answer, statusBefore = []) => {
     const did = { errors: [], busy: [], sent: [] };
     const dests = stateOf([P12A_DEST, { id: 'dst_2', name: 'Splunk', status: 'Active' }]);
-    const statusUnread = stateOf(statusBefore);
+    const statusUnread = stateOf(statusBefore), maybeGone = stateOf([]);
     const destRefusedOwn = new Function(`return ${between(code(read(P12A_AUDIT)), 'const destRefusedOwn = ', ';\n').slice('const destRefusedOwn = '.length)};`)();
     // Moved pin (§0.249, the review's fixes, last pass — F1): a delete's 404 in the server's words is judged by the
     // module's destGone, built from the source line over the real destRefusedOwn.
     const destGone = new Function('destRefusedOwn', `return ${between(code(read(P12A_AUDIT)), 'const destGone = ', ';\n').slice('const destGone = '.length)};`)(destRefusedOwn);
     let confirmed = null;
     const remove = p12aFn(P12A_AUDIT, '    const remove = (dest) => showConfirm(', '\n    }, true, { confirm: \'Remove\' });', '\n    }, true, { confirm: \'Remove\' });',
-        ['showConfirm', 'setDestError', 'setBusyId', 'dbFetch', 'STREAM_URL', 'readRefusal', 'failureWords', 'setDests', 'setStatusUnread', 'refusalWords', 'destRefusedOwn', 'destGone'], 'remove')(
+        ['showConfirm', 'setDestError', 'setBusyId', 'dbFetch', 'STREAM_URL', 'readRefusal', 'failureWords', 'setDests', 'setStatusUnread', 'refusalWords', 'destRefusedOwn', 'destGone', 'setMaybeGone'], 'remove')(
         (msg, run) => { confirmed = run; }, (v) => did.errors.push(v), (v) => did.busy.push(v),
         async (url, opts = {}) => { did.sent.push([url, opts.method]); if (answer instanceof Error) throw answer; return answer; },
-        '/.netlify/functions/audit-stream', readRefusal, failureWords, dests.set, statusUnread.set, refusalWords, destRefusedOwn, destGone);
+        '/.netlify/functions/audit-stream', readRefusal, failureWords, dests.set, statusUnread.set, refusalWords, destRefusedOwn, destGone, maybeGone.set);
     remove(P12A_DEST);
     await confirmed();
-    return { ...did, said: did.errors.filter(Boolean), ids: dests.value.map((d) => d.id), dests: dests.value, statusUnread: statusUnread.value };
+    return { ...did, said: did.errors.filter(Boolean), ids: dests.value.map((d) => d.id), dests: dests.value, statusUnread: statusUnread.value, maybeGone: maybeGone.value };
 };
 
 test('Part 12 fixes (A): the Audit log\'s Remove — a refusal in readRefusal\'s words, the ref kept, the row kept; landed, only its row gone — RUN', async () => {
@@ -9401,8 +9411,9 @@ test('Part 12 fixes (A): the Audit log\'s destinations load — a refusal in rea
 });
 
 // Moved pin (§0.249, the review's fixes, round 2): the badge's piece starts at unknownCount and reads statusUnread.
-const p12fxABadge = (dests, destsRead, statusUnread = []) => new Function('dests', 'destsRead', 'statusUnread',
-    `${between(code(read(P12A_AUDIT)), '    const unknownCount = ', '\n    const catStyle')}\nreturn streamingBadge;`)(dests, destsRead, statusUnread);
+// Moved in §0.417: one a Remove may have taken off (maybeGone) is out of the total, said apart.
+const p12fxABadge = (dests, destsRead, statusUnread = [], maybeGone = []) => new Function('dests', 'destsRead', 'statusUnread', 'maybeGone',
+    `${between(code(read(P12A_AUDIT)), '    const unknownCount = ', '\n    const catStyle')}\nreturn streamingBadge;`)(dests, destsRead, statusUnread, maybeGone);
 
 test('Part 12 fixes (A): the Audit log\'s "Streaming to N destinations" — drawn only over a list that was read — RUN', () => {
     assert.equal(p12fxABadge([P12A_DEST], false), undefined, 'REGRESSION: "Streaming to 1 destination" over a list never read');
@@ -9444,8 +9455,8 @@ test('Part 12 fixes (A): WIRING — the Audit log\'s unknown destinations list i
     // Moved pin (§0.249, the review's fixes, round 3): Pause / Rotate and Send test read the refusal once, judge it
     // (destRefusedOwn), and say refusalWords' words — "not saved" / "not sent" or "may have been".
     // Moved pin (§0.249, the review's fixes, round 4): the Add and Remove read the refusal once too, judged by destRefusedOwn.
-    assert.equal(count(s, 'await readRefusal(res)'), 1, 'the load says readRefusal\'s words');
-    assert.equal(count(s, 'refusalWords(res, refused)'), 8, 'the Add, Pause / Rotate, Send test and Remove say refusalWords\' words, either way');
+    assert.equal(count(s, 'await readRefusal(res)'), 2, 'the load, and the read of the older events (§0.417), say readRefusal\'s words');
+    assert.equal(count(s, 'refusalWords(res, refused)'), 10, 'the Add, Edit (§0.417), Pause / Rotate, Send test and Remove say refusalWords\' words, either way');
 });
 
 // ── Part 12 — the review's fixes (U — Users) ──
@@ -10101,7 +10112,7 @@ test('Part 12 fixes (S): WIRING — no source under src/ draws "network error" t
     walk('src/');
     // 360 since §0.411. Moved floor (§0.249, the review's fixes, round 4: G4): 242, the .js, .jsx and .mjs sources measured under src/ (none
     // is .mjs; it was 240 — two sources could drop out of the walk and go unsearched). Fewer: say the new count, and why.
-    assert.ok(files.length >= 360, `every .js, .jsx and .mjs source (${files.length})`);
+    assert.ok(files.length >= 365, `every .js, .jsx and .mjs source (${files.length})`);
     // Named: failureWords reads a thrown fetch's own message with this regex (it is never drawn); a console line is a
     // developer's, never a member's.
     const NAMED_LINE = 'const NETWORK_WORDS = /failed to fetch|networkerror|network error|load failed/i;';
@@ -10431,10 +10442,10 @@ test('Part 12 fixes (A2): the Audit log\'s "Streaming to N destinations" — a r
 test('Part 12 fixes (A2): the Audit log\'s subtitle — "still loading" while the read is out, never "0 of 0 events" — RUN', () => {
     const piece = between(code(read(P12A_AUDIT)), 'sub={eventsError', '\n                badge=');
     const sub = (eventsError, eventsLoading, visible = [], events = []) =>
-        new Function('eventsError', 'eventsLoading', 'visible', 'events', 'timeFilter', `return (${piece.slice(5, -1)});`)(eventsError, eventsLoading, visible, events, 'Last 7 days');
+        new Function('eventsError', 'eventsLoading', 'visible', 'events', 'timeFilter', 'loadedWords', `return (${piece.slice(5, -1)});`)(eventsError, eventsLoading, visible, events, 'Last 7 days', 'every event in this time range is loaded');
     assert.equal(sub(null, true), 'The audit log is still loading…', 'REGRESSION: "0 of 0 events" over a read that has not landed');
     assert.equal(sub('Internal server error (ref r1)', false), 'The audit log did not load', 'REGRESSION: a count over a read that failed');
-    assert.equal(sub(null, false, [1], [1, 2]), '1 of 2 events · Last 7 days · the last 500 events are loaded');
+    assert.equal(sub(null, false, [1], [1, 2]), '1 of 2 events · Last 7 days · every event in this time range is loaded');
 });
 
 test('Part 12 fixes (A2): the Audit log\'s "+ Add destination" — off, saying why, while the destinations load: no Add can race the list\'s first read — RUN, and WIRING', () => {
@@ -11475,11 +11486,12 @@ test('Part 12 fixes (A3): the Audit log\'s Filters line — "Loading…" while t
 });
 
 test('Part 12 fixes (A3): the Audit log\'s badge tone — a warning mark while any row\'s status is not known, never the green ✓ — RUN, and WIRING', () => {
-    const tone = (dests, statusUnread) => new Function('dests', 'destsRead', 'statusUnread',
-        `${between(code(read(P12A_AUDIT)), '    const unknownCount = ', '\n    const catStyle')}\nreturn streamingTone;`)(dests, true, statusUnread);
+    const tone = (dests, statusUnread, maybeGone = []) => new Function('dests', 'destsRead', 'statusUnread', 'maybeGone',
+        `${between(code(read(P12A_AUDIT)), '    const unknownCount = ', '\n    const catStyle')}\nreturn streamingTone;`)(dests, true, statusUnread, maybeGone);
     assert.equal(tone([P12A_DEST], ['dst_1']), 'warn', 'REGRESSION: the green ✓ beside "1 status not known"');
     assert.equal(tone([P12A_DEST, { id: 'dst_2', status: 'Paused' }], ['dst_2']), 'warn');
     assert.equal(tone([P12A_DEST], []), 'ok');
+    assert.equal(tone([P12A_DEST], ['dst_1'], ['dst_1']), 'warn', 'REGRESSION: the green ✓ beside "may have been removed"');
     assert.equal(tone([P12A_DEST], ['dst_9']), 'ok', 'an id no row holds (a removed row) is no status not known');
     const s = code(read(P12A_AUDIT));
     assert.ok(between(s, '            <SecTitle\n', '                actions={[').includes('                badgeTone={streamingTone}\n'), 'REGRESSION: the badge drawn with SecTitle\'s ✓ whatever its tone');
@@ -11588,12 +11600,9 @@ const p12fxU3Drawn = (mfaData, mfaFailed) => {
         `${lines}\nreturn { statusDetail: (${detail}), statusState: (${state}), ring: (${ring}), tile: (${tile}), sections: !loading && (notEnrolled.length > 0 || total > 0) };`)(mfaData, mfaFailed, T);
     const memo = between(s, '    const mfaByEmail = React.useMemo(() => {', '    }, [mfaData]);');
     const mfaByEmail = new Function('React', 'mfaData', `${memo}    }, [mfaData]);\nreturn mfaByEmail;`)({ useMemo: (f) => f() }, mfaData);
-    const roster = [{ email: 'a@x.co', status: 'Active' }, { email: 'c@x.co', status: 'Active' }]
-        .map((u) => ({ ...u, mfa: mfaByEmail ? (mfaByEmail.get((u.email || '').toLowerCase()) ?? null) : null }));
-    const mfaOn = roster.filter((u) => u.mfa === true).length;
-    const mfaOff = roster.filter((u) => u.mfa === false).length;
-    const rail = between(s, "                                        label: 'MFA on',\n", "\n                                    },\n                                    {\n                                        label: 'SSO',");
-    const card = new Function('mfaByEmail', 'mfaOn', 'activeCount', 'mfaOff', 'mfaFailed', 'T', `return ({ ${rail} });`)(mfaByEmail, mfaOn, roster.length, mfaOff, mfaFailed, T);
+    // Moved in §0.417: the card reads Clerk's own two numbers, the page's — never the roster's count.
+    const rail = between(s, "                                        label: 'MFA on',\n", "\n                                    },\n                                ].map(");
+    const card = new Function('mfaData', 'mfaFailed', 'T', `return ({ ${rail} });`)(mfaData, mfaFailed, T);
     return { ...page, mfaByEmail, card };
 };
 // The state the load leaves: the data it kept (or null) and whether it said the read failed.
@@ -12443,7 +12452,8 @@ test('Part 12 fixes (A4): the Audit log\'s Remove — the server\'s own refusal 
             `REGRESSION: "Remove destination failed" and a live row over a destination the server may have removed — ${words}`);
         assert.ok(!did.said[0].includes('failed'), 'never "failed" over a destination the server may have removed');
         // The row kept is counted as not known (round 2's badge, over this answer) — never as delivering.
-        assert.equal(p12fxABadge(did.dests, true, did.statusUnread), 'Streaming to 2 destinations · 1 status not known');
+        // Moved in §0.417 (OPEN_ITEMS §4.6): it counted the row as a destination the org streams to.
+        assert.equal(p12fxABadge(did.dests, true, did.statusUnread, did.maybeGone), 'Streaming to 1 destination · 1 may have been removed');
     }
     const landed = await p12fxARemove(onceOf(200, { success: true }), ['dst_1']);
     assert.deepEqual([landed.said, landed.ids, landed.busy], [[], ['dst_2'], ['dst_1', null]]);
@@ -12462,7 +12472,7 @@ test('Part 12 fixes (A4): WIRING — the Audit log\'s Add and Remove read a refu
         'if (destRefusedOwn(res, refused)) setDestError(`Remove destination failed — ${refusalWords(res, refused)}`);', 'else maybeRemoved(refusalWords(res, refused));',
         'setDests(prev => prev.filter(d => d.id !== dest.id));', '} catch (e) {', 'maybeRemoved(failureWords(e));');
     assert.ok(!rm.includes('readRefusal('), 'REGRESSION: the Remove says every answer as a refusal again');
-    assert.equal(count(s, 'destRefusedOwn(res, refused)'), 4, 'the Add, Pause / Rotate, Send test and Remove judge a refusal by one rule');
+    assert.equal(count(s, 'destRefusedOwn(res, refused)'), 5, 'the Add, Edit (§0.417), Pause / Rotate, Send test and Remove judge a refusal by one rule');
     assert.ok(s.includes('{showAddDest && <AddDestinationModal onClose={() => setShowAddDest(false)} onSave={createDest}/>}'),
         'the window is drawn only while showAddDest — a maybe Add closes it');
 });
@@ -13112,7 +13122,7 @@ test('Part 12 fixes, round 4 (S4): WIRING — claimRefused reads the server\'s o
 // 229 body reads (a .blob() with them), 47 of them made on a refused answer, 269 handlers of caught
 // failures (catch clauses, promise handlers, settingsSaid's callbacks, the functions of a file they are handed to), 130 error
 // states. This file's own source walks stand at the same 360 (at 242 they had 117 to spare).
-const P12FXG4_SOURCES = 360;
+const P12FXG4_SOURCES = 365;   // since §0.417
 const p12fxG4Floor = (s, needle) => {
     const i = s.indexOf(needle);
     assert.ok(i >= 0, needle);
@@ -13126,9 +13136,9 @@ test('Part 12 fixes, round 4 (G4): WIRING — THE GUARD\'s floors are the counts
     const iii = between(s, "test('(iii) under src/,", "test('(iii) self-test (§0.248)");
     // Moved in §0.287: 192 -> 228, 187 -> 188 — refusals-said's floors raised to the counts measured 23 Nov (a floor with room
     // to spare passes a deletion: the scoped run's survivor). Moved in §0.411: 216 -> 229, 242 -> 360, measured.
-    assert.ok(p12fxG4Floor(iii, 'assert.ok(reads >= ') >= 229, 'REGRESSION: scan (iii)\'s floor below the 229 body reads measured in §0.411');
-    assert.ok(p12fxG4Floor(iii, 'assert.ok(SWEPT.length >= ') >= P12FXG4_SOURCES, 'REGRESSION: scan (iii) no longer held at the 360 sources under src/');
-    assert.ok(p12fxG4Floor(iii, 'assert.ok(bad <= ') <= 47, 'REGRESSION: scan (iii)\'s ceiling above the 47 reads made on a refused answer measured in §0.411');
+    assert.ok(p12fxG4Floor(iii, 'assert.ok(reads >= ') >= 232, 'REGRESSION: scan (iii)\'s floor below the 232 body reads measured in §0.417');
+    assert.ok(p12fxG4Floor(iii, 'assert.ok(SWEPT.length >= ') >= P12FXG4_SOURCES, 'REGRESSION: scan (iii) no longer held at the 365 sources under src/');
+    assert.ok(p12fxG4Floor(iii, 'assert.ok(bad <= ') <= 48, 'REGRESSION: scan (iii)\'s ceiling above the 48 reads made on a refused answer measured in §0.417');
     order(iii, 'for (const f of SWEPT) {', 'assert.ok(SWEPT.length >= ', 'assert.ok(reads >= ');
     // Moved in §0.411: 187 catch clauses over 55 files -> 269 handlers over every source.
     const iv = between(s, "test('(iv) under src/,", "test('(iv) self-test");

@@ -4,7 +4,7 @@
 // (state §0.87, handoff item 21 — Jeff's call: "build audit streaming").
 //
 // Kept from before because it was real: the event stream (audit-log GET, the
-// last 500 rows), the filters and search, the row popover with facet chips, the
+// newest 500 rows, older ones by Load older events), the filters and search, the row popover with facet chips, the
 // export of the current view as CSV / JSON / NDJSON.
 //
 // Streaming now reads and writes /.netlify/functions/audit-stream: a
@@ -29,7 +29,8 @@ import { readRefusal, refusalWords, failureWords } from '../../../utils/refusalW
 import { todayLocal } from '../../../utils/dateLocal';
 import { csvFile } from '../../../utils/csvCells.js';   // the one CSV rule (state §0.332), the file's mark (§0.337)
 import { recordExport } from '../../../utils/exportRecord.js';   // an export recorded before its file is saved (state §0.337)
-import { checkDestination, DESTINATION_HELP } from '../../../utils/outboundUrl.js';   // the one address rule (state §0.345)
+import { checkDestination, sameDestination, DESTINATION_HELP } from '../../../utils/outboundUrl.js';   // the one address rule (state §0.345)
+import { actorOf, severityOf, stopsShort } from '../../../utils/auditTrail.js';   // what the trail's readers share (state §0.417)
 import { useApp } from '../../../AppContext';
 import { T } from '../shared/tokens.js';
 import { SecCrumb, SecTitle, SecBtn, DropdownOption, PolicySelect } from '../security/shared.jsx';
@@ -85,7 +86,7 @@ const AuditTimeDropdown = ({ value, onChange }) => (
     <>
         <div style={{ padding:'4px 10px 2px', fontSize:10, fontWeight:700, color:T.inkMuted, letterSpacing:0.7, textTransform:'uppercase', fontFamily:T.sans }}>Time range</div>
         {[...Object.keys(TIME_LIMITS), 'All loaded'].map(v => (
-            <DropdownOption key={v} label={v} sub={v === 'All loaded' ? 'Everything in the last 500 events' : null} selected={value===v} onClick={() => onChange(v)}/>
+            <DropdownOption key={v} label={v} sub={v === 'All loaded' ? 'Every event loaded so far' : null} selected={value===v} onClick={() => onChange(v)}/>
         ))}
     </>
 );
@@ -94,8 +95,9 @@ const AuditTimeDropdown = ({ value, onChange }) => (
 
 // What a file holds of an event (state §0.337; "Found by §0.337's map" (34)-(36)): its instant, never the screen's
 // relative word ("3 hours ago" is wrong the next day, and no spreadsheet reads it); what it was about by type and id;
-// and its detail — the one field that says what changed. The CSV, the JSON and the NDJSON read the same fields.
-const EXPORT_COLS = ['timestamp', 'actor', 'action', 'target', 'detail', 'cat', 'sev'];
+// and its detail — the one field that says what changed. The CSV, the JSON and the NDJSON read the same fields. The id beside
+// the name (state §0.417): two members with no name on record both read "A member".
+const EXPORT_COLS = ['timestamp', 'actor', 'userId', 'action', 'target', 'detail', 'cat', 'sev'];
 const exportEventOf = (e) => ({ id: e.id, timestamp: e.rawTs, actor: e.actor, userId: e.userId, action: e.action, entityType: e.entityType, entityId: e.entityId, target: e.target, detail: e.detail, cat: e.cat, sev: e.sev });
 // '' when the file was saved, or after an org switch (nothing saved, nothing said — §0.175); else the words to say.
 const downloadEvents = async (events, fmt) => {
@@ -141,7 +143,7 @@ const AuditEventPopover = ({ event, events, onClose, onAddFilter }) => {
         { lbl:'cat',    val: event.cat },
     ].filter(f => f.val);
     // Related rows come from what is loaded, never from a typed list.
-    const related = events.filter(e => e.actor === event.actor && e !== event).slice(0, 3);
+    const related = events.filter(e => e.actor === event.actor && e.userId === event.userId && e !== event).slice(0, 3);
     return (
         <>
             <div style={{ padding:'14px 16px 12px', borderBottom:`1px solid ${T.border}` }}>
@@ -204,22 +206,31 @@ const PRESET_DESTS = [
     { label:'Webhook',      url:'https://',                                             fmt:'JSON' },
 ];
 
-const AddDestinationModal = ({ onClose, onSave }) => {
-    const [dest, setDest] = React.useState('');
-    const [url, setUrl] = React.useState('');
-    const [fmt, setFmt] = React.useState('JSON');
+// `held`: the destination being edited (state §0.417), its secret kept; none is a new one.
+const AddDestinationModal = ({ onClose, onSave, held = null }) => {
+    const first = { name: held?.name ?? '', url: held?.url ?? '', fmt: held?.fmt ?? 'JSON' };
+    const [dest, setDest] = React.useState(first.name);
+    const [url, setUrl] = React.useState(first.url);
+    const [fmt, setFmt] = React.useState(first.fmt);
     const [saving, setSaving] = React.useState(false);
     const [err, setErr] = React.useState('');
     // One close for Escape, the backdrop, × and Cancel (state §0.232): a destination typed or a preset picked asks
     // "Discard changes?"; nothing while it is being added — its × was live then.
-    const requestClose = useLocalLayer(true, { onClose, dirty: !!(dest.trim() || url.trim()) || fmt !== 'JSON', busy: saving });
+    const requestClose = useLocalLayer(true, { onClose, dirty: dest.trim() !== first.name || url.trim() !== first.url || fmt !== first.fmt, busy: saving });
     const inpSt = { width:'100%', padding:'8px 10px', border:`1px solid ${T.border}`, borderRadius:T.r, fontSize:13, color:T.ink, fontFamily:'ui-monospace,Menlo,monospace', outline:'none', background:T.surface, boxSizing:'border-box' };
     const handleSave = async () => {
         // The address asked first, by the server's own rule and in its words: nothing is sent for one it refuses (state §0.345).
-        const checked = checkDestination(url);
-        if (!checked.ok) { setErr(checked.error); return; }
+        // One the destination holds is never asked again.
+        const moved = !held || !sameDestination(url, held.url);
+        if (moved) {
+            const checked = checkDestination(url);
+            if (!checked.ok) { setErr(checked.error); return; }
+        }
+        // An edit sends only what changed.
+        const body = held ? { ...(dest.trim() !== first.name ? { name: dest } : {}), ...(moved ? { url } : {}), ...(fmt !== first.fmt ? { fmt } : {}) } : { name: dest, url, fmt };
+        if (!Object.keys(body).length) { onClose(); return; }
         setSaving(true); setErr('');
-        const r = await onSave({ name: dest, url, fmt });
+        const r = await onSave(body);
         setSaving(false);
         if (!r.ok) setErr(r.error || 'Not saved.');
     };
@@ -228,21 +239,21 @@ const AddDestinationModal = ({ onClose, onSave }) => {
             <div onClick={e => e.stopPropagation()} style={{ background:T.surface, borderRadius:8, width:540, display:'flex', flexDirection:'column', overflow:'hidden', boxShadow:'0 20px 56px rgba(20,16,12,0.28)' }}>
                 <div style={{ padding:'16px 20px', borderBottom:`1px solid ${T.border}`, display:'flex', alignItems:'center', justifyContent:'space-between' }}>
                     <div>
-                        <div style={{ fontSize:16, fontWeight:700, color:T.ink }}>Add streaming destination</div>
-                        <div style={{ fontSize:12, color:T.inkMuted, marginTop:2 }}>Every audit event is POSTed here as it is written, signed with a secret you will see once.</div>
+                        <div style={{ fontSize:16, fontWeight:700, color:T.ink }}>{held ? 'Edit destination' : 'Add streaming destination'}</div>
+                        <div style={{ fontSize:12, color:T.inkMuted, marginTop:2 }}>{held ? `Its signing secret stays the same. A new address starts its count again${held.paused ? '; it stays paused until you press Resume.' : ' and clears its status.'}` : 'Every audit event is POSTed here as it is written, signed with a secret you will see once.'}</div>
                     </div>
                     <button onClick={requestClose} style={{ background:'none', border:'none', color:T.inkMuted, fontSize:20, cursor:'pointer', lineHeight:1 }}>×</button>
                 </div>
                 <div style={{ padding:'18px 20px' }}>
-                    <div style={{ fontSize:11.5, fontWeight:600, color:T.inkMid, marginBottom:8, fontFamily:T.sans }}>Quick presets</div>
-                    <div style={{ display:'flex', gap:6, flexWrap:'wrap', marginBottom:16 }}>
+                    {!held && <div style={{ fontSize:11.5, fontWeight:600, color:T.inkMid, marginBottom:8, fontFamily:T.sans }}>Quick presets</div>}
+                    {!held && <div style={{ display:'flex', gap:6, flexWrap:'wrap', marginBottom:16 }}>
                         {PRESET_DESTS.map(p => (
                             <button key={p.label} onClick={() => { setDest(p.label); setUrl(p.url); setFmt(p.fmt); }}
                                 style={{ padding:'5px 10px', fontSize:12, fontWeight:500, background:dest===p.label?T.ink:T.surface2, color:dest===p.label?'#fbf8f3':T.inkMid, border:`1px solid ${dest===p.label?T.ink:T.border}`, borderRadius:T.r, cursor:'pointer', fontFamily:T.sans }}>
                                 {p.label}
                             </button>
                         ))}
-                    </div>
+                    </div>}
                     <FL label="Destination name">
                         <input value={dest} onChange={e => { setDest(e.target.value); setErr(''); }} placeholder="e.g. Datadog production" style={{ ...inpSt, fontFamily:T.sans }}/>
                     </FL>
@@ -266,7 +277,7 @@ const AddDestinationModal = ({ onClose, onSave }) => {
                 </div>
                 <div style={{ padding:'12px 20px', borderTop:`1px solid ${T.border}`, background:T.surface2, display:'flex', gap:8, justifyContent:'flex-end' }}>
                     <SecBtn label="Cancel" onClick={requestClose} disabled={saving}/>
-                    <SecBtn label={saving?'Adding…':'Add destination'} primary onClick={handleSave} disabled={saving}/>
+                    <SecBtn label={held ? (saving ? 'Saving…' : 'Save') : (saving ? 'Adding…' : 'Add destination')} primary onClick={handleSave} disabled={saving}/>
                 </div>
             </div>
         </div>
@@ -334,17 +345,24 @@ const mapEntityTypeToCat = (entityType) => {
     return map[(entityType||'').toLowerCase()] || 'admin';
 };
 
-const mapActionToSev = (action) => {
-    const a = (action||'').toLowerCase();
-    const warnSuffixes = ['failed','deleted','revoked','disabled','blocked','unauthorized','denied','error','cleared'];
-    const warnExact = ['apikey.created','webhook.created','role.permission_changed','user.invited','export.bulk','setting.security_changed','mfa.policy_changed','sso.activated','audit_stream.created'];
-    if (warnExact.includes(a)) return 'warn';
-    if (warnSuffixes.some(s => a.endsWith('.' + s) || a.endsWith('_' + s))) return 'warn';
-    return 'info';
-};
+// An entry as the screen draws it: the first read's and each older page's.
+const eventOf = (e) => ({
+    id:     e.id,
+    when:   fmtEventAge(e.timestamp),
+    rawTs:  e.timestamp,
+    actor:  actorOf(e),
+    action: e.action,
+    target: e.entityName || e.entityId || '—',
+    entityType: e.entityType || null,   // the export's (state §0.337)
+    entityId:   e.entityId || null,
+    userId:     e.userId || null,   // the member who acted, as the trail stores them (§0.337's review)
+    detail: e.detail || '',
+    cat:    mapEntityTypeToCat(e.entityType),
+    sev:    severityOf(e.action),
+});
 
 // A destination saved before the address rule, on an address it refuses (state §0.345): never sent, said on its row.
-const HELD_REFUSED = 'Not sent — the address is not allowed. Remove this destination and add it again with a public https address.';
+const HELD_REFUSED = 'Not sent — the address is not allowed. Press Edit and give it a public https address.';
 
 const destStatusStyle = (status) => {
     if (status === 'Active')  return { bg:'rgba(77,107,61,0.12)',   fg:T.ok };
@@ -376,10 +394,15 @@ export const AuditDetail = ({ onBack }) => {
     const rowBtnRefs   = React.useRef({});
     const exportBtnRef = React.useRef(null);
 
-    // Live audit events — the last 500, newest first; never a mock.
+    // Live audit events — the newest 500 first, older ones by Load older events; never a mock.
     const [events, setEvents] = React.useState([]);
     const [eventsLoading, setEventsLoading] = React.useState(true);
     const [eventsError, setEventsError] = React.useState(null);
+    // Whether the trail holds events older than those loaded (the server says), and the read of the next 500 (state §0.417).
+    const [more, setMore] = React.useState(false);
+    const [olderBusy, setOlderBusy] = React.useState(false);
+    const [olderError, setOlderError] = React.useState('');
+    const olderRef = React.useRef(false);
     // An export not saved, and why (state §0.337): kept until its ✕; a second press while one is out sends nothing.
     const [exportError, setExportError] = React.useState('');
     const exportingRef = React.useRef(false);
@@ -391,10 +414,12 @@ export const AuditDetail = ({ onBack }) => {
     const [destsUnread, setDestsUnread] = React.useState('');    // why the list is not known — kept until a read lands, never cleared by an action
     const [destError, setDestError] = React.useState('');
     const [showAddDest, setShowAddDest] = React.useState(false);
+    const [editing, setEditing] = React.useState(null);         // the destination whose window is open
     const [reveal, setReveal] = React.useState(null);           // { dest, secret, rotated }
     const [busyId, setBusyId] = React.useState(null);           // a row with an action in flight
     const [testResult, setTestResult] = React.useState(null);   // { id, ok, status, error }
     const [statusUnread, setStatusUnread] = React.useState([]); // ids of rows whose status a landed answer could not show
+    const [maybeGone, setMaybeGone] = React.useState([]);       // ids a Remove may have taken off: its answer proved nothing
 
     const loadDests = React.useCallback(async () => {
         const res = await dbFetch(STREAM_URL);
@@ -422,20 +447,8 @@ export const AuditDetail = ({ onBack }) => {
                 const auditData = await auditRes.json();
                 if (cancelled) return;
                 if (!Array.isArray(auditData?.entries)) throw new Error('Its answer could not be read.');
-                setEvents(auditData.entries.map(e => ({
-                    id:     e.id,
-                    when:   fmtEventAge(e.timestamp),
-                    rawTs:  e.timestamp,
-                    actor:  e.userName || e.userId || 'System',
-                    action: e.action,
-                    target: e.entityName || e.entityId || '—',
-                    entityType: e.entityType || null,   // the export's (state §0.337)
-                    entityId:   e.entityId || null,
-                    userId:     e.userId || null,   // the member who acted, as the trail stores them (§0.337's review)
-                    detail: e.detail || '',
-                    cat:    mapEntityTypeToCat(e.entityType),
-                    sev:    mapActionToSev(e.action),
-                })));
+                setEvents(auditData.entries.map(eventOf));
+                setMore(auditData.more === true);
             } catch (e) {
                 if (!cancelled) setEventsError(failureWords(e));
             } finally {
@@ -478,6 +491,29 @@ export const AuditDetail = ({ onBack }) => {
             if (words) setExportError(words);
         } finally { exportingRef.current = false; }
     };
+
+    // The next 500, older than the last one held (state §0.417).
+    const loadOlder = async () => {
+        const last = events[events.length - 1];
+        if (olderRef.current || !last) return;
+        const askedOrg = requestOrg();
+        olderRef.current = true; setOlderBusy(true); setOlderError('');
+        try {
+            const res = await dbFetch(`/.netlify/functions/audit-log?before=${encodeURIComponent(last.id)}`);
+            if (!res.ok) throw new Error(await readRefusal(res));
+            const older = await res.json();
+            // An answer that does not say whether more stand is no answer to this question.
+            if (!Array.isArray(older?.entries) || typeof older.more !== 'boolean') throw new Error('Its answer could not be read.');
+            if (!stillOrg(askedOrg)) return;   // another org's screen now
+            setEvents(held => [...held, ...older.entries.map(eventOf)]);
+            setMore(older.more);
+        } catch (e) {
+            if (stillOrg(askedOrg)) setOlderError(`The older events did not load — ${failureWords(e)}`);
+        } finally { olderRef.current = false; setOlderBusy(false); }
+    };
+    const oldest = events[events.length - 1]?.rawTs;
+    const short = stopsShort({ more, oldest, windowMs: TIME_LIMITS[timeFilter] });
+    const loadedWords = short ? `loaded back to ${new Date(oldest).toLocaleString()}; older events are not searched or exported until you load them` : 'every event in this time range is loaded';
 
     const handleAddFilter = (key, val) => {
         if (key === 'actor')  setActorFilter(val);
@@ -527,6 +563,30 @@ export const AuditDetail = ({ onBack }) => {
             return maybeAdded(failureWords(e));
         }
     };
+    const editDest = async (dest, changes) => {
+        setDestError('');
+        // An answer that proves nothing: the row is not known until it is read again, and its window shuts on what may be old.
+        const maybeEdited = (words) => {
+            setStatusUnread(ids => [...ids, dest.id]);
+            setEditing(null);
+            setDestError(`The changes to "${dest.name}" may have been saved — reload the page to see whether they were: ${words}`);
+            return { ok: true };
+        };
+        try {
+            const res = await dbFetch(STREAM_URL, { method:'PUT', headers:{ 'Content-Type':'application/json' }, body: JSON.stringify({ id: dest.id, ...changes }) });
+            if (!res.ok) {
+                const refused = await res.json().catch(() => null);
+                if (destRefusedOwn(res, refused)) return { ok: false, error: refusalWords(res, refused) };
+                return maybeEdited(refusalWords(res, refused));
+            }
+            const saved = await res.json().catch(() => null);
+            if (!saved?.destination) return maybeEdited('Its answer could not be read.');
+            setDests(prev => prev.map(d => d.id === saved.destination.id ? saved.destination : d));
+            setTestResult(null);   // a test of the old address says nothing of the new one
+            setEditing(null);
+            return { ok: true };
+        } catch (e) { return maybeEdited(failureWords(e)); }
+    };
     const putDest = async (body, label) => {
         setDestError(''); setBusyId(body.id);
         // An answer that proves nothing (the review's fixes, round 3) — never "not saved" over a Pause the server may have
@@ -555,6 +615,7 @@ export const AuditDetail = ({ onBack }) => {
             }
             setDests(prev => prev.map(d => d.id === saved.destination.id ? saved.destination : d));
             setStatusUnread(ids => ids.filter(id => id !== saved.destination.id));
+            setMaybeGone(ids => ids.filter(id => id !== saved.destination.id));   // an answer that shows the row proves it stands
             return saved;
         } catch (e) {
             maybeSaved(failureWords(e));
@@ -585,6 +646,7 @@ export const AuditDetail = ({ onBack }) => {
             if (tested.destination) {
                 setDests(prev => prev.map(d => d.id === tested.destination.id ? tested.destination : d));
                 setStatusUnread(ids => ids.filter(id => id !== tested.destination.id));
+                setMaybeGone(ids => ids.filter(id => id !== tested.destination.id));
             }
         } catch (e) {
             maybeSent(failureWords(e));
@@ -604,6 +666,7 @@ export const AuditDetail = ({ onBack }) => {
         // The row is kept, its status not known — never drawn as a live destination with a Pause.
         const maybeRemoved = (words) => {
             setStatusUnread(ids => [...ids, dest.id]);
+            setMaybeGone(ids => [...ids, dest.id]);
             setDestError(`The destination may have been removed — reload the page to see whether it was: ${words}`);
         };
         try {
@@ -629,12 +692,15 @@ export const AuditDetail = ({ onBack }) => {
     // read, leaves the list unknown — "Streaming to 1 destination" over it would be a count of what is not known.
     // A row whose status a landed answer could not show (the review's fixes, round 2) is counted as not known — never
     // as delivering or not delivering.
-    const unknownCount = dests.filter(d => statusUnread.includes(d.id)).length;
+    const unknownCount = dests.filter(d => statusUnread.includes(d.id) && !maybeGone.includes(d.id)).length;
     const activeCount = dests.filter(d => d.status === 'Active' && !statusUnread.includes(d.id)).length;
-    const notDelivering = dests.length - activeCount - unknownCount;
-    const streamingBadge = destsRead && dests.length ? `Streaming to ${dests.length} destination${dests.length === 1 ? '' : 's'}${notDelivering ? ` · ${notDelivering} not delivering` : ''}${unknownCount ? ` · ${unknownCount} status not known` : ''}` : undefined;
+    // One a Remove may have taken off is no destination the org is known to stream to (state §0.417): out of the total, said apart.
+    const goneMaybe = dests.filter(d => maybeGone.includes(d.id)).length;
+    const standing = dests.length - goneMaybe;
+    const notDelivering = standing - activeCount - unknownCount;
+    const streamingBadge = destsRead && dests.length ? (standing ? `Streaming to ${standing} destination${standing === 1 ? '' : 's'}${notDelivering ? ` · ${notDelivering} not delivering` : ''}${unknownCount ? ` · ${unknownCount} status not known` : ''}${goneMaybe ? ` · ${goneMaybe} may have been removed` : ''}` : `${goneMaybe} destination${goneMaybe === 1 ? '' : 's'} may have been removed`) : undefined;
     // No green ✓ beside a status not known (the review's fixes, round 3): a warning mark while any row's is (§0.247).
-    const streamingTone = unknownCount ? 'warn' : 'ok';
+    const streamingTone = unknownCount || goneMaybe ? 'warn' : 'ok';
 
     const catStyle = (cat) => {
         const map = { auth:'rgba(58,90,122,0.12)', security:'rgba(156,58,46,0.10)', admin:'rgba(77,107,61,0.10)', data:'rgba(200,185,154,0.20)', billing:'rgba(184,115,51,0.10)' };
@@ -648,12 +714,13 @@ export const AuditDetail = ({ onBack }) => {
     return (
         <div style={{ fontFamily:T.sans }}>
             {showAddDest && <AddDestinationModal onClose={() => setShowAddDest(false)} onSave={createDest}/>}
+            {editing && <AddDestinationModal held={editing} onClose={() => setEditing(null)} onSave={(changes) => editDest(editing, changes)}/>}
             {reveal && <SecretRevealModal dest={reveal.dest} secret={reveal.secret} rotated={reveal.rotated} onClose={() => setReveal(null)}/>}
 
             <SecCrumb page="Audit log" onBack={onBack}/>
             <SecTitle
                 title="Audit log"
-                sub={eventsError ? 'The audit log did not load' : eventsLoading ? 'The audit log is still loading…' : `${visible.length} of ${events.length} events · ${timeFilter} · the last 500 events are loaded`}
+                sub={eventsError ? 'The audit log did not load' : eventsLoading ? 'The audit log is still loading…' : `${visible.length} of ${events.length} events · ${timeFilter} · ${loadedWords}`}
                 badge={streamingBadge}
                 badgeTone={streamingTone}
                 updatedAt="Events are written by the server as things happen"
@@ -687,9 +754,9 @@ export const AuditDetail = ({ onBack }) => {
                 <div style={{ display:'flex', alignItems:'center', gap:10, flexWrap:'wrap' }}>
                     <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search action, actor, target, detail…"
                         style={{ flex:1, minWidth:180, padding:'7px 12px', border:`1px solid ${T.border}`, borderRadius:T.r, fontSize:13, color:T.ink, fontFamily:T.sans, outline:'none', background:T.surface }}/>
-                    <PolicySelect label="" value={catFilter} width={260}><AuditCategoryDropdown value={catFilter} onChange={setCatFilter}/></PolicySelect>
-                    <PolicySelect label="" value={actorFilter} width={300}><AuditActorDropdown value={actorFilter} onChange={setActorFilter} events={events}/></PolicySelect>
-                    <PolicySelect label="" value={timeFilter} width={260}><AuditTimeDropdown value={timeFilter} onChange={setTimeFilter}/></PolicySelect>
+                    <PolicySelect label="" value={catFilter} width={260}>{(close) => <AuditCategoryDropdown value={catFilter} onChange={v => { setCatFilter(v); close(); }}/>}</PolicySelect>
+                    <PolicySelect label="" value={actorFilter} width={300}>{(close) => <AuditActorDropdown value={actorFilter} onChange={v => { setActorFilter(v); close(); }} events={events}/>}</PolicySelect>
+                    <PolicySelect label="" value={timeFilter} width={260}>{(close) => <AuditTimeDropdown value={timeFilter} onChange={v => { setTimeFilter(v); close(); }}/>}</PolicySelect>
                     {(catFilter !== 'All categories' || actorFilter !== 'All actors' || search) && (
                         <button onClick={() => { setCatFilter('All categories'); setActorFilter('All actors'); setSearch(''); }}
                             style={{ fontSize:12, color:T.danger, background:'none', border:'none', cursor:'pointer', fontFamily:T.sans, fontWeight:600, whiteSpace:'nowrap' }}>Clear filters</button>
@@ -719,7 +786,7 @@ export const AuditDetail = ({ onBack }) => {
                             </td></tr>
                         )}
                         {visible.length === 0 && events.length > 0 && (
-                            <tr><td colSpan={5} style={{ padding:'32px', textAlign:'center', color:T.inkMuted, fontSize:13, fontFamily:T.sans }}>No events match these filters.</td></tr>
+                            <tr><td colSpan={5} style={{ padding:'32px', textAlign:'center', color:T.inkMuted, fontSize:13, fontFamily:T.sans }}>{short ? 'No events match these filters in the events loaded so far.' : 'No events match these filters.'}</td></tr>
                         )}
                         {visible.map((ev, i) => {
                             const cs = catStyle(ev.cat);
@@ -741,6 +808,12 @@ export const AuditDetail = ({ onBack }) => {
                         })}
                     </tbody>
                 </table>
+                {(more || olderError) && (
+                    <div style={{ padding:'12px 16px', borderTop:`1px solid ${T.border}`, display:'flex', alignItems:'center', gap:12 }}>
+                        {more && <SecBtn label={olderBusy ? 'Loading…' : 'Load older events'} disabled={olderBusy} onClick={loadOlder}/>}
+                        {olderError && <span role="alert" style={{ fontSize:12, color:T.danger, fontWeight:600 }}>{olderError}</span>}
+                    </div>
+                )}
                 {activeRow !== null && visible[activeRow] && (
                     <AnchoredMenu anchor={rowBtnRefs.current[activeRow]} onClose={() => setActiveRow(null)} style={{ width:360 }}>
                         <AuditEventPopover event={visible[activeRow]} events={events} onClose={() => setActiveRow(null)} onAddFilter={handleAddFilter}/>
@@ -808,6 +881,7 @@ export const AuditDetail = ({ onBack }) => {
                                     <td style={{ padding:'10px 14px', textAlign:'right', whiteSpace:'nowrap' }}>
                                         <div style={{ display:'inline-flex', gap:6, flexWrap:'wrap', justifyContent:'flex-end' }}>
                                             <SecBtn label={busy ? '…' : 'Send test event'} disabled={busy} onClick={() => sendTest(s)}/>
+                                            <SecBtn label="Edit" disabled={busy || unknown} onClick={() => setEditing(s)}/>
                                             <SecBtn label={unknown ? 'Pause / Resume' : s.paused ? 'Resume' : 'Pause'} disabled={busy || unknown} onClick={() => putDest({ id: s.id, paused: !s.paused }, s.paused ? 'Resume' : 'Pause')}/>
                                             <SecBtn label="Rotate secret" disabled={busy} onClick={() => rotate(s)}/>
                                             <SecBtn label="Remove" warn disabled={busy} onClick={() => remove(s)}/>

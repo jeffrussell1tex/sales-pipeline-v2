@@ -261,7 +261,7 @@ test('FIELDS: the Contacts export writes Buyer Persona (an id as its name); the 
 
 test('FIELDS: the Audit export — every field of each event, its time the instant as stored', () => {
     const s = read('src/Tabs/settings/audit/AuditDetail.jsx');
-    assert.ok(s.includes("const EXPORT_COLS = ['timestamp', 'actor', 'action', 'target', 'detail', 'cat', 'sev'];"));
+    assert.ok(s.includes("const EXPORT_COLS = ['timestamp', 'actor', 'userId', 'action', 'target', 'detail', 'cat', 'sev'];"));
     assert.ok(s.includes('const exportEventOf = (e) => ({ id: e.id, timestamp: e.rawTs, actor: e.actor, userId: e.userId, action: e.action, entityType: e.entityType, entityId: e.entityId, target: e.target, detail: e.detail, cat: e.cat, sev: e.sev });'));
     assert.equal(count(s, 'userId:     e.userId || null,'), 1, 'REGRESSION: the member who acted left out — two members of one name read as one');
     assert.ok(s.includes('content = JSON.stringify(events.map(exportEventOf), null, 2);') && s.includes("content = events.map(e => JSON.stringify(exportEventOf(e))).join("));

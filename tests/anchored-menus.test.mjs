@@ -88,7 +88,7 @@ test('AM8 its Escape shuts it and is marked, and it stands in the popovers\' pla
 
 test('AM5 the Audit log’s filters: the button opens its list and shuts it', () => {
     globalThis.Node = Node; page();
-    const s = mount(() => createElement(app().AppProvider, { value: { escapeBlocked: () => false, showConfirm() {} } }, createElement(app().PolicySelect, { label: '', value: 'All', width: 260 }, createElement('p', {}, 'warn only'))),
+    const s = mount(() => createElement(app().AppProvider, { value: { escapeBlocked: () => false, showConfirm() {} } }, createElement(app().PolicySelect, { label: '', value: 'All', width: 260 }, () => createElement('p', {}, 'warn only'))),
         { nodeOf: () => Object.assign(button(at(850)), { offsetWidth: 260, offsetHeight: 300 }) });
     assert.ok(!s.text().includes('warn only'));
     s.press(s.button('All'));

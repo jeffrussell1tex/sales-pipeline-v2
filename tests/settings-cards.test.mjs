@@ -175,7 +175,7 @@ test('the shared panel headers show "Last edited" only when both values are give
 
 test('Recently changed: a person prints their first name, a system actor (no signed-in user) its whole name — "Report delivery job", not "Report" (Jeff, 16 Sep)', () => {
     const av = read('src/Tabs/AdminView.jsx');
-    assert.ok(av.includes("who:  e.userName || e.userId || 'System',") && av.includes('system: !e.userId,'), 'the row remembers whether a user stood behind it');
+    assert.ok(av.includes('who:  actorOf(e),') && av.includes('system: !e.userId || !e.userName,'), 'the row remembers whether a user with a name stood behind it (state §0.417)');
     assert.ok(av.includes("<strong>{r.system ? (r.who || '') : (r.who || '').split(' ')[0]}</strong> {r.what.toLowerCase()}</div>"), 'a system actor keeps its whole name');
 });
 

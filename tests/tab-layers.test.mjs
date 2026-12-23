@@ -353,7 +353,7 @@ test('Settings\' layers each take their Escape, and do what their own close does
     has('src/Tabs/AdminView.jsx', 'AdminView', '    useLocalLayer(!!naMenuOpen && !activeItem, { onClose: () => setNaMenuOpen(null) });', 'the needs-attention menu, while the card list draws it');
     assert.equal(count(read('src/Tabs/AdminView.jsx'), '<LeaveGuardModal inTab '), 2, 'Settings\' own guard, both its places, portaled above the rails (Q5)');
     has(S + 'security/shared.jsx', 'PolicySelect', '<AnchoredMenu anchor={btnRef.current} onClose={() => setOpen(false)}');
-    has(S + 'audit/AuditDetail.jsx', 'AddDestinationModal', "    const requestClose = useLocalLayer(true, { onClose, dirty: !!(dest.trim() || url.trim()) || fmt !== 'JSON', busy: saving });", 'typed work asks; its × held mid-save, as its backdrop and Cancel were');
+    has(S + 'audit/AuditDetail.jsx', 'AddDestinationModal', "    const requestClose = useLocalLayer(true, { onClose, dirty: dest.trim() !== first.name || url.trim() !== first.url || fmt !== first.fmt, busy: saving });", 'typed work asks; its × held mid-save, as its backdrop and Cancel were');
     // Moved in §0.340 (real backups): the Restore window restores the stored snapshot by id (no download first) — its
     // Cancel is held while the restore runs, and reads Close on its answer, as the import window's; its order holds it.
     has(S + 'data/BackupDetail.jsx', 'RestoreModal', "                <DataBtn label={result ? 'Close' : 'Cancel'} onClick={requestClose} disabled={loading}/>", 'the restore\'s Cancel held while the restore runs');

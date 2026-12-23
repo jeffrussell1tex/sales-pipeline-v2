@@ -31,6 +31,7 @@ test('AS1 a save says the fields it changed, never their values; a stage, a stat
     assert.equal(said('opportunity', deal, { ownerId: 'u2' }), 'Updated by Sales Rep: owner', 'two members of one name: no "Ann → Ann"');
     assert.equal(said('opportunity', deal, { accountId: 'a2', account: 'Beta', contactIds: ['c1'], contacts: 'Jo' }), 'Updated by Sales Rep: account, contacts', 'two columns, one field');
     for (const none of [{}, { arr: '100' }, { arr: '100', contactIds: null, notes: '' }, { updatedAt: 'x', dealScore: 3, comments: [1], stageHistory: [1] }]) assert.equal(said('opportunity', deal, none), null, JSON.stringify(none));
+    for (const k of ['orgId', 'createdAt', 'updatedAt', 'createdBy', 'comments', 'stageHistory', 'closeDateHistory', 'stageChangedDate', 'leadScoreFit', 'leadScoreEngagement', 'leadScoreBucket', 'scoreBreakdown', 'scoreUpdatedAt', 'aiScore', 'dealScore', 'firstTouchDate', 'convertedAt']) assert.equal(said('lead', { id: 'l' }, { [k]: 5 }), null, k);
     assert.equal(updateAudit('opportunity', deal, deal, { keys: ['<b>made up</b>', 'constructor'] }), null, 'a made-up key is no field');
     assert.equal(said('opportunity', deal, { arr: '1', forecastedCloseDate: '2027-01-01' }, { skip: ['forecastedCloseDate'] }), 'Updated by Sales Rep: ARR', 'a row of its own tells it');
     assert.equal(said('account', { id: 'a', name: 'Acme' }, { parentAccountId: 'p', accountTier: 'site', verticalMarket: 'Retail', accountOwner: 'Bo' }, { role: 'Admin', more: ['2 deals moved up', null] }),
@@ -109,15 +110,16 @@ test('AS3 each record\'s save writes one row, by the member\'s name, saying what
 test('AS4 each new record writes one row; an activity logged writes none — it is itself the record; each put back by an Undo says so', async () => {
     for (const [f, body, action, detail] of [
         ['opportunities', { id: 'n1', opportunityName: 'New', account: 'a1', accountId: 'a1', stage: 'Proposal' }, 'opportunity.created', 'Created by Admin: a1 · Proposal'],
-        ['accounts', { id: 'n1', name: 'Lane Co' }, 'account.created', 'Created by Admin'],
+        ['accounts', { id: 'n1', name: 'Lane Co', industry: 'Retail' }, 'account.created', 'Created by Admin: Retail'],
         ['contacts', { id: 'n1', firstName: 'Bo', lastName: 'Ray' }, 'contact.created', 'Created by Admin'],
-        ['leads', { id: 'n1', firstName: 'Bo', lastName: 'Ray', company: 'Acme' }, 'lead.created', 'Created by Admin: Acme'],
+        ['leads', { id: 'n1', firstName: 'Bo', lastName: 'Ray', company: 'Acme', source: 'Web' }, 'lead.created', 'Created by Admin: Acme · Web'],
         ['tasks', { id: 'n1', title: 'Call', type: 'Call' }, 'task.created', 'Created by Admin: Call'],
     ]) assert.deepEqual(ok(await ask(f, 'POST', body)).audits.map((a) => [a.action, a.detail, a.entityId, a.userName]), [[action, detail, 'n1', 'Jo Admin']], f);
     assert.deepEqual(ok(await ask('activities', 'POST', { id: 'n1', type: 'Call', date: '2026-12-20', notes: 'Hi' })).rows, []);
-    for (const [f, body, kind] of [['tasks', { id: 'n1', title: 'Call' }, 'task'], ['activities', { id: 'n1', type: 'Call', date: '2026-12-20' }, 'activity'], ['contacts', { id: 'n1', firstName: 'Bo' }, 'contact']]) {
+    for (const [f, body, kind] of [['tasks', { id: 'n1', title: 'Call' }, 'task'], ['activities', { id: 'n1', type: 'Call', date: '2026-12-20' }, 'activity'], ['contacts', { id: 'n1', firstName: 'Bo' }, 'contact'], ['accounts', { id: 'n1', name: 'Lane Co' }, 'account']]) {
         assert.deepEqual(ok(await ask(f, 'POST', { ...body, restore: true })).audits.map((a) => [a.action, a.detail]), [[`${kind}.restored`, 'Put back by Admin (Undo of a delete)']], f);
     }
+    assert.deepEqual(ok(await ask('accounts', 'POST', { id: 'n1', name: 'Lane Co', restore: true }, { role: 'Manager' })).audits.map((a) => a.action), ['account.created'], 'an account is put back by an Admin alone');
 });
 
 // The deal as its write stores it: what the statement was given, and the close-date move its SQL appends, by the time the write names.
@@ -164,6 +166,54 @@ test('AS5b an import is one insert: a deal Overwrite\'s moves beside what it fil
         const made = ok(await ask(f, 'POST', [{ id: 'n1', ...body }]));
         assert.deepEqual(made.audits.map((a) => [a.action.split('.')[1], a.detail]), [['created_bulk', 'Created by Admin in one import: 1 of 1 rows']], f);
     }
+});
+
+test('AS5e an import\'s row counts the rows that landed, not the rows sent; none landed, none said', async () => {
+    for (const [f, a, b] of [['opportunities', { opportunityName: 'A', account: 'a1', stage: 'Proposal' }, {}], ['accounts', { name: 'Zed' }, { name: 'Yan' }], ['contacts', { firstName: 'Zed' }, {}], ['leads', { firstName: 'Zed' }, {}]]) {
+        const landing = (ids) => ask(f, 'POST', [{ id: 'n1', ...a }, { id: 'n2', ...a, ...b }], { over: (op) => op.kind === 'insert' && op.table === f && [].concat(op.given).filter((r) => ids.includes(r.id)) });
+        assert.deepEqual((await landing(['n1'])).audits.map((x) => x.detail), ['Created by Admin in one import: 1 of 2 rows'], f);
+        assert.deepEqual((await landing([])).rows, [], f);
+    }
+    for (const [f, stored, body] of [['opportunities', DEAL, { nextSteps: 'x' }], ['accounts', ACC, { phone: '5' }], ['contacts', CON, { phone: '5' }]]) {
+        const put = ok(await ask(f, 'PUT', [{ id: stored.id, ...body }, { id: 'gone', ...body }], { stored, over: (op) => op.kind === 'insert' && op.table === f && [].concat(op.given).filter((r) => r.id === stored.id) }));
+        assert.match(put.audits[0].detail, /^Updated by Admin in one import: 1 of 2 rows · filled /, f);
+    }
+    assert.match(ok(await ask('accounts', 'PUT', [{ id: 'a1', name: 'Acme', phone: '5' }], { stored: ACC })).audits[0].detail, /filled phone$/, 'an Overwrite writes no name');
+    // A pipeline move's own row says it; a column named as it was held is not one the file filled.
+    const pipelines = [{ id: 'default', name: 'Main' }, { id: 'p2', name: 'Two' }];
+    const piped = ok(await ask('opportunities', 'PUT', [{ id: 'd1', pipelineId: 'p2', nextSteps: 'x' }], { stored: DEAL, over: (op) => op.table === 'settings' && [{ orgId: 'org_a', pipelines, extra: { pipelines } }] }));
+    assert.deepEqual(piped.audits.map((x) => x.detail), ['Moved 1 of 1 deal to another pipeline', 'Updated by Admin in one import: 1 of 1 rows · filled next steps']);
+});
+
+test('AS5f the row is written before what can outlast the save: a new record\'s rules, a deal\'s mail, an import\'s Slack post', async () => {
+    const logged = (r, pick, what) => { const row = at(r, (o) => o.kind === 'insert' && o.table === 'audit_log'); assert.ok(row >= 0 && at(r, pick) > row, what); };
+    logged(ok(await ask('leads', 'POST', { id: 'n1', firstName: 'Bo' })), (o) => o.table === 'automations', 'a lead');
+    logged(ok(await ask('tasks', 'POST', { id: 'n1', title: 'Call', status: 'Completed', completed: true })), (o) => o.table === 'automations', 'a task that lands done');
+    const bo = { ...ME, id: 'usr_bo', clerkUserId: 'user_bo', name: 'Bo', email: 'bo@acme.com' };
+    const mailed = ok(await ask('opportunities', 'PUT', { id: 'd1', arr: 5 }, { stored: { ...DEAL, ownerId: 'usr_bo', salesRep: 'Bo' }, over: (op) => op.table === 'users' && op.kind === 'select' && op.sql().params.includes('usr_bo') && [bo] }));
+    const row = at(mailed, (o) => o.table === 'audit_log'), owner = mailed.ops.findLastIndex((o) => o.table === 'users' && o.kind === 'select' && o.sql().params.includes('usr_bo'));
+    assert.ok(row >= 0 && owner > row, 'the deal\'s mail');
+    const slack = { slackConfig: { webhookUrl: 'https://hooks.slack.com/services/T00000000/B00000000/' + 'X'.repeat(24) } };
+    logged(ok(await ask('opportunities', 'PUT', [{ id: 'd1', stage: 'Closed Won' }], { stored: DEAL, over: (op) => op.table === 'settings' && [{ orgId: 'org_a', extra: slack }] })), (o) => o.kind === 'fetch', 'the import\'s post');
+});
+
+test('AS5g a move says how many accounts under it changed level and how many deals moved up — counts, whoever may read them; a close quarter goes with its date', async () => {
+    const moved = (units, deals) => { let first = true; return (op) => {
+        if (op.table === 'accounts' && op.kind === 'select' && op.fields && 'parentAccountId' in op.fields) return [{ id: 'a2', name: 'Top', accountTier: 'account', parentAccountId: null, mergeArchived: false }, ACC, ...units];
+        if (op.table === 'accounts' && op.kind === 'update') return [];
+        if (op.table === 'opportunities' && op.kind === 'update') { const out = first ? deals : []; first = false; return out; }
+        return null;
+    }; };
+    const unit = (id) => ({ id, name: id, accountTier: 'business_unit', parentAccountId: 'a1', ownerId: 'usr_bo', mergeArchived: false });
+    const lift = (id) => ({ id, accountId: 'a1', account: 'Acme', site: id, ownerId: 'usr_bo' });
+    const go = (units, deals) => ask('accounts', 'PUT', { id: 'a1', parentAccountId: 'a2', accountTier: 'business_unit' }, { stored: ACC, role: 'User', over: moved(units, deals) });
+    const one = ok(await go([unit('a3')], [lift('d1'), lift('d2')]));
+    assert.equal(one.audits[0].detail, 'Updated by Sales Rep: parent account, level · 1 account under it changed level · 2 deals moved up');
+    const two = ok(await go([unit('a3'), unit('a4')], [lift('d1')]));
+    assert.equal(two.audits[0].detail, 'Updated by Sales Rep: parent account, level · 2 accounts under it changed level · 1 deal moved up');
+    const held = { ...DEAL, closeQuarter: 'Q1 2027' };
+    const dated = ok(await ask('opportunities', 'PUT', { id: 'd1', forecastedCloseDate: '2027-04-10', closeQuarter: 'Q2 2027' }, { stored: held, over: moving(held) }));
+    assert.deepEqual(dated.audits.map((a) => a.action), ['opportunity.close_date_moved']);
 });
 
 test('AS5c a deal made from a lead: its row starts before the lead\'s rules, and a slow audit destination does not hold the lead', async () => {
@@ -242,12 +292,12 @@ test('AS9 a Dispatch entry is about a job or a technician of this org, named fro
 // ── a destination's own pause ────────────────────────────────────────────────
 
 const destOf = (more = {}) => ({ id: 'asd_1', orgId: 'org_a', name: 'SIEM', url: 'https://in.example.com/v1?k=SECRET', fmt: 'JSON', secret: encrypt('ast_' + 'a'.repeat(48)), paused: false, failures: 9, deliveredCount: 0, ...more });
-const stream = async (dests, answers, crossed = [{ id: 'asd_1' }]) => {
+const stream = async (dests, answers, crossed = [{ id: 'asd_1' }], opts = undefined) => {
     invalidateAuditStream();
     const posts = [];
     Object.assign(G, { ops: [], sql: true, rows: (op) => (op.table === 'audit_stream_destinations' ? (op.kind === 'select' ? dests : crossed) : op.kind === 'insert' ? [].concat(op.given) : []),
         outbound: (u, init) => { posts.push([u.host, JSON.parse(init.body).action]); return answers(u); } });
-    try { await settled(streamAudit('org_a', { id: 'x', orgId: 'org_a', action: 'account.updated', entityType: 'account', entityId: 'a1', timestamp: new Date() })); } finally { G.outbound = null; }
+    try { await settled(streamAudit('org_a', { id: 'x', orgId: 'org_a', action: 'account.updated', entityType: 'account', entityId: 'a1', timestamp: new Date() }, opts)); } finally { G.outbound = null; }
     return { posts, rows: G.ops.filter((o) => o.kind === 'insert').map((o) => o.given), updates: G.ops.filter((o) => o.kind === 'update').map((o) => o.sql()) };
 };
 
@@ -264,6 +314,9 @@ test('AS10 the tenth failure in a row pauses a destination and says so, once: th
     assert.ok(r.updates.some((q) => /"paused" = \$\d+\)? returning/.test(q.text.replace(/\s+/g, ' ')) && q.params.at(-1) === false), 'only over one not paused yet');
     assert.deepEqual((await stream([destOf()], () => ({ outcome: 'answered', status: 500 }), [])).rows, [], 'REGRESSION: two deliveries that both count the tenth failure say two pauses');
     assert.deepEqual((await stream([destOf({ failures: 3 })], () => ({ outcome: 'answered', status: 500 }))).rows, [], 'not paused: nothing to say');
+    const late = await stream([destOf(), other], (u) => ({ outcome: 'answered', status: u.host === 'in.example.com' ? 500 : 200 }), undefined, { started: Date.now() - 12000 });
+    assert.equal(late.rows.length, 1);
+    assert.ok(!late.posts.some(([, action]) => action === 'audit_stream.paused'), 'the save\'s time is up: the pause is kept in the log, not sent on');
 });
 
 test('AS10b a failing test event of a destination paused already is recorded, and says no second pause', async () => {
@@ -294,5 +347,9 @@ test('AS11 a failed read or write of a destination logs its code alone — a sta
         Object.assign(G, { ops: [], outbound: () => ({ outcome: 'answered', status: 200 }), rows: (op) => { if (op.kind === 'update') throw Object.assign(new Error('Failed query: update … params: https://in.example.com/v1?k=SECRET'), { cause: { code: '57014' } }); return [destOf()]; } });
         await settled(streamAudit('org_a', { id: 'x', orgId: 'org_a', action: 'a', entityType: 't', entityId: '1', timestamp: new Date() }));
         assert.deepEqual(warned, ['audit-stream: could not record delivery state: 57014']);
+        warned.length = 0; invalidateAuditStream();
+        Object.assign(G, { ops: [], outbound: () => ({ outcome: 'answered', status: 500 }), rows: (op) => { if (op.kind === 'insert') throw Object.assign(new Error('Failed query SECRET'), { cause: { code: '57014' } }); return op.kind === 'update' ? [{ id: 'asd_1' }] : [destOf()]; } });
+        await settled(streamAudit('org_a', { id: 'x', orgId: 'org_a', action: 'a', entityType: 't', entityId: '1', timestamp: new Date() }));
+        assert.deepEqual(warned, ['audit-stream: the pause was not recorded: 57014']);
     } finally { console.warn = was; G.outbound = null; }
 });

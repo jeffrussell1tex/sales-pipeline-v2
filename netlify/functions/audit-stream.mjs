@@ -97,6 +97,8 @@ export const handler = async (event) => {
             const v = validateDestination(data, existing);
             if (!v.ok) return json(400, { error: v.error });
             Object.assign(patch, v.value);
+            // A new address starts fresh, as a webhook's does (state §0.347): nothing of the old one's posts stands for it. A paused one stays paused.
+            if (patch.url !== undefined) Object.assign(patch, { failures: 0, lastError: null, lastStatus: null, lastAttemptAt: null, lastDeliveredAt: null, deliveredCount: 0 });
             if (data.paused !== undefined) {
                 patch.paused = !!data.paused;
                 if (!patch.paused) { patch.failures = 0; patch.lastError = null; }   // a resume is a fresh start

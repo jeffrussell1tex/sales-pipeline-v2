@@ -69,12 +69,17 @@ export const handler = async (event) => {
         // We need user.totpEnabled and user.twoFactorEnabled. The ROLE is not
         // Clerk's: it is the one on each person's row in this org's roster, the
         // role the server enforces (state §0.163).
-        const userDetails = await Promise.allSettled(
-            allMembers.map(m => {
-                const userId = m.publicUserData?.userId || m.userId;
-                return clerk.users.getUser(userId);
-            })
-        );
+        const readUsers = (list) => Promise.allSettled(list.map(async (m) => clerk.users.getUser(m.publicUserData?.userId || m.userId)));
+        const userDetails = await readUsers(allMembers);
+        // A record that did not read is asked for once more; one still unread is enrollment not known (state §0.417): left out, its
+        // member was no member, and "4/4 enrolled" stood over five.
+        const missed = userDetails.flatMap((r, i) => (r.status === 'fulfilled' ? [] : [i]));
+        if (missed.length) (await readUsers(missed.map((i) => allMembers[i]))).forEach((r, n) => { userDetails[missed[n]] = r; });
+        const unread = userDetails.filter((r) => r.status !== 'fulfilled').length;
+        if (unread) {
+            console.error(`clerk-mfa-status: ${unread} of ${allMembers.length} member records did not read`);
+            return { statusCode: 502, headers: HEADERS, body: JSON.stringify({ error: `Clerk did not answer for ${unread} of ${allMembers.length} members, so who has MFA on is not known. Try again in a minute.` }) };
+        }
 
         const roster = await db.select({ clerkUserId: users.clerkUserId, role: users.role })
             .from(users).where(eq(users.orgId, orgId));
@@ -85,7 +90,6 @@ export const handler = async (event) => {
         const notEnrolled = [];
 
         userDetails.forEach((result, idx) => {
-            if (result.status !== 'fulfilled') return;
             const user   = result.value;
 
             // Clerk exposes MFA state via user.twoFactorEnabled (boolean)

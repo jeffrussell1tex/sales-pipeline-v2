@@ -28,6 +28,8 @@ test('the auth words name sign-in, not the database', () => {
 test('mfaCardOf: live enrolment → chip, detail and attention; unknown → null', () => {
     assert.deepEqual(mfaCardOf({ enrolled: 2, total: 4 }), { status: 'partial', detail: '2/4 enrolled · 50%', attention: true });
     assert.deepEqual(mfaCardOf({ enrolled: 4, total: 4 }), { status: 'ok', detail: '4/4 enrolled · 100%', attention: false });
+    for (const [enrolled, total, pct] of [[29, 50, 58], [114, 200, 57], [199, 200, 99]]) assert.equal(mfaCardOf({ enrolled, total }).detail, `${enrolled}/${total} enrolled · ${pct}%`, 'rounded down, and exact');
+    for (const f of ['people/UsersDetail', 'security/MfaDetail']) assert.doesNotMatch(readFileSync(new URL('../src/Tabs/settings/' + f + '.jsx', import.meta.url), 'utf8'), /Math\.floor\([^\n]*\* 100\)/, f);
     assert.deepEqual(mfaCardOf({ enrolled: 0, total: 0 }), { status: 'partial', detail: 'No users yet', attention: false });
     assert.equal(mfaCardOf(null), null, 'fetch failed or not an Admin');
     assert.equal(mfaCardOf({}), null);

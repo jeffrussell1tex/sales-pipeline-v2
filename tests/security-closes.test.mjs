@@ -115,6 +115,8 @@ test('AUDIT: every addAudit call under src/ names a pair the endpoint takes (the
             }
         });
     }
+    // What it sends (§0.416): the pair, the id and the words, never a name, an actor or a time.
+    assert.match(read('src/App.jsx'), /body: JSON\.stringify\(\{\s*action,\s*entityType: entity,\s*entityId:\s+String\(entityId \|\| ''\),\s*detail:\s+detail \|\| null,\s*\}\)/);
     // Not vacuous: the call sites read on 9 Oct (Dispatch's).
     for (const pair of ['dispatch.schedule.bulk dispatch_job', 'dispatch.crew.hold dispatch_job', 'dispatch.timeoff.unassign dispatch_technician']) {
         assert.ok(seen.includes(pair), `the scan found ${pair}`);

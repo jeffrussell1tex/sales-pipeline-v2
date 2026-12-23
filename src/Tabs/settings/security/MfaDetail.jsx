@@ -56,7 +56,7 @@ export const MfaDetail = ({ onBack }) => {
     const notEnrolled      = mfaData?.notEnrolled ?? [];
     const byRole           = mfaData?.byRole      ?? [];
     const notEnrolledCount = total - enrolled;
-    const enrollPct        = total > 0 ? Math.round(enrolled / total * 100) : 0;
+    const enrollPct        = total > 0 ? Math.floor(enrolled * 100 / total) : 0;   // 100% only when everyone is (state §0.417)
 
     return (
         <div style={{ fontFamily:T.sans }}>
@@ -114,7 +114,7 @@ export const MfaDetail = ({ onBack }) => {
                             ))}
                         </div>
                         {byRole.map((r, i) => {
-                            const pct  = r.total > 0 ? Math.round(r.enrolled / r.total * 100) : 0;
+                            const pct  = r.total > 0 ? Math.floor(r.enrolled * 100 / r.total) : 0;
                             const full = pct === 100;
                             const pending = r.total - r.enrolled;
                             return (

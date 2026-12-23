@@ -26,6 +26,7 @@ import { peopleMatching } from '../../../utils/documentPeople.js';
 import { searchKey } from '../../../utils/searchMatch.js';
 import { popoverPlacement } from '../../../utils/popoverPlacement.js';
 import { quarterFigures, usd, attainWords } from '../../../utils/quarterFigures.js';
+import { actorOf } from '../../../utils/auditTrail.js';
 import { areRead, unreadWords } from '../../../utils/listLoads.js';
 import { useRegisterSave } from '../shared/useRegisterSave.js';
 import { useTyped } from '../shared/useTyped.js';
@@ -878,11 +879,11 @@ const UsersSecurityPage = ({ settings, onBack, onUsers, mfaData, mfaFailed }) =>
     const enrolled    = mfaData?.enrolled ?? 0;
     const total       = mfaData?.total ?? 0;
     const notEnrolled = mfaData?.notEnrolled ?? [];
-    const score       = total > 0 ? Math.round(enrolled / total * 100) : null;
+    const score       = total > 0 ? Math.floor(enrolled * 100 / total) : null;   // 199 of 200 is not 100% (state §0.417)
     const scoreColor  = score === null ? T.border : score >= 80 ? T.ok : score >= 60 ? T.warn : T.danger;
 
-    // Real security-relevant audit entries — the same trail AuditDetail
-    // renders, narrowed to identity/config actions.
+    // The org's latest security events, asked of the whole trail (state §0.417; auditTrail.js says which): picked out of the newest
+    // 500 of everything, a busy org's role change was gone the next day.
     const [events, setEvents] = React.useState(null);
     // A read that failed is said, never "Loading…" for good nor "No … events" (docs/design/refusal-sweep Part 12).
     const [eventsError, setEventsError] = React.useState('');
@@ -890,15 +891,13 @@ const UsersSecurityPage = ({ settings, onBack, onUsers, mfaData, mfaFailed }) =>
         let cancelled = false;
         (async () => {
             try {
-                const res = await dbFetch('/.netlify/functions/audit-log');
+                const res = await dbFetch('/.netlify/functions/audit-log?security=true');
                 if (cancelled) return;
                 if (!res.ok) throw new Error(await readRefusal(res));
                 const trail = await res.json();
                 if (cancelled) return;
                 if (!Array.isArray(trail?.entries)) throw new Error('Its answer could not be read.');
-                setEvents(trail.entries
-                    .filter(e => /^user\.|^settings\.|apikey/.test(e.action || ''))
-                    .slice(0, 8));
+                setEvents(trail.entries.slice(0, 8));
             } catch (e) { if (!cancelled) setEventsError(failureWords(e)); }
         })();
         return () => { cancelled = true; };
@@ -948,7 +947,6 @@ const UsersSecurityPage = ({ settings, onBack, onUsers, mfaData, mfaFailed }) =>
                         {[
                             { label:'MFA enrolled',     value: loading ? '…' : failed ? '—' : `${enrolled}/${total}`, sub: failed ? 'could not read Clerk' : 'live from Clerk', color: failed ? T.inkMuted : notEnrolled.length > 0 ? T.warn : T.ok },
                             { label:'Not enrolled',     value: loading ? '…' : failed ? '—' : `${notEnrolled.length}`, sub: failed ? 'unknown' : notEnrolled.length > 0 ? 'listed below' : 'nobody', color: failed ? T.inkMuted : notEnrolled.length > 0 ? T.warn : T.ok },
-                            { label:'SSO · sessions',   value:'Clerk', sub:'managed in the Clerk dashboard', color:T.inkMuted },
                         ].map((m,i) => (
                             <div key={i} style={{ padding:'10px 12px', background:T.bg, border:`1px solid ${T.border}`, borderLeft:`3px solid ${m.color}`, borderRadius:T.r }}>
                                 <div style={{ fontSize:10, fontWeight:700, color:T.inkMuted, textTransform:'uppercase', letterSpacing:0.5, marginBottom:2 }}>{m.label}</div>
@@ -988,7 +986,7 @@ const UsersSecurityPage = ({ settings, onBack, onUsers, mfaData, mfaFailed }) =>
                 </SectionCard>
             )}
 
-            <SectionCard title="Recent security events" description="Identity and configuration actions from the org's audit log.">
+            <SectionCard title="Recent security events" description="Members, roles, settings, keys, where records are sent, and records taken out — the latest 8 in the audit log.">
                 <div style={{ display:'grid', gridTemplateColumns:'80px 140px 1fr', gap:8, padding:'0 0 8px', borderBottom:`1px solid ${T.border}`, marginBottom:4 }}>
                     {['WHEN','ACTOR','EVENT'].map((h,i) => (
                         <div key={i} style={{ ...eb(T.inkMuted), fontSize:9.5 }}>{h}</div>
@@ -997,13 +995,13 @@ const UsersSecurityPage = ({ settings, onBack, onUsers, mfaData, mfaFailed }) =>
                 {(events || []).map((e,i) => (
                     <div key={e.id || i} style={{ display:'grid', gridTemplateColumns:'80px 140px 1fr', gap:8, alignItems:'center', padding:'9px 0', borderBottom: i<events.length-1 ? `1px solid ${T.border}` : 'none' }}>
                         <span style={{ fontSize:11.5, color:T.inkMuted }}>{relWhen(e.timestamp)}</span>
-                        <span style={{ fontSize:12, color:T.inkMid, fontWeight:600, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{e.userName || e.userId || 'System'}</span>
+                        <span style={{ fontSize:12, color:T.inkMid, fontWeight:600, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{actorOf(e)}</span>
                         <span style={{ fontSize:12.5, color:T.ink, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{e.action}{e.entityName ? ` — ${e.entityName}` : ''}</span>
                     </div>
                 ))}
                 {(!events || events.length === 0) && (
                     <div style={{ padding:'18px', textAlign:'center', color:T.inkMuted, fontSize:12.5, fontStyle:'italic' }}>
-                        {events === null ? (eventsError ? `The audit log could not be read — ${eventsError}` : 'Loading…') : 'No identity or configuration events in the last 500 audit entries.'}
+                        {events === null ? (eventsError ? `The audit log could not be read — ${eventsError}` : 'Loading…') : 'No identity or configuration events in the audit log.'}
                     </div>
                 )}
             </SectionCard>
@@ -1244,7 +1242,7 @@ const MemberChanges = ({ userId, asked }) => {
         <SectionCard title="Audit log" description="Last 5 changes to this user.">
             {(list || []).map(e => (
                 <div key={e.id} style={{ padding:'8px 0', borderBottom: `1px solid ${T.border}` }}>
-                    <div style={{ fontSize:11, color:T.inkMuted }}>{new Date(e.timestamp).toLocaleDateString()} · {e.userName || 'System'}</div>
+                    <div style={{ fontSize:11, color:T.inkMuted }}>{new Date(e.timestamp).toLocaleDateString()} · {actorOf(e)}</div>
                     <div style={{ fontSize:12, color:T.ink, marginTop:1 }}>{String(e.action).replace(/[._]/g, ' ')}{e.detail ? ` — ${e.detail}` : ''}</div>
                 </div>
             ))}
@@ -2290,10 +2288,6 @@ export const UsersDetail = ({ settings, onBack, askLeave = (go) => go(), setSett
                     const adminCount   = displayUsers.filter(u => u.status==='Active' && u.role==='Admin').length;
                     const pendingCount = invitedCount.length;
 
-                    // MFA — live from Clerk (tri-state; unknown counts neither way)
-                    const mfaOn  = displayUsers.filter(u => u.status==='Active' && u.mfa === true).length;
-                    const mfaOff = displayUsers.filter(u => u.status==='Active' && u.mfa === false).length;
-
                     return (
                         <div style={{ display:'flex', flexDirection:'column', gap:14, position:'sticky', top:0, flex:'1 1 320px', minWidth:0 }}>
                             {/* Pending invites */}
@@ -2352,31 +2346,18 @@ export const UsersDetail = ({ settings, onBack, askLeave = (go) => go(), setSett
                             {/* Security health */}
                             <div style={{ background:T.surface, border:`1px solid ${T.border}`, borderRadius:8, padding:16 }}>
                                 <button onClick={() => setPeopleView('security')} style={{ fontSize:13.5, fontWeight:700, color:T.ink, marginBottom:3, background:'none', border:'none', cursor:'pointer', fontFamily:T.sans, padding:0, display:'block', textAlign:'left' }}>Security health →</button>
-                                <div style={{ fontSize:11.5, color:T.inkMuted, marginBottom:12 }}>Last 30 days.</div>
+                                <div style={{ fontSize:11.5, color:T.inkMuted, marginBottom:12 }}>Who has a second factor, as Clerk reports it now.</div>
                                 {[
                                     {
-                                        // Tri-state aware: with no Clerk data the old ternary
-                                        // rendered "0/4 · all enrolled" — a contradiction born
-                                        // of unknown counting as neither on nor off (§0.59).
+                                        // Clerk's own two numbers, the page's (state §0.417): over the roster's count, a member not in
+                                        // Clerk read "3/5 · all enrolled". Unknown is said, never counted (§0.59).
                                         label: 'MFA on',
-                                        value: mfaByEmail ? `${mfaOn}/${activeCount}` : '—',
-                                        sub:   !mfaByEmail ? (mfaFailed ? 'unknown — could not read Clerk' : 'loading…')
-                                             : mfaOff > 0  ? `${mfaOff} off`
-                                             : mfaOn > 0   ? 'all enrolled'
+                                        value: mfaData ? `${mfaData.enrolled}/${mfaData.total}` : '—',
+                                        sub:   !mfaData ? (mfaFailed ? 'unknown — could not read Clerk' : 'loading…')
+                                             : mfaData.notEnrolled.length > 0 ? `${mfaData.notEnrolled.length} off`
+                                             : mfaData.total > 0 ? 'all enrolled'
                                              : 'no Clerk-linked members',
-                                        color: !mfaByEmail ? T.inkMuted : mfaOff > 0 ? T.warn : mfaOn > 0 ? T.ok : T.inkMuted,
-                                    },
-                                    {
-                                        label: 'SSO',
-                                        value: (settings.extra?.ssoEnabled || settings.ssoEnabled) ? 'On' : '—',
-                                        sub:   (settings.extra?.ssoEnabled || settings.ssoEnabled) ? 'configured' : 'not configured',
-                                        color: (settings.extra?.ssoEnabled || settings.ssoEnabled) ? T.ok : T.inkMuted,
-                                    },
-                                    {
-                                        label: 'Stale sessions',
-                                        value: '—',
-                                        sub:   'from Clerk dashboard',
-                                        color: T.inkMuted,
+                                        color: !mfaData ? T.inkMuted : mfaData.notEnrolled.length > 0 ? T.warn : mfaData.total > 0 ? T.ok : T.inkMuted,
                                     },
                                 ].map((row,i) => (
                                     <div key={i} style={{ display:'flex', alignItems:'center', justifyContent:'space-between', padding:'7px 0', borderTop: i>0 ? `1px solid ${T.border}` : 'none' }}>

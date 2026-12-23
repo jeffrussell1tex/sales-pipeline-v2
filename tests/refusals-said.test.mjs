@@ -769,15 +769,17 @@ test('(iii) under src/, no body is read before its response\'s ok check, unless 
     // Remove read a refusal's body inside their ok checks too, judged by destRefusedOwn (A4) — two checked reads where
     // readRefusal read them before. SWEPT is still the 242 sources.
     // 360 sources since §0.411, re-measured (at 242 it had 117 to spare).
-    assert.ok(SWEPT.length >= 360 && SWEPT.includes('src/App.jsx') && SWEPT.includes('src/utils/storage.js'), `every source under src/ (${SWEPT.length})`);
+    assert.ok(SWEPT.length >= 365 && SWEPT.includes('src/App.jsx') && SWEPT.includes('src/utils/storage.js'), `every source under src/ (${SWEPT.length})`);
     // 228 since §0.287 (23 Nov): re-measured — the body reads the batches since §0.249 added. At 192 the floor had 36 to
     // spare, and a floor with room passes a deletion (the scoped run's survivor passed owner-writes' at one to spare).
     // 220 since §0.294: the nine list loads' reads are the one loader's (listLoads.js readList).
     // 217 since §0.295: the team's and the SPIFF claims' loads likewise. 216 since §0.296: the settings'.
     // 229 since §0.411: re-measured, a `.blob()` read with them (at 216 the floor had 12 `.json()` reads to spare).
-    assert.ok(reads >= 229, `the scan sees the body reads (${reads}) — fewer means it lost its shape`);
+    // 232 since §0.417: Load older events' and Edit destination's.
+    assert.ok(reads >= 232, `the scan sees the body reads (${reads}) — fewer means it lost its shape`);
     // Since §0.411, a ceiling: a branch turned round (`res.ok ? null : await res.json()`) reads the refusal as the answer.
-    assert.ok(bad <= 47, `the reads made on a refused answer (${bad}) — more: a branch turned round, or a new read of a refusal's words (say so here)`);
+    // 48 since §0.417: the Audit log's Edit destination reads its refusal's words.
+    assert.ok(bad <= 48, `the reads made on a refused answer (${bad}) — more: a branch turned round, or a new read of a refusal's words (say so here)`);
     for (const b of BODY_FIRST) assert.equal(lineCount[`${b.file} ${b.text}`], 1, `${b.file}: the named text "${b.text}" is one line of its file — a second would pass under its name`);
     const named = (x) => BODY_FIRST.some((b) => b.file === x.file && b.text === x.text);
     const unnamed = found.filter((x) => !named(x));

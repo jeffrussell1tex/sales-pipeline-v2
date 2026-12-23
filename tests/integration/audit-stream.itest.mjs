@@ -309,8 +309,11 @@ test('IT-PUT1: a PUT asks only what it names — a rename of a held refused row 
     assert.equal(refused.status, 400);
     [h2] = await db.select().from(auditStreamDestinations).where(eq(auditStreamDestinations.id, 'asd_itest_H2'));
     assert.equal(h2.url, 'https://[::ffff:7f00:1]/hook', 'nothing written');
+    await db.update(auditStreamDestinations).set({ failures: 4, lastError: 'x', lastStatus: 500, deliveredCount: 9, lastDeliveredAt: new Date() }).where(eq(auditStreamDestinations.id, 'asd_itest_H2'));
     const moved = await call(A, 'PUT', { id: 'asd_itest_H2', url: `https://${RECEIVER}/moved?token=T` });
     assert.equal(moved.status, 200);
+    [h2] = await db.select().from(auditStreamDestinations).where(eq(auditStreamDestinations.id, 'asd_itest_H2'));
+    assert.deepEqual([h2.failures, h2.lastError, h2.lastStatus, h2.deliveredCount], [0, null, 200, 1], 'a new address starts fresh (§0.417): its one event is the row that says it moved');
     const rows = await db.select().from(auditLog).where(eq(auditLog.orgId, A));
     const details = rows.filter(x => x.action === 'audit_stream.updated').map(x => x.detail);
     assert.ok(details.includes('Destination renamed'));

@@ -105,8 +105,13 @@ test('IT-SUB1 the tenth counted failure in a row pauses it — once, in the word
 
 test('IT-SUB2 posts at once each count in SQL; the one that crosses alone pauses it and writes the audit row', async () => {
     await seed({ failures: MAX_CONSECUTIVE_FAILURES - 3 });
-    answer = FAIL;
+    // Each answered once all six are on their way (§0.417): one that read the list after the pause rightly posts nothing, and on a
+    // busy machine there were five.
+    let out = 0;
+    const until = Date.now() + 60000;
+    answer = async () => { out += 1; while (out < 6 && Date.now() < until) await new Promise((r) => setImmediate(r)); return FAIL; };
     await Promise.all(Array.from({ length: 6 }, (_, i) => dispatchWebhook(A, EVENT, { id: 'lead_c' + i })));
+    assert.equal(out, 6, 'all six on their way at once');
     const row = await rowOf(A, SUB);
     assert.equal(row.failures, MAX_CONSECUTIVE_FAILURES + 3, 'REGRESSION: a failure lost — the count read and written back');
     assert.equal(row.active, false);

@@ -49,15 +49,25 @@ export const ROWS = {
     ],
     'audit-log': [
         ['GET no query', [
-            'Admin: entries=mine,theirs,none,note ; from audit_log where org_id = \'org_a\' order by timestamp desc limit 500',
-            'Manager: entries=mine,theirs,none,note ; from audit_log where org_id = \'org_a\' order by timestamp desc limit 500 ; less than an Admin: entries.detail changed',
+            'Admin: entries=mine,theirs,none,note {more} ; from audit_log where org_id = \'org_a\' order by timestamp desc, id desc limit 501',
+            'Manager: entries=mine,theirs,none,note {more} ; from audit_log where org_id = \'org_a\' order by timestamp desc, id desc limit 501 ; less than an Admin: entries.detail changed',
             'User Dispatcher Technician ReadOnly Nonsense: 403',
         ], {
             'entries': 'action detail entityId entityName entityType id orgId timestamp userId userName',
         }],
+        ['GET ?before=true', [
+            'Admin: entries=mine,theirs,none,note {more} ; from audit_log where (id = \'true\' and org_id = \'org_a\') limit 1 ; from audit_log where (org_id = \'org_a\' and (timestamp, id) < (::timestamp, \'audit_log:mine\')) order by timestamp desc, id desc limit 501',
+            'Manager: entries=mine,theirs,none,note {more} ; from audit_log where (id = \'true\' and org_id = \'org_a\') limit 1 ; from audit_log where (org_id = \'org_a\' and (timestamp, id) < (::timestamp, \'audit_log:mine\')) order by timestamp desc, id desc limit 501 ; less than an Admin: entries.detail changed',
+            'User Dispatcher Technician ReadOnly Nonsense: 403',
+        ]],
         ['GET ?entityId=true', [
-            'Admin: entries=mine,theirs,none,note ; from audit_log where (org_id = \'org_a\' and entity_id = \'true\') order by timestamp desc limit 5',
-            'Manager: entries=mine,theirs,none,note ; from audit_log where (org_id = \'org_a\' and entity_id = \'true\') order by timestamp desc limit 5 ; less than an Admin: entries.detail changed',
+            'Admin: entries=mine,theirs,none,note {more} ; from audit_log where (org_id = \'org_a\' and entity_id = \'true\') order by timestamp desc, id desc limit 6',
+            'Manager: entries=mine,theirs,none,note {more} ; from audit_log where (org_id = \'org_a\' and entity_id = \'true\') order by timestamp desc, id desc limit 6 ; less than an Admin: entries.detail changed',
+            'User Dispatcher Technician ReadOnly Nonsense: 403',
+        ]],
+        ['GET ?security=true', [
+            'Admin: entries=mine,theirs,none,note {more} ; from audit_log where (org_id = \'org_a\' and (action like \'user.%\' or action like \'users.%\' or action like \'settings.%\' or action like \'apikey.%\' or action like \'webhook.%\' or action like \'audit_stream.%\' or action like \'export_schedule.%\' or action in (\'export.download\', \'export.run\', \'export.run_now\', \'export.downloaded\', \'backup.downloaded\', \'backup.restored\')) and action not in (\'user.quota_set\', \'user.forecast_set\')) order by timestamp desc, id desc limit 9',
+            'Manager: entries=mine,theirs,none,note {more} ; from audit_log where (org_id = \'org_a\' and (action like \'user.%\' or action like \'users.%\' or action like \'settings.%\' or action like \'apikey.%\' or action like \'webhook.%\' or action like \'audit_stream.%\' or action like \'export_schedule.%\' or action in (\'export.download\', \'export.run\', \'export.run_now\', \'export.downloaded\', \'backup.downloaded\', \'backup.restored\')) and action not in (\'user.quota_set\', \'user.forecast_set\')) order by timestamp desc, id desc limit 9 ; less than an Admin: entries.detail changed',
             'User Dispatcher Technician ReadOnly Nonsense: 403',
         ]],
     ],

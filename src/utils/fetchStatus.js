@@ -25,7 +25,7 @@ export function mfaCardOf(mfa) {
     if (!mfa || typeof mfa.total !== 'number' || typeof mfa.enrolled !== 'number') return null;
     const { enrolled, total } = mfa;
     if (total === 0) return { status: 'partial', detail: 'No users yet', attention: false };
-    const pct = Math.round(enrolled / total * 100);
+    const pct = Math.floor(enrolled * 100 / total);   // 100% only when everyone is (state §0.417); times first: 29 / 50 * 100 is 57.99…
     const complete = enrolled >= total;
     return {
         status: complete ? 'ok' : 'partial',

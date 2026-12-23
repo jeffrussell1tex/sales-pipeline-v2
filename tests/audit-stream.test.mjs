@@ -72,13 +72,13 @@ test('AS-V2: a PUT asks only what it names — a held address named again, in an
 
 test('AS-S1: the panel asks the one rule before it sends, shows its hint, and says a held address it refuses on the row', () => {
     const p = code(read('src/Tabs/settings/audit/AuditDetail.jsx'));
-    assert.ok(p.includes("import { checkDestination, DESTINATION_HELP } from '../../../utils/outboundUrl.js';"));
+    assert.ok(p.includes("import { checkDestination, sameDestination, DESTINATION_HELP } from '../../../utils/outboundUrl.js';"));
     const save = p.slice(p.indexOf('const handleSave = async () => {'));
     assert.ok(save.includes('const checked = checkDestination(url);') && save.indexOf('if (!checked.ok) { setErr(checked.error); return; }') >= 0
         && save.indexOf('if (!checked.ok) { setErr(checked.error); return; }') < save.indexOf('await onSave('), 'REGRESSION: the window sends an address the rule refuses');
     assert.ok(p.includes('<FL label="Endpoint URL" hint={DESTINATION_HELP}>'));
     assert.ok(p.includes("{!unknown && !checkDestination(s.url).ok && <div") && p.includes('{HELD_REFUSED}</div>}'));
-    assert.ok(p.includes("const HELD_REFUSED = 'Not sent — the address is not allowed. Remove this destination and add it again with a public https address.';"));
+    assert.ok(p.includes("const HELD_REFUSED = 'Not sent — the address is not allowed. Press Edit and give it a public https address.';"));
     assert.ok(p.includes('4 s in all, redirects not followed') && p.includes('One attempt, 4 s in all, no redirect followed, no queue'));
     assert.ok(!p.includes('4 s timeout'), 'the old words');
 });
@@ -306,6 +306,6 @@ test('the panel: real endpoint, secret shown once, real row actions, the inventi
     assert.ok(s.includes('SecretRevealModal'), 'the secret is shown once with Copy');
     for (const action of ['Send test event', 'Rotate secret', 'Remove destination', 'Pause', 'Resume']) assert.ok(s.includes(action), action);
     assert.ok(s.includes('showConfirm('), 'destructive actions ask through the house dialog');
-    assert.ok(s.includes('last 500 events'), 'the honest cap');
+    assert.ok(!s.includes('last 500 events') && s.includes('Load older events'), 'older ones can be read (§0.417; tests/audit-log-screen.test.mjs runs it)');
     assert.ok(s.includes('Streaming to ${'), 'the badge is the live count');
 });

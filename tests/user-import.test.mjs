@@ -193,7 +193,8 @@ test('MFA status: loading is not failure — the card and the Security page say 
     // Moved (§0.249, review fixes round 4 — U4): a failed read sets its words (readRefusal, failureWords), not `true`.
     assert.ok(s.includes('if (!res.ok) { const why = await readRefusal(res); if (!cancelled) setMfaFailed(why); return; }'));
     assert.ok(s.includes('} catch (e) { if (!cancelled) setMfaFailed(failureWords(e)); }'));
-    assert.ok(s.includes("sub:   !mfaByEmail ? (mfaFailed ? 'unknown — could not read Clerk' : 'loading…')"),
+    // Moved in §0.417: the card reads Clerk's own two numbers, the page's; tests/refusal-sweep.test.mjs runs it.
+    assert.ok(s.includes("sub:   !mfaData ? (mfaFailed ? 'unknown — could not read Clerk' : 'loading…')"),
         'REGRESSION: the card says Clerk is not reachable while the fetch is on its way');
     assert.ok(s.includes('const loading     = mfaData === null && !mfaFailed;'), 'REGRESSION: the Security page says Loading… after the fetch failed');
     assert.ok(s.includes('mfaData={mfaData} mfaFailed={mfaFailed}'));
