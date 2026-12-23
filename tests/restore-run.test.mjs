@@ -74,10 +74,16 @@ test('RR3 a row with no answer is counted apart: may have been written, never re
     assert.deepEqual([r.imported, r.unreached, r.unfinished], [1, 1, false]);
     assert.deepEqual(r.errors, [R.unreachedWords(1), R.LINKS_KEPT_WORDS]);
     assert.deepEqual(r.notes, [R.alreadyWords(1)]);
-    assert.match(audit(), /not reached: leads 1$/);
+    assert.match(audit(), /^1 record(s)? imported · 1 already here · .*not reached: leads 1$/, 'REGRESSION: the Audit log says nothing of the rows already here');
     assert.equal(R.unreachedWords(1), '1 record may not have been written — the database did not answer, or did not take it for a reason of its own. Restore again: a record already here is left as it is.');
     assert.equal(R.unreachedWords(2), '2 records may not have been written — the database did not answer, or did not take them for a reason of its own. Restore again: a record already here is left as it is.');
     assert.ok(R.isAlreadyWords(R.alreadyWords(1)) && R.isAlreadyWords(R.alreadyWords(2)) && !R.isAlreadyWords(R.unreachedWords(2)));
+});
+
+test('RR3b a member brought back whose team and pins could not be checked is said so: the member stands, as the file had them — RUN', async () => {
+    const r = await restore({ users: [{ id: 'usr_1', name: 'Ann Lee', email: 'ann@x.test', role: 'User', profile: { teamId: 't_gone' } }] }, (op) => { if (op.table === 'users' && op.kind === 'select' && op.fields?.kind) throw new Error('fetch failed'); return null; });
+    assert.equal(r.imported, 1, JSON.stringify(r));
+    assert.ok(r.errors.includes('links: not checked on users.profile — the restore stands, those links as the file had them.'), `REGRESSION: a clean-up that failed goes unsaid: ${JSON.stringify(r.errors)}`);
 });
 
 test('RR4 a fault of the app\'s own is said as that: no row by row, none of the table\'s rest sent, what names its rows kept and no "restore again" — RUN', async () => {
