@@ -22,6 +22,7 @@ const sendBack = { id: 'q1', sendBack: true, sendBackNote: 'Lower the discount.'
 const apiHeaders = { authorization: 'Bearer spt_live_' + 'a1'.repeat(32) };
 const apiKey = { id: 'key_1', orgId: 'org_a', name: 'ERP', revokedAt: null };
 const apiDeals = { resource: 'opportunities' };
+const priced = [{ id: 'l1', name: 'Boiler', quantity: 1, listPrice: 1000, discountPct: 0 }];   // within the rep's own discount: one with no products goes nowhere (§0.442)
 export const REQUESTS = {
     quotes: [
         { what: 'approval statistics are for an Admin or a Manager', method: 'GET', qs: { approvalStats: 'true' } },
@@ -47,9 +48,9 @@ export const REQUESTS = {
         { what: "the PDF of a quote on another rep's deal: not found", method: 'POST', ...REP, body: { quoteId: 'q1' }, rows: { users, opportunities: anothers, quotes: [quote()] } },
     ],
     'quote-email': [
-        { what: "your own deal's quote passes to the send (here: no customer email, a 422)", method: 'POST', ...REP, body: { quoteId: 'q1' }, rows: { users, opportunities: own, quotes: [quote({ lineItems: [] })] } },
-        { what: "a member whose roster id is not one of the app's sends no quote", method: 'POST', ...OLD, body: { quoteId: 'q1' }, rows: { users: [old], opportunities: [deal('old_1', 'Quinn Rep')], quotes: [quote({ lineItems: [] })] } },
-        { what: "a rep finds no quote of another rep's deal", method: 'POST', ...REP, body: { quoteId: 'q1' }, rows: { users, opportunities: anothers, quotes: [quote({ lineItems: [] })] } },
+        { what: "your own deal's quote passes to the send (here: no customer email, a 422)", method: 'POST', ...REP, body: { quoteId: 'q1' }, rows: { users, opportunities: own, quotes: [quote({ lineItems: priced })] } },
+        { what: "a member whose roster id is not one of the app's sends no quote", method: 'POST', ...OLD, body: { quoteId: 'q1' }, rows: { users: [old], opportunities: [deal('old_1', 'Quinn Rep')], quotes: [quote({ lineItems: priced })] } },
+        { what: "a rep finds no quote of another rep's deal", method: 'POST', ...REP, body: { quoteId: 'q1' }, rows: { users, opportunities: anothers, quotes: [quote({ lineItems: priced })] } },
     ],
     'public-api': [
         { what: 'a key no row holds', method: 'GET', headers: apiHeaders, qs: apiDeals },

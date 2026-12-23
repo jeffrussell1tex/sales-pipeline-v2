@@ -12,7 +12,7 @@ const headers = {
     'Content-Type': 'application/json',
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Headers': 'Content-Type, Authorization',
-    'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
+    'Access-Control-Allow-Methods': 'GET, POST, PUT, OPTIONS',
 };
 
 const ALLOWED_FIELDS = [
@@ -51,6 +51,8 @@ const customAfter = (data, storedCustom) => ('customPrice' in data ? data.custom
 function productRefused(data, storedCustom = false) {
     if ('name' in data && blank(data.name)) return { error: 'name is required', field: 'name' };
     if ('customPrice' in data && taxableOf(data.customPrice) === undefined) return { error: 'customPrice must be true or false', field: 'customPrice' };
+    // Switched off with no price named (state §0.442): the 0 a custom product stores would become its list price.
+    if (storedCustom === true && !customAfter(data, storedCustom) && !('listPrice' in data)) return { error: 'listPrice is required', field: 'listPrice' };
     if ('listPrice' in data && priceText(data.listPrice) === undefined && !(blank(data.listPrice) && customAfter(data, storedCustom))) {
         return { error: blank(data.listPrice) ? 'listPrice is required' : 'listPrice must be a number', field: 'listPrice' };
     }
@@ -182,21 +184,7 @@ export const handler = async (event) => {
             return { statusCode: 200, headers, body: JSON.stringify({ product: updated }) };
         }
 
-        // ── DELETE — soft-delete by setting active = false (admin only) ───────
-        if (event.httpMethod === 'DELETE') {
-            const forbidden = requireRole(auth, ['Admin'], headers);
-            if (forbidden) return forbidden;
-            const id = event.queryStringParameters?.id;
-            if (!id) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id query param required' }) };
-
-            const [off] = await db.update(products)
-                .set({ active: false, updatedAt: new Date() })
-                .where(and(eq(products.id, id), eq(products.orgId, orgId)))
-                .returning({ id: products.id, name: products.name });
-            if (off) await auditAs(orgId, auth.userId, { action: 'product.deactivated', entityType: 'product', entityId: off.id, entityName: off.name, detail: 'Removed from the catalog (kept on past quotes)' });
-            return { statusCode: 200, headers, body: JSON.stringify({ success: true }) };
-        }
-
+        // No DELETE (state §0.442): a product is set inactive by the PUT, { id, active: false }.
         return { statusCode: 405, headers, body: JSON.stringify({ error: 'Method not allowed' }) };
     } catch (err) {
         console.error('products error:', err.message);

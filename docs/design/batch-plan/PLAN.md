@@ -1864,7 +1864,7 @@ From Jeff: Catalog price. Decided 15 Dec: ANSWERS-2.md Q87 A.
 
 ### 98. Quote PDF, email, Price Book, quote templates and invoices
 
-*quotes · L · medium*
+*quotes · L · medium* · **BUILT 23 Dec (§0.442; harness deferred; not pushed)**
 
 PDF/email, Price Book, templates and the invoices screen (invoices.mjs reads the quote totals). The PDF date went to the Days batch.
 

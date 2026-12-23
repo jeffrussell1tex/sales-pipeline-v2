@@ -1,46 +1,37 @@
-// settings/quoting/QuoteTemplatesDetail.jsx
+// settings/quoting/QuoteTemplatesDetail.jsx — Settings → Quote templates & branding.
+//
+// Since §0.442 (guide §18b255) a template holds the lines a quote starts with (QuoteTemplateWindow.jsx; the rules in
+// src/utils/quoteTemplates.js): "Visible to" and Default decide what the Quotes tab's picker offers. Nothing here is invented:
+// an org that saved none sees none, and a Save sends only the settings changed. What no quote reads yet says so (KEPT).
 import React, { useState, useEffect, useRef } from 'react';
+import { useApp } from '../../../AppContext';
 import { useLocalLayer } from '../../../hooks/useLocalLayer';
 import { useRegisterSave } from '../shared/useRegisterSave.js';
 import { useTyped } from '../shared/useTyped.js';
 import { usePanelRevs } from '../shared/usePanelRevs.js';
-import { dbFetch } from '../../../utils/storage';
 import { T } from '../shared/tokens.js';
 import { putSettings, settingsSaid, keptAfterCancel } from '../shared/saveSettings.js';
 import { CSectionCard } from '../shared/form.jsx';
-import { LIcon } from '../shared/ui.jsx';
 import { CategoryDetailChrome } from '../shared/CategoryDetailChrome.jsx';
 import { plural } from '../../../utils/plural.js';
-import { QPill, ATToggle } from './shared.jsx';
+import { ATToggle } from './shared.jsx';
 import { EditBrandModal, BRAND_PRESET } from './EditBrandModal.jsx';
+import { QuoteTemplateWindow, VisibleToSelect, GONE_PRODUCT } from './QuoteTemplateWindow.jsx';
 import { useOrganization } from '@clerk/clerk-react';
 import { orgIdentityOf, profileOfSettings, brandLook } from '../../../utils/orgIdentity.js';
+import { ownTemplates, copyOf, defaultTemplateId, templateLineView, templateLineItems, templatesRefused, VISIBLE_TO } from '../../../utils/quoteTemplates.js';
+import { PAYMENT_TERMS, termsOf, QUOTE_TERMS_FALLBACK, INVOICE_TERMS_FALLBACK } from '../../../utils/paymentTerms.js';
+import { unreadWords } from '../../../utils/listLoads.js';
+import { rosterById } from '../../../utils/recordOwner.js';
+import { fmtMoney } from '../../../utils/invoices.js';
 // The org's default tax rate (state §0.241, R3): kept in quoteDefaults, read through the one clamped reader, typed by
 // the rule the quote builder uses.
-import { defaultTaxRateOf } from '../../../utils/quoteTotals.js';
+import { defaultTaxRateOf, quoteTotals } from '../../../utils/quoteTotals.js';
 import { taxRateFromInput, taxRateInputOf } from '../../../utils/quoteMoneyRows.js';
 
-// TODO: read currentUser from session/AppContext — hard-coded for dev
-const CURRENT_USER = { id:'u_42', name:'Bea Chen', role:'admin' };
-
-const canEditTemplate = (tpl, user) => {
-    if (tpl.systemTemplate) return false;
-    if (user.role === 'admin') return true;
-    return tpl.createdBy === user.id;
-};
-
-const lockReason = (tpl) => {
-    if (tpl.systemTemplate) return 'Accelerep starter — duplicate to edit';
-    if (tpl.createdByName)   return `Read-only — created by ${tpl.createdByName}`;
-    return 'Read-only';
-};
-
-const DEFAULT_QUOTE_TEMPLATES = [
-    { id:'tpl1', name:'SMB Starter — Annual',   desc:'Core + Pipeline + Reports + Basic onboarding. Ideal for 10–50 seats.',          usedTimes:47, lastUsed:'3 days ago',  avgWinRate:0.48, createdBy:'u_42', createdByName:'Bea Chen',    createdAt:'2024-01-15', systemTemplate:false },
-    { id:'tpl2', name:'Growth Package',          desc:'Core + all core modules + white-glove services. 50–200 seats, 2-3 yr terms.',    usedTimes:28, lastUsed:'1 week ago',  avgWinRate:0.44, createdBy:'u_99', createdByName:'Raj Patel',    createdAt:'2024-03-02', systemTemplate:false },
-    { id:'tpl3', name:'Enterprise — Multi-year', desc:'Premium core + full module stack + dedicated CSM. 200+ seats.',                  usedTimes:9,  lastUsed:'2 weeks ago', avgWinRate:0.57, createdBy:'u_42', createdByName:'Bea Chen',    createdAt:'2024-05-18', systemTemplate:false },
-    { id:'tpl4', name:'Quick trial → paid',      desc:'Minimal Core + basic onboarding, annual. Conversion-from-trial template.',       usedTimes:19, lastUsed:'6 days ago',  avgWinRate:0.52, createdBy:null,   createdByName:null,           createdAt:'2023-11-01', systemTemplate:true  },
-];
+// What is stored and read by no quote says so where it is set (guide §18b227 rule 2).
+const KEPT = 'Kept for reference — not used on quotes yet.';
+const KeptNote = ({ style }) => <div style={{ fontSize:11.5, color:T.inkMuted, fontFamily:T.sans, lineHeight:1.5, ...style }}>{KEPT}</div>;
 
 const QT_BRANDING = {
     primary: '#6b2a22', ink: '#1a1612', paper: '#fbf8f3', accent: '#b87333',
@@ -48,9 +39,22 @@ const QT_BRANDING = {
     logoMark: '◐',
 };
 
+// What a thumbnail draws of a template: its first three lines as a quote would open with them, how many more, and the total —
+// none while a line is priced on the quote. Null where it has no line in the price book: the drawing is then an example.
+const SHOWN_LINES = 3;
+const thumbLines = (t, products) => {
+    const items = templateLineItems(t, products);
+    if (!items.length) return null;
+    const totals = quoteTotals({ lineItems: items }), open = items.some(li => !Number(li.listPrice));
+    return { rows: totals.lines.slice(0, SHOWN_LINES).map((l, i) => [l.productName, String(l.pricedQty), Number(items[i].listPrice) ? fmtMoney(l.lineTotal) : '—']),
+        more: Math.max(0, items.length - SHOWN_LINES), total: open ? '—' : fmtMoney(totals.totalValue) };
+};
+const EXAMPLE_LINES = { rows: [['Core subscription','50','$36,000'],['Pipeline','50','$12,000'],['Support','1','$4,800']], more: 0, total: '$52,800' };
+
 // Mini quote doc preview — scaled-down representation. `orgName` is the org's own (src/utils/orgIdentity.js) — the
 // thumbnail printed the app's name for every org until §0.234.
-const MiniQuoteDoc = ({ scale = 0.32, orgName = '' }) => {
+const MiniQuoteDoc = ({ scale = 1, orgName = '', lines = null }) => {
+    const { rows, more, total } = lines || EXAMPLE_LINES;
     const w = Math.round(360 * scale);
     const h = Math.round(480 * scale);
     const s = scale;
@@ -63,41 +67,56 @@ const MiniQuoteDoc = ({ scale = 0.32, orgName = '' }) => {
             </div>
             <div style={{ height:1, background:QT_BRANDING.primary, opacity:0.6 }}/>
             <div style={{ fontSize:Math.round(7*s), fontWeight:700, color:QT_BRANDING.accent, letterSpacing:0.5, textTransform:'uppercase' }}>QUOTE · Q-2026</div>
-            <div style={{ fontFamily:T.serif, fontStyle:'italic', fontWeight:700, fontSize:Math.round(16*s), lineHeight:1.1 }}>Mountain View Capital</div>
-            <div style={{ fontSize:Math.round(7*s), color:T.inkMuted }}>Prepared for Helena Choi · Valid 30 days</div>
+            <div style={{ fontFamily:T.serif, fontStyle:'italic', fontWeight:700, fontSize:Math.round(16*s), lineHeight:1.1 }}>Your customer</div>
+            <div style={{ fontSize:Math.round(7*s), color:T.inkMuted }}>Prepared for your customer</div>
             {/* Lines */}
             <div>
                 <div style={{ display:'flex', justifyContent:'space-between', padding:`${Math.round(3*s)}px 0`, borderBottom:`1px solid ${QT_BRANDING.primary}`, fontWeight:700, fontSize:Math.round(7*s), letterSpacing:0.4 }}>
                     <span>ITEM</span><span>QTY</span><span>TOTAL</span>
                 </div>
-                {[['Core subscription','50','$36,000'],['Pipeline','50','$12,000'],['Support','1','$4,800']].map((r,i) => (
+                {rows.map((r,i) => (
                     <div key={i} style={{ display:'flex', justifyContent:'space-between', padding:`${Math.round(3*s)}px 0`, fontSize:Math.round(7*s), borderBottom:`1px solid rgba(0,0,0,0.06)` }}>
                         <span>{r[0]}</span><span style={{ color:T.inkMuted }}>{r[1]}</span><span style={{ fontFamily:'ui-monospace,Menlo,monospace' }}>{r[2]}</span>
                     </div>
                 ))}
+                {more > 0 && <div style={{ padding:`${Math.round(3*s)}px 0`, fontSize:Math.round(7*s), color:T.inkMuted }}>+{more} more</div>}
                 <div style={{ display:'flex', justifyContent:'space-between', paddingTop:Math.round(4*s), fontSize:Math.round(8*s), fontWeight:700 }}>
                     <span>Total</span>
-                    <span style={{ color:QT_BRANDING.primary, fontFamily:T.serif, fontStyle:'italic' }}>$52,800</span>
+                    <span style={{ color:QT_BRANDING.primary, fontFamily:T.serif, fontStyle:'italic' }}>{total}</span>
                 </div>
             </div>
             {/* Terms */}
             <div style={{ marginTop:'auto', fontSize:Math.round(6*s), color:T.inkMuted, lineHeight:1.45 }}>
                 <div style={{ fontWeight:700, color:QT_BRANDING.accent, letterSpacing:0.5, textTransform:'uppercase', fontSize:Math.round(6*s), marginBottom:2 }}>Terms</div>
-                Net-30 invoicing. Auto-renew with 60-day notice. Pricing locked for the term.
+                Your payment terms
             </div>
         </div>
     );
 };
 
-// Template card — with hover edit affordance, lock icon, overflow menu, ownership stamp
-const TplLibCard = ({ t, isDefault, isSelected, isEditing, editingName, onEditingNameChange, onEditingCommit, onClick, onEdit, onDuplicate, onSetDefault, onDelete, isLastRow = false, orgName = '' }) => {
+// The thumbnail at `zoom`, its own size drawn whole and scaled once; the Example mark where the lines are not the template's.
+const TplThumb = ({ zoom, orgName, lines }) => (
+    <div style={{ position:'relative', width:360 * zoom, height:480 * zoom, overflow:'hidden', flexShrink:0 }}>
+        <div style={{ width:360, height:480, transform:`scale(${zoom})`, transformOrigin:'top left' }}><MiniQuoteDoc orgName={orgName} lines={lines}/></div>
+        {!lines && <span style={{ position:'absolute', bottom:4, right:4, padding:'1px 5px', background:'rgba(255,255,255,0.92)', border:`1px solid ${T.border}`, color:T.inkMid, fontSize:9, fontWeight:600, borderRadius:2, fontFamily:T.sans }}>Example</span>}
+    </div>
+);
+
+// The products of a template by name, as its card says them; `gone` counts those a new quote leaves out.
+const productsOf = (t, products) => {
+    const byId = new Map((products || []).map(p => [p.id, p]));
+    const lines = templateLineView(t).map(l => ({ ...l, p: byId.get(l.productId) }));
+    return { count: lines.length, gone: lines.filter(l => !l.p || l.p.active === false).length,
+        names: lines.map(l => `${l.p ? l.p.name : GONE_PRODUCT}${Number(l.quantity) === 1 ? '' : ` × ${l.quantity}`}`).join(' · ') };
+};
+
+// Template card — hover edit affordance, overflow menu, what it holds and who made it. `unread`: why the price book is not
+// known yet; `maker`: the member's name now, '' for none (the page never says one it does not know).
+const TplLibCard = ({ t, products, unread = '', maker = '', isDefault, isEditing, editingName, onEditingNameChange, onEditingCommit, onRename, onEdit, onDuplicate, onSetDefault, onDelete, isLastRow = false, orgName = '' }) => {
     const [hover,    setHover]    = useState(false);
     const [menuOpen, setMenuOpen] = useState(false);
-    const [tooltip,  setTooltip]  = useState(false);
-    const canEdit = canEditTemplate(t, CURRENT_USER);
     const menuRef = React.useRef(null);
     // Prevents card onClick from firing when Edit button was mousedown'd
-    const editFired = React.useRef(false);
 
     // Close menu on outside click
     React.useEffect(() => {
@@ -109,35 +128,26 @@ const TplLibCard = ({ t, isDefault, isSelected, isEditing, editingName, onEditin
         return () => document.removeEventListener('mousedown', handler);
     }, [menuOpen]);
 
-    const editableMenuItems = [
+    const menuItems = [
         { label:'✎  Edit template',   action: onEdit,       danger:false },
+        { label:'Rename',              action: onRename,     danger:false },
         { label:'⊕  Duplicate',        action: onDuplicate,  danger:false },
-        isDefault
-            ? { label:'✓  Default',    action:null,          danger:false, disabled:true }
-            : { label:'◈  Set as default', action: onSetDefault, danger:false },
-        { label:'Rename',              action: null,         danger:false, divider:true },
-        { label:'Delete',              action: onDelete,     danger:true  },
+        { label: isDefault ? 'Clear default' : '◈  Set as default', action: onSetDefault, danger:false },
+        { label:'Delete',              action: onDelete,     danger:true, divider:true },
     ];
-
-    const readOnlyMenuItems = [
-        { label:'👁  Open preview',       action: onClick,    danger:false },
-        { label:'⊕  Duplicate to edit',   action: onDuplicate,danger:false },
-        { label:'Edit',                   action: null,       danger:false, disabled:true, divider:true },
-        { label:'Delete',                 action: null,       danger:true,  disabled:true  },
-    ];
+    const holds = unread ? null : productsOf(t, products);
 
     // Escape closes the card's ⋯ menu, the one on top only (state §0.232).
     useLocalLayer(menuOpen, { onClose: () => setMenuOpen(false) });
-    const menuItems = canEdit ? editableMenuItems : readOnlyMenuItems;
 
     return (
         <div
             onMouseEnter={() => setHover(true)}
-            onMouseLeave={() => { setHover(false); setMenuOpen(false); setTooltip(false); }}
-            onClick={() => { if (!menuOpen && !editFired.current) { onClick && onClick(); } editFired.current = false; }}
+            onMouseLeave={() => { setHover(false); setMenuOpen(false); }}
+            onClick={() => { if (!menuOpen && !isEditing) onEdit(); }}
             style={{
                 background:T.surface,
-                border:`1.5px solid ${isSelected ? T.goldInk : hover ? T.borderStrong : T.border}`,
+                border:`1.5px solid ${hover ? T.borderStrong : T.border}`,
                 borderRadius:T.r+2, overflow:'hidden', cursor:'pointer',
                 display:'flex', flexDirection:'column',
                 transition:'border-color 120ms, box-shadow 120ms',
@@ -146,20 +156,18 @@ const TplLibCard = ({ t, isDefault, isSelected, isEditing, editingName, onEditin
             }}>
 
             {/* Preview tile */}
-            <div style={{ height:130, background:'linear-gradient(180deg, #f4ede0 0%, #ede4d2 100%)', borderBottom:`1px solid ${T.border}`, display:'flex', alignItems:'center', justifyContent:'center', position:'relative', flexShrink:0 }}>
-                <div style={{ transform:'scale(0.32)', transformOrigin:'center' }}>
-                    <MiniQuoteDoc orgName={orgName}/>
-                </div>
+            <div style={{ height:138, background:'linear-gradient(180deg, #f4ede0 0%, #ede4d2 100%)', borderBottom:`1px solid ${T.border}`, display:'flex', alignItems:'center', justifyContent:'center', position:'relative', flexShrink:0 }}>
+                <TplThumb zoom={0.26} orgName={orgName} lines={unread ? null : thumbLines(t, products)}/>
 
                 {/* DEFAULT pill — top-left */}
                 {isDefault && (
                     <span style={{ position:'absolute', top:8, left:8, padding:'2px 7px', background:'rgba(0,0,0,0.72)', color:'#fff', fontSize:9, fontWeight:700, letterSpacing:0.6, borderRadius:2, textTransform:'uppercase', zIndex:1 }}>Default</span>
                 )}
 
-                {/* Edit button — top-right, hover + editable */}
-                {hover && canEdit && (
+                {/* Edit button — top-right, on hover */}
+                {hover && (
                     <button
-                        onMouseDown={e => { e.stopPropagation(); e.preventDefault(); editFired.current = true; onEdit && onEdit(); }}
+                        onClick={e => { e.stopPropagation(); onEdit(); }}
                         style={{
                             position:'absolute', top:8, right:8,
                             display:'inline-flex', alignItems:'center', gap:4,
@@ -176,33 +184,6 @@ const TplLibCard = ({ t, isDefault, isSelected, isEditing, editingName, onEditin
                     </button>
                 )}
 
-                {/* Lock icon — top-right, always visible when not editable */}
-                {!canEdit && (
-                    <div
-                        onMouseEnter={() => setTooltip(true)}
-                        onMouseLeave={() => setTooltip(false)}
-                        style={{ position:'absolute', top:8, right:8, zIndex:2 }}>
-                        <div style={{
-                            width:22, height:22, display:'flex', alignItems:'center', justifyContent:'center',
-                            background:'rgba(255,255,255,0.88)', borderRadius:4, border:`1px solid ${T.border}`,
-                            boxShadow:'0 1px 4px rgba(0,0,0,0.08)',
-                        }}>
-                            <LIcon name="lock" size={12} color={T.inkMuted}/>
-                        </div>
-                        {/* Tooltip */}
-                        {tooltip && (
-                            <div style={{
-                                position:'absolute', top:28, right:0, zIndex:10,
-                                background:T.ink, color:'#fbf8f3', fontSize:11, fontWeight:500,
-                                padding:'5px 9px', borderRadius:5, whiteSpace:'nowrap',
-                                boxShadow:'0 4px 12px rgba(0,0,0,0.18)',
-                                pointerEvents:'none',
-                            }}>
-                                {lockReason(t)}
-                            </div>
-                        )}
-                    </div>
-                )}
             </div>
 
             {/* Card body */}
@@ -258,18 +239,17 @@ const TplLibCard = ({ t, isDefault, isSelected, isEditing, editingName, onEditin
                                         <React.Fragment key={i}>
                                             {item.divider && <div style={{ height:1, background:T.border, margin:'2px 0' }}/>}
                                             <div
-                                                onClick={e => { e.stopPropagation(); if (!item.disabled && item.action) { item.action(); setMenuOpen(false); } }}
+                                                onClick={e => { e.stopPropagation(); setMenuOpen(false); item.action(); }}
                                                 style={{
                                                     padding:'8px 14px', fontSize:12.5, fontWeight: i===0 ? 600 : 500,
-                                                    color: item.disabled ? T.inkMuted : item.danger ? T.danger : T.ink,
-                                                    cursor: item.disabled ? 'default' : 'pointer',
-                                                    background: i===0 && !item.disabled ? 'rgba(200,185,154,0.10)' : 'transparent',
+                                                    color: item.danger ? T.danger : T.ink,
+                                                    cursor:'pointer',
+                                                    background: i===0 ? 'rgba(200,185,154,0.10)' : 'transparent',
                                                     fontFamily:T.sans,
                                                 }}
-                                                onMouseEnter={e => { if (!item.disabled) e.currentTarget.style.background=item.danger ? 'rgba(156,58,46,0.06)' : T.surface2; }}
-                                                onMouseLeave={e => { e.currentTarget.style.background = (i===0 && !item.disabled) ? 'rgba(200,185,154,0.10)' : 'transparent'; }}>
+                                                onMouseEnter={e => { e.currentTarget.style.background=item.danger ? 'rgba(156,58,46,0.06)' : T.surface2; }}
+                                                onMouseLeave={e => { e.currentTarget.style.background = i===0 ? 'rgba(200,185,154,0.10)' : 'transparent'; }}>
                                                 {item.label}
-                                                {item.disabled && <span style={{ marginLeft:6, fontSize:10, color:T.inkMuted }}>(no permission)</span>}
                                             </div>
                                         </React.Fragment>
                                     ))}
@@ -281,35 +261,26 @@ const TplLibCard = ({ t, isDefault, isSelected, isEditing, editingName, onEditin
 
                 <div style={{ fontSize:11, color:T.inkMuted, marginBottom:8, lineHeight:1.5, height:32, overflow:'hidden' }}>{t.desc}</div>
 
-                {/* Meta row */}
-                <div style={{ display:'flex', alignItems:'center', gap:8, fontSize:10.5, color:T.inkMid, marginTop:'auto' }}>
-                    <span><b style={{ color:T.ink, fontFamily:T.serif, fontStyle:'italic', fontSize:13 }}>{t.usedTimes}</b> uses</span>
-                    <span style={{ color:T.inkMuted }}>·</span>
-                    <span>Last: {t.lastUsed}</span>
-                    <div style={{ flex:1 }}/>
-                    <QPill tone="rep" dot>{Math.round(t.avgWinRate*100)}% win</QPill>
+                {/* What a quote started from it opens with */}
+                <div style={{ marginTop:'auto', fontSize:11, color:T.inkMid, lineHeight:1.5 }}>
+                    {unread ? <span role="status" style={{ color:T.inkMuted }}>{unread}</span>
+                        : !holds.count ? <span style={{ color:T.inkMuted }}>No products yet — not offered when a quote is started</span> : (
+                            <>
+                                <b style={{ color:T.ink, fontWeight:600 }}>{plural(holds.count, 'product')}</b>
+                                <div title={holds.names} style={{ color:T.inkMuted, whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis' }}>{holds.names}</div>
+                                {holds.gone > 0 && <div style={{ color:T.warn }}>{holds.gone} no longer in the price book</div>}
+                            </>
+                        )}
                 </div>
 
-                {/* Ownership stamp */}
-                <div style={{ marginTop:8, paddingTop:8, borderTop:`1px dashed ${T.border}`, display:'flex', alignItems:'center', gap:6 }}>
-                    {t.systemTemplate ? (
-                        <>
-                            <span style={{ fontSize:10, color:T.goldInk, fontWeight:700, letterSpacing:0.3 }}>★</span>
-                            <span style={{ fontSize:10.5, color:T.inkMuted, fontStyle:'italic' }}>Accelerep starter</span>
-                        </>
-                    ) : t.createdByName ? (
-                        <>
-                            <div style={{ width:16, height:16, borderRadius:'50%', background:T.gold, display:'flex', alignItems:'center', justifyContent:'center', fontSize:8, fontWeight:700, color:T.ink, flexShrink:0 }}>
-                                {t.createdByName.split(' ').map(w=>w[0]).join('').toUpperCase()}
-                            </div>
-                            <span style={{ fontSize:10.5, color:T.inkMuted }}>
-                                {canEdit && t.createdBy !== CURRENT_USER.id ? 'Admin edit' : 'Created by'} <b style={{ color:T.inkMid, fontWeight:600 }}>{t.createdByName}</b>
-                            </span>
-                        </>
-                    ) : (
-                        <span style={{ fontSize:10.5, color:T.inkMuted }}>Created by removed user</span>
-                    )}
-                </div>
+                {/* Who is offered it, where that is not everyone; who made it, where that is a member now */}
+                {(maker || (t.visibleTo && t.visibleTo !== VISIBLE_TO[0])) && (
+                    <div style={{ marginTop:8, paddingTop:8, borderTop:`1px dashed ${T.border}`, display:'flex', alignItems:'center', gap:8, fontSize:10.5, color:T.inkMuted }}>
+                        {maker && <span>Created by <b style={{ color:T.inkMid, fontWeight:600 }}>{maker}</b></span>}
+                        <div style={{ flex:1 }}/>
+                        {t.visibleTo && t.visibleTo !== VISIBLE_TO[0] && <span>{t.visibleTo}</span>}
+                    </div>
+                )}
             </div>
         </div>
     );
@@ -357,14 +328,11 @@ const OPTIONAL_BLOCKS_DEFAULT = [
 
 const BlankRequiredBlocks = ({ optionalBlocks, setOptionalBlocks }) => (
     <div>
-        <div style={{ fontSize:10.5, fontWeight:700, color:T.inkMid, letterSpacing:0.7, textTransform:'uppercase', marginBottom:6, fontFamily:T.sans }}>
-            Starting blocks
-        </div>
         <div style={{ fontSize:11.5, color:T.inkMuted, marginBottom:12, lineHeight:1.5 }}>
-            Every quote needs these 5 sends. Toggle off the rest if you don't need them — you can always add more in the editor.
+            Every template has these 5 blocks. Switch the optional ones on or off.
         </div>
-        {/* Scrollable block list */}
-        <div style={{ maxHeight:260, overflowY:'auto', display:'flex', flexDirection:'column', gap:0, border:`1px solid ${T.border}`, borderRadius:6, overflow:'hidden' }}>
+        {/* The whole list, never cut (state §0.442; Jeff, Q92 A): the pane it stands in scrolls */}
+        <div style={{ display:'flex', flexDirection:'column', gap:0, border:`1px solid ${T.border}`, borderRadius:6, overflow:'hidden' }}>
             {/* Required rows */}
             {REQUIRED_BLOCKS.map((b, i) => (
                 <div key={b.kind} style={{
@@ -406,6 +374,7 @@ const BlankRequiredBlocks = ({ optionalBlocks, setOptionalBlocks }) => (
                 </div>
             ))}
         </div>
+        <KeptNote style={{ marginTop:10 }}/>
     </div>
 );
 
@@ -486,6 +455,7 @@ const BlankPageSetup = ({ pageSetup, setPageSetup }) => (
                 <SegCtrl options={['Compact','Standard','Roomy']} value={pageSetup.density} onChange={v => setPageSetup(p => ({ ...p, density:v }))}/>
             </div>
         </div>
+        <KeptNote style={{ marginTop:14 }}/>
     </div>
 );
 
@@ -527,7 +497,7 @@ const BlankUseCasePicker = ({ useCase, setUseCase }) => (
             What's this template for?
         </div>
         <div style={{ fontSize:11.5, color:T.inkMuted, marginBottom:12, lineHeight:1.5 }}>
-            Pick the scenario closest to your use case — we'll seed the right starting blocks. You can change everything after.
+            Pick the scenario closest to your use case. Each has its own starting blocks.
         </div>
         <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:10 }}>
             {USE_CASES.map(uc => {
@@ -563,6 +533,7 @@ const BlankUseCasePicker = ({ useCase, setUseCase }) => (
                 );
             })}
         </div>
+        <KeptNote style={{ marginTop:12 }}/>
     </div>
 );
 
@@ -586,15 +557,7 @@ const NTMFooter = ({ newName, setNewName, visibleTo, setVisibleTo, setAsDefault,
         {/* Visible to */}
         <div>
             <label style={{ display:'block', fontSize:11, fontWeight:600, color:T.inkMid, marginBottom:5, letterSpacing:0.1, fontFamily:T.sans }}>Visible to</label>
-            <select value={visibleTo} onChange={e => setVisibleTo(e.target.value)}
-                style={{ width:'100%', padding:'7px 10px', border:`1px solid ${T.border}`, borderRadius:T.r+1, fontSize:13, color:T.ink, fontFamily:T.sans, outline:'none', background:T.surface, cursor:'pointer', appearance:'none',
-                    backgroundImage:`url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='11' height='11' viewBox='0 0 24 24' fill='none' stroke='%238a8378' stroke-width='2'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E")`,
-                    backgroundRepeat:'no-repeat', backgroundPosition:'right 8px center', paddingRight:26 }}>
-                <option>Everyone in Sales</option>
-                <option>Managers only</option>
-                <option>Admins only</option>
-                <option>My team only</option>
-            </select>
+            <VisibleToSelect value={visibleTo} onChange={setVisibleTo} ariaLabel="Visible to"/>
         </div>
         {/* Set as default */}
         <div>
@@ -609,9 +572,9 @@ const NTMFooter = ({ newName, setNewName, visibleTo, setVisibleTo, setAsDefault,
 
 // NEW TEMPLATE MODAL — main component
 // ─────────────────────────────────────────────────────────────────────────────
-const NewTemplateModal = ({ templates, onClose, onCreate, orgName = '' }) => {
+const NewTemplateModal = ({ templates, products, unread = '', onClose, onCreate, onTyped, orgName = '' }) => {
     // Top-level mode (left rail)
-    const [mode, setMode]               = useState('blank'); // blank | duplicate | import | library
+    const [mode, setMode]               = useState('blank'); // blank | duplicate
 
     // Blank sub-variant (segmented control inside right pane when mode===blank)
     const [blankVariant, setBlankVariant] = useState('blocks'); // blocks | pageSetup | useCase
@@ -640,21 +603,19 @@ const NewTemplateModal = ({ templates, onClose, onCreate, orgName = '' }) => {
 
     // Shared footer state
     const [newName,      setNewName]      = useState('Untitled template');
-    const [visibleTo,    setVisibleTo]    = useState('Everyone in Sales');
+    const [visibleTo,    setVisibleTo]    = useState(VISIBLE_TO[0]);
     const [setAsDefault, setSetAsDefault] = useState(false);
 
     // One close for Escape, the backdrop, × and Cancel (state §0.232): a choice made since it opened asks "Discard
     // changes?" — nothing is saved until Create.
-    const [opened] = useState(() => JSON.stringify(['blank', 'blocks', OPTIONAL_BLOCKS_DEFAULT, { size:'letter', orientation:'Portrait', density:'Standard' }, 'pitch', null, 'Untitled template', 'Everyone in Sales', false]));
-    const requestClose = useLocalLayer(true, { onClose, dirty: JSON.stringify([mode, blankVariant, optionalBlocks, pageSetup, useCase, selectedTpl ? selectedTpl.id || selectedTpl : null, newName, visibleTo, setAsDefault]) !== opened });
+    const [opened] = useState(() => JSON.stringify(['blank', 'blocks', OPTIONAL_BLOCKS_DEFAULT, { size:'letter', orientation:'Portrait', density:'Standard' }, 'pitch', null, 'Untitled template', VISIBLE_TO[0], false]));
+    const dirty = JSON.stringify([mode, blankVariant, optionalBlocks, pageSetup, useCase, selectedTpl ? selectedTpl.id || selectedTpl : null, newName, visibleTo, setAsDefault]) !== opened;
+    const requestClose = useLocalLayer(true, { onClose, dirty });
+    useEffect(() => { onTyped?.(dirty); return () => onTyped?.(false); }, [dirty]);   // the leave guards ask too
     // Footer always shown for blank; shown conditionally for others
-    const showFooter = mode === 'blank' || (mode === 'duplicate' && selectedTpl) || mode === 'import';
+    const showFooter = mode === 'blank' || (mode === 'duplicate' && selectedTpl);
 
-    // Footer helper text by variant
-    const footerHelper = mode !== 'blank' ? `Step 1 of 2 · You'll edit content next`
-        : blankVariant === 'blocks'    ? (showPreview ? 'Updates live as you toggle blocks.' : 'Required blocks are always added. Toggles seed optional blocks.')
-        : blankVariant === 'pageSetup' ? 'Page setup is locked once content is added. Pick carefully.'
-        : 'Each use case seeds a different starting block set.';
+    const footerHelper = showPreview ? 'Updates live as you toggle blocks.' : 'Next: its products, quantities and discounts.';
 
     // Build the onCreate payload
     const handleCreate = () => {
@@ -705,26 +666,6 @@ const NewTemplateModal = ({ templates, onClose, onCreate, orgName = '' }) => {
                 <svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke={active ? T.goldInk : T.inkMuted} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
                     <rect x="8" y="8" width="12" height="12" rx="2"/>
                     <path d="M16 8V6a2 2 0 00-2-2H6a2 2 0 00-2 2v8a2 2 0 002 2h2"/>
-                </svg>
-            ),
-        },
-        {
-            key: 'import',
-            label: 'Import',
-            sub: 'PDF · DOCX · .qtpl',
-            icon: (active) => (
-                <svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke={active ? T.goldInk : T.inkMuted} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M12 16V4M6 10l6 6 6-6"/><path d="M4 20h16"/>
-                </svg>
-            ),
-        },
-        {
-            key: 'library',
-            label: 'From library',
-            sub: 'Accelerep starters',
-            icon: (active) => (
-                <svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke={active ? T.goldInk : T.inkMuted} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/>
                 </svg>
             ),
         },
@@ -859,11 +800,12 @@ const NewTemplateModal = ({ templates, onClose, onCreate, orgName = '' }) => {
                                         Pick a template to duplicate
                                     </div>
                                     <div style={{ display:'flex', flexDirection:'column', gap:10 }}>
+                                        {!templates.length && <div style={{ fontSize:12.5, color:T.inkMuted }}>No templates to duplicate yet.</div>}
                                         {templates.map(tpl => {
                                             const isSel = selectedTpl?.id === tpl.id;
                                             return (
                                                 <div key={tpl.id}
-                                                    onClick={() => { setSelectedTpl(tpl); setNewName(tpl.name + ' — copy'); }}
+                                                    onClick={() => { setSelectedTpl(tpl); setNewName(tpl.name + ' — copy'); setVisibleTo(tpl.visibleTo || VISIBLE_TO[0]); }}
                                                     style={{
                                                         border:`1.5px solid ${isSel ? T.goldInk : T.border}`,
                                                         borderRadius:8, cursor:'pointer',
@@ -873,21 +815,13 @@ const NewTemplateModal = ({ templates, onClose, onCreate, orgName = '' }) => {
                                                     }}>
                                                     {/* Thumbnail */}
                                                     <div style={{ width:72, flexShrink:0, background:'linear-gradient(180deg,#f4ede0 0%,#ede4d2 100%)', borderRight:`1px solid ${T.border}`, display:'flex', alignItems:'center', justifyContent:'center', padding:'8px 0', overflow:'hidden' }}>
-                                                        <div style={{ transform:'scale(0.16)', transformOrigin:'center', width:360, height:240, marginTop:-100, marginLeft:-130 }}>
-                                                            <MiniQuoteDoc scale={1} orgName={orgName}/>
-                                                        </div>
+                                                        <TplThumb zoom={0.16} orgName={orgName} lines={unread ? null : thumbLines(tpl, products)}/>
                                                     </div>
                                                     {/* Text */}
                                                     <div style={{ flex:1, padding:'12px 14px', minWidth:0 }}>
                                                         <div style={{ fontSize:13.5, fontWeight:700, color:T.ink, marginBottom:3 }}>{tpl.name}</div>
                                                         <div style={{ fontSize:11.5, color:T.inkMuted, lineHeight:1.5, marginBottom:8 }}>{tpl.desc}</div>
-                                                        <div style={{ display:'flex', alignItems:'center', gap:8, fontSize:11, color:T.inkMid }}>
-                                                            <span><b style={{ fontFamily:T.serif, fontStyle:'italic', fontSize:13, color:T.ink }}>{tpl.usedTimes}</b> uses</span>
-                                                            <span style={{ color:T.inkMuted }}>·</span>
-                                                            <span>Last {tpl.lastUsed}</span>
-                                                            <div style={{ flex:1 }}/>
-                                                            <QPill tone="rep" dot>{Math.round(tpl.avgWinRate * 100)}% win</QPill>
-                                                        </div>
+                                                        <div style={{ fontSize:11, color:T.inkMid }}>{templateLineView(tpl).length ? plural(templateLineView(tpl).length, 'product') : 'No products yet'}</div>
                                                     </div>
                                                     {/* Radio */}
                                                     <div style={{ padding:'12px 14px', display:'flex', alignItems:'center', flexShrink:0 }}>
@@ -899,26 +833,6 @@ const NewTemplateModal = ({ templates, onClose, onCreate, orgName = '' }) => {
                                             );
                                         })}
                                     </div>
-                                </div>
-                            )}
-
-                            {/* ── IMPORT MODE ── */}
-                            {mode === 'import' && (
-                                <div style={{ padding:28, border:`1.5px dashed ${T.border}`, borderRadius:8, display:'flex', alignItems:'center', justifyContent:'center', flexDirection:'column', gap:10, minHeight:160, cursor:'pointer' }}
-                                    onMouseEnter={e => e.currentTarget.style.background='rgba(200,185,154,0.06)'}
-                                    onMouseLeave={e => e.currentTarget.style.background='transparent'}>
-                                    <LIcon name="upload" size={24} color={T.inkMuted}/>
-                                    <span style={{ fontSize:13, fontWeight:600, color:T.inkMid }}>Drop file here or click to browse</span>
-                                    <span style={{ fontSize:11.5, color:T.inkMuted }}>PDF · DOCX · .qtpl — max 10 MB</span>
-                                </div>
-                            )}
-
-                            {/* ── LIBRARY MODE ── */}
-                            {mode === 'library' && (
-                                <div style={{ padding:28, display:'flex', alignItems:'center', justifyContent:'center', flexDirection:'column', gap:8, minHeight:160 }}>
-                                    <span style={{ fontSize:28, color:T.goldInk }}>★</span>
-                                    <span style={{ fontSize:13, fontWeight:600, color:T.inkMid }}>Accelerep starter templates</span>
-                                    <span style={{ fontSize:11.5, color:T.inkMuted, textAlign:'center', maxWidth:280, lineHeight:1.5 }}>Coming soon — curated layouts for common deal types.</span>
                                 </div>
                             )}
 
@@ -941,7 +855,7 @@ const NewTemplateModal = ({ templates, onClose, onCreate, orgName = '' }) => {
                                 background:T.surface, flexShrink:0,
                             }}>
                                 <div>
-                                    <div style={{ fontSize:10, fontWeight:700, color:T.inkMuted, letterSpacing:0.7, textTransform:'uppercase', fontFamily:T.sans }}>Live Preview · Page 1</div>
+                                    <div style={{ fontSize:10, fontWeight:700, color:T.inkMuted, letterSpacing:0.7, textTransform:'uppercase', fontFamily:T.sans }}>Example · the blocks picked</div>
                                 </div>
                                 <button
                                     onClick={() => setShowPreview(false)}
@@ -970,7 +884,7 @@ const NewTemplateModal = ({ templates, onClose, onCreate, orgName = '' }) => {
                                             Proposal for Acme Co.
                                         </div>
                                         <div style={{ fontSize:10.5, color:T.inkMuted }}>
-                                            Valid until Dec 31 · Prepared by Sarah K.
+                                            Valid until Dec 31 · Prepared by your rep
                                         </div>
                                         <div style={{ height:1, background:QT_BRANDING.primary, opacity:0.4, margin:'10px 0' }}/>
                                     </div>
@@ -1046,21 +960,54 @@ const NewTemplateModal = ({ templates, onClose, onCreate, orgName = '' }) => {
     );
 };
 
+// The five defaults no quote reads yet: their choices, kept as the org picked them.
+const KEPT_DEFAULTS = [
+    { label:'Issue date',        key:'issueDate', opts:['Date sent','Date created','Manual'] },
+    { label:'Default validity',  key:'validity',  opts:['14 days','30 days','45 days','60 days','90 days'] },
+    { label:'Auto-renew clause', key:'autoRenew', opts:['None','30-day notice','60-day notice','90-day notice'] },
+    { label:'Currency',          key:'currency',  opts:['USD','EUR','GBP','CAD','AUD'] },
+    { label:'Sign-off method',   key:'signOff',   opts:['DocuSign','PandaDoc','HelloSign','Manual signature','None'] },
+];
+// One default: "Not set" where the org chose none — never the list's first — and a stored value off the list as itself.
+const DefaultSelect = ({ id, opts, value, unset = 'Not set', onChange }) => {
+    const v = value == null ? '' : String(value);
+    return (
+        <select id={id} value={v} onChange={e => onChange(e.target.value)}
+            style={{ width:'100%', padding:'7px 10px', border:`1px solid ${T.border}`, borderRadius:T.r, fontSize:13, color:T.ink, fontFamily:T.sans, outline:'none', background:T.surface, cursor:'pointer',
+                backgroundImage:`url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%238a8378' stroke-width='2'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E")`,
+                backgroundRepeat:'no-repeat', backgroundPosition:'right 10px center', paddingRight:28, appearance:'none' }}>
+            <option value="">{unset}</option>
+            {v && !opts.includes(v) && <option value={v} disabled>{v} (not in the list)</option>}
+            {opts.map(o => <option key={o} value={o}>{o}</option>)}
+        </select>
+    );
+};
+
+const copied = (v) => JSON.parse(JSON.stringify(v));
+// What the page holds as the settings store it: the org's own templates, the defaults it chose, its boilerplate.
+const heldOf = (settings) => ({
+    quoteTemplates: ownTemplates(settings?.quoteTemplates),
+    quoteDefaults: settings?.quoteDefaults && typeof settings.quoteDefaults === 'object' ? settings.quoteDefaults : {},
+    quoteBoilerplate: typeof settings?.quoteBoilerplate === 'string' ? settings.quoteBoilerplate : '',
+});
+const sameValue = (a, b) => (a && typeof a === 'object' && !Array.isArray(a)
+    ? Object.keys({ ...a, ...b }).every(k => JSON.stringify(a[k]) === JSON.stringify(b[k])) : JSON.stringify(a) === JSON.stringify(b));
+
 // `onOpenPanel(id)` opens another Settings panel through AdminView's own leave guard — Edit brand's way to Company
 // profile (state §0.234).
 export const QuoteTemplatesDetail = ({ settings, setSettings, onBack, setSettingsDirty, settingsSaveRef, onOpenPanel = null }) => {
-    const savedTemplates  = settings?.quoteTemplates?.length ? settings.quoteTemplates : DEFAULT_QUOTE_TEMPLATES;
-    const savedDefaults   = settings?.quoteDefaults || { validity:'30 days', paymentTerms:'Net-30', autoRenew:'60-day notice', currency:'USD', signOff:'DocuSign', issueDate:'Date sent' };
-    const savedBoilerplate = settings?.quoteBoilerplate || '"Pricing reflects current list less applicable discounts. Quote valid for 30 days from issue. Auto-renews for like terms unless 60-day written notice…"';
-
-    const [templates,    setTemplates]   = useState(() => JSON.parse(JSON.stringify(savedTemplates)));
-    const [defaults,     setDefaults]    = useState({ ...savedDefaults });
+    const { products, loads } = useApp();
+    // What the draft is measured against: the settings as this page opened, then as each save left them.
+    const [base,         setBase]        = useState(() => heldOf(settings));
+    const [templates,    setTemplates]   = useState(() => copied(base.quoteTemplates));
+    const [defaults,     setDefaults]    = useState(() => ({ ...base.quoteDefaults }));
     // The default tax rate as typed (§0.241): `defaults.taxRate` holds it as a number (or none) whenever the words
     // read as a rate; words that do not are refused at Save, nothing sent.
-    const [taxRateText,  setTaxRateText] = useState(() => taxRateInputOf(defaultTaxRateOf(savedDefaults)));
-    const [boilerplate,  setBoilerplate] = useState(savedBoilerplate);
-    const [selectedId,   setSelectedId]  = useState(templates[0]?.id || null);
+    const [taxRateText,  setTaxRateText] = useState(() => taxRateInputOf(defaultTaxRateOf(base.quoteDefaults)));
+    const [boilerplate,  setBoilerplate] = useState(base.quoteBoilerplate);
     const [showNewModal, setShowNewModal] = useState(false);
+    const [openTplId,    setOpenTplId]   = useState(null);   // the template in the editor window
+    const [windowTyped,  setWindowTyped] = useState(false);
     const [editingTplId, setEditingTplId] = useState(null);  // id of card in inline-name-edit mode
     const [editingName,  setEditingName]  = useState('');
     const [dirty,        setDirty]       = useState(false);
@@ -1071,23 +1018,22 @@ export const QuoteTemplatesDetail = ({ settings, setSettings, onBack, setSetting
     // save while one is out shares the first one's outcome.
     const { opened, landed, reopen, panelStale, once } = usePanelRevs(settings, setSettings);
 
+    const changeTemplate = (id, patch) => { setTemplates(prev => prev.map(t => t.id === id ? { ...t, ...patch } : t)); setDirty(true); };
     // Commit inline name edit
     const commitNameEdit = () => {
         if (!editingTplId) return;
         const trimmed = editingName.trim();
-        if (trimmed) {
-            setTemplates(prev => prev.map(t => t.id === editingTplId ? { ...t, name:trimmed } : t));
-            setDirty(true);
-        }
+        if (trimmed && trimmed !== templates.find(t => t.id === editingTplId)?.name) changeTemplate(editingTplId, { name:trimmed });
         setEditingTplId(null);
         setEditingName('');
     };
 
-    // Text typed and not added: no save sends it, so the leave guards ask about it (state §0.411).
-    useTyped(!!editingTplId && !!editingName.trim() && editingName.trim() !== templates.find(t => t.id === editingTplId)?.name);
+    // Text typed and not added: no save sends it, so the leave guards ask about it (state §0.411) — a window's too.
+    useTyped(windowTyped || (!!editingTplId && !!editingName.trim() && editingName.trim() !== templates.find(t => t.id === editingTplId)?.name));
     // The saved values back, their tokens and an empty form with them (state §0.411).
     const handleCancel = () => {
-        setTemplates(JSON.parse(JSON.stringify(savedTemplates))); setDefaults({ ...savedDefaults }); setTaxRateText(taxRateInputOf(defaultTaxRateOf(savedDefaults))); setBoilerplate(savedBoilerplate); setDirty(false);
+        const saved = heldOf(settings);
+        setBase(saved); setTemplates(copied(saved.quoteTemplates)); setDefaults({ ...saved.quoteDefaults }); setTaxRateText(taxRateInputOf(defaultTaxRateOf(saved.quoteDefaults))); setBoilerplate(saved.quoteBoilerplate); setDirty(false);
         setEditingTplId(null); setEditingName(''); setSaveError(keptAfterCancel); reopen();
     };
     const handleSave = once(async () => {
@@ -1095,12 +1041,26 @@ export const QuoteTemplatesDetail = ({ settings, setSettings, onBack, setSetting
         // continue" from moving on, as a refused save does.
         const typedRate = taxRateFromInput(taxRateText);
         if (typedRate.error) { setSaveError(typedRate.error); throw new Error(typedRate.error); }
+        // So is a template's quantity or discount no quote would take, by the server's own rule.
+        const badTemplate = templatesRefused(templates, base.quoteTemplates);
+        if (badTemplate) { setSaveError(badTemplate); throw new Error(badTemplate); }
+        // Only the settings changed (state §0.442): a save of the tax rate stored four invented templates and terms nobody chose.
+        const draft = { quoteTemplates:templates, quoteDefaults:defaults, quoteBoilerplate:boilerplate };
+        const changed = {};
+        if (!sameValue(templates, base.quoteTemplates)) changed.quoteTemplates = templates;
+        if (!sameValue(defaults, base.quoteDefaults)) changed.quoteDefaults = defaults;
+        if (boilerplate !== base.quoteBoilerplate) changed.quoteBoilerplate = boilerplate;
+        if (!Object.keys(changed).length) { setSaveError(''); setDirty(false); return; }
         setSaving(true);
         try {
-            const answer = await putSettings({ quoteTemplates:templates, quoteDefaults:defaults, quoteBoilerplate:boilerplate }, opened);
+            const answer = await putSettings(changed, opened);
+            // The templates as the server stored them: who made each is its own to say (Jeff, Q88 A).
+            const stored = Array.isArray(answer?.quoteTemplates) && changed.quoteTemplates ? { ...changed, quoteTemplates: answer.quoteTemplates } : changed;
             // The app's copy follows the save (state §0.170): set before it, a refused save showed anyway.
-            setSettings(prev => ({ ...prev, quoteTemplates:templates, quoteDefaults:defaults, quoteBoilerplate:boilerplate }));
+            setSettings(prev => ({ ...prev, ...stored }));
             landed(answer);
+            setBase({ ...draft, ...stored });
+            if (stored.quoteTemplates) setTemplates(copied(stored.quoteTemplates));
             setSaveError('');
             setDirty(false);
         } catch (e) {
@@ -1122,47 +1082,34 @@ export const QuoteTemplatesDetail = ({ settings, setSettings, onBack, setSetting
     React.useEffect(() => { if (setSettingsDirty) setSettingsDirty(dirty); return () => { if (setSettingsDirty) setSettingsDirty(false); }; }, [dirty]);
     useRegisterSave(settingsSaveRef, dirty, handleSave);
 
+    // One template at most is the default; `id` null clears it.
+    const withDefault = (list, id) => list.map(t => (t.isDefault || t.id === id ? { ...t, isDefault: t.id === id } : t));
+    const newId = () => `tpl_${crypto.randomUUID()}`;
+    // The new template is in the draft, and its window opens for its products.
     const handleCreateTemplate = ({ name, mode, sourceTpl, isDefault, visibleTo, blocks, pageSetup, useCase, blankVariant }) => {
-        const newTpl = {
-            id: `tpl_${Date.now()}`,
-            name,
-            desc: 'New template — edit to add description.',
-            usedTimes: 0,
-            lastUsed: 'Just created',
-            avgWinRate: 0,
-            status: 'draft',
-            ...(mode === 'blank' && {
-                blankVariant: blankVariant || 'blocks',
-                blocks: blocks || ['LOGO','META','LINE','TERM','SIGN'],
-                ...(pageSetup ? { pageSetup } : {}),
-                ...(useCase    ? { useCase  } : {}),
-            }),
-            ...(mode === 'duplicate' && sourceTpl ? { sourceTplId: sourceTpl.id } : {}),
-            visibleTo: visibleTo || 'Everyone in Sales',
+        const id = newId();
+        const made = mode === 'duplicate' && sourceTpl ? copyOf(sourceTpl, { id, name }) : {
+            id, name, desc: '',
+            blankVariant: blankVariant || 'blocks',
+            blocks: blocks || ['LOGO','META','LINE','TERM','SIGN'],
+            ...(pageSetup ? { pageSetup } : {}),
+            ...(useCase   ? { useCase  } : {}),
         };
-        const withoutOldDefault = templates.map(t => ({ ...t, ...(isDefault ? { isDefault:false } : {}) }));
-        const updated = [...withoutOldDefault, { ...newTpl, isDefault: !!isDefault }];
-        setTemplates(updated);
+        const updated = [...templates, { ...made, visibleTo: visibleTo || VISIBLE_TO[0] }];
+        setTemplates(isDefault ? withDefault(updated, id) : updated);
         setDirty(true);
         setShowNewModal(false);
-        setSelectedId(newTpl.id);
+        setOpenTplId(id);
     };
 
-    const setfd = (k, v) => { setDefaults(p => ({ ...p, [k]:v })); setDirty(true); };
+    // A default chosen; "Not set" takes the key away, as the org never chose one.
+    const setfd = (k, v) => { setDefaults(p => { const { [k]: _was, ...rest } = p; return v == null || v === '' ? rest : { ...rest, [k]:v }; }); setDirty(true); };
     // The default tax rate's field: its words kept as typed; a rate they read as goes into the defaults to be saved.
     const onTaxRateText = (text) => {
         setTaxRateText(text);
         const typed = taxRateFromInput(text);
         if (typed.error) setDirty(true); else setfd('taxRate', typed.rate);
     };
-    const sel = (opts, val, onChange) => (
-        <select value={val} onChange={e => onChange(e.target.value)}
-            style={{ width:'100%', padding:'7px 10px', border:`1px solid ${T.border}`, borderRadius:T.r, fontSize:13, color:T.ink, fontFamily:T.sans, outline:'none', background:T.surface, cursor:'pointer',
-                backgroundImage:`url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%238a8378' stroke-width='2'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E")`,
-                backgroundRepeat:'no-repeat', backgroundPosition:'right 10px center', paddingRight:28, appearance:'none' }}>
-            {opts.map(o => <option key={o}>{o}</option>)}
-        </select>
-    );
 
     // Brand — read from saved quote brand (settings.quoteBrand)
     const [showEditBrand, setShowEditBrand] = useState(false);
@@ -1172,18 +1119,24 @@ export const QuoteTemplatesDetail = ({ settings, setSettings, onBack, setSetting
     const { organization } = useOrganization();
     const orgIdentity  = orgIdentityOf(profileOfSettings(settings), organization?.name);
     const brandName    = orgIdentity.name;
+    const bookUnread   = unreadWords(loads, ['products']);
+    const team         = unreadWords(loads, ['users']) ? null : rosterById(settings?.users);   // a maker is named only over a team that was read
+    const defaultId    = defaultTemplateId(templates);
+    const openTpl      = openTplId == null ? null : templates.find(t => t.id === openTplId) || null;
 
     return (
         <>
         <CategoryDetailChrome error={saveError}
             crumb="Quote templates & branding" category="Quoting" title="Quote templates & branding"
-            subtitle="Header, footer, terms boilerplate, and PDF styling for sent quotes"
+            subtitle="What a new quote starts with: templates, payment terms and tax"
             statusDetail={plural(templates.length, 'template')}
             onBack={onBack} dirty={dirty} onCancel={handleCancel}
             primaryAction={handleSave} primaryLabel={saving ? 'Saving…' : 'Save changes'} saving={saving}
         >
             {/* New template modal */}
-            {showNewModal && <NewTemplateModal templates={templates} onClose={() => setShowNewModal(false)} onCreate={handleCreateTemplate} orgName={brandName}/>}
+            {showNewModal && <NewTemplateModal templates={templates} products={products} unread={bookUnread} onClose={() => setShowNewModal(false)} onCreate={handleCreateTemplate} onTyped={setWindowTyped} orgName={brandName}/>}
+            {openTpl && <QuoteTemplateWindow key={openTpl.id} template={openTpl} stored={base.quoteTemplates} products={products} unread={bookUnread} onTyped={setWindowTyped}
+                onClose={() => setOpenTplId(null)} onDone={(next) => { if (next !== openTpl) changeTemplate(openTpl.id, next); setOpenTplId(null); }}/>}
 
             <div style={{ padding:'0 0 40px' }}>
                 {/* Brand strip */}
@@ -1222,14 +1175,9 @@ export const QuoteTemplatesDetail = ({ settings, setSettings, onBack, setSetting
                     {/* Left: templates grid */}
                     <CSectionCard
                         title="Templates"
-                        description="The set of quote layouts your team can pick from. The default is used unless a rep changes it."
+                        description="Each one starts a quote with its products, quantities and discounts. The default is offered first."
                         headAction={
                             <div style={{ display:'flex', gap:8 }}>
-                                <button style={{ display:'inline-flex', alignItems:'center', gap:5, padding:'5px 11px', background:'transparent', border:`1px solid ${T.border}`, color:T.ink, fontSize:12, fontWeight:500, borderRadius:T.r, cursor:'pointer', fontFamily:T.sans }}
-                                    onMouseEnter={e => e.currentTarget.style.background=T.surface2}
-                                    onMouseLeave={e => e.currentTarget.style.background='transparent'}>
-                                    <LIcon name="upload" size={12}/> Import
-                                </button>
                                 <button onClick={() => { setShowNewModal(true); }}
                                     style={{ display:'inline-flex', alignItems:'center', gap:5, padding:'5px 11px', background:'transparent', border:`1px solid ${T.border}`, color:T.ink, fontSize:12, fontWeight:500, borderRadius:T.r, cursor:'pointer', fontFamily:T.sans }}
                                     onMouseEnter={e => e.currentTarget.style.background=T.surface2}
@@ -1239,36 +1187,21 @@ export const QuoteTemplatesDetail = ({ settings, setSettings, onBack, setSetting
                             </div>
                         }
                     >
-                        <div style={{ display:'grid', gridTemplateColumns:'repeat(3, 1fr)', gap:14 }}>
+                        {!templates.length && <div style={{ fontSize:12.5, color:T.inkMuted, marginBottom:14 }}>No quote templates yet. A template starts a quote with its products, quantities and discounts.</div>}
+                        <div style={{ display:'grid', gridTemplateColumns:'repeat(3, minmax(0, 1fr))', gap:14 }}>
                             {templates.map((t,i) => (
-                                <TplLibCard key={t.id} t={t} isLastRow={i >= templates.length - 3} orgName={brandName}
-                                    isDefault={i===0}
-                                    isSelected={selectedId===t.id}
+                                <TplLibCard key={t.id} t={t} isLastRow={i >= templates.length - 3} orgName={brandName} products={products} unread={bookUnread}
+                                    maker={team?.get(t.createdById)?.name || ''}
+                                    isDefault={t.id === defaultId}
                                     isEditing={editingTplId===t.id}
                                     editingName={editingTplId===t.id ? editingName : t.name}
                                     onEditingNameChange={v => setEditingName(v)}
                                     onEditingCommit={commitNameEdit}
-                                    onClick={() => { if (editingTplId) commitNameEdit(); setSelectedId(t.id); }}
-                                    onEdit={() => {
-                                        setSelectedId(t.id);
-                                        setEditingTplId(t.id);
-                                        setEditingName(t.name);
-                                    }}
-                                    onDuplicate={() => {
-                                        const copy = { ...t, id:`tpl_${Date.now()}`, name:`Copy of ${t.name}`, usedTimes:0, lastUsed:'Just created', avgWinRate:0, status:'draft', createdBy:CURRENT_USER.id, createdByName:CURRENT_USER.name, systemTemplate:false };
-                                        setTemplates(prev => [...prev, copy]);
-                                        setDirty(true);
-                                    }}
-                                    onSetDefault={() => {
-                                        setTemplates(prev => prev.map((x,j) => ({ ...x, isDefault: j===i })));
-                                        setDirty(true);
-                                    }}
-                                    onDelete={() => {
-                                        if (templates.length <= 1) return;
-                                        setTemplates(prev => prev.filter(x => x.id !== t.id));
-                                        if (selectedId === t.id) setSelectedId(templates.find(x => x.id !== t.id)?.id || null);
-                                        setDirty(true);
-                                    }}
+                                    onEdit={() => { commitNameEdit(); setOpenTplId(t.id); }}
+                                    onRename={() => { setEditingTplId(t.id); setEditingName(t.name); }}
+                                    onDuplicate={() => { setTemplates(prev => [...prev, copyOf(t, { id: newId(), name: `Copy of ${t.name}` })]); setDirty(true); }}
+                                    onSetDefault={() => { setTemplates(prev => withDefault(prev, t.id === defaultId ? null : t.id)); setDirty(true); }}
+                                    onDelete={() => { setTemplates(prev => prev.filter(x => x.id !== t.id)); setDirty(true); }}
                                 />
                             ))}
                             {/* New template CTA tile */}
@@ -1285,21 +1218,13 @@ export const QuoteTemplatesDetail = ({ settings, setSettings, onBack, setSetting
 
                     {/* Right: defaults + boilerplate */}
                     <div>
-                        <CSectionCard title="Defaults" description="Applied to all templates unless overridden.">
-                            {[
-                                { label:'Issue date',              hint:'When the date stamped on the quote is set', key:'issueDate',     opts:['Date sent','Date created','Manual'] },
-                                { label:'Default validity',         hint:null, key:'validity',      opts:['14 days','30 days','45 days','60 days','90 days'] },
-                                { label:'Default payment terms',   hint:null, key:'paymentTerms',  opts:['Net-15','Net-30','Net-45','Net-60','Due on receipt'] },
-                                { label:'Auto-renew clause',       hint:null, key:'autoRenew',     opts:['None','30-day notice','60-day notice','90-day notice'] },
-                                { label:'Currency',                hint:null, key:'currency',      opts:['USD','EUR','GBP','CAD','AUD'] },
-                                { label:'Sign-off method',         hint:null, key:'signOff',       opts:['DocuSign','PandaDoc','HelloSign','Manual signature','None'] },
-                            ].map((f,i) => (
-                                <div key={i} style={{ marginBottom:12 }}>
-                                    <label style={{ fontSize:11, fontWeight:600, color:T.inkMid, display:'block', marginBottom:3, fontFamily:T.sans }}>{f.label}</label>
-                                    {sel(f.opts, defaults[f.key] || f.opts[0], v => setfd(f.key, v))}
-                                    {f.hint && <span style={{ fontSize:11, color:T.inkMuted, fontFamily:T.sans }}>{f.hint}</span>}
-                                </div>
-                            ))}
+                        <CSectionCard title="Defaults" description="What each new quote starts with. A rep can change both on the quote.">
+                            {/* The one list (paymentTerms.js): a stored 'Net-30' is its 'Net 30'. */}
+                            <div style={{ marginBottom:12 }}>
+                                <label htmlFor="qd-terms" style={{ fontSize:11, fontWeight:600, color:T.inkMid, display:'block', marginBottom:3, fontFamily:T.sans }}>Default payment terms</label>
+                                <DefaultSelect id="qd-terms" opts={PAYMENT_TERMS} value={termsOf(defaults.paymentTerms) || defaults.paymentTerms} onChange={v => setfd('paymentTerms', v)}/>
+                                <span style={{ fontSize:11, color:T.inkMuted, fontFamily:T.sans }}>An invoice takes its quote's terms, else these. Not set: {QUOTE_TERMS_FALLBACK} on quotes, {INVOICE_TERMS_FALLBACK} on invoices.</span>
+                            </div>
                             {/* The org's default tax rate (§0.241, R3): filled on each new quote, changeable on the quote. */}
                             <div style={{ marginBottom:12 }}>
                                 <label htmlFor="qd-tax-rate" style={{ fontSize:11, fontWeight:600, color:T.inkMid, display:'block', marginBottom:3, fontFamily:T.sans }}>Default tax rate %</label>
@@ -1309,15 +1234,23 @@ export const QuoteTemplatesDetail = ({ settings, setSettings, onBack, setSetting
                                     style={{ width:'100%', padding:'7px 10px', border:`1px solid ${taxRateFromInput(taxRateText).error ? T.warn : T.border}`, borderRadius:T.r, fontSize:13, color:T.ink, fontFamily:T.sans, outline:'none', background:T.surface, boxSizing:'border-box' }}/>
                                 <span style={{ fontSize:11, color:T.inkMuted, fontFamily:T.sans }}>0 to 100, two decimal places. Filled on each new quote; a rep can change it on the quote. Blank: no tax.</span>
                             </div>
+                            <div style={{ borderTop:`1px solid ${T.border}`, margin:'16px 0 12px' }}/>
+                            <KeptNote style={{ marginBottom:12 }}/>
+                            {KEPT_DEFAULTS.map(f => (
+                                <div key={f.key} style={{ marginBottom:12 }}>
+                                    <label htmlFor={`qd-${f.key}`} style={{ fontSize:11, fontWeight:600, color:T.inkMid, display:'block', marginBottom:3, fontFamily:T.sans }}>{f.label}</label>
+                                    <DefaultSelect id={`qd-${f.key}`} opts={f.opts} value={defaults[f.key]} onChange={v => setfd(f.key, v)}/>
+                                </div>
+                            ))}
                         </CSectionCard>
 
-                        <CSectionCard title="Boilerplate text" description="Editable per template; this is the fallback.">
+                        <CSectionCard title="Boilerplate text" description={KEPT}>
                             {editBoilerplate ? (
                                 <textarea value={boilerplate} onChange={e => { setBoilerplate(e.target.value); setDirty(true); }} rows={5}
                                     style={{ width:'100%', padding:12, background:T.surface2, borderRadius:T.r, fontSize:11, color:T.inkMid, lineHeight:1.6, fontFamily:T.serif, fontStyle:'italic', border:`1px solid ${T.border}`, outline:'none', resize:'vertical', boxSizing:'border-box' }}/>
                             ) : (
                                 <div style={{ position:'relative', padding:12, background:T.surface2, borderRadius:T.r, fontSize:11, color:T.inkMid, lineHeight:1.6, fontFamily:T.serif, fontStyle:'italic', maxHeight:110, overflow:'hidden' }}>
-                                    {boilerplate}
+                                    {boilerplate || 'None written yet.'}
                                     <div style={{ position:'absolute', bottom:0, left:0, right:0, height:30, background:`linear-gradient(180deg, transparent 0%, ${T.surface2} 100%)` }}/>
                                 </div>
                             )}

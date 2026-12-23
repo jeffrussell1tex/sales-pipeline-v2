@@ -6,6 +6,9 @@ import { dbFetch } from '../../../utils/storage';
 import { putSettings, settingsSaid, keptAfterCancel } from '../shared/saveSettings.js';
 import { T } from '../shared/tokens.js';
 import { CField, CInput, CTextarea, CSelect, CSectionCard, DetailPageChrome } from '../shared/form.jsx';
+import { useOrganization } from '@clerk/clerk-react';
+import { orgIdentityOf, contactLineOf } from '../../../utils/orgIdentity.js';
+import { parseLocalDate, todayLocal } from '../../../utils/dateLocal.js';
 
 export const CompanyProfileDetail = ({ settings, setSettings, onBack, setSettingsDirty, settingsSaveRef }) => {
     const saved = {
@@ -68,6 +71,12 @@ export const CompanyProfileDetail = ({ settings, setSettings, onBack, setSetting
     // Sync dirty state to app-level nav guard
     React.useEffect(() => { if (setSettingsDirty) setSettingsDirty(dirty); return () => { if (setSettingsDirty) setSettingsDirty(false); }; }, [dirty]);
     useRegisterSave(settingsSaveRef, dirty, handleSave);
+
+    // The preview says who the org is as every customer's document does (state §0.442): the one rule, over what is typed — the
+    // company_name column, else the name in Clerk, where no display name is.
+    const { organization } = useOrganization();
+    const org = orgIdentityOf({ ...form, displayName: form.displayName.trim() || settings?.companyName }, organization?.name);
+    const contact = contactLineOf(org);
 
     const COUNTRIES = ['United States','Canada','United Kingdom','Australia','Germany','France','Other'].map(c => ({ value:c, label:c }));
 
@@ -135,17 +144,11 @@ export const CompanyProfileDetail = ({ settings, setSettings, onBack, setSetting
                         </div>
                         <div style={{ padding:14, background:'#d9d2c1' }}>
                             <div style={{ background:'#fff', boxShadow:'0 2px 10px rgba(0,0,0,0.08)', borderRadius:2, padding:24, fontFamily:T.serif }}>
-                                <div style={{ display:'flex', alignItems:'flex-start', gap:14, paddingBottom:14, borderBottom:`2px solid ${form.brandColor || T.goldInk}` }}>
-                                    <div style={{ width:44, height:44, background:form.brandColor || T.gold, borderRadius:3, display:'flex', alignItems:'center', justifyContent:'center', fontSize:22, fontWeight:700, color:'#fff', flexShrink:0 }}>
-                                        {(form.displayName || 'A')[0].toUpperCase()}
-                                    </div>
+                                <div style={{ display:'flex', alignItems:'flex-start', gap:14, paddingBottom:14, borderBottom:`1px solid ${T.borderStrong}` }}>
                                     <div style={{ flex:1 }}>
-                                        <div style={{ fontSize:15, fontWeight:700, color:T.ink, letterSpacing:-0.2 }}>{form.displayName || 'Your Company'}</div>
+                                        <div style={{ fontSize:15, fontWeight:700, color:T.ink, letterSpacing:-0.2 }}>{org.name}</div>
                                         <div style={{ fontSize:10, color:T.inkMid, lineHeight:1.5, fontFamily:T.sans, marginTop:2 }}>
-                                            {form.address && <>{form.address}<br/></>}
-                                            {(form.city || form.state || form.zip) && <>{[form.city, form.state, form.zip].filter(Boolean).join(', ')}<br/></>}
-                                            {form.phone && <>{form.phone}{form.supportEmail ? ' · ' : ''}</>}
-                                            {form.supportEmail}
+                                            {[...org.addressLines, contact].filter(Boolean).map((line, i) => <div key={i}>{line}</div>)}
                                         </div>
                                     </div>
                                     <div style={{ textAlign:'right' }}>
@@ -153,18 +156,20 @@ export const CompanyProfileDetail = ({ settings, setSettings, onBack, setSetting
                                         <div style={{ fontSize:13, fontWeight:700, color:T.ink, fontFamily:T.serif }}>Q-2026-0001</div>
                                     </div>
                                 </div>
-                                <div style={{ fontSize:11, color:T.inkMid, marginTop:12, lineHeight:1.55, fontFamily:T.sans }}>
-                                    {form.quoteHeader
-                                        ? form.quoteHeader.replace('{{account.name}}','<b>Acme Corp.</b>').replace('{{rep.name}}','<b>Jamie Chen</b>').replace('{{quote.expires}}','<b>Dec 31, 2026</b>').replace('{{quote.number}}','<b>Q-2026-0001</b>')
-                                        : <em style={{ color:T.inkMuted }}>No quote header set — add one above.</em>}
-                                </div>
                                 <div style={{ marginTop:16, display:'flex', flexDirection:'column', gap:4 }}>
                                     {[80,60,75,50,65].map((w,i) => <div key={i} style={{ height:6, width:`${w}%`, background:T.border, borderRadius:1 }}/>)}
                                 </div>
                                 <div style={{ marginTop:16, paddingTop:10, borderTop:`1px solid ${T.border}`, display:'flex', justifyContent:'space-between', fontSize:10, color:T.inkMuted, fontFamily:T.sans }}>
-                                    <span>{form.supportEmail || 'yourcompany.com'}</span>
-                                    <span>Page 1 of 3</span>
+                                    <span>{[org.name, parseLocalDate(todayLocal()).toLocaleDateString('en-US', { month:'long', day:'numeric', year:'numeric' })].filter(Boolean).join(' · ')}</span>
+                                    <span>Q-2026-0001 · v1</span>
                                 </div>
+                            </div>
+                            {/* What the page saves and no quote prints: as typed, apart from the document. */}
+                            <div style={{ marginTop:12, padding:12, background:T.surface, borderRadius:2, fontSize:11.5, color:T.inkMid, lineHeight:1.55, fontFamily:T.sans }}>
+                                <div style={{ fontWeight:600, color:T.ink, display:'flex', alignItems:'center', gap:6, marginBottom:4 }}>
+                                    <span style={{ width:12, height:12, borderRadius:2, background:form.brandColor || T.goldInk, flexShrink:0 }}/>Brand color and quote header: saved, not printed yet
+                                </div>
+                                {form.quoteHeader ? <div style={{ whiteSpace:'pre-wrap' }}>{form.quoteHeader}</div> : <em style={{ color:T.inkMuted }}>No quote header set.</em>}
                             </div>
                         </div>
                     </div>

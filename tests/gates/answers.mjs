@@ -817,7 +817,7 @@ export const ANSWERS = {
         ],
     },
     'netlify/functions/products.mjs': {
-        plain: { GET: ". . . . . . . out", POST: ". role role role role role role out", PUT: ". role role role role role role out", PATCH: "x x x x x x x out", DELETE: ". role role role role role role out", HEAD: "x x x x x x x out" },
+        plain: { GET: ". . . . . . . out", POST: ". role role role role role role out", PUT: ". role role role role role role out", PATCH: "x x x x x x x out", DELETE: "x x x x x x x out", HEAD: "x x x x x x x out" },
     },
     'netlify/functions/public-api.mjs': {
         plain: { GET: "nokey nokey nokey nokey nokey nokey nokey nokey", POST: "x x x x x x x x", PUT: "x x x x x x x x", PATCH: "x x x x x x x x", DELETE: "x x x x x x x x", HEAD: "x x x x x x x x" },

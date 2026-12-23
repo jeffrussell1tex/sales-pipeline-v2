@@ -16,7 +16,7 @@
 //
 // The words are the ones the app stores. 'Sent' and 'Rejected' are older words a
 // row may still hold; they lock like their current twins.
-import { lineTaxable, cleanTaxRate } from './quoteTotals.js';
+import { lineTaxable, cleanTaxRate, pricedQuantity } from './quoteTotals.js';
 
 export const QUOTE_STATUSES = Object.freeze([
     'Draft', 'Pending Approval', 'Approved', 'Sent to Customer', 'Negotiating',
@@ -39,7 +39,8 @@ export const quoteIsHeld = (status) => status === 'Pending Approval';
 export const quoteTermsEditable = (status) => !quoteIsLocked(status) && !quoteIsHeld(status);
 
 // What "the lines and terms" are — the fields the customer sees. The tax rate and the "Tax exempt" switch too, and
-// each line's taxable flag (state §0.241): a sent quote's tax is what the customer holds.
+// each line's taxable flag (state §0.241): a sent quote's tax is what the customer holds. Not showDiscounts (state §0.442): how the
+// customer's copy is drawn is no term, so changing it clears no approval — quotes.mjs refuses it once that copy is the customer's.
 export const QUOTE_TERMS_FIELDS = Object.freeze(['lineItems', 'dealDiscount', 'validUntil', 'paymentTerms', 'billingContact', 'notes', 'taxRate', 'taxExempt']);
 
 // Who approves: the roles with write authority over other people's records.
@@ -59,20 +60,34 @@ export const DEFAULT_QUOTE_APPROVAL_TIERS = Object.freeze([
 
 const pct = (v) => Math.min(Math.max(Number(v) || 0, 0), 100);
 
-// The quote's discount, in percent — the arithmetic quotes.mjs has always stamped
-// on "Pending Approval": the average line discount, or the deal-level discount when
-// that is larger. The client's gauge, its buttons and the server read this one.
+const figure = (v) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };   // a price as stored; none, or no number, is 0
+
+// The quote's discount, in percent, by the money given away (state §0.442; Jeff, 23 Dec: "By money given away"): what its lines
+// list at against what the customer is charged — a credit (a negative line) and the deal discount are money given away too. It was
+// the plain average of the lines' percents, or the deal discount when larger: $100,000 at 90% off beside nine $1 lines read 9%
+// and needed no one. The server's stamp, the approver's notices, the reminders and the screens read this one.
+// The figures are not rounded to the cent (three at $19.99 with 10% off are 10%, not a hair over); the percent is, to six
+// places, so a float's noise never moves a quote past its band.
 export function quoteDiscountPct(lineItems, dealDiscount) {
-    const lines = Array.isArray(lineItems) ? lineItems : [];
-    const avg = lines.length ? lines.reduce((s, li) => s + pct(li?.discountPct), 0) / lines.length : 0;
-    return Math.max(avg, pct(dealDiscount));
+    let list = 0, charged = 0;
+    for (const li of Array.isArray(lineItems) ? lineItems : []) {
+        const gross = figure(li?.listPrice) * pricedQuantity(li?.quantity);
+        if (gross > 0) list += gross;
+        charged += gross * (1 - pct(li?.discountPct) / 100);
+    }
+    if (!(list > 0)) return charged < 0 ? 100 : 0;   // credits alone: all of it given away — the largest was the one no approver saw
+    const off = (list - charged * (1 - pct(dealDiscount) / 100)) / list * 100;
+    return Number(Math.min(Math.max(off, 0), 100).toFixed(6));
 }
 
-// The tier a discount (in percent) falls in.
+// The discount as words show it: to two places ("Discount 10.4% > 10%") — a whole percent read "10% > 10%".
+export const discountShown = (discountPct) => Number((Number(discountPct) || 0).toFixed(2));
+
+// The tier a discount (in percent) falls in; a band holds its own top, a float's noise aside (0.07 × 100 is 7.000000000000001).
 export function approvalTierFor(discountPct, tiers) {
     const list = Array.isArray(tiers) && tiers.length ? tiers : DEFAULT_QUOTE_APPROVAL_TIERS;
     const ratio = (Number(discountPct) || 0) / 100;
-    for (const t of list) if (ratio <= Number(t?.maxDiscount)) return t;
+    for (const t of list) if (ratio <= Number(t?.maxDiscount) + 1e-9) return t;
     return list[list.length - 1];
 }
 
@@ -316,7 +331,8 @@ export function quoteHoldsBody(stored, body) {
     if (!stored || !body) return false;
     if (body.sendBack === true) return (stored.status || 'Draft') === 'Draft' && !!stored.approvalNote && stored.approvalNote === String(body.sendBackNote ?? '').trim();
     const named = QUOTE_TERMS_FIELDS.filter((k) => k in body);
-    if (!('status' in body) && !named.length) return false;
+    if (!('status' in body) && !('showDiscounts' in body) && !named.length) return false;
+    if ('showDiscounts' in body && (body.showDiscounts === true) !== (stored.showDiscounts === true)) return false;
     if ('status' in body && (body.status || 'Draft') !== (stored.status || 'Draft')) return false;
     return named.every((k) => !termDiffers(k, stored[k], body[k]));
 }
@@ -325,14 +341,17 @@ const isOn = (v) => v === true || v === 'true';
 // Line items compared by what they mean, not by key order (jsonb reorders keys).
 // A line's taxable flag is read as quoteTotals reads it: taxable unless it says
 // not — so a line with no flag (every quote written before tax) and one flagged
-// taxable are the same line, and an older quote never reads as changed.
+// taxable are the same line, and an older quote never reads as changed. A price not
+// entered is none, apart from 0 (state §0.442): a 0 typed over it is a change to save.
+const noPrice = (v) => v == null || (typeof v === 'string' && v.trim() === '');
 function normLines(lines) {
     return (Array.isArray(lines) ? lines : []).map(li => {
         const o = {};
-        for (const k of [...new Set([...Object.keys(li || {}), 'taxable'])].sort()) {
+        for (const k of [...new Set([...Object.keys(li || {}), 'listPrice', 'taxable'])].sort()) {
             const v = li?.[k];
             o[k] = ['quantity', 'listPrice', 'discountPct', 'unitPrice', 'netPrice'].includes(k) ? Number(v) || 0
                 : k === 'taxable' ? lineTaxable(li) : v;
+            if (k === 'listPrice' && noPrice(v)) o[k] = null;
         }
         return o;
     });

@@ -131,6 +131,7 @@ const RENDERERS = [
     ['src/utils/customerNotifications.js',                null,                                   APP],   // the customer SMS
     ['src/Tabs/settings/quoting/EditBrandModal.jsx',      ['BRAND_PRESET', 'BrandPreviewDoc'],    [...APP, ...APP_LINK]],   // what an Admin is shown as the quote
     ['src/Tabs/settings/quoting/QuoteTemplatesDetail.jsx', ['QT_BRANDING', 'MiniQuoteDoc'],        [...APP, ...APP_LINK]],
+    ['src/Tabs/settings/company/CompanyProfileDetail.jsx', null,                                  APP],   // the page's preview of a quote (§0.442)
 ];
 
 // What one source prints that matches — the whole file, or the named declarations / `holder.method`s of it.
@@ -164,12 +165,13 @@ test('THE GUARD reads what prints, not what is said about it: a comment naming t
 
 test('WIRING: the server reads who the org is by the caller\'s org, never from the body', () => {
     const pdf = code(read('netlify/functions/quote-pdf.mjs'));
-    assert.ok(pdf.includes('const pdfBuffer = await buildPDF(quote, opportunity || null, null, await orgIdentityFor(auth.orgId), owner, requestDay(event));'), 'the PDF: the caller\'s org');
+    // Since §0.442 off the settings row it reads once, by the caller's org.
+    assert.ok(pdf.includes('await identityOfRow(auth.orgId, settingsRow), owner, requestDay(event)'), 'the PDF: the caller\'s org');
     // Since §0.241 the body names the quote's id alone — the quote, its deal and its lines are the stored ones.
     assert.ok(pdf.includes('const { quoteId } = body;') && !pdf.includes('companyProfile'),
         'REGRESSION (R2): the PDF takes a company profile from the request body again');
     const email = code(read('netlify/functions/quote-email.mjs'));
-    assert.ok(email.includes('const org = await orgIdentityFor(orgId);'), 'the email: the caller\'s org');
+    assert.ok(email.includes('const org = await identityOfRow(orgId, settingsRow);') && email.includes('.from(settings).where(eq(settings.orgId, orgId))'), 'the email: the caller\'s org');
     assert.ok(email.includes('fromName: org.name,') && email.includes('            replyTo,\n'), 'sent as the org, the reply to the rep');
     assert.ok(email.includes('replyTo = oneAddress(senderRow?.email);') && email.includes('eq(users.clerkUserId, userId), eq(users.orgId, orgId)'),
         'the rep is the signed-in sender, in this org, by the Clerk id');
@@ -199,8 +201,8 @@ test('WIRING: the mailer sends the From name and the reply address it is handed 
 test('WIRING: the screen draws the org by the same rule, and Edit brand edits no name or contact line', () => {
     const tab = code(read('src/Tabs/QuotesTab.jsx'));
     assert.ok(tab.includes('const orgIdentity = useMemo(() => orgIdentityOf(profileOfSettings(settings), organization?.name),'), 'the preview\'s identity');
-    assert.ok(tab.includes('<QuotePDFPreview quote={activeQuote} opp={configuratorOpp} products={products || []} org={orgIdentity} />'));
-    assert.ok(tab.includes("{['Customer signature', `${org?.name || 'Company'} signature`].map(s => ("), 'the signature line is the org\'s');
+    assert.ok(/<QuotePDFPreview quote=\{activeQuote\} opp=\{configuratorOpp\}[^>]* org=\{orgIdentity\}/.test(tab));
+    assert.ok(tab.includes('{org.name}</div>}') && tab.includes('${esc(orgIdentity.name)}</p>'), 'the preview and the print copy name the org');   // the signature lines, in no PDF, went in §0.442
     const brand = read('src/Tabs/settings/quoting/EditBrandModal.jsx');
     const preset = printed(declNode(treeOf(brand), 'BRAND_PRESET'));
     assert.ok(!/companyName|contactLine/.test(brand.slice(brand.indexOf('export const BRAND_PRESET'), brand.indexOf('};', brand.indexOf('export const BRAND_PRESET')))), 'REGRESSION (Q2): the preset names a company again');
@@ -209,6 +211,8 @@ test('WIRING: the screen draws the org by the same rule, and Edit brand edits no
     assert.ok(brand.includes('const look = brandLook(brand);') && brand.includes('const w = await writeSettings({ quoteBrand: look }, { quoteBrand: base.rev });'), 'a save stores the look alone');
     const tpl = code(read('src/Tabs/settings/quoting/QuoteTemplatesDetail.jsx'));
     assert.ok(tpl.includes('const orgIdentity  = orgIdentityOf(profileOfSettings(settings), organization?.name);'));
+    const profile = code(read('src/Tabs/settings/company/CompanyProfileDetail.jsx'));
+    assert.ok(profile.includes('orgIdentityOf({ ...form, displayName: form.displayName.trim() || settings?.companyName }, organization?.name)'), 'Company profile\'s preview (§0.442)');
     assert.ok(tpl.includes("org={orgIdentity} onOpenProfile={onOpenPanel ? () => { setShowEditBrand(false); onOpenPanel('company-profile'); } : null}/>}"), 'Edit brand names the org and opens Company profile');
     assert.ok(read('src/Tabs/AdminView.jsx').includes('onOpenPanel={(to) => { const it = SETTINGS_ITEMS.find(i => i.id === to); if (it) openItem(it); }}/>;'),
         'through AdminView\'s own leave guard');

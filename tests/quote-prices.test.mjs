@@ -3,8 +3,9 @@
 // money the job it becomes could not hold. The rules RUN (src/utils/quotePrices.js); the server run on them: quote-server.test.mjs.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bookPriced, linePriceRefusal, pricedLines, productsAsked, repeatedProductRefusal, lineMoneyRefusal, LINE_MONEY_MAX } from '../src/utils/quotePrices.js';
+import { bookPriced, linePriceRefusal, pricedLines, productsAsked, repeatedProductRefusal, lineMoneyRefusal, unpricedRefusal, movesForward, LINE_MONEY_MAX } from '../src/utils/quotePrices.js';
 import { pricedQuantity, quoteTotals, sameShape } from '../src/utils/quoteTotals.js';
+import { QUOTE_STATUSES, quoteTransitionRefusal } from '../src/utils/quoteRules.js';
 import { quoteLineToJobItem, jobItemToTheCent } from '../src/utils/invoices.js';
 
 const PLATFORM = { id: 'p1', name: 'Platform', listPrice: '100.00', unit: 'month', productType: 'recurring', customPrice: false };
@@ -76,6 +77,27 @@ test('PRICED: the lines as the editor sends them — one named anew at the book\
     assert.equal(pricedLines(same, BOOK), same, 'nothing to change: the very list');
     const held = [line({ listPrice: 40 })];
     assert.equal(pricedLines(held, BOOK, [line({ listPrice: '40.00' })]), held, 'REGRESSION: a held price rewritten to the book\'s');
+});
+
+test('PRICED: a blank a line holds is priced from the book once the product has one; a held price, and a custom product\'s blank, stand (state §0.442)', () => {
+    const blank = [line({ listPrice: null })], rental = [line({ productId: 'p4', listPrice: '' })];
+    assert.equal(pricedLines(blank, BOOK, blank)[0].listPrice, 100, 'REGRESSION: a quote that could never be sent, its product priced since');
+    assert.equal(pricedLines(rental, BOOK, rental), rental);
+});
+
+test('NO PRICE: a quote with no products, or a line with no price yet, may not go out — the first such line named; a typed 0 is a price', () => {
+    assert.deepEqual([[], null, undefined, 'x'].map(unpricedRefusal), Array(4).fill('This quote has no products yet — add one before it goes out.'));
+    for (const listPrice of [null, undefined, '', '  ', 'soon']) assert.equal(unpricedRefusal([line(), line({ productName: 'Rental', listPrice })]), 'Line 2: "Rental" has no price yet — enter one before the quote goes out.', String(listPrice));
+    assert.equal(unpricedRefusal([line({ productName: '', name: '', listPrice: null }), line({ listPrice: null })]), 'Line 1: this product has no price yet — enter one before the quote goes out.');
+    for (const listPrice of [0, '0', '0.00', 5, -5]) assert.equal(unpricedRefusal([line({ listPrice })]), null, String(listPrice));
+});
+
+test('NO PRICE: the moves that ask it — on to approval, to the customer, and a yes no send came before; never back, out, or the same', () => {
+    // Of the moves the rules allow (quoteTransitionRefusal).
+    const asks = (from) => QUOTE_STATUSES.filter((to) => to !== from && !quoteTransitionRefusal({ from, to, role: 'Admin' }) && movesForward(from, to));
+    assert.deepEqual([null, 'Draft', 'Pending Approval', 'Approved', 'Sent to Customer', 'Negotiating', 'Accepted'].map(asks), [
+        ['Pending Approval', 'Sent to Customer'], ['Pending Approval', 'Sent to Customer'], ['Approved'], ['Sent to Customer', 'Accepted'], [], [], []]);
+    assert.equal(movesForward('Sent to Customer', 'Sent to Customer'), false, 'a resend');
 });
 
 test('REPEATED: a product is on one line of a quote, unless one stored list holds it on as many — each version a list of its own', () => {

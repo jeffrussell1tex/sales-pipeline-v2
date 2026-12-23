@@ -572,7 +572,7 @@ test('WIRING (Part 3): the Sales Manager\'s three throws say may-have; the quote
     assert.ok(sm.includes("w.unknown ? maybeSaid(`The ${label}`, 'saved', w.error.trim(), true)"), 'the tiers and SPIFFs that never answered');
     assert.ok(sm.includes('const noteNotDeleted = (r) => (!r.unknown'), 'a coaching note Delete that never answered');
     const tab = read(QUOTES_TAB);
-    assert.ok(tab.includes("const openNew  = () => { newProductId.current = 'prod_' + crypto.randomUUID(); setForm(EMPTY); setOpenedForm(EMPTY); setEditing('new'); setError(null); };"));
+    assert.ok(tab.includes("const openNew  = () => { newProductId.current = 'prod_' + crypto.randomUUID(); setForm(EMPTY); setOpenedForm(EMPTY); setOpenedProduct(null); setEditing('new'); setError(null); };"));
     assert.ok(tab.includes('await onSave(stored ? { ...changes, id: stored.id } : { ...changes, id: newProductId.current }, stored);'));
     const hook = read(QUOTES_HOOK);
     assert.ok(hook.includes(": { ...formData, id: formData.id || ('qt_' + crypto.randomUUID()) };") && hook.includes(": { ...formData, id: formData.id || ('prod_' + crypto.randomUUID()) };"), 'a create keeps its caller\'s id');

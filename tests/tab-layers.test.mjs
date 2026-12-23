@@ -377,7 +377,9 @@ test('Settings\' layers each take their Escape, and do what their own close does
     has(S + 'quoting/EditBrandModal.jsx', 'EditBrandModal', '  const close = useLocalLayer(true, { onClose, dirty, busy: saving });');
     assert.equal(count(decl(read(S + 'quoting/EditBrandModal.jsx'), 'EditBrandModal'), 'onClick={close}'), 3, 'Edit brand\'s scrim, × and Cancel through the one close — none closes mid-save');
     has(S + 'data/ExportDetail.jsx', 'NewExportModal', ' onChange={e => { setRefusal(null); setNameNow(e.target.value); }} ', 'the uncontrolled name field feeds the close\'s question');
-    has(S + 'quoting/QuoteTemplatesDetail.jsx', 'NewTemplateModal', '    const requestClose = useLocalLayer(true, { onClose, dirty: JSON.stringify([mode, blankVariant, optionalBlocks, pageSetup, useCase, selectedTpl ? selectedTpl.id || selectedTpl : null, newName, visibleTo, setAsDefault]) !== opened });');
+    has(S + 'quoting/QuoteTemplatesDetail.jsx', 'NewTemplateModal', '    const dirty = JSON.stringify([mode, blankVariant, optionalBlocks, pageSetup, useCase, selectedTpl ? selectedTpl.id || selectedTpl : null, newName, visibleTo, setAsDefault]) !== opened;\n    const requestClose = useLocalLayer(true, { onClose, dirty });');
+    has(S + 'quoting/QuoteTemplateWindow.jsx', 'QuoteTemplateWindow', '    const requestClose = useLocalLayer(true, { onClose, dirty });');   // §0.442; pressed in quote-template-panel
+    assert.equal(count(decl(read(S + 'quoting/QuoteTemplateWindow.jsx'), 'QuoteTemplateWindow'), 'onClick={requestClose}'), 3);
     assert.equal(count(decl(read(S + 'quoting/QuoteTemplatesDetail.jsx'), 'NewTemplateModal'), 'onClick={requestClose}'), 3);
     has(S + 'salesProcess/BuyerPersonasDetail.jsx', 'BuyerPersonasDetail', '    const requestPersonaClose = useLocalLayer(!!editModal, { onClose: () => setEditModal(null), dirty: !!editModal && JSON.stringify(editModal.data) !== personaBaseRef.current });');
     has(S + 'salesProcess/IndustriesDetail.jsx', 'IndustriesDetail', "    useLocalLayer(openIndKebab !== null && !!kebabPos, { onClose: () => setOpenIndKebab(null), place: 'tabPopover' });");
@@ -632,7 +634,6 @@ const NOT_A_LAYER = [
     { file: 'src/Tabs/DispatchTab.jsx', decl: 'TimelineBlock', text: "<div onClick={onClick} style={{ position: 'absolute', left, top, width, height,", why: 'a job\'s block on the dispatch timeline — placed absolute in its lane, a shadow on hover' },
     { file: 'src/Tabs/DispatchTab.jsx', decl: 'DispatchTab', text: "<div style={{ position: 'absolute', bottom: 20, left: '50%', transform: 'translateX(-50%)',", why: 'the "No techs configured" notice — no control, nothing to close' },
     { file: 'src/Tabs/settings/quoting/QuoteTemplatesDetail.jsx', decl: 'TplLibCard', text: "style={{ position:'absolute', top:8, right:8,", why: 'the card\'s hover Edit button, placed in its corner' },
-    { file: 'src/Tabs/settings/quoting/QuoteTemplatesDetail.jsx', decl: 'TplLibCard', text: "<div style={{ position:'absolute', top:28, right:0, zIndex:10,", why: 'the lock icon\'s tooltip — pointerEvents none, shown on hover' },
 ];
 // Later batches of this work (docs/design/escape-tabs/DESIGN.md §4): each hit by its file, its
 // component and its line's text, and the batch that registers it. Each batch strikes its own.

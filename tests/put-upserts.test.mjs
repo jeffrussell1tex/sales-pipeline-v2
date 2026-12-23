@@ -171,7 +171,7 @@ test('RUN (§0.291): each of the eight Dispatch creates writes nothing over an i
 
 test('the three PUTs this batch made updates: the stored row read in the org, a 404 before anything is written, an update by id and org', () => {
     const p = code(read('netlify/functions/products.mjs'));
-    const pPut = between(p, "if (event.httpMethod === 'PUT') {", "if (event.httpMethod === 'DELETE') {");
+    const pPut = between(p, "if (event.httpMethod === 'PUT') {", 'return { statusCode: 405');
     order(pPut,
         '.where(and(eq(products.id, String(data.id)), eq(products.orgId, orgId))).limit(1);',
         "if (!stored) return { statusCode: 404, headers, body: JSON.stringify({ error: 'Product not found in your organization' }) };",

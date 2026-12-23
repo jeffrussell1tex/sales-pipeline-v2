@@ -20,7 +20,7 @@ import {
     mirrorForJob, jobFromQuote, DEFAULT_PRODUCT_TYPES,
 } from '../src/utils/invoices.js';
 import { contactNamesText } from '../src/utils/oppText.js';
-import { quoteDiscountPct, approvalTierFor, DEFAULT_QUOTE_APPROVAL_TIERS } from '../src/utils/quoteRules.js';
+import { quoteDiscountPct, discountShown, approvalTierFor, DEFAULT_QUOTE_APPROVAL_TIERS } from '../src/utils/quoteRules.js';
 import { quoteTotals as quoteMoney } from '../src/utils/quoteTotals.js';
 
 export const QA_ID_MARK = '_qa_';
@@ -50,7 +50,7 @@ export function approvalFor(lineItems, dealDiscount = 0) {
     const prev = tiers[tiers.indexOf(tier) - 1];
     return {
         approvalTier: tier.label,
-        approvalReason: `Avg discount ${Math.round(disc)}% > ${prev ? Math.round(prev.maxDiscount * 100) : 0}% ${prev?.label || 'rep'} tier`,
+        approvalReason: `Discount ${discountShown(disc)}% > ${prev ? discountShown(prev.maxDiscount * 100) : 0}% ${prev?.label || 'rep'} tier`,
     };
 }
 

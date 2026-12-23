@@ -38,6 +38,8 @@ export const REACH = {
         { what: 'approval tiers that name a person', method: 'PUT', body: { approvalRouting: 'person', approvalTiers: [{ id: 't1', label: 'Any', maxDiscount: 1, approverUserId: 'usr_boss' }] }, rows: { settings: org({}), users: [member('usr_boss', 'user_boss', { role: 'Manager' })] } },
         { what: 'a team renamed, its members with it, another save of the teams landing first', method: 'PUT', body: { teams: [{ id: 't1', name: 'West' }], ifRevs: { teams: 'r1' } },
             rows: inTurn('settings', ['r1', 'r2'].map((teams) => org({ teams: [{ id: 't1', name: 'East' }], revs: { teams } }))) },
+        { what: "a quote template the workspace has not: its maker is the caller, read by their own id", method: 'PUT', body: { quoteTemplates: [{ id: 'tpl_1', name: 'Starter', productIds: ['p1'], lineTerms: { p1: { quantity: 2, discountPct: 5 } } }] },
+            rows: { settings: org({}), users: [member('usr_me', 'user_me')], products: [{ id: 'p1' }] } },
     ],
     'integration-requests': [
         { what: 'an app asked for in a workspace with no settings row, another Admin asking first', method: 'POST', body: { appId: 'gmail' },

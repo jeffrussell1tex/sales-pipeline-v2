@@ -10,7 +10,7 @@
 // not an active Admin or Manager of this org.
 //
 // What this page offered and nothing did (found with §0.155, removed here): six
-// approval "triggers" — only the average discount ever decided — "Switch to advanced
+// approval "triggers" — only the discount ever decided — "Switch to advanced
 // rules", a free-text approver and fallback, "Add co-approver", "View quotes routed",
 // "View pending now", "Move…", a drag handle, an "Active" pill, and a deal simulator
 // whose value and term changed nothing. The discount cap's editor existed and
@@ -296,7 +296,7 @@ export const ApprovalTiersDetail = ({ settings, setSettings, onBack, setSettings
                     {/* Discount thresholds table */}
                     <CSectionCard
                         title="Discount thresholds"
-                        description="When a quote's average discount crosses a threshold, it waits for that tier's approver before it can be sent. After the reminder time with no decision, the backup is emailed — or the approver again, with no backup."
+                        description="When a quote's discount — the money given away, credits and the deal discount counted — crosses a threshold, it waits for that tier's approver before it can be sent. After the reminder time with no decision, the backup is emailed — or the approver again, with no backup."
                         headAction={
                             <button onClick={addTier} style={{ display:'inline-flex', alignItems:'center', gap:5, padding:'5px 11px', background:'transparent', border:`1px solid ${T.border}`, color:T.ink, fontSize:12, fontWeight:500, borderRadius:T.r, cursor:'pointer', fontFamily:T.sans }}>
                                 + Add tier
@@ -482,7 +482,7 @@ export const ApprovalTiersDetail = ({ settings, setSettings, onBack, setSettings
                         </CSectionCard>
 
                         {/* Try a discount — which tier, and who approves it */}
-                        <CSectionCard title="Try a discount" description="Which tier a quote at this average discount falls in, and who approves it.">
+                        <CSectionCard title="Try a discount" description="Which tier a quote at this discount falls in, and who approves it.">
                             <div style={{ display:'flex', flexDirection:'column', gap:12 }}>
                                 <NumStep value={trialDiscount} onChange={setTrialDiscount} suffix="%" min={0} max={100}/>
                                 <div style={{ padding:'12px 14px', background:`${trialTier.color || T.inkMid}1a`, border:`1.5px solid ${trialTier.color || T.inkMid}`, borderRadius:T.r+2 }}>

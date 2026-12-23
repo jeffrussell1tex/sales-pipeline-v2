@@ -759,7 +759,7 @@ const strayRefs = (A) => {
 };
 const MAIL_NAMED = {
     'netlify/functions/_approvalMail.mjs': {
-        '{ to: u.email, ...mail }': [1, "each `mail` an emailTemplates.quoteWaiting or quoteDecided call, built into `sends` above (read by hand: the two pushes)", '9440fadb0c'],
+        '{ to: u.email, ...mail }': [1, "each `mail` an emailTemplates.quoteWaiting or quoteDecided call, built into `sends` above (read by hand: the two pushes; §0.442: the percent to two places)", '73ee228a39'],
     },
 };
 test('WIRING: every Slack post and every mail the server sends is built where the tests render or SCAN holds it, or named with why', () => {

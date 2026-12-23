@@ -28,7 +28,7 @@ import { techChanges } from '../utils/techChanges.js';   // a technician's edit 
 import { jobChanges, scheduleFields, heldCrewFields, unassignFields, editorFields, rebaseDraft, appointmentDropped, jobHolds, jobAnswerOf, sentOf, seenOf, listOf, jobStatusLabel, JOB_STATUSES as KNOWN_STATUSES } from '../utils/jobChanges.js';
 // Quote → job → invoice (state §0.149): the vocabulary, the arithmetic and the transitions.
 import { INVOICE_STATUSES, invoiceStatusLabel, invoiceTotals, cleanInvoiceLines, isInvoiceEditable, isLiveInvoice,
-    JOB_LINE_TYPES, todayYmd as invoiceToday, fmtMoney, sortInvoicesForList } from '../utils/invoices.js';
+    JOB_LINE_TYPES, todayYmd as invoiceToday, fmtMoney, sortInvoicesForList, dueDateFollowing } from '../utils/invoices.js';
 import TimeDropdown from '../components/ui/TimeDropdown.jsx';
 import { T as TOKENS } from '../tokens.js';
 import { matchSearch, searchKey } from '../utils/searchMatch.js';
@@ -4171,7 +4171,8 @@ const JobInvoicePanel = ({ job, showConfirm, onJobMirror }) => {
         const r = await write(url(invoice.id), put({ status: 'paid', paidAt: paying?.paidAt || invoiceToday(), amountPaid: paying?.amountPaid === '' ? undefined : paying?.amountPaid }), 'marked paid');
         if (r) setPaying(null);
     };
-    const startEdit = () => setDraft({
+    // `dueEdited`: the due date was typed here, and stays whatever the terms become.
+    const startEdit = () => setDraft({ dueEdited: false,
         lineItems: (invoice.lineItems || []).map(l => ({ ...l })),
         taxRate: invoice.taxRate ?? 0, issueDate: invoice.issueDate || '', dueDate: invoice.dueDate || '',
         paymentTerms: invoice.paymentTerms || '', customerPoNumber: invoice.customerPoNumber || '', notes: invoice.notes || '',
@@ -4184,7 +4185,13 @@ const JobInvoicePanel = ({ job, showConfirm, onJobMirror }) => {
         }), 'saved');
         if (r) setDraft(null);
     };
-    const setD = (k, v) => setDraft(d => ({ ...d, [k]: v }));
+    // New terms, or a new issue date, move a due date the old ones gave (state §0.442) — worked out from the invoice as it was opened,
+    // never the last keystroke: "Net 30" typed over to "Net 60" passes through "Net 6". One typed by hand stays.
+    const setD = (k, v) => setDraft(d => {
+        const next = { ...d, [k]: v, ...(k === 'dueDate' ? { dueEdited: true } : {}) };
+        if ((k === 'paymentTerms' || k === 'issueDate') && !d.dueEdited) next.dueDate = dueDateFollowing(invoice, { issueDate: next.issueDate || null, paymentTerms: next.paymentTerms }) || '';
+        return next;
+    });
 
     const btn = (primary) => ({ padding: '6px 12px', background: primary ? T.ink : 'transparent', color: primary ? T.surface : T.inkMid,
         border: primary ? 'none' : `1px solid ${T.border}`, borderRadius: T.r, fontSize: 12, fontWeight: 600, cursor: busy ? 'not-allowed' : 'pointer', fontFamily: T.sans, opacity: busy ? 0.6 : 1 });
@@ -4295,6 +4302,10 @@ const JobInvoicePanel = ({ job, showConfirm, onJobMirror }) => {
 // Every invoice in the org — owed first (soonest due on top), then drafts, paid,
 // and void last and dimmed (sortInvoicesForList) — with what is outstanding and
 // what was paid. Read-only here: the actions live on the job, so a row opens its job.
+// One set of columns for the heading and the rows (state §0.442). On a narrow screen the customer's name was squeezed to nothing and
+// the Status column ran off the card: the card scrolls now, and the name keeps 150 px, cut with an ellipsis.
+const INVOICE_COLUMNS = '130px minmax(150px, 1fr) 130px 100px 100px 110px 90px';
+const INVOICE_MIN_WIDTH = 882;   // those columns, their six gaps of 8 and the padding
 const InvoicesView = ({ customers, jobsRaw, onOpenJob }) => {
     const [list,    setList]    = React.useState([]);
     const [loading, setLoading] = React.useState(true);
@@ -4346,18 +4357,19 @@ const InvoicesView = ({ customers, jobsRaw, onOpenJob }) => {
                 </div>
             )}
             {rows.length > 0 && (
-                <div style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: T.r }}>
-                    <div style={{ display: 'grid', gridTemplateColumns: '130px 1fr 130px 100px 100px 110px 90px', gap: 8, padding: '8px 12px', borderBottom: `1px solid ${T.border}`, fontSize: 10, fontWeight: 700, color: T.inkMuted, textTransform: 'uppercase', letterSpacing: 0.5, fontFamily: T.sans }}>
+                <div style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: T.r, overflowX: 'auto' }}>
+                <div style={{ minWidth: INVOICE_MIN_WIDTH }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: INVOICE_COLUMNS, gap: 8, padding: '8px 12px', borderBottom: `1px solid ${T.border}`, fontSize: 10, fontWeight: 700, color: T.inkMuted, textTransform: 'uppercase', letterSpacing: 0.5, fontFamily: T.sans }}>
                         <span>Invoice</span><span>Customer</span><span>Job</span><span>Issued</span><span>Due</span><span style={{ textAlign: 'right' }}>Total</span><span>Status</span>
                     </div>
                     {rows.map(inv => (
                         <div key={inv.id} onClick={() => inv.jobId && onOpenJob(inv.jobId)} role="button" tabIndex={0}
                             onKeyDown={e => { if ((e.key === 'Enter' || e.key === ' ') && inv.jobId) { e.preventDefault(); onOpenJob(inv.jobId); } }}
-                            style={{ display: 'grid', gridTemplateColumns: '130px 1fr 130px 100px 100px 110px 90px', gap: 8, padding: '9px 12px', borderBottom: `1px solid ${T.border}`, fontSize: 12.5, fontFamily: T.sans, color: T.inkMid, cursor: inv.jobId ? 'pointer' : 'default', alignItems: 'center', opacity: inv.status === 'void' ? 0.55 : 1 }}
+                            style={{ display: 'grid', gridTemplateColumns: INVOICE_COLUMNS, gap: 8, padding: '9px 12px', borderBottom: `1px solid ${T.border}`, fontSize: 12.5, fontFamily: T.sans, color: T.inkMid, cursor: inv.jobId ? 'pointer' : 'default', alignItems: 'center', opacity: inv.status === 'void' ? 0.55 : 1 }}
                             onMouseEnter={e => { e.currentTarget.style.background = T.surface2; }}
                             onMouseLeave={e => { e.currentTarget.style.background = 'transparent'; }}>
                             <span style={{ fontFamily: T.mono, color: T.ink }}>{inv.invoiceNumber}</span>
-                            <span style={{ color: T.ink }}>{customerName(inv.customerId)}</span>
+                            <span title={customerName(inv.customerId)} style={{ color: T.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{customerName(inv.customerId)}</span>
                             <span style={{ fontFamily: T.mono }}>{jobNumber(inv.jobId)}</span>
                             <span>{inv.issueDate || '—'}</span>
                             <span>{inv.dueDate || '—'}</span>
@@ -4365,6 +4377,7 @@ const InvoicesView = ({ customers, jobsRaw, onOpenJob }) => {
                             <span><InvoiceStatusPill status={inv.status}/></span>
                         </div>
                     ))}
+                </div>
                 </div>
             )}
         </div>

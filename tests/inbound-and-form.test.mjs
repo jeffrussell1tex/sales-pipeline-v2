@@ -81,7 +81,7 @@ test('IF3 every list of recipients asks the same rule', () => {
 });
 
 test('IF4 a quote whose billing contact is no one address is refused in words, and nobody is mailed in its place', async () => {
-    const rows = { users: [ME], quotes: [{ id: 'q1', ...o, opportunityId: 'opp_1', name: 'Q', quoteNumber: 'Q-1', status: 'Approved', billingContact: 'pat@acme.com, lee@acme.com', lineItems: [] }],
+    const rows = { users: [ME], quotes: [{ id: 'q1', ...o, opportunityId: 'opp_1', name: 'Q', quoteNumber: 'Q-1', status: 'Approved', billingContact: 'pat@acme.com, lee@acme.com', lineItems: [{ productName: 'Pump', listPrice: 100, quantity: 1 }] }],
         opportunities: [{ id: 'opp_1', ...o, ownerId: 'usr_me', account: 'Acme', contactIds: ['c1'] }], contacts: [{ id: 'c1', ...o, firstName: 'Cy', email: 'cy@acme.com' }], settings: [{ ...o, extra: {} }] };
     const r = await asked('quote-email', { method: 'POST', body: { quoteId: 'q1' }, rows, env: { RESEND_API_KEY: 're_test' } });
     assert.deepEqual([r.status, r.body.error], [422, 'This quote’s billing contact is not one email address that reaches someone, so nothing was sent.']);
@@ -89,7 +89,7 @@ test('IF4 a quote whose billing contact is no one address is refused in words, a
     const primary = (ownerId, role) => asked('quote-email', { method: 'POST', body: { quoteId: 'q1' }, env: { RESEND_API_KEY: 're_test' }, rows: { ...rows, users: [{ ...ME, role }], quotes: [{ ...rows.quotes[0], billingContact: null }], contacts: [{ id: 'c1', ...o, firstName: 'Cy', lastName: 'Lee', email: 'r&d@acme.com', ownerId }] } }, role);
     assert.deepEqual([(await primary('usr_me', 'User')).body.error, (await primary('usr_other', 'User')).body.error], [
         'The email address on file for Cy Lee is not one the app can send to, so nothing was sent. Change it on the contact, then send the quote again.',
-        'No customer email found. Please add a billing contact email to the quote.']);
+        'No customer email found. Add an email address to the deal’s primary contact, then send the quote again.']);
 });
 
 // ── Where one is stored ──

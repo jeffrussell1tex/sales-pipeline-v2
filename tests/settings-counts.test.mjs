@@ -74,7 +74,9 @@ test('quoting, people, security, data: real keys or nothing', () => {
     assert.equal(detail('price-book', { priceBookProducts: [1, 2] }), null);
     assert.equal(detail('price-book', {}), null);
     assert.equal(detail('approval-tiers', {}), null);
-    assert.equal(detail('quote-templates', { quoteTemplates: [1] }), '1 template');
+    // The org's own (state §0.442): the four the page once invented, stored by any save of it, are not counted.
+    assert.equal(detail('quote-templates', { quoteTemplates: [{ id: 'tpl1', name: 'SMB Starter — Annual' }, { id: 'tplA', name: 'Growth' }] }), '1 template');
+    assert.equal(detail('quote-templates', { quoteTemplates: [{ id: 'tpl1', name: 'SMB Starter — Annual' }] }), null);
     assert.equal(detail('territories', {}), null);
     assert.equal(detail('territories', { territories: [1, 2] }), '2 territories');
     // The six roles are the code's (§0.171): a stored 'roles' list was the mockup's, and is counted by nothing.

@@ -123,7 +123,7 @@ export const BrandPreviewDoc = ({ brand, org, scale = 1, sections = ['cover', 'l
       {sections.includes('terms') && (
         <div style={{ marginTop: 'auto', fontSize: 7 * scale, opacity: 0.65, lineHeight: 1.5 }}>
           <div style={{ fontSize: 6.5 * scale, fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase', color: brand.accent, marginBottom: 3 }}>Terms</div>
-          Net-30 invoicing. Auto-renew with 60-day notice. Pricing locked for the term.
+          Your payment terms
           {orgContact && <div style={{ marginTop: 7, color: brand.ink, opacity: 0.85 }}>{orgContact}</div>}
         </div>
       )}

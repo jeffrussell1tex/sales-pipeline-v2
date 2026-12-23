@@ -4,6 +4,8 @@
 //
 // A HELD line is never asked: one the stored lines hold — the same product, unit, type and price. So an old quote saves and
 // versions as it stands, whatever the book says now, with a new quantity or a new discount too.
+//
+// A price not entered is none, apart from 0 (state §0.442): a quote with one, or with no products, is not submitted or sent.
 import { sameShape, roundCents } from './quoteTotals.js';
 import { quoteLineToJobItem, quoteDiscountJobItems, fmtMoney } from './invoices.js';
 
@@ -28,6 +30,8 @@ const bookPriceOf = (p) => figure(p?.listPrice) || figure(p?.price) || 0;
 
 /** Does the book set this product's price? Not a Custom / Variable Price product's, nor one stored with none or 0: the rep types those. */
 export const bookPriced = (product) => !!product && product.customPrice !== true && bookPriceOf(product) !== 0;
+/** The price a new line opens at: the book's, else none — a 0 nobody typed went out as one the rep had (state §0.442). */
+export const openingPrice = (product) => (bookPriced(product) ? bookPriceOf(product) : '');
 
 const heldLine = (li, held) => listOf(held).some((s) => (idOf(s) === idOf(li)) && unitOf(s.unit) === unitOf(li.unit)
     && typeOf(s.productType) === typeOf(li.productType) && same(li.listPrice, s.listPrice));
@@ -64,16 +68,37 @@ export function linePriceRefusal(lines, products, heldLines = []) {
     return null;
 }
 
-/** The lines as they would be sent: one named anew, of a product the book prices, at the book's price, unit and type; every other as it stands. */
+/**
+ * The lines as they would be sent: one named anew, of a product the book prices, at the book's price, unit and type; every other
+ * as it stands. A line held with no price, whose product the book has priced since, takes the book's too (state §0.442): it was
+ * held blank, with no box to type one in.
+ */
 export function pricedLines(lines, products, heldLines = []) {
     const list = linesOf(lines);
     const out = list.map((li) => {
         const p = li && typeof li === 'object' ? productOf(li, products) : null;
-        if (!bookPriced(p) || atBook(li, p) || heldLine(li, heldLines)) return li;
+        if (!bookPriced(p) || atBook(li, p) || (heldLine(li, heldLines) && !none(li.listPrice))) return li;
         return { ...li, listPrice: bookPriceOf(p), unit: unitOf(p.unit), productType: typeOf(p.productType || p.type) };
     });
     return out.some((li, i) => li !== list[i]) ? out : list;
 }
+
+const PRICED_AT_NOTHING = (v) => none(v) || !Number.isFinite(Number(v));   // text that is no number is priced at 0 too
+
+/**
+ * Why a quote's lines cannot go out (state §0.442; Jeff, 23 Dec: "Stop both"), in words, or null: no products, or the first line
+ * with no price yet — both went to the customer at $0, and an accept set the deal's value to $0. A 0 typed is a price. Asked on a
+ * move forward of a quote the customer does not hold — submitted, approved, sent, accepted from Approved — never on a save.
+ */
+export function unpricedRefusal(lineItems) {
+    const lines = linesOf(lineItems);
+    if (!lines.length) return 'This quote has no products yet — add one before it goes out.';
+    const at = lines.findIndex((li) => PRICED_AT_NOTHING(li?.listPrice));
+    if (at < 0) return null;
+    return `Line ${at + 1}: ${lines[at]?.productName ? `"${lines[at].productName}"` : 'this product'} has no price yet — enter one before the quote goes out.`;
+}
+/** Is this move one unpricedRefusal is asked on? */
+export const movesForward = (from, to) => (from || 'Draft') !== to && (['Pending Approval', 'Approved', 'Sent to Customer'].includes(to) || (to === 'Accepted' && from === 'Approved'));
 
 /**
  * A product on more lines than any ONE of `heldLists` holds it (the stored quote's lines; one list for each version of a new

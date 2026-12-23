@@ -660,10 +660,13 @@ export const quotes = pgTable('quotes', {
     taxRate:         decimal('tax_rate', { precision: 5, scale: 2 }),
     taxAmount:       decimal('tax_amount', { precision: 12, scale: 2 }),
     taxExempt:       boolean('tax_exempt'),
+    // Does the customer's copy show each line's list price and discount (state §0.442; db/apply-quote-show-discounts.mjs)? Only for
+    // true: none, on every quote written before it, is the clean copy — the price after the discount.
+    showDiscounts:   boolean('show_discounts'),
     notes:           text('notes'),
     approvalNote:    text('approval_note'),
     approvalTier:    varchar('approval_tier', { length: 100 }),   // e.g. 'Mgr approval'
-    approvalReason:  text('approval_reason'),                      // e.g. 'Avg discount 22% > 20% threshold'
+    approvalReason:  text('approval_reason'),                      // e.g. 'Discount 22% > 20% Mgr approval tier'
     approvedBy:      varchar('approved_by', { length: 255 }),
     approvedAt:      timestamp('approved_at'),
     sentAt:          timestamp('sent_at'),

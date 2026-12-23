@@ -5,11 +5,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { inflateSync } from 'node:zlib';
 import { load, ask } from './gates/engine.mjs';
 const schema = await import('../db/schema.ts');
 const { misfitOf } = await import('../src/utils/columnFit.js');
 const { LINE_MONEY_MAX } = await import('../src/utils/quotePrices.js');
 const { CLEARED_MARK } = await import('../src/utils/approvalStats.js');
+const { DISCOUNTS_MARK } = await import('../src/utils/quoteHistory.js');
+const { quoteEditOutcome } = await import('../src/utils/quoteRules.js');
 const G = globalThis.__gates;
 G.sql = true;   // each statement as drizzle writes it
 
@@ -257,6 +260,135 @@ test('APPROVED: back to a Draft — by an edit, or by the move alone — the app
     assert.ok(!('approvedBy' in ops(sent, 'update', 'quotes')[0].given) || ops(sent, 'update', 'quotes')[0].given.approvedBy === 'Mo Manager', 'a send keeps them');
 });
 
+// ── what the customer's copy shows (state §0.442; Jeff, 23 Dec) ──────────────
+const quoteSaid = (r) => ops(r, 'insert', 'audit_log').map((x) => [x.given.action, x.given.detail]);
+
+test('SHOW: "Show discounts" is true only for true, on a create and a save; left out, a new quote has none, a save keeps the stored one, a new version its source\'s — RUN', async () => {
+    const givenOf = (r, kind) => ops(r, kind, 'quotes').map((x) => x.given.showDiscounts)[0];
+    for (const [sent, kept] of [[true, true], [false, false], ['true', false], [1, false], [null, null]]) {
+        assert.equal(givenOf(await post({ showDiscounts: sent }), 'insert'), kept, `create ${JSON.stringify(sent)}`);
+        assert.equal(givenOf(await put({ showDiscounts: sent }), 'update'), kept, `save ${JSON.stringify(sent)}`);
+    }
+    assert.ok(givenOf(await post({}), 'insert') == null);
+    const on = { quotes: [{ ...QUOTE, showDiscounts: true }] };
+    assert.notEqual(givenOf(await put({ notes: 'x' }, on), 'update'), false, 'REGRESSION: a save that does not name it turns it off');
+    assert.equal(givenOf(await post({ versionOf: 'q1', showDiscounts: false }, on), 'insert'), true, 'REGRESSION: a new version hides what its source showed');
+});
+
+test('SHOW: turning it clears no approval and moves no status, a quote waiting for approval too; the record says which way — RUN', async () => {
+    for (const status of ['Draft', 'Pending Approval', 'Approved']) {
+        const r = await put({ showDiscounts: true }, { quotes: [{ ...QUOTE, status, approvedBy: 'Mo' }] });
+        const [given] = ops(r, 'update', 'quotes').map((x) => x.given);
+        assert.deepEqual([r.status, given.showDiscounts, given.status], [200, true, status], JSON.stringify(r.body));
+        assert.deepEqual(quoteSaid(r).map(([a, d]) => [a, d.endsWith(DISCOUNTS_MARK.on), d.includes(CLEARED_MARK)]), [['quote.updated', true, false]]);
+    }
+    const off = await put({ showDiscounts: false }, { quotes: [{ ...QUOTE, showDiscounts: true }] });
+    assert.ok(quoteSaid(off)[0][1].endsWith(DISCOUNTS_MARK.off));
+    const same = await put({ showDiscounts: false, notes: 'x' });
+    assert.ok(!/Discounts (shown|hidden)/.test(quoteSaid(same)[0][1]), 'none before, none now: nothing changed');
+});
+
+test('SHOW: the copy the customer holds is not redrawn: refused on a sent, accepted or lost quote, nothing written; the value it holds, sent again, is taken — RUN', async () => {
+    for (const status of ['Sent to Customer', 'Accepted', 'Rejected / Lost']) {
+        const locked = { quotes: [{ ...QUOTE, status, showDiscounts: true }] };
+        const r = await put({ showDiscounts: false }, locked);
+        assert.deepEqual([r.status, r.body.error], [409, quoteEditOutcome({ status, termsChanged: true }).refusal], status);
+        nothingWritten(r);
+        assert.equal((await put({ showDiscounts: true }, locked)).status, 200, `${status}: held`);
+    }
+});
+
+test('SHOW: a press sent again after it landed is "already", and one that says otherwise is not — RUN', async () => {
+    const at = { quotes: [{ ...QUOTE, showDiscounts: true, stamp: 'S2' }], more: last('quote.updated') };
+    const [again, other] = [await put({ showDiscounts: true, ifStamp: 'S1' }, at), await put({ showDiscounts: false, ifStamp: 'S1' }, at)];
+    assert.deepEqual([again.status, again.body.code, other.status, other.body.code], [409, 'already', 409, 'stale']);
+});
+
+// ── no price yet, or no products (state §0.442; Jeff: "Stop both") ───────────
+const NONE = 'This quote has no products yet — add one before it goes out.';
+const RENTAL = line({ id: 'l2', productId: 'p4', productName: 'Rental', listPrice: null, unit: 'flat', productType: 'one-time' });
+const NO_PRICE = 'Line 2: "Rental" has no price yet — enter one before the quote goes out.';
+
+test('NO PRICE: Submit, Approve, Send and Accept each refuse a quote with no products, or a line with no price yet, nothing written — RUN', async () => {
+    for (const [from, to] of [['Draft', 'Pending Approval'], ['Pending Approval', 'Approved'], ['Approved', 'Sent to Customer'], ['Draft', 'Sent to Customer'], ['Approved', 'Accepted']]) {
+        for (const [lineItems, error] of [[[], NONE], [null, NONE], [[line(), RENTAL], NO_PRICE], [[line(), { ...RENTAL, listPrice: '' }], NO_PRICE]]) {
+            const deep = from === 'Draft' && to === 'Pending Approval' ? { dealDiscount: '50.00' } : {};
+            const r = await put({ status: to }, { quotes: [{ ...QUOTE, ...deep, status: from, lineItems }] });
+            assert.deepEqual([r.status, r.body.error, r.body.field, r.body.code], [400, error, 'lineItems', 'noPrice'], `${from} → ${to} ${JSON.stringify(lineItems)?.slice(0, 20)}`);
+            nothingWritten(r);
+        }
+        const free = await put({ status: to }, { quotes: [{ ...QUOTE, status: from, dealDiscount: to === 'Pending Approval' ? '50.00' : '0.00', lineItems: [line(), { ...RENTAL, listPrice: 0 }] }] });
+        assert.equal(free.status, 200, `a typed 0 is a price: ${from} → ${to} ${JSON.stringify(free.body)}`);
+    }
+});
+
+test('NO PRICE: a save, a withdrawal, a send-back, a loss, and the customer\'s yes to a quote already sent ask nothing of it — RUN', async () => {
+    const bare = (status) => ({ quotes: [{ ...QUOTE, status, lineItems: [line(), RENTAL] }] });
+    for (const [status, body] of [['Draft', { notes: 'x' }], ['Draft', { lineItems: [] }], ['Pending Approval', { status: 'Draft' }], ['Pending Approval', { sendBack: true, sendBackNote: 'Price it' }], ['Sent to Customer', { status: 'Rejected / Lost' }], ['Sent to Customer', { status: 'Accepted' }]]) {
+        const r = await put(body, bare(status));
+        assert.equal(r.status, 200, `${status} ${JSON.stringify(body)}: ${JSON.stringify(r.body)}`);
+    }
+    const priced = await put({ status: 'Sent to Customer', lineItems: [line()] }, bare('Draft'));
+    assert.equal(priced.status, 200, 'the lines as this very press leaves them');
+});
+
+test('NO PRICE: an approver who may not decide it is told that, never a line\'s price — RUN', async () => {
+    const tiers = [{ id: 'rep', label: 'Rep', maxDiscount: 0 }, { id: 'vp', label: 'VP band', maxDiscount: 1, approverUserId: 'usr_vp' }];
+    const waiting = { quotes: [{ ...QUOTE, status: 'Pending Approval', dealDiscount: '50.00', lineItems: [line(), RENTAL] }], more: { users: [{ ...ME, role: 'Manager' }, { id: 'usr_vp', ...o, name: 'Vi Pea', role: 'Manager', active: true }], settings: [{ ...o, extra: { approvalRouting: 'person', approvalTiers: tiers } }] } };
+    const r = await put({ status: 'Approved' }, waiting, 'Manager');
+    assert.equal(r.status, 403, JSON.stringify(r.body));
+    assert.ok(!r.body.error.includes('no price'));
+});
+
+// ── the approval discount, by the money given away (Jeff: "By money given away") ──
+test('MONEY OFF: $100,000 at 90% off beside nine $1 lines at full price needs the approver its money asks for; the record says the percent to two places — RUN', async () => {
+    const lines = [line({ listPrice: 100000, discountPct: 90 }), ...Array.from({ length: 9 }, (_, i) => line({ id: `x${i}`, productId: `px${i}`, listPrice: 1 }))];
+    const r = await put({ status: 'Pending Approval' }, { quotes: [{ ...QUOTE, lineItems: lines }] });
+    assert.equal(r.status, 200, 'REGRESSION: a plain average of 9% — nothing to submit');
+    const [given] = ops(r, 'update', 'quotes').map((x) => x.given);
+    assert.deepEqual([given.approvalTier, given.approvalReason], ['CFO approval', 'Discount 89.99% > 30% VP approval tier']);
+    const sent = await put({ status: 'Sent to Customer' }, { quotes: [{ ...QUOTE, lineItems: lines }] });
+    assert.equal(sent.status, 409, 'REGRESSION: sent past the approver');
+});
+
+// ── a new quote's payment terms, and its billing contact ─────────────────────
+test('TERMS: a new quote takes the org\'s default payment terms where it names none, the app\'s where the org has none; one that names them — none too — keeps them; one read, by org — RUN', async () => {
+    const termsOf = async (body, quoteDefaults, send = post) => {
+        const r = await send(body, { more: { settings: [{ ...o, extra: { quoteDefaults } }] } });
+        return [ops(r, 'insert', 'quotes')[0]?.given.paymentTerms, r];
+    };
+    const [org, r] = await termsOf({}, { paymentTerms: 'Net 60', taxRate: 8.25 });
+    assert.equal(org, 'Net 60');
+    assert.equal((await termsOf({}, undefined))[0], 'Net 30 · Annual');
+    assert.equal((await termsOf({}, { paymentTerms: 'Net 45 banana' }))[0], 'Net 30 · Annual', 'one off the list is no default');
+    for (const paymentTerms of ['Net 15', '', null]) assert.equal((await termsOf({ paymentTerms }, { paymentTerms: 'Net 60' }))[0], paymentTerms, 'REGRESSION: the terms it names overridden');
+    assert.equal((await termsOf({ versionOf: 'q1' }, { paymentTerms: 'Net 60' }))[0], 'Net 30', 'a version its source\'s');
+    const both = await post({ taxRate: undefined, paymentTerms: undefined, id: 'q8' }, { more: { settings: [{ ...o, extra: { quoteDefaults: { paymentTerms: 'Net 60', taxRate: 8.25 } } }] } });
+    const [given] = ops(both, 'insert', 'quotes').map((x) => x.given);
+    assert.deepEqual([given.paymentTerms, given.taxRate], ['Net 60', '8.25']);
+    const reads = ops(both, 'select', 'settings').map((x) => x.sql());
+    assert.ok(reads.length >= 1 && reads.every((q) => /"settings"\."org_id" = \$1/.test(q.text) && q.params[0] === 'org_a'));
+    assert.equal(ops(r, 'select', 'settings').length, reads.length, 'one read for both');
+    assert.ok(!('paymentTerms' in ops(await put({ notes: 'x' }), 'update', 'quotes')[0].given) || ops(await put({ notes: 'x' }), 'update', 'quotes')[0].given.paymentTerms === 'Net 30', 'a save reads no default');
+});
+
+test('BILLING: a billing contact named anew that is no one address is refused at the save, in words, nothing written; the one held, a name alone and none are taken — RUN', async () => {
+    const two = 'ann@acme.example, bo@acme.example';
+    const said = 'The billing contact must hold one email address that reaches someone, like Pat Lee <pat@acme.com>, or a name alone.';
+    for (const billingContact of [two, 'Ann <ann@acme>', 'Ann ann@acme.example']) for (const r of [await post({ billingContact }), await put({ billingContact })]) {
+        assert.deepEqual([r.status, r.body], [400, { error: said, field: 'billingContact' }]);
+        nothingWritten(r);
+    }
+    for (const billingContact of ['Pat Lee <pat@acme.example>', 'pat@acme.example', 'Pat Lee', '', null]) {
+        assert.equal((await post({ billingContact })).status, 201, String(billingContact));
+        assert.equal((await put({ billingContact })).status, 200, String(billingContact));
+    }
+    const old = { quotes: [{ ...QUOTE, billingContact: two }] };
+    assert.equal((await put({ billingContact: ` ${two} `, notes: 'x' }, old)).status, 200, 'REGRESSION: the one it holds, asked again');
+    assert.equal((await post({ versionOf: 'q1' }, old)).status, 201, 'REGRESSION: no new version of it');
+    assert.equal((await post({ quoteNumber: 'Q-2026-001', version: 2, billingContact: two }, old)).status, 201, 'nor of one that names its own');
+});
+
 // ── the history ──────────────────────────────────────────────────────────────
 test('HISTORY: the newest 200 steps, oldest first, and `more` when there was one more — RUN', async () => {
     const steps = (n) => Array.from({ length: n }, (_, i) => ({ id: `al${i}`, ...o, action: 'quote.updated', detail: `step ${i}`, timestamp: new Date(2026, 10, 20, 0, 0, -i).toISOString(), userId: 'user_me', userName: 'Ada Admin' }));
@@ -317,6 +449,71 @@ test('EMAIL: a quote marked sent while the press was under way: code \'already\'
     const r = await mail(async () => { throw new Error('never'); }, { req: { execute: claimAborts }, on: (op) => (op.table === 'quotes' && op.kind === 'select' ? [reads++ ? { ...READY, status: 'Sent to Customer' } : READY] : undefined) });
     assert.deepEqual([r.status, r.body.code, r.body.error], [409, 'already', 'This quote was marked sent while this press was under way, so this press sent no email. Its activity shows what went.']);
     assert.deepEqual(r.ops.filter((x) => x.kind === 'fetch'), []);
+});
+
+// ── the customer's copies (state §0.442) ─────────────────────────────────────
+const SHOWN = { ...READY, taxRate: '8.25', validUntil: '2026-12-31', lineItems: [line({ quantity: '2.50', listPrice: '1000.00', discountPct: 15 }), line({ id: 'l2', productName: 'Crane <b>', productType: 'pt_rent', unit: null, listPrice: 250, taxable: false })] };
+const TYPES = { settings: [{ ...o, name: 'Acme Air', extra: { productTypes: [{ id: 'pt_rent', name: 'Rental & lift', lineKind: 'part' }] } }] };
+const mailed = async (quote) => {
+    let html = null;
+    const r = await mail(async (url, init) => { if (String(url).includes('resend')) html = JSON.parse(init.body).html; return new Response('{"id":"m"}', { status: 200 }); }, { quotes: [quote], more: TYPES });
+    return { r, html, heads: [...(html || '').matchAll(/<th [^>]*>([^<]*)<\/th>/g)].map((m) => m[1]), cells: [...(html || '').matchAll(/<td [^>]*>([\s\S]*?)<\/td>/g)].map((m) => m[1].replace(/<div[^>]*>/g, ' | ').replace(/<[^>]*>/g, '')) };
+};
+
+test('EMAIL: the clean copy — the price after the discount, no list price, no percent; with discounts shown, both, line by line; the org\'s own type; "Not taxed"; every word escaped — RUN', async () => {
+    const clean = await mailed({ ...SHOWN, showDiscounts: null });
+    assert.equal(clean.r.status, 200, JSON.stringify(clean.r.body));
+    assert.deepEqual(clean.heads, ['Product', 'Type', 'Qty', 'Unit Price', 'Total']);
+    assert.deepEqual(clean.cells, ['Platform | per month', 'Recurring', '2.5', '$850.00', '$2,125.00', 'Crane &lt;b&gt; | Not taxed', 'Rental &amp; lift', '1', '$250.00', '$250.00']);
+    assert.ok(!/15%|1,000\.00|List Price|Disc/.test(clean.html), 'REGRESSION: the discount told to a customer the rep did not show it to');
+    assert.ok(clean.html.includes('December 31, 2026') && clean.html.includes('Total: $2,550.31'));
+    const shown = await mailed({ ...SHOWN, showDiscounts: true });
+    assert.deepEqual(shown.heads, ['Product', 'Type', 'Qty', 'List Price', 'Disc %', 'Unit Price', 'Total']);
+    assert.deepEqual(shown.cells.slice(0, 7), ['Platform | per month', 'Recurring', '2.5', '$1,000.00', '15%', '$850.00', '$2,125.00']);
+    assert.deepEqual(shown.cells.slice(7), ['Crane &lt;b&gt; | Not taxed', 'Rental &amp; lift', '1', '$250.00', '—', '$250.00', '$250.00']);
+    assert.deepEqual(ops(shown.r, 'select', 'settings').map((x) => x.sql().params[0]), ['org_a', 'org_a'], 'the approval tiers, then who the org is with its types\' names: one read of that, by org');
+});
+
+test('EMAIL: a quote with no products, or a line with no price yet, is not emailed — a 422 in words, nothing claimed or sent; one the customer holds is sent again — RUN', async () => {
+    for (const [lineItems, error] of [[[], NONE], [[line(), RENTAL], NO_PRICE]]) {
+        const { r, html } = await mailed({ ...READY, lineItems });
+        assert.deepEqual([r.status, r.body.error, html], [422, error, null]);
+        nothingWritten(r);
+        assert.equal((await mailed({ ...READY, status: 'Sent to Customer', lineItems })).r.status, 200, 'a resend asks nothing');
+    }
+});
+
+test('EMAIL: the table of lines scrolls inside the card, so a phone loses no column; the notes keep their lines, and blank ones draw no box — RUN', async () => {
+    const { html } = await mailed({ ...READY, showDiscounts: true, notes: ' 50% deposit\n50% on <completion> ' });
+    const box = html.split('<div style="overflow-x:auto;')[1].split('</table></div>')[0];
+    assert.equal(box.split('<th ').length - 1, 7, 'REGRESSION: the whole table is not in the box that scrolls');
+    assert.ok(/white-space:pre-line;"><strong>Notes:<\/strong> 50% deposit\n50% on &lt;completion&gt;<\/div>/.test(html), html.slice(html.indexOf('Notes'), html.indexOf('Notes') + 90));
+    assert.ok(!(await mailed({ ...READY, notes: '   ' })).html.includes('Notes:'));
+});
+
+test('EMAIL and PDF: a settings read that fails sends and draws nothing — a 500, never a copy that names no one — RUN', async () => {
+    const down = { quotes: [READY], on: (op) => { if (op.table === 'settings') throw new Error('down'); } };
+    const sent = await mail(async () => { throw new Error('never'); }, down);
+    assert.equal(sent.status, 500);
+    nothingWritten(sent);
+    assert.equal((await press('quote-pdf', { method: 'POST', body: { quoteId: 'q1' } }, down)).status, 500);
+});
+
+test('PDF: the stored quote, its settings row read once in the caller\'s org, the org\'s own type by its name — RUN', async () => {
+    const handler = await load('quote-pdf');
+    let res;
+    const rows = (op) => ({ users: [ME], opportunities: [DEAL], quotes: [SHOWN], ...TYPES })[op.table] || [];
+    await ask(async (e, c) => (res = await handler(e, c)), 'quote-pdf', { qs: {}, method: 'POST', body: { quoteId: 'q1' }, rows }, 'Admin');
+    assert.equal(res.statusCode, 200);
+    const asked = G.ops.filter((x) => x.table === 'settings').map((x) => x.sql());
+    assert.deepEqual(asked.map((q) => q.params[0]), ['org_a']);
+    const raw = Buffer.from(res.body, 'base64').toString('latin1');
+    const words = [...raw.matchAll(/\/Length (\d+)[^>]*>>\s*stream\r?\n/g)].flatMap((m) => {
+        let s;
+        try { s = inflateSync(Buffer.from(raw.slice(m.index + m[0].length, m.index + m[0].length + Number(m[1])), 'latin1')).toString('latin1'); } catch { return []; }
+        return [...s.matchAll(/\[([^\]]*)\]\s*TJ/g)].map((t) => [...t[1].matchAll(/<([0-9a-fA-F]*)>/g)].map((h) => Buffer.from(h[1], 'hex').toString('latin1')).join(''));
+    });
+    assert.ok(words.includes('Rental & lift'), `REGRESSION: a type the org added printed as another: ${words.join('|')}`);
 });
 
 // ── the job ──────────────────────────────────────────────────────────────────

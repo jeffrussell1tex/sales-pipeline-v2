@@ -93,14 +93,15 @@ test('THE GUARD: no Quotes screen press sends its copy of a quote — a move nam
     assert.deepEqual(calls.map((c) => c.slice(0, 60)), [
         'handleSaveQuote({ ...body, id }, null, { onFailure: (f) => { failure = f; } });'.slice(0, 60),
         'handleSaveQuote({ id: q.id, status, ...extra, ifStamp: q.stamp }, q); }'.slice(0, 60),
+        'handleSaveQuote({ id: activeQuote.id, showDiscounts, ifStamp: activeQuote.stamp }, activeQuote); }'.slice(0, 60),   // the customer's copy (§0.442)
         'handleSaveQuote(payload, opened, { onFailure: (f) => { failure = f; return editorSeen.current; } });'.slice(0, 60),
-    ], 'the save is called from a create, a move and the line editor alone');
+    ], 'the save is called from a create, a move, the discounts switch and the line editor alone');
     assert.ok(!/handleSaveQuote\(\{ \.\.\.(activeQuote|quote|q)\b/.test(tab), "REGRESSION: a press sends the screen's copy of the quote");
     assert.ok(!tab.includes('handleSaveDraft') && !tab.includes('onSaveDraft') && !tab.includes('>Save draft<'), 'REGRESSION: Save draft is back');
     const editor = between(tab, 'const LineItemEditor = ({ quote, products, onSave, onClose, saving, onAskClose, onDirty }) => {', '\n};\n');
     assert.ok(editor.includes('const [opened] = useState(quote);'), 'the quote as it opened, held');
-    // The review: measured against the form as it opened — the default terms shown over none are no change.
-    assert.ok(editor.includes("const [openedForm] = useState(() => ({ lineItems: (quote.lineItems || []).map(({ _key, ...li }) => li), paymentTerms: quote.paymentTerms || 'Net 30 · Annual',"));
+    // The review: measured against the form as it opened. Since §0.442 none is shown as none, never as terms the quote does not hold.
+    assert.ok(editor.includes("const [openedForm] = useState(() => ({ lineItems: (quote.lineItems || []).map(({ _key, ...li }) => li), paymentTerms: quote.paymentTerms || '',"));
     assert.ok(editor.includes("validUntil: quote.validUntil || '', notes: quote.notes || '', taxRate: taxRateFromInput(taxRateInputOf(quote.taxRate)).rate, taxExempt: quote.taxExempt === true }));"));
     // The review: the editor is keyed by its quote — its opened copy never belongs to another.
     assert.ok(tab.includes('<LineItemEditor\n                                                    key={editQ.id}\n                                                    quote={editQ}'));

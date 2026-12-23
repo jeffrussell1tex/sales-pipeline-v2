@@ -368,8 +368,7 @@ test('QE15 the deals card\'s "% off list" is the quote\'s whole discount; the tw
     st.s.press(st.row('Acme')); await st.s.turns();
     assert.match(st.text(), /Line discount \(10%\)/);
     assert.ok(!/TCV/.test(st.text()), 'a figure no term is stored for');
-    st.press('Customer preview');
-    assert.match(st.text(), /Line discount \(10%\)/);
+    st.press('Customer preview');   // the customer's copy ends at the Total: neither row is there (QE22, §0.442)
 });
 
 test('QE18 a history the server cut to its newest says so; a whole one counts its lines', async () => {
@@ -495,4 +494,281 @@ test('QE17 every button of the tab does something, but the card\'s own label', (
     // An opening tag ends at the first `>` outside braces.
     const tag = (i) => { let depth = 0, j = i; for (; j < src.length; j++) { const c = src[j]; if (c === '{') depth++; else if (c === '}') depth--; else if (c === '>' && !depth) break; } return [src.slice(i, j), src.slice(j + 1, j + 40)]; };
     assert.deepEqual(at.map(tag).filter(([t]) => !/onClick=/.test(t)).map(([, after]) => after.trim().split('<')[0].trim()), ['Start quote →']);
+});
+
+// ── state §0.442 (the batch plan's step 98) ─────────────────────────────────────────────────────────────────────────────
+const showPreview = async (st, deal = 'Acme') => { st.s.press(st.row(deal)); await st.s.turns(); st.press('Customer preview'); await st.s.turns(); };
+const cells = (st, type) => st.visible((n) => n.type === type).map((n) => st.s.textOf(n));
+const seeSwitch = (st) => st.visible((n) => n.type === 'input' && n.props.type === 'checkbox')[0];
+const flip = async (st, on) => { seeSwitch(st).props.onChange({ target: { checked: on } }); await st.s.turns(8); };
+const TEAM = { users: [{ id: 'usr_me', name: 'Ada', role: 'Admin' }, { id: 'usr_bo', name: 'Bo New', role: 'User' }] };
+
+test('QE22 the customer preview is the clean copy unless the rep shows discounts: the PDF\'s columns, the price after discount, the version, the last day in words, the deal\'s owner by their name now; it ends at the Total', async () => {
+    const lines = [line({ listPrice: 100, discountPct: 10, unit: 'month', quantity: 2, taxable: false }), line({ productId: 'p3', productName: 'Work', productType: 'one-time', listPrice: '', unit: 'flat', quantity: 1 })];
+    const at = (more) => open({ settings: { ...TEAM, companyDisplayName: 'North Works' }, deals: [{ ...DEALS[0], ownerId: 'usr_bo', salesRep: 'Bo Old' }], quotes: [quote('q1', { version: 3, lineItems: lines, taxRate: '10', ...more })] });
+    const st = await at({}); await showPreview(st);
+    assert.deepEqual(cells(st, 'th'), ['Product', 'Type', 'Qty', 'Unit Price', 'Total']);
+    assert.deepEqual(cells(st, 'td'), ['Seatper month · Not taxed', 'Recurring', '2', '$90.00', '$180.00', 'Work', 'One-time', '1', '$0.00', '$0.00']);
+    assert.match(st.text(), /North Works QUOTE Q-1/, 'whose quote it is');
+    assert.match(st.text(), /Version 3 Valid until: January 31, 2027 Rep: Bo New Bill to/, "REGRESSION: the last day as stored, or the deal's old Sales Rep");
+    assert.ok(!/List total|Line discount|signature|\$100/i.test(st.text()), 'REGRESSION: a discount, or a place to sign, on a copy that has neither');
+    const shown = await at({ showDiscounts: true }); await showPreview(shown);
+    assert.deepEqual(cells(shown, 'th'), ['Product', 'Type', 'Qty', 'List Price', 'Disc %', 'Unit Price', 'Total']);
+    assert.deepEqual(cells(shown, 'td').slice(2, 7), ['2', '$100.00', '10%', '$90.00', '$180.00']);
+    assert.equal(cells(shown, 'td')[11], '—', 'a line with none');
+    assert.ok(!/List total|Line discount/.test(shown.text()), 'the boxes stay off either way');
+    // The comparator marks an untaxed line as those copies do: only under a rate.
+    for (const [taxRate, marked] of [['10', true], ['0', false], [null, false]]) {
+        const c = await at({ taxRate }); c.s.press(c.row('Acme')); await c.s.turns();
+        assert.equal(/NOT TAXED/.test(c.text()), marked, `${taxRate}`);
+    }
+    // A stored quote is worked out from itself: the book's price is no part of it, on the preview, a card or a column.
+    const bare = await open({ quotes: [quote('q1', { lineItems: [line({ listPrice: null })], totalValue: '0' })] });
+    assert.ok(!bare.text().includes('$200'), 'the card');
+    bare.s.press(bare.row('Acme')); await bare.s.turns();
+    assert.ok(!bare.text().includes('$200'), 'the column');
+    bare.press('Customer preview');
+    assert.deepEqual(cells(bare, 'td').slice(3), ['$0.00', '$0.00'], "REGRESSION: the price book's price on a line the quote holds none for");
+});
+
+test('QE23 "Show discounts to the customer": off on a new quote, its press names the choice and the stamp alone, and the preview draws the answer; a waiting quote may change it; what the customer holds, typed lines and a viewer may not, and it says why', async () => {
+    const q = quote('q1', { lineItems: [line({ discountPct: 10 })] });
+    const st = await open({ quotes: [q], on: (m, p, b) => (m === 'PUT' ? json(200, { quote: { ...q, showDiscounts: b.showDiscounts, stamp: 's2' } }) : undefined) });
+    await showPreview(st);
+    assert.deepEqual([seeSwitch(st).props.checked, seeSwitch(st).props.disabled], [false, false]);
+    await flip(st, true);
+    assert.deepEqual(st.sent().map((a) => [a.method, a.body]), [['PUT', { id: 'q1', showDiscounts: true, ifStamp: 'q1-s1' }]], 'no line, no status');
+    assert.ok(cells(st, 'th').includes('Disc %') && seeSwitch(st).props.checked === true);
+    await flip(st, false);
+    assert.deepEqual(st.sent()[1].body, { id: 'q1', showDiscounts: false, ifStamp: 's2' });
+    // A refusal is said, and the switch stands as stored.
+    const no = await open({ quotes: [q], on: (m) => (m === 'PUT' ? json(409, { error: STALE, code: 'stale', quote: q }) : undefined) });
+    await showPreview(no); await flip(no, true);
+    assert.equal(seeSwitch(no).props.checked, false);
+    assert.equal(no.text().split(STALE).length - 1, 1);
+    // An editor open with nothing typed holds the stamp this replaces: shut first, unasked.
+    const idle = await editing({ quotes: [q], on: (m) => (m === 'PUT' ? json(200, { quote: { ...q, showDiscounts: true, stamp: 's2' } }) : undefined) }, 'Acme', null);
+    idle.press('Customer preview'); await flip(idle, true); idle.press('Build');
+    assert.deepEqual([idle.qty(), idle.confirms.length], [undefined, 0], 'REGRESSION: the editor left open on a stamp of before');
+    const typed = await editing({ quotes: [q] });
+    typed.press('Customer preview');
+    assert.equal(seeSwitch(typed).props.disabled, true);
+    assert.match(typed.text(), /Save or cancel your changes in the builder first\./);
+    for (const [status, off] of [['Pending Approval', false], ['Approved', false], ['Sent to Customer', true], ['Accepted', true], ['Superseded', true]]) {
+        const s = await open({ quotes: [quote('q1', { status })] }); await showPreview(s);
+        assert.equal(seeSwitch(s).props.disabled, off, status);
+        assert.equal(/use “\+ New version” to change what it shows/.test(s.text()), off, `${status}: says why`);
+    }
+    const viewer = await open({ role: 'ReadOnly' }); await showPreview(viewer);
+    assert.equal(seeSwitch(viewer).props.disabled, true);
+});
+
+test('QE24 a line with no price, or no products: Submit, Send, Approve and an accept no customer holds yet are off, and say why; a typed 0 goes; a quote already sent is accepted as it stands', async () => {
+    const NONE = /This quote has no products yet — add one before it goes out\./, BLANK = /Line 2: "Work" has no price yet — enter one before the quote goes out\./;
+    const custom = (p) => [line(), line({ productId: 'p3', productName: 'Work', customPrice: true, listPrice: p })];
+    const off = (st, label) => st.visible((n) => n.type === 'button' && st.s.textOf(n).startsWith(label)).map((n) => !!n.props.disabled);
+    for (const [name, more, label, words] of [
+        ['no products', { lineItems: [] }, 'Send to customer', NONE], ['no price', { lineItems: custom('') }, 'Send to customer', BLANK], ['none stored', { lineItems: custom(null) }, 'Send to customer', BLANK],
+        ['Submit', { lineItems: custom(null).map((l) => ({ ...l, discountPct: 50 })) }, 'Submit for Approval', BLANK],
+        ['Approve', { status: 'Pending Approval', lineItems: custom(null).map((l) => ({ ...l, discountPct: 50 })) }, 'Approve', BLANK],
+        ['an accept from Approved', { status: 'Approved', approvedAt: 'x', lineItems: [] }, 'Customer accepted', NONE],
+    ]) {
+        const st = await open({ quotes: [quote('q1', more)] }); st.s.press(st.row('Acme')); await st.s.turns();
+        const mine = off(st, label);
+        assert.ok(mine.length && mine.every(Boolean), `REGRESSION: ${name}: offered`);
+        assert.match(st.text(), words, name);
+        st.press('Customer preview');
+        assert.match(st.text(), words, `${name}: the preview`);
+        assert.ok(!/Good to send/.test(st.text()), name);
+        assert.ok(off(st, 'Send').every(Boolean), `${name}: the preview's Send`);
+    }
+    const waits = await open({ quotes: [quote('qb', { opportunityId: 'dB', status: 'Pending Approval', lineItems: custom(null).map((l) => ({ ...l, discountPct: 50 })) })] });
+    waits.tab('Approvals'); await waits.s.turns();
+    assert.deepEqual([off(waits, 'Approve').at(-1), BLANK.test(waits.text())], [true, true], 'the Approvals tab');
+    const zero = await open({ quotes: [quote('q1', { lineItems: custom(0) })] }); zero.s.press(zero.row('Acme')); await zero.s.turns();
+    assert.deepEqual([off(zero, 'Send to customer'), BLANK.test(zero.text())], [[false], false], 'a typed 0 is a price');
+    const sent = await open({ quotes: [quote('q1', { status: 'Sent to Customer', lineItems: [] })] }); sent.s.press(sent.row('Acme')); await sent.s.turns();
+    assert.deepEqual(off(sent, 'Customer accepted'), [false]);
+    sent.press('Customer preview');
+    assert.ok(!NONE.test(sent.text()));
+});
+
+test('QE24b a product the book holds at 0 opens with no price, on a line and from a template: nothing goes out at a 0 nobody typed; a line of a product no longer offered, stored with none, has a box to type it in', async () => {
+    const free = { id: 'p9', name: 'Free visit', category: 'services', productType: 'one-time', listPrice: '0.00', customPrice: null, unit: 'flat', active: true };
+    let stored = quote('q1', { lineItems: [] });
+    const st = await editing({ quotes: [stored], products: [...PRODUCTS, free], role: 'User', on: (m, p, b) => (m === 'PUT' ? json(200, { quote: (stored = { ...stored, ...b, stamp: 's2' }) }) : undefined) }, 'Acme', null);
+    st.s.press(st.s.all((n) => n.type === 'button' && st.s.textOf(n) === '+ Add', [st.visible((n) => n.type === 'div' && n.props.onMouseEnter && st.s.textOf(n).startsWith('Free visit')).at(-1)])[0]);
+    assert.equal(st.price()[0].props.value, '', 'REGRESSION: a price of 0 the rep never typed');
+    const gone = await editing({ quotes: [quote('q1', { lineItems: [line({ productId: 'gone', productName: 'Retired', listPrice: null, customPrice: undefined })] })], role: 'User' }, 'Acme', null);
+    assert.equal(gone.price().length, 1, 'REGRESSION: "enter one" and no box');
+    gone.s.type(gone.price()[0], '4');
+    assert.deepEqual(gone.price().map((n) => n.props.value), [4], 'the box stands at its first digit');
+    const kept = await editing({ quotes: [quote('q1', { lineItems: [line({ productId: 'gone', productName: 'Retired' })] })], role: 'User' }, 'Acme', null);
+    assert.equal(kept.price().length, 0, 'one with a price is the server\'s to judge');
+});
+
+test('QE23b no PDF is asked for while the switch\'s save is out: it would print the choice before it', async () => {
+    const out = later(), q = quote('q1', { showDiscounts: true, lineItems: [line({ discountPct: 10 })] });
+    const st = await open({ quotes: [q], on: (m) => (m === 'PUT' ? out : undefined) });
+    await showPreview(st);
+    const pdf = () => st.visible((n) => n.type === 'button' && st.s.textOf(n).startsWith('Download PDF'))[0].props.disabled;
+    assert.equal(!!pdf(), false);
+    await flip(st, false);
+    assert.equal(!!pdf(), true, 'REGRESSION: a PDF with the discounts just turned off');
+    out.done(json(200, { quote: { ...q, showDiscounts: false, stamp: 's2' } })); await st.s.turns(8);
+    assert.equal(!!pdf(), false);
+});
+
+test('QE29b a quote submitted under the old average: its reason is worked out again, the figure it decides beside it, up or down', async () => {
+    const waiting = (lineItems, approvalReason) => open({ quotes: [quote('qb', { opportunityId: 'dB', status: 'Pending Approval', approvalReason, lineItems })] }).then(async (st) => { st.tab('Approvals'); await st.s.turns(); return st.text(); });
+    const up = await waiting([line({ listPrice: 100000, quantity: 1, discountPct: 90 }), line({ productId: 'p2', listPrice: 1, quantity: 1 })], 'Avg discount 45% > 10% Rep tier');
+    assert.ok(/Reason: Discount 90% — exceeds/.test(up) && !/Avg/.test(up), up);
+    const down = await waiting([line({ listPrice: 100000, quantity: 1 }), line({ productId: 'p2', listPrice: 1, quantity: 1, discountPct: 90 })], 'Avg discount 45% > 10% Rep tier');
+    assert.ok(/Reason: Discount 0% — within the rep tier now/.test(down), down);
+    assert.match(await waiting([line({ discountPct: 50 })], 'Discount 50% > 30% VP tier'), /Reason: Discount 50% > 30% VP tier/, 'one of now stands as stamped');
+});
+
+test('QE25 the Price Book form sends what was typed over the product it opened on — a price changed elsewhere meanwhile is not put back', async () => {
+    const st = await open({ subTab: 'catalog', on: (m, p, b) => (m === 'PUT' ? json(200, { product: { ...PRODUCTS[0], listPrice: '150', ...b } }) : undefined) });
+    st.s.press(st.visible((n) => n.type === 'button' && st.s.textOf(n) === 'Edit').at(-1));
+    const [name, asId] = [st.s.field('Product Name').props.value, (n) => PRODUCTS.find((p) => p.name === n).id];
+    st.server.products = PRODUCTS.map((p) => ({ ...p, listPrice: '150', description: 'theirs' }));
+    st.q.loadProducts(); await st.s.turns(8);
+    st.s.type(st.s.field('Product Name'), 'Renamed');
+    st.press('Save Product'); await st.s.turns(8);
+    assert.deepEqual(st.sent().map((a) => a.body), [{ id: asId(name), name: 'Renamed' }], "REGRESSION: the form's old price sent over the new one");
+});
+
+test('QE26 a product not active stays in the Price Book: asked for at every load, after the active ones in any order, tagged, greyed but for its Edit, counted apart — and not in the line editor; the empty words name the filter', async () => {
+    const products = [{ ...PRODUCTS[0], name: 'Zed', category: 'platform' }, { ...PRODUCTS[1], name: 'Alpha', category: 'platform', active: false }, { ...PRODUCTS[1], id: 'p9', name: 'Mid', category: 'platform' }];
+    const st = await open({ products, subTab: 'catalog' });
+    assert.deepEqual(st.asked.filter((a) => a.path.startsWith('products')).map((a) => a.path), ['products?includeInactive=true'], 'REGRESSION: one set inactive gone at the next load');
+    const rows = () => st.visible((n) => n.type === 'div' && n.props.style?.gridTemplateColumns?.startsWith('90px') && st.s.all((b) => b.type === 'button', [n]).length);
+    const names = () => rows().map((r) => ['Zed', 'Alpha', 'Mid'].find((x) => st.s.textOf(r).includes(x)));
+    assert.deepEqual(names(), ['Mid', 'Zed', 'Alpha'], 'by name, the one not active last');
+    assert.deepEqual(rows().map((r) => /Inactive/.test(st.s.textOf(r))), [false, false, true]);
+    const [last] = rows().slice(-1);
+    assert.deepEqual([last.props.style.opacity, last.children.map((c) => c.props.style?.opacity).filter((o) => o !== undefined).length], [undefined, 6], 'every cell but its Edit');
+    assert.match(st.text(), /platform 2 product s · 1 inactive/);
+    const sort = st.visible((n) => n.type === 'select').find((n) => /Attach/i.test(st.s.textOf(n)));
+    for (const o of ['attach', 'discount', 'winrate', 'price']) { sort.props.onChange({ target: { value: o } }); st.s.settle(); assert.equal(names().at(-1), 'Alpha', o); }
+    assert.ok(!/margin/i.test(st.text()), 'no margin: no product holds a cost');
+    const search = st.visible((n) => n.type === 'input' && /search/i.test(n.props.placeholder || ''))[0];
+    st.s.type(search, 'nothing like it');
+    assert.match(st.text(), /No products match "\s*nothing like it\s*" ?\./);
+    const cat = st.visible((n) => n.type === 'select').find((n) => /All categories/.test(st.s.textOf(n)));
+    cat.props.onChange({ target: { value: 'Hardware' } }); st.s.settle();
+    assert.match(st.text(), /No products match "\s*nothing like it\s*" in Hardware ?\./);
+    st.s.type(search, '');
+    assert.match(st.text(), /No products in Hardware\./, 'REGRESSION: "No products yet" over a price book that holds three');
+    const none = await open({ products: [], subTab: 'catalog' });
+    assert.match(none.text(), /No products yet\. Click "\+ Add product"/);
+    const ed = await editing({ products, quotes: [quote('q1', { lineItems: [line({ productId: 'p1' })] })] }, 'Acme', null);
+    assert.deepEqual([ed.text().includes('Mid'), ed.text().includes('Alpha')], [true, false], 'the line editor');
+    const allOff = await editing({ products: products.map((p) => ({ ...p, active: false })) }, 'Acme', null);
+    assert.match(allOff.text(), /No products in the price book yet\./);
+});
+
+test('QE27 payment terms: none is shown as none and never sent, an old one off the list is shown and cannot be picked, a new quote names none, and a column says when there are none', async () => {
+    const terms = (st) => st.visible((n) => n.type === 'select').find((n) => /Net 45/.test(st.s.textOf(n)));
+    const opts = (st) => terms(st).children.filter((o) => o.type === 'option').map((o) => [st.s.textOf(o), !!o.props.disabled]);
+    const none = await editing({ quotes: [quote('q1', { paymentTerms: null })], on: (m, p, b) => (m === 'PUT' ? json(200, { quote: { ...quote('q1'), ...b, stamp: 'n' } }) : undefined) });
+    assert.deepEqual([terms(none).props.value, opts(none)[0], opts(none).length], ['', ['None', false], 10], 'REGRESSION: "Net 30 · Annual" over a quote that holds none');
+    none.press('Save quote'); await none.s.turns(8);
+    assert.ok(!('paymentTerms' in none.sent()[0].body));
+    const old = await editing({ quotes: [quote('q1', { paymentTerms: 'Net 90' })] }, 'Acme', null);
+    assert.deepEqual([terms(old).props.value, opts(old).at(-1), opts(old).filter((o) => o[1]).length], ['Net 90', ['Net 90 (not in your payment terms)', true], 1]);
+    const col = await open({ quotes: [quote('q1', { paymentTerms: null })] }); col.s.press(col.row('Acme')); await col.s.turns();
+    assert.match(col.text(), /No payment terms/);
+    const made = await open({ on: (m, p, b) => (m === 'POST' ? json(200, { quote: { ...quote('qn'), ...b } }) : undefined) });
+    made.s.press(made.row('Cove')); await made.s.turns();
+    made.s.press(made.visible((n) => n.type === 'div' && n.props.onClick && made.s.textOf(n).includes('Start from scratch')).at(-1)); made.press('Create quote →'); await made.s.turns(8);
+    assert.ok(made.sent().length === 1 && !('paymentTerms' in made.sent()[0].body), "the org's default is the server's to give");
+});
+
+test('QE28 a PDF for a quote no longer on screen is dropped; another quote\'s may be asked for meanwhile, and "Making PDF…" is on its own quote alone', async () => {
+    const outs = [], saved = [];
+    const make = document.createElement, urls = [URL.createObjectURL, URL.revokeObjectURL];
+    const two = [quote('q1', { status: 'Superseded' }), quote('q2', { version: 2 })];
+    const st = await open({ quotes: two, on: (m, p) => { if (p !== 'quote-pdf') return undefined; const out = later(); outs.push(out); return out; } });
+    const pdf = () => ({ ...json(200, {}), blob: async () => ({ size: 9, type: 'application/pdf' }) });
+    document.createElement = (tag) => (tag === 'a' ? { click() { saved.push(this.download); } } : make.call(document, tag));
+    URL.createObjectURL = () => 'blob:x'; URL.revokeObjectURL = noop;
+    try {
+        await showPreview(st);
+        const version = async (v) => { st.s.press(st.visible((n) => n.type === 'button' && new RegExp(`^v ?${v} ?·`).test(st.s.textOf(n)))[0]); await st.s.turns(); };
+        st.press('Download PDF'); await st.s.turns();
+        assert.ok(st.has('Making PDF…'));
+        await version(1);
+        assert.ok(st.has('Download PDF'), "REGRESSION: another quote's PDF holds this one's button");
+        st.press('Download PDF'); await st.s.turns();
+        outs[0].done(pdf()); await st.s.turns(8);
+        assert.deepEqual(saved, [], 'REGRESSION: a PDF saved under another quote');
+        assert.ok(st.has('Making PDF…'), "an older answer lets go nothing of the newer press's");
+        outs[1].done(pdf()); await st.s.turns(8);
+        assert.deepEqual([saved, st.has('Download PDF')], [['Q-1-v1.pdf'], true], 'the one asked for on it');
+        for (const away of [() => st.tab('Price Book'), () => st.show(false)]) {
+            st.press('Download PDF'); await st.s.turns();
+            away(); await st.s.turns();
+            outs.at(-1).done(pdf()); await st.s.turns(8);
+            assert.equal(saved.length, 1, 'REGRESSION: saved from a screen left');
+            if (st.visible((n) => n.type === 'button').length) { st.tab('Configurator'); await st.s.turns(); }
+        }
+    } finally { document.createElement = make; [URL.createObjectURL, URL.revokeObjectURL] = urls; }
+});
+
+test('QE29 no margin anywhere on the tab, and one figure for a quote\'s discount: by the money given away, in the same words on every screen', async () => {
+    // 10% on the line and 10% on the deal: 19% of the list price given away. The plain average said 10.
+    const q = quote('q1', { dealDiscount: 10, lineItems: [line({ discountPct: 10 })] });
+    const st = await open({ quotes: [q, quote('qb', { opportunityId: 'dB', status: 'Pending Approval', dealDiscount: 10, lineItems: [line({ discountPct: 10 })] })] });
+    assert.match(st.text(), /19 % off list/);
+    // The Price Book's own average is a product's, over the quotes that hold it: it keeps its name.
+    for (const [go, words] of [[() => st.s.press(st.row('Acme')), /margin|avg|average/i], [() => st.press('Customer preview'), /margin|avg|average/i], [() => st.tab('Price Book'), /margin/i], [() => st.tab('Approvals'), /margin|avg disc|average discount/i]]) {
+        go(); await st.s.turns();
+        assert.ok(!words.test(st.text()), st.text().slice(0, 800));
+    }
+    assert.match(st.text(), /19 % discount/);
+    assert.match(st.text(), /Reason: Discount 19% — exceeds/);
+    const ed = await editing({ quotes: [q] }, 'Acme', null);
+    assert.match(ed.text(), /19 % discount\./, 'the panel');
+    assert.match(ed.text(), /— 19 % discount/, 'the editor');
+});
+
+test('QE30 "Create one" opens the templates, the org\'s default first and tagged, with each quantity and what the price book no longer holds; one for managers is not a rep\'s', async () => {
+    const quoteTemplates = [{ id: 't1', name: 'Plain', productIds: ['p1'] }, { id: 't2', name: 'House', productIds: ['p2', 'gone', 'p1'], lineTerms: { p2: { quantity: 3, discountPct: 5 } }, isDefault: true }, { id: 't3', name: 'Bosses', productIds: ['p1'], visibleTo: 'Managers only' }];
+    const at = async (role) => {
+        const st = await open({ role, quotes: [], settings: { quoteTemplates }, on: (m, p, b) => (m === 'POST' ? json(200, { quote: { ...quote('qn'), ...b } }) : undefined) });
+        st.q.setQuotesDeepLinkOppId('dA'); await st.s.turns();
+        const create = st.visible((n) => n.type === 'button' && /^Create one/.test(st.s.textOf(n)));
+        assert.equal(create.length, 1);
+        st.s.press(create[0]); await st.s.turns();
+        assert.deepEqual(st.sent(), [], 'REGRESSION: a blank quote made, the templates never offered');
+        return st;
+    };
+    const st = await at('User');
+    const said = st.text();
+    assert.ok(said.indexOf('House') > 0 && said.indexOf('House') < said.indexOf('Plain'), 'the default first');
+    assert.match(said, /House Default/);
+    assert.ok(!/Plain Default/.test(said) && !said.includes('Bosses'));
+    assert.match(said, /Setup × 3/);
+    assert.ok(!/Seat × /.test(said));
+    assert.match(said, /1 product is no longer in the price book/);
+    st.s.press(st.visible((n) => n.type === 'div' && n.props.onClick && st.s.textOf(n).startsWith('House')).at(-1)); st.press('Create quote →'); await st.s.turns(8);
+    assert.deepEqual(st.sent()[0].body.lineItems.map((l) => [l.productId, l.quantity, l.discountPct]), [['p2', 3, 5], ['p1', 1, 0]]);
+    assert.ok((await at('Admin')).text().includes('Bosses'));
+});
+
+test('QE31 an emptied price is none, never 0; a line held with no price takes the book\'s, which nobody typed: closing asks nothing, a Save sends it', async () => {
+    const answer = (m, p, b) => (m === 'PUT' ? json(200, { quote: { ...quote('q1'), ...b, stamp: 'n' } }) : undefined);
+    const own = await editing({ quotes: [quote('q1', { lineItems: [line({ productId: 'p3', productName: 'Work', customPrice: true, listPrice: 40 })] })], on: answer }, 'Acme', null);
+    own.s.type(own.price()[0], '');
+    assert.equal(own.price()[0].props.value, '', 'REGRESSION: a 0 put in the box emptied');
+    own.press('Save quote'); await own.s.turns(8);
+    assert.equal(own.sent()[0].body.lineItems[0].listPrice, '');
+    const held = quote('q1', { lineItems: [line({ listPrice: null })] });
+    const st = await editing({ quotes: [held], on: answer }, 'Acme', null);
+    assert.equal(st.typed.current, false, 'REGRESSION: a change nobody typed asked about');
+    st.press('Save quote'); await st.s.turns(8);
+    assert.equal(Number(st.sent()[0]?.body.lineItems[0].listPrice), 100);
+    assert.deepEqual(st.confirms, []);
 });

@@ -18,7 +18,7 @@
  */
 
 import { db } from '../../db/index.js';
-import { quotes, opportunities, contacts, accounts, users } from '../../db/schema.js';
+import { quotes, opportunities, contacts, users, settings } from '../../db/schema.js';
 import { eq, and, sql, getTableColumns } from 'drizzle-orm';
 import { verifyAuth, requireWrite } from './auth.mjs';
 import { sendEmail } from './send-email.mjs';
@@ -26,6 +26,7 @@ import { serverErrorBody, auditAs, ownerWriteFilter, ownerClaim, claimRefused, r
 import { dealAccess } from './_dealAccess.mjs';
 import { getApprovalTiers } from './quotes.mjs';
 import { quoteTransitionRefusal, quoteNeedsApproval } from '../../src/utils/quoteRules.js';
+import { unpricedRefusal, movesForward } from '../../src/utils/quotePrices.js';
 import { crmReadScope } from '../../src/utils/roles.js';
 import { billingRecipientOf, contactsReadable, quoteRecipientOf } from '../../src/utils/quoteRecipient.js';
 // Every value placed in the customer's email is escaped: notes, product names,
@@ -34,16 +35,14 @@ import { esc } from '../../src/utils/customerNotifications.js';
 // The email is the org's to its customer (state §0.234): its name, contact line and reply address, read from the
 // caller's org and the sender's own row — never the app's name, never a link into the app (the customer has no
 // account in it). Until §0.234 it was headed "Accelerep" and ended with a link to the CRM.
-import { orgIdentityFor } from './_orgIdentity.mjs';
+import { identityOfRow } from './_orgIdentity.mjs';
 import { contactLineOf, isPlaceholderEmail, oneAddress } from '../../src/utils/orgIdentity.js';
 // The quote's money (state §0.241; docs/design/sales-tax R1, R6): its lines and totals through the one copy
-// (quoteTotals.js — what quotes.mjs stores, from the rate stored on the quote), its totals block through the rows every
-// quote screen and the PDF draw (quoteMoneyRows.js), to the cent. Until §0.241 each row read li.qty and li.unitPrice,
+// (quoteTotals.js — what quotes.mjs stores, from the rate stored on the quote), its lines and its totals block through the rows
+// every quote screen and the PDF draw (quoteMoneyRows.js), to the cent. Until §0.241 each row read li.qty and li.unitPrice,
 // which no line carries: every row said Qty 1 at the list price, and the rows did not add up to the Total.
-import { quoteTotals } from '../../src/utils/quoteTotals.js';
-import { quoteMoneyRows } from '../../src/utils/quoteMoneyRows.js';
-import { fmtMoney } from '../../src/utils/invoices.js';
-import { parseLocalDate } from '../../src/utils/dateLocal.js';
+import { quoteMoneyRows, quoteDocLines, dayWords } from '../../src/utils/quoteMoneyRows.js';
+import { cleanProductTypes } from '../../src/utils/invoices.js';
 // Whether the mail went, by the one rule (state §0.441): refused — known not sent; unknown — it may have gone.
 import { outcomeOfSend } from '../../src/utils/sendOutcome.js';
 import { MAIL_TIMEOUT_MS } from '../../src/utils/jobTime.js';
@@ -113,6 +112,9 @@ export const handler = async (event) => {
         if (refusal) {
             return { statusCode: 422, headers: responseHeaders, body: JSON.stringify({ error: refusal }) };
         }
+        // No price yet, or no products (state §0.442): nothing goes out at $0. One the customer holds already may be sent again.
+        const unpriced = movesForward(quote.status, 'Sent to Customer') ? unpricedRefusal(quote.lineItems) : null;
+        if (unpriced) return { statusCode: 422, headers: responseHeaders, body: JSON.stringify({ error: unpriced }) };
 
         // ── 2. Load linked opportunity ────────────────────────────────────────
         const [opp] = quote.opportunityId
@@ -153,21 +155,27 @@ export const handler = async (event) => {
                 statusCode: 422,
                 headers: responseHeaders,
                 body: JSON.stringify({
-                    error: 'No customer email found. Please add a billing contact email to the quote.',
+                    error: 'No customer email found. Add an email address to the deal’s primary contact, then send the quote again.',
                 }),
             };
         }
 
         // ── 4. Format quote summary for email ─────────────────────────────────
-        // Each row: the quantity the quote priced (`pricedQty` — not a positive number reads 1), the unit price after the line's discount,
-        // and the line's total — so a row's Qty × Unit Price is its Total, and the rows are the Subtotal.
-        const totals = quoteTotals({ lineItems: quote.lineItems, dealDiscount: quote.dealDiscount, taxRate: quote.taxRate, taxExempt: quote.taxExempt });
-        const lineRows = totals.lines.map(li => `
+        // The org's settings row, read once: who it is to its customer, and its product types' names. A read that fails throws.
+        const [settingsRow] = await db.select().from(settings).where(eq(settings.orgId, orgId)).limit(1);
+        // Its lines as every copy of a quote says them (quoteDocLines, state §0.442): the price after the line's discount, so a
+        // row's Qty × Unit Price is its Total; the list price and the percent only where the rep shows discounts.
+        const { lines, totals, showDiscounts } = quoteDocLines(quote, { types: cleanProductTypes(settingsRow?.extra?.productTypes) });
+        const under = (li) => [li.unit, li.mark].filter(Boolean).join(' · ');   // "per month · Not taxed"
+        const lineRows = lines.map(li => `
             <tr>
-                <td style="padding: 8px 12px; font-size: 13px; color: #44403c; border-bottom: 1px solid #f0ece4;">${esc(li.name || li.productName || '—')}</td>
-                <td style="padding: 8px 12px; font-size: 13px; color: #44403c; text-align: center; border-bottom: 1px solid #f0ece4;">${esc(li.pricedQty)}</td>
-                <td style="padding: 8px 12px; font-size: 13px; color: #44403c; text-align: right; border-bottom: 1px solid #f0ece4;">${esc(fmtMoney(li.netPrice))}</td>
-                <td style="padding: 8px 12px; font-size: 13px; font-weight: 600; color: #1c1917; text-align: right; border-bottom: 1px solid #f0ece4;">${esc(fmtMoney(li.lineTotal))}</td>
+                <td style="padding: 8px 6px; font-size: 13px; color: #44403c; text-align: left; border-bottom: 1px solid #f0ece4;">${esc(li.name)}${under(li) ? `<div style="font-size: 11px; color: #a8a29e;">${esc(under(li))}</div>` : ''}</td>
+                <td style="padding: 8px 6px; font-size: 13px; color: #44403c; text-align: left; border-bottom: 1px solid #f0ece4;">${esc(li.type)}</td>
+                <td style="padding: 8px 6px; font-size: 13px; color: #44403c; text-align: right; border-bottom: 1px solid #f0ece4;">${esc(li.qty)}</td>
+                ${showDiscounts ? `<td style="padding: 8px 6px; font-size: 13px; color: #44403c; text-align: right; border-bottom: 1px solid #f0ece4;">${esc(li.list)}</td>
+                <td style="padding: 8px 6px; font-size: 13px; color: #44403c; text-align: right; border-bottom: 1px solid #f0ece4;">${esc(li.disc || '—')}</td>` : ''}
+                <td style="padding: 8px 6px; font-size: 13px; color: #44403c; text-align: right; border-bottom: 1px solid #f0ece4;">${esc(li.price)}</td>
+                <td style="padding: 8px 6px; font-size: 13px; font-weight: 600; color: #1c1917; text-align: right; border-bottom: 1px solid #f0ece4;">${esc(li.total)}</td>
             </tr>
         `).join('');
 
@@ -176,9 +184,7 @@ export const handler = async (event) => {
             ? `<div style="text-align:right;font-size:16px;font-weight:700;color:#1c1917;padding:8px 12px;border-top:2px solid #1c1917;">${esc(r.label)}: ${esc(r.value)}</div>`
             : `<div style="text-align:right;font-size:13px;color:#57534e;padding:2px 12px;">${esc(r.label)}: ${esc(r.value)}</div>`).join('');
         const quoteNum = quote.quoteNumber || quote.id;
-        // The stored day as itself (state §0.338): read at local noon, printed on the same clock — `new Date(day)` was UTC
-        // midnight, the evening before wherever the function's clock is west of UTC.
-        const validUntil = parseLocalDate(quote.validUntil)?.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }) || null;
+        const validUntil = dayWords(quote.validUntil);   // the stored day as itself, at any function clock (state §0.338)
 
         // ── 4b. Sender signature ──────────────────────────────────────────────
         // Read server-side from the sender's own profile rather than accepted from
@@ -209,7 +215,7 @@ export const handler = async (event) => {
         }
 
         // Who sends it: the caller's org (_orgIdentity.mjs — the Company profile, else its name in Clerk).
-        const org = await orgIdentityFor(orgId);
+        const org = await identityOfRow(orgId, settingsRow);
         const orgFoot = [org.name, contactLineOf(org)].filter(Boolean).map(esc).join(' · ');
 
         const emailHtml = `<!DOCTYPE html>
@@ -241,20 +247,23 @@ export const handler = async (event) => {
       </div>
 
       ${lineRows ? `
-      <table style="width:100%;border-collapse:collapse;margin-bottom:16px;">
+      <div style="overflow-x:auto;margin-bottom:16px;"><table style="width:100%;border-collapse:collapse;">
         <thead>
           <tr style="background:#1c1917;">
-            <th style="padding:8px 12px;font-size:11px;font-weight:700;color:#f5f1eb;text-align:left;text-transform:uppercase;letter-spacing:0.05em;">Product / Service</th>
-            <th style="padding:8px 12px;font-size:11px;font-weight:700;color:#f5f1eb;text-align:center;text-transform:uppercase;letter-spacing:0.05em;">Qty</th>
-            <th style="padding:8px 12px;font-size:11px;font-weight:700;color:#f5f1eb;text-align:right;text-transform:uppercase;letter-spacing:0.05em;">Unit Price</th>
-            <th style="padding:8px 12px;font-size:11px;font-weight:700;color:#f5f1eb;text-align:right;text-transform:uppercase;letter-spacing:0.05em;">Total</th>
+            <th style="padding:8px 6px;font-size:11px;font-weight:700;color:#f5f1eb;text-align:left;text-transform:uppercase;letter-spacing:0.05em;">Product</th>
+            <th style="padding:8px 6px;font-size:11px;font-weight:700;color:#f5f1eb;text-align:left;text-transform:uppercase;letter-spacing:0.05em;">Type</th>
+            <th style="padding:8px 6px;font-size:11px;font-weight:700;color:#f5f1eb;text-align:right;text-transform:uppercase;letter-spacing:0.05em;">Qty</th>
+            ${showDiscounts ? `<th style="padding:8px 6px;font-size:11px;font-weight:700;color:#f5f1eb;text-align:right;text-transform:uppercase;letter-spacing:0.05em;">List Price</th>
+            <th style="padding:8px 6px;font-size:11px;font-weight:700;color:#f5f1eb;text-align:right;text-transform:uppercase;letter-spacing:0.05em;">Disc %</th>` : ''}
+            <th style="padding:8px 6px;font-size:11px;font-weight:700;color:#f5f1eb;text-align:right;text-transform:uppercase;letter-spacing:0.05em;">Unit Price</th>
+            <th style="padding:8px 6px;font-size:11px;font-weight:700;color:#f5f1eb;text-align:right;text-transform:uppercase;letter-spacing:0.05em;">Total</th>
           </tr>
         </thead>
         <tbody>${lineRows}</tbody>
-      </table>
+      </table></div>
       ${moneyRows}` : ''}
 
-      ${quote.notes ? `<div style="margin-top:20px;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:14px 18px;font-size:13px;color:#92400e;line-height:1.6;"><strong>Notes:</strong> ${esc(quote.notes)}</div>` : ''}
+      ${String(quote.notes ?? '').trim() ? `<div style="margin-top:20px;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:14px 18px;font-size:13px;color:#92400e;line-height:1.6;white-space:pre-line;"><strong>Notes:</strong> ${esc(String(quote.notes).trim())}</div>` : ''}
 
       ${signatureHtml || `
       <p style="margin-top:28px;font-size:13px;color:#a8a29e;">

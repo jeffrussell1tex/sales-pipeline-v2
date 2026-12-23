@@ -148,7 +148,7 @@ test('QuotesTab reads the org\'s tiers, approver names and types from its provid
     assert.ok(!/\b(APPROVAL_TIERS|APPROVER_NAMES_LIVE|PRODUCT_TYPES_LIVE|approverWordsLive)\b/.test(code(s)), 'nothing reads one');
     assert.ok(s.includes('    const quoteConfig = useMemo(() => ({ approvalTiers, approverNames, productTypes }), [approvalTiers, approverNames, productTypes]);'));
     assert.ok(s.includes('        <QuoteConfigContext.Provider value={quoteConfig}>') && s.includes('        </QuoteConfigContext.Provider>'), 'the tab provides it');
-    assert.equal(count(s, '= useQuoteConfig();'), 6, 'its readers: the badge, the gauge, a column, the line editor, the configurator, the approvals tab');
+    assert.equal(count(s, '= useQuoteConfig();'), 7, 'its readers: the badge, the gauge, the preview (§0.442: the types in words), a column, the line editor, the configurator, the approvals tab');
 });
 
 // ── 6. Pipeline's saved views ────────────────────────────────────────────────

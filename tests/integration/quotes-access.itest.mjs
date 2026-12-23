@@ -18,6 +18,10 @@
 //          made it; a save keeps it
 //   EMAIL  the CRM's writers only, the deal's writer only, by the send rule;
 //          every value escaped; the sender's signature found (by the Clerk id)
+//   OUT    what goes to the customer (§0.442): a quote with no products, or a
+//          line with no price, moves no further; the discount that decides who
+//          approves is the money given away; a new quote's terms the org's own
+//          default; the discounts' switch no term, locked once it is sent
 //   JOB    the quote card's read answers only for a quote the caller can see
 //
 // The auth mock fakes the SIGN-IN only and re-exports the REAL gate (_roleGate.mjs)
@@ -66,6 +70,7 @@ const { db } = await import('../../db/index.js');
 const { users, opportunities, quotes, auditLog, settings, products } = await import('../../db/schema.js');
 const { eq, and } = await import('drizzle-orm');
 const { invalidateRoster } = await import('../../netlify/functions/_lib.mjs');
+const { assertTestSchema } = await import('./_schema-guard.mjs');
 
 // ORG NAMESPACE: this file owns 'itest_quotes_*', and only this file writes to it.
 const A = 'itest_quotes_A', B = 'itest_quotes_B';
@@ -124,6 +129,7 @@ const cleanup = async () => {
 };
 
 before(async () => {
+    await assertTestSchema(db);
     await cleanup();
     const u = (key, role, org = A, extra = {}) => ({ id: USR[key], clerkUserId: CLERK[key], orgId: org, name: `Itest Quotes ${key}`, email: `quotes-${key}@itest.local`, role, ...extra });
     await db.insert(users).values([
@@ -323,6 +329,116 @@ test('EMAIL: the CRM\'s writers only, the deal\'s writer only, by the send rule;
     const r = await row(Q.approvedMail);
     assert.equal(r.status, 'Sent to Customer');
     assert.ok(r.sentAt, 'sentAt stamped');
+});
+
+// ── OUT (§0.442) ─────────────────────────────────────────────────────────────
+
+let seeded = 0;
+// A quote on the rep's own deal, put straight in the table: its lines as an older save left them.
+const seedOut = async (status, lineItems, extra = {}) => {
+    const id = `q_itest_quotes_out_${++seeded}`;
+    await db.insert(quotes).values({ id, orgId: A, opportunityId: OPP.mine, quoteNumber: `Q-2026-7${10 + seeded}`, version: 1, name: id, status, lineItems, createdBy: 'Itest Quotes rep', totalValue: '0.00', ...extra });
+    return id;
+};
+const dealValue = async (id) => (await db.select().from(opportunities).where(eq(opportunities.id, id)))[0].arr;
+const auditsOf = async (id) => (await db.select().from(auditLog).where(and(eq(auditLog.orgId, A), eq(auditLog.entityId, id))));
+
+test('NO PRICE: with no products, or a line with no price yet, a quote is not submitted, approved, sent, accepted or emailed — the line named, nothing written; a 0 typed is a price; one the customer holds is still accepted', async () => {
+    const NONE = [], BLANK = [...lines(0), { productName: 'Site survey', productType: 'one_time', unit: 'flat', listPrice: null, quantity: 1, discountPct: 0 }];
+    const WORDS = [[NONE, 'This quote has no products yet — add one before it goes out.'], [BLANK, 'Line 2: "Site survey" has no price yet — enter one before the quote goes out.']];
+    const before = await dealValue(OPP.mine);
+    for (const [items, error] of WORDS) {
+        for (const [who, from, to] of [['rep', 'Draft', 'Pending Approval'], ['rep', 'Draft', 'Sent to Customer'], ['mgr', 'Pending Approval', 'Approved'], ['rep', 'Approved', 'Sent to Customer'], ['rep', 'Approved', 'Accepted']]) {
+            const id = await seedOut(from, items);
+            const res = await as[who]('PUT', { id, status: to });
+            assert.deepEqual([res.status, res.body], [400, { error, field: 'lineItems', code: 'noPrice' }], `REGRESSION: ${from} → ${to}`);
+            assert.equal((await row(id)).status, from);
+            assert.equal((await auditsOf(id)).length, 0, 'nothing in the record');
+        }
+        mails.length = 0;
+        const id = await seedOut('Approved', items, { billingContact: 'pat@itest.example.com' });
+        const sent = parse(await emailFn(ev(A, 'User', CLERK.rep, 'POST', { quoteId: id })));
+        assert.deepEqual([sent.status, sent.body.error, mails.length], [422, error, 0], 'REGRESSION: emailed at $0');
+        const stands = await row(id);
+        assert.deepEqual([stands.status, stands.sentAt], ['Approved', null], 'nothing claimed');
+        // Its lines saved, or sent back, ask nothing.
+        assert.equal((await as.rep('PUT', { id: await seedOut('Draft', items), notes: 'still a draft' })).status, 200);
+    }
+    assert.equal(await dealValue(OPP.mine), before, "REGRESSION: the deal's value set to $0");
+    const free = await seedOut('Draft', [{ ...BLANK[1], listPrice: 0 }]);
+    assert.equal((await as.rep('PUT', { id: free, status: 'Sent to Customer' })).status, 200, 'a 0 typed is a price');
+    const theirs = await seedOut('Sent to Customer', BLANK);
+    assert.equal((await as.rep('PUT', { id: theirs, status: 'Accepted' })).status, 200, 'the customer holds it already: their yes is taken');
+});
+
+test('BY THE MONEY: $100,000 at 90% off beside nine $1 lines at full price needs approval, its reason the money given away; a credit and the deal discount count too', async () => {
+    const at = (listPrice, discountPct = 0, quantity = 1) => ({ productName: `Itest ${listPrice}`, productType: 'one_time', unit: 'flat', listPrice, quantity, discountPct });
+    const deep = await seedOut('Draft', [at(100000, 90), ...Array.from({ length: 9 }, () => at(1))]);
+    const early = await as.rep('PUT', { id: deep, status: 'Sent to Customer' });
+    assert.equal(early.status, 409, 'REGRESSION: 90% off sent with no approval, by the average of its lines');
+    assert.match(early.body.error, /needs approval before the quote is sent/);
+    assert.equal((await as.rep('PUT', { id: deep, status: 'Pending Approval' })).status, 200);
+    let r = await row(deep);
+    assert.deepEqual([r.approvalTier, r.approvalReason], ['CFO approval', 'Discount 89.99% > 30% VP approval tier']);
+    const credit = await seedOut('Draft', [at(1000), at(-150)], { dealDiscount: '10.00' });   // 1000 charged at 765
+    assert.equal((await as.rep('PUT', { id: credit, status: 'Pending Approval' })).status, 200);
+    r = await row(credit);
+    assert.deepEqual([r.approvalTier, r.approvalReason], ['VP approval', 'Discount 23.5% > 20% Mgr approval tier']);
+});
+
+test("TERMS: a new quote that names none takes the org's own default, 'Net 30 · Annual' where it saved none; one it names, none too, stands; a later default moves no stored quote", async () => {
+    let n = 0;
+    const make = async (more = {}) => {
+        const res = await as.rep('POST', { id: `q_itest_quotes_terms_${++n}`, opportunityId: OPP.mine, lineItems: lines(0), ...more });
+        assert.equal(res.status, 201, JSON.stringify(res.body));
+        return row(res.body.quote.id);
+    };
+    const first = await make();
+    assert.equal(first.paymentTerms, 'Net 30 · Annual', 'no default saved');
+    await db.insert(settings).values([{ id: A, orgId: A, extra: { quoteDefaults: { paymentTerms: 'Net-60' } } }, { id: B, orgId: B, extra: { quoteDefaults: { paymentTerms: 'Net 15' } } }]);
+    try {
+        assert.equal((await make()).paymentTerms, 'Net 60', "the org's own, as the page stored it until §0.442");
+        assert.equal((await make({ paymentTerms: 'Net 45' })).paymentTerms, 'Net 45');
+        assert.equal((await make({ paymentTerms: null })).paymentTerms, null, 'named as none');
+        assert.equal((await as.rep('PUT', { id: first.id, notes: 'saved again' })).status, 200);
+        assert.equal((await row(first.id)).paymentTerms, 'Net 30 · Annual', 'a stored quote keeps its own');
+    } finally {
+        await db.delete(settings).where(eq(settings.orgId, A));
+        await db.delete(settings).where(eq(settings.orgId, B));
+    }
+});
+
+test('SHOW DISCOUNTS: off on a new quote; a save keeps an approval; a new version copies it; a sent or accepted quote refuses it; the record says which way', async () => {
+    const made = await as.rep('POST', { id: 'q_itest_quotes_shows', opportunityId: OPP.mine, lineItems: lines(5) });
+    assert.equal(made.status, 201, JSON.stringify(made.body));
+    assert.equal(made.body.quote.showDiscounts, null, 'none is off');
+    const id = await seedOut('Approved', lines(15), APPROVED);
+    const on = await as.rep('PUT', { id, showDiscounts: true });
+    assert.equal(on.status, 200, JSON.stringify(on.body));
+    const r = await row(id);
+    assert.deepEqual([r.showDiscounts, r.status, r.approvedBy], [true, 'Approved', 'Itest Quotes mgr'], 'REGRESSION: the approval cleared');
+    assert.match((await auditsOf(id))[0].detail, / · Discounts shown to the customer/);
+    const v2 = await as.rep('POST', { id: 'q_itest_quotes_shows_v2', opportunityId: OPP.mine, versionOf: id });
+    assert.deepEqual([v2.status, v2.body.quote?.version, v2.body.quote?.showDiscounts], [201, 2, true], JSON.stringify(v2.body));
+    for (const status of ['Sent to Customer', 'Accepted']) {
+        const held = await seedOut(status, lines(5));
+        assert.equal((await as.rep('PUT', { id: held, showDiscounts: true })).status, 409, status);
+        assert.equal((await as.rep('PUT', { id: held, showDiscounts: false })).status, 200, 'off as it is: no change');
+        assert.notEqual((await row(held)).showDiscounts, true);
+    }
+});
+
+test('BILLING CONTACT: one named anew that no email reaches is refused naming the field, nothing written; one held, one address, or a name alone stands', async () => {
+    const id = await seedOut('Draft', lines(5), { billingContact: 'x@acme.com, y@acme.com' });
+    for (const billingContact of ['a@acme.com, b@acme.com', 'Pat <pat@>']) {
+        const put = await as.rep('PUT', { id, billingContact });
+        assert.deepEqual([put.status, put.body.field], [400, 'billingContact'], `${billingContact}: ${JSON.stringify(put.body)}`);
+        const post = await as.rep('POST', { id: 'q_itest_quotes_bill', opportunityId: OPP.mine, billingContact });
+        assert.deepEqual([post.status, post.body.field], [400, 'billingContact']);
+        assert.equal(await row('q_itest_quotes_bill'), undefined);
+    }
+    assert.equal((await row(id)).billingContact, 'x@acme.com, y@acme.com');
+    for (const billingContact of ['x@acme.com, y@acme.com', 'Pat Lee <pat@acme.com>', 'Pat Lee', '']) assert.equal((await as.rep('PUT', { id, billingContact })).status, 200, billingContact);
 });
 
 // ── JOB ──────────────────────────────────────────────────────────────────────

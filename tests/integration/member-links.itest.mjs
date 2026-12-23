@@ -452,7 +452,7 @@ const FILE = { orgId: A, entities: {
     ],
     quotes: [{ id: R('q1'), opportunityId: DEAL_A, quoteNumber: 'Q-ITEST-MLINKS-1', status: 'Accepted',
         approvedAt: '2026-09-02T10:00:00.000Z', sentAt: '2026-09-03T10:00:00.000Z', acceptedAt: '2026-09-04T10:00:00.000Z',
-        subtotal: '130.00', totalValue: '130.00', lineItems: [line(R('p_ok')), line(PROD_B), line(R('p_bad')), CUSTOM_LINE] }],
+        subtotal: '130.00', totalValue: '130.00', showDiscounts: true, lineItems: [line(R('p_ok')), line(PROD_B), line(R('p_bad')), CUSTOM_LINE] }],
     products: [{ id: R('p_ok'), name: 'Restored product', listPrice: '10.00' }, { id: R('p_bad'), name: 'No price' }],   // list_price NOT NULL — 23502, class 23: refused
     accounts: [{ id: R('ac1'), name: 'Merged away', archivedAt: '2026-09-05T00:00:00.000Z' }],
     contacts: [{ id: R('c1'), firstName: 'Archived', archivedAt: '2026-09-06T00:00:00.000Z' }],
@@ -505,7 +505,7 @@ test("RESTORE (Admin): every date column lands, a row the database refuses is sa
     const q1 = await one(quotes, R('q1'));
     assert.deepEqual(q1.lineItems, [line(R('p_ok')), { ...line(PROD_B), productId: null }, { ...line(R('p_bad')), productId: null }, CUSTOM_LINE],
         "a line whose product names nothing here keeps its line, its product cleared; the file's own product stands");
-    assert.deepEqual([q1.status, q1.subtotal, q1.totalValue], ['Accepted', '130.00', '130.00'], 'the totals as filed');
+    assert.deepEqual([q1.status, q1.subtotal, q1.totalValue, q1.showDiscounts], ['Accepted', '130.00', '130.00', true], 'the totals, and its customer\'s copy (§0.442), as filed');
     for (const [col, at] of [[quotes.approvedAt, '2026-09-02 10:00:00'], [quotes.sentAt, '2026-09-03 10:00:00'], [quotes.acceptedAt, '2026-09-04 10:00:00']]) {
         assert.equal(await textOf(quotes, col, R('q1')), at);
     }

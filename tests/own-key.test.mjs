@@ -276,7 +276,7 @@ test('the Features panel draws those words, and the key box whatever the setting
 
 // ── the quote email's sender ─────────────────────────────────────────────────
 
-const QUOTE = { id: 'q1', orgId: 'org_a', opportunityId: 'd1', status: 'Approved', quoteNumber: 'Q-1', lineItems: [], billingContact: 'Pat <pat@customer.test>', stamp: 's' };
+const QUOTE = { id: 'q1', orgId: 'org_a', opportunityId: 'd1', status: 'Approved', quoteNumber: 'Q-1', lineItems: [{ productName: 'Pump', listPrice: 100, quantity: 1 }], billingContact: 'Pat <pat@customer.test>', stamp: 's' };
 const SENDER = (op) => op.kind === 'select' && op.table === 'users' && Object.keys(op.fields || {}).sort().join() === 'email,profile';
 const emailed = (sender) => request('quote-email', { method: 'POST', body: { quoteId: 'q1' } },
     (op) => (SENDER(op) ? sender() : ({ quotes: [QUOTE], opportunities: [DEAL], users: [{ id: 'usr_me', name: 'Me Rep' }], settings: [{ orgId: 'org_a', extra: {} }] })[op.table] || []));

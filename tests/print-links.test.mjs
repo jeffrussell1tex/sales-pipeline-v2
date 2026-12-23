@@ -37,6 +37,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { posix } from 'node:path';
 import { parse } from '@babel/parser';
+import { quoteDocLines } from '../src/utils/quoteMoneyRows.js';
 
 const ROOT = new URL('../', import.meta.url);
 const read = (p) => readFileSync(new URL(p, ROOT), 'utf8').replace(/\r\n/g, '\n');
@@ -1225,12 +1226,15 @@ test('QUANTITY: none, or a number above 0 to two places up to 999,999.99; a held
 test('QUANTITY: every document shows the priced quantity — the print copy, the preview, the version column, the PDF', () => {
     const tab = code(read('src/Tabs/QuotesTab.jsx'));
     const print = between(tab, 'const printQuoteCopy = (', '\n};\n');
-    assert.ok(print.includes('<td>${esc(li.pricedQty)}</td>') && !print.includes('li.quantity'), 'REGRESSION: the stored quantity written into the print copy');
+    // Moved in §0.442: the print copy, the preview, the PDF and the email take their Qty from quoteDocLines — the priced one.
+    const [doc] = quoteDocLines({ lineItems: [{ productName: 'A', listPrice: 10, quantity: 'x' }] }, {}).lines;
+    assert.deepEqual([doc.qty, doc.total], ['1', '$10.00'], 'REGRESSION: the stored quantity on a document');
+    assert.ok(print.includes('li.qty') && !print.includes('li.quantity'), 'REGRESSION: the stored quantity written into the print copy');
     assert.ok(!/\{li\.quantity\}/.test(tab), 'REGRESSION: a screen draws the stored quantity');
-    assert.ok(tab.includes('{li.pricedQty}') && tab.includes('{pricedQuantity(otherLi.quantity)}'));
+    assert.ok(tab.includes('{li.qty}') && tab.includes('{li.pricedQty}') && tab.includes('{pricedQuantity(otherLi.quantity)}'));
     assert.ok(tab.includes('const qtyChg    = otherLi && pricedQuantity(otherLi.quantity) !== li.pricedQty;'));
     const pdf = code(read('netlify/functions/_quotePdf.mjs'));
-    assert.ok(pdf.includes('.text(String(item.pricedQty),') && !pdf.includes('item.quantity'), 'REGRESSION: the PDF prints the stored quantity');
+    assert.ok(pdf.includes('item.qty') && !pdf.includes('item.quantity'), 'REGRESSION: the PDF prints the stored quantity');
 });
 
 test('QUANTITY: quotes.mjs refuses a quantity named anew, naming the line, before the totals and any write; the editor says it at Save', () => {

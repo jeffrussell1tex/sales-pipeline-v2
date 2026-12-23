@@ -258,17 +258,16 @@ test('GDPR: the audit row\'s due day, run — the screen\'s day plus 30 calendar
 
 test('QUOTE EMAIL: Valid Until is the stored day, read at local noon — never UTC midnight printed on the function\'s clock', (t) => {
     const s = read('netlify/functions/quote-email.mjs');
-    assert.ok(s.includes("const validUntil = parseLocalDate(quote.validUntil)?.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }) || null;"));
+    assert.ok(s.includes('const validUntil = dayWords(quote.validUntil);'), 'moved (§0.442): the one reader the PDF and the email share');
     assert.ok(!s.includes('new Date(quote.validUntil)'), 'REGRESSION: a stored day handed whole to new Date');
-    assert.ok(s.includes("import { parseLocalDate } from '../../src/utils/dateLocal.js';"));
-    const r = inZone('America/Chicago', `import { parseLocalDate } from ${JSON.stringify(href('src/utils/dateLocal.js'))};
+    const r = inZone('America/Chicago', `import { dayWords } from ${JSON.stringify(href('src/utils/quoteMoneyRows.js'))};
 const o = { year: 'numeric', month: 'long', day: 'numeric' };
-const out = { now: parseLocalDate('2026-12-31')?.toLocaleDateString('en-US', o) || null, old: new Date('2026-12-31').toLocaleDateString('en-US', o),
-    none: parseLocalDate('')?.toLocaleDateString('en-US', o) || null };`);
+const out = { now: dayWords('2026-12-31'), old: new Date('2026-12-31').toLocaleDateString('en-US', o),
+    none: dayWords('') };`);
     if (!r.tz.includes('Chicago')) { t.skip(`child did not adopt TZ (reported ${r.tz})`); return; }
     assert.equal(r.out.now, 'December 31, 2026');
     assert.equal(r.out.old, 'December 30, 2026', 'the old read: the day before, on a clock west of UTC — the contrast');
-    assert.equal(r.out.none, null);
+    assert.equal(r.out.none, '');
 });
 
 // ── PIPELINE ──────────────────────────────────────────────────────────────────────────────────────────────────────────

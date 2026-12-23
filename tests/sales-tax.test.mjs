@@ -75,8 +75,8 @@ test('quotes.mjs: its money is quoteTotals\'s; the rate stored on the quote, the
     const allowed = between(s, 'const ALLOWED_FIELDS = [', '];');
     assert.ok(allowed.includes("'taxRate', 'taxExempt',") && !allowed.includes("'taxAmount'"), 'the amount is the server\'s');
     // The default: the org's quoteDefaults through the one clamped reader, by org.
-    const dflt = between(s, 'export async function getDefaultTaxRate(orgId) {', '\n}\n');
-    assert.ok(dflt.includes('.where(eq(settingsTable.orgId, orgId))') && dflt.includes('return defaultTaxRateOf(row?.extra?.quoteDefaults);'));
+    const dflt = between(s, 'export async function getQuoteDefaults(orgId) {', '\n}\n');   // moved (§0.442): its terms beside its rate, one read
+    assert.ok(dflt.includes('.where(eq(settingsTable.orgId, orgId))') && dflt.includes('return row?.extra?.quoteDefaults ?? null;'));
     // "Tax exempt" from the deal's dispatch customer: this org's rows alone, Dispatch's one rule.
     const exempt = between(s, 'async function dealCustomerExempt(orgId, opportunityId) {', '\n}\n');
     assert.ok(exempt.includes('eq(opportunities.id, String(opportunityId)), eq(opportunities.orgId, orgId)'));
@@ -91,7 +91,7 @@ test('quotes.mjs: its money is quoteTotals\'s; the rate stored on the quote, the
     order(post,
         'if (!access.canWrite) return refuse(403,',
         REFUSE,
-        "const taxRate = 'taxRate' in data ? cleanTaxRate(data.taxRate) : await getDefaultTaxRate(orgId);",
+        "const taxRate = 'taxRate' in data ? cleanTaxRate(data.taxRate) : defaultTaxRateOf(defaults);",
         'const taxExempt = data.taxExempt != null ? cleanTaxExempt(data.taxExempt) : await dealCustomerExempt(orgId, access.deal.id);',
         'const totals = calcTotals(lineItems, dealDiscount, taxRate, taxExempt);',
         '...sanitize(data),',
@@ -112,7 +112,7 @@ test('quotes.mjs: its money is quoteTotals\'s; the rate stored on the quote, the
         'taxRate: merged.taxRate == null ? null : String(merged.taxRate),',
         'taxExempt: merged.taxExempt ?? null,',
         '...(accepting ? [syncToOpportunity(orgId, existing.opportunityId, totals.totalValue)] : []),');   // moved pin (§0.277): the deal's sync in the save's batch, its pre-tax total
-    assert.ok(!put.includes('getDefaultTaxRate('), 'a save never reads the default — a default change never reprices a stored quote');
+    assert.ok(!/getQuoteDefaults\(|defaultT(axRate|erms)Of\(/.test(put), 'a save never reads the default — a default change never reprices a stored quote');
     assert.ok(!/syncToOpportunity\([^)]*(grandTotal|taxAmount)/.test(s), 'the deal\'s arr never takes the tax');
 });
 
@@ -125,7 +125,7 @@ test('products.mjs: Taxable is true, false or none — refused otherwise; a save
         "if (taxableOf(data.taxable) === undefined) return { statusCode: 400, headers, body: JSON.stringify({ error: TAXABLE_REFUSAL, field: 'taxable' }) };",
         'taxable: taxableOf(data.taxable),',
         'db.insert(products).values(payload)');
-    const put = between(s, "if (event.httpMethod === 'PUT') {", "if (event.httpMethod === 'DELETE') {");
+    const put = between(s, "if (event.httpMethod === 'PUT') {", 'return { statusCode: 405');
     // The PUT is an update of the keys the body names (state §0.242): the stored row read in the org, then sanitize's keys.
     order(put,
         "if ('taxable' in data && taxableOf(data.taxable) === undefined) return { statusCode: 400,",

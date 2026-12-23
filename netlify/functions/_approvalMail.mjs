@@ -10,7 +10,7 @@ import { db } from '../../db/index.js';
 import { users, auditLog, opportunities } from '../../db/schema.js';
 import { and, eq, desc } from 'drizzle-orm';
 import { sendEmail, emailTemplates } from './send-email.mjs';
-import { quoteDiscountPct } from '../../src/utils/quoteRules.js';
+import { quoteDiscountPct, discountShown } from '../../src/utils/quoteRules.js';
 import { APPROVAL_NOTICE_KEYS, wantsNotice, waitingRecipients, reachable, quoteLink } from '../../src/utils/approvalNotices.js';
 
 export const appUrl = () => process.env.APP_URL || 'https://salespipelinetracker.com';
@@ -27,7 +27,7 @@ export async function sendApprovalNotices({ orgId, kind, quote, tier, actorId, a
     if (kind === 'submitted') {
         const to = waitingRecipients(tier, roster, { excludeId: actorId }).filter(u => wantsNotice(u, APPROVAL_NOTICE_KEYS.waiting));
         sends = to.map(u => ({ u, mail: emailTemplates.quoteWaiting({
-            ...common, name: u.name, discountPct: Math.round(quoteDiscountPct(quote.lineItems, quote.dealDiscount)),
+            ...common, name: u.name, discountPct: discountShown(quoteDiscountPct(quote.lineItems, quote.dealDiscount)),
             value: quote.totalValue, tierLabel: tier?.label || '', submittedBy: actorName || 'A rep',
         }) }));
     } else {

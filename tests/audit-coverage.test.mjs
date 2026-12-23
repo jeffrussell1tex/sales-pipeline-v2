@@ -72,7 +72,7 @@ const ACTIONS = {
                                      'quote.sentback', 'quote.withdrawn'],
     'quote-email.mjs':              ['quote.emailed', 'quote.sent'],   // §0.441: a send the mail service did not confirm
     'quote-reminders.mjs':          ['quote.reminded'],   // §0.158 — the SLA reminder's record
-    'products.mjs':                 ['product.created', 'product.updated', 'product.deactivated'],
+    'products.mjs':                 ['product.created', 'product.updated'],   // §0.442: no DELETE — a product is set inactive by its PUT
     'automations.mjs':              ['automation.created', 'automation.updated', 'automation.deleted'],
     'webhooks.mjs':                 ['webhook.created', 'webhook.updated', 'webhook.secret_rotated', 'webhook.deleted', 'webhook.paused'],   // §0.347: paused by its own failures, by the record that crossed
     'api-keys.mjs':                 ['apikey.created', 'apikey.revoked'],

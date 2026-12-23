@@ -273,6 +273,25 @@ test("ANY: any of this org's stands — a deactivated member as a team's manager
     assert.deepEqual([x.teams, x.dispatchCrews, x.quoteTemplates, x.territories], [teams, crews, templates, territories]);
 });
 
+test("TEMPLATES (§0.442): who made a quote template is the server's — a new one the caller's by app id, whatever the body says; a stored one keeps its own, or none; a quantity or a discount no quote takes is refused, nothing written", async () => {
+    const held = { id: ID('qt_1'), name: 'Starter', productIds: [PROD_A] };                 // stored with no maker, before §0.442
+    const theirs = { id: ID('qt_2'), name: 'Theirs', productIds: [PROD_A], createdById: USR.karen };
+    await db.update(settings).set({ extra: { ...(await extraOf(A)), quoteTemplates: [held, theirs] } }).where(eq(settings.orgId, A));
+    const mine = { id: ID('qt_3'), name: 'Mine', productIds: [PROD_A], lineTerms: { [PROD_A]: { quantity: 3, discountPct: 5 } } };
+    const r = await put({ quoteTemplates: [{ ...held, createdById: USR.karen }, { ...theirs, createdById: USR.admin }, { ...mine, createdById: USR.repB, createdBy: 'Mallory' }] });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    const want = [held, theirs, { ...mine, createdById: USR.admin }];
+    assert.deepEqual((await extraOf(A)).quoteTemplates, want, "REGRESSION: a body's maker stored");
+    assert.deepEqual(r.body.quoteTemplates, want, 'the answer hands them back as stored');
+    const before = await extraText(A);
+    for (const [terms, words] of [[{ quantity: 0 }, /^Quote template "Mine": /], [{ quantity: 1, discountPct: 150 }, /^Quote template "Mine": /]]) {
+        const bad = await put({ quoteTemplates: [held, theirs, { ...mine, lineTerms: { [PROD_A]: terms } }] });
+        assert.deepEqual([bad.status, bad.body.field], [400, 'quoteTemplates'], JSON.stringify(bad.body));
+        assert.match(bad.body.error, words);
+        assert.equal(await extraText(A), before, 'nothing written');
+    }
+});
+
 test('ANY: a list emptied, or sent as null, names nothing and stands', async () => {
     const r = await put({ quoteTemplates: [], spiffs: null });
     assert.equal(r.status, 200, JSON.stringify(r.body));

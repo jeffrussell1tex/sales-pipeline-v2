@@ -23,6 +23,7 @@
 import { isDay } from './dateLocal.js';
 import { lineTaxable, cleanTaxRate, roundCents, quoteTotals, pricedQuantity } from './quoteTotals.js';
 import { fitWithTail } from './columnFit.js';
+import { INVOICE_TERMS_FALLBACK } from './paymentTerms.js';
 
 export const INVOICE_STATUSES = Object.freeze(['draft', 'issued', 'paid', 'void']);
 
@@ -69,7 +70,7 @@ export function sortInvoicesForList(list) {
 // dispatch_job_line_items.item_type, and the invoice line's kind.
 export const JOB_LINE_TYPES = Object.freeze(['labor', 'part', 'material', 'fee', 'discount']);
 
-export const DEFAULT_PAYMENT_TERMS = 'Net 30';
+export const DEFAULT_PAYMENT_TERMS = INVOICE_TERMS_FALLBACK;   // where the quote names none and the org saved no default
 
 // ── Product & service types (Jeff, 16 Sep: "leave it definable by admin") ────
 // The org's own vocabulary for what a price-book item IS, and the job line kind
@@ -211,14 +212,26 @@ export function invoiceTotals(lines, taxRate) {
     return { subtotal, taxRate: rate, taxAmount, total: cents(subtotal + taxAmount) };
 }
 
-/** "Net 30" → thirty days after the issue date; "Due on receipt" → the issue date; anything else → null. */
+/** "Net 30", "Net-30" → thirty days after the issue date; "Due on receipt" → the issue date; anything else → null. A Net N is
+ *  read first ("Net 30 from receipt of goods" is thirty days), and only as a whole number of up to three digits. */
 export function dueDateFromTerms(issueDate, terms) {
     if (!isYmd(issueDate)) return null;
-    const t = String(terms || '').toLowerCase();
-    if (/receipt/.test(t)) return issueDate;
-    const m = t.match(/net\s*(\d{1,3})/);
-    if (!m) return null;
-    return addDaysYmd(issueDate, parseInt(m[1], 10));
+    const t = String(terms || '');
+    const m = t.match(/\bnet[\s-]*(\d{1,3})(?!\d)/i);
+    if (m) return addDaysYmd(issueDate, parseInt(m[1], 10));
+    return /receipt/i.test(t) ? issueDate : null;
+}
+
+/**
+ * An invoice's due date after its issue date or terms change (state §0.442): the one those gave follows them — none when the new
+ * ones give none — and one typed by hand stays. `before` is the invoice as STORED, or as the editor opened it, never the last
+ * keystroke (Net 30 → "Net 3" → "Net 60" ended three days on); `after` as it will be: { issueDate, paymentTerms }. Both sides
+ * read { issueDate, dueDate, paymentTerms }; a due date the same change names is the caller's to keep. → a day, or null.
+ */
+export function dueDateFollowing(before, after) {
+    const held = before?.dueDate || null;
+    if (held !== dueDateFromTerms(before?.issueDate, before?.paymentTerms)) return held;
+    return dueDateFromTerms(after?.issueDate, after?.paymentTerms);
 }
 
 /**

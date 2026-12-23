@@ -55,6 +55,7 @@ const {
 const { invalidateRoster } = await import('../../netlify/functions/_lib.mjs');
 const { eq, and, asc } = await import('drizzle-orm');
 const { assertTestSchema } = await import('./_schema-guard.mjs');
+const { dueDateFromTerms } = await import('../../src/utils/invoices.js');
 
 const ORG_A = 'itest_inv_A', ORG_B = 'itest_inv_B', ORG_C = 'itest_inv_C';
 const ORGS = [ORG_A, ORG_B, ORG_C];
@@ -331,7 +332,7 @@ test('void then a fresh invoice on the same job; delete is Admin-only and draft-
     const first = parse(await call(invoicesFn, 'POST', ORG_A, { body: { jobId: jobA2.id, lineItems: [{ description: 'Site survey', itemType: 'labor', quantity: 2, unitPrice: 75 }] } }));
     assert.equal(first.status, 201, JSON.stringify(first.body));
     assert.equal(first.body.invoice.invoiceNumber, `INV-${YEAR}-0002`);
-    assert.equal(first.body.invoice.paymentTerms, 'Net 30', 'no quote terms on this one — the house default');
+    assert.equal(first.body.invoice.paymentTerms, 'Net 30', 'no quote terms on this one and no default the org saved — the app\'s');
     assert.equal(first.body.invoice.total, 150);
     assert.equal((await jobRow(jobA2.id)).invoiceStatus, 'draft');
 
@@ -392,4 +393,31 @@ test('org C lists nothing of org A’s and cannot read, edit or delete its rows;
     assert.equal(parse(await call(invoicesFn, 'POST', ORG_A, { body: { jobId: jobA2.id }, role: 'ReadOnly' })).status, 403);
     assert.equal(parse(await call(invoicesFn, 'GET', ORG_A, { role: 'User' })).status, 403, 'a rep in org A, which keeps reps out of Dispatch');
     assert.equal(parse(await call(invoicesFn, 'GET', ORG_C, { role: 'User' })).status, 200, 'a rep in org C, which opens it');
+});
+
+// Last: it leaves a draft on jobA2.
+test("§0.442 an invoice whose quote names no terms takes the org's own default, never another org's; its due date follows its issue date and terms until one is typed; issued with no dates it is given both; no rate but its quote's", async () => {
+    const keep = async (org, quoteDefaults) => {
+        const [s] = await db.select().from(settings).where(eq(settings.orgId, org));
+        await db.update(settings).set({ extra: { ...s.extra, quoteDefaults } }).where(eq(settings.orgId, org));
+    };
+    await keep(ORG_A, { paymentTerms: 'Net-45', taxRate: 8.25 });   // as the page stored it until §0.442
+    await keep(ORG_C, { paymentTerms: 'Net 15' });
+    const made = parse(await call(invoicesFn, 'POST', ORG_A, { body: { jobId: jobA2.id, issueDate: '2026-09-01' } }));
+    assert.equal(made.status, 201, JSON.stringify(made.body));
+    const { id } = made.body.invoice;
+    assert.deepEqual([made.body.invoice.paymentTerms, made.body.invoice.dueDate, made.body.invoice.taxRate], ['Net 45', '2026-10-16', 0], "the org's default terms, never its default tax rate (Q91 B)");
+    const save = async (body) => {
+        const r = parse(await call(invoicesFn, 'PUT', ORG_A, { params: { id }, body }));
+        assert.equal(r.status, 200, JSON.stringify(r.body));
+        return [r.body.invoice.issueDate, r.body.invoice.paymentTerms, r.body.invoice.dueDate];
+    };
+    assert.deepEqual(await save({ paymentTerms: 'Net 60' }), ['2026-09-01', 'Net 60', '2026-10-31'], 'REGRESSION: the terms moved and the due date did not');
+    assert.deepEqual(await save({ issueDate: '2026-09-02' }), ['2026-09-02', 'Net 60', '2026-11-01']);
+    assert.deepEqual(await save({ dueDate: '2026-12-24' }), ['2026-09-02', 'Net 60', '2026-12-24'], 'typed by hand');
+    assert.deepEqual(await save({ paymentTerms: 'Net 30' }), ['2026-09-02', 'Net 30', '2026-12-24'], 'REGRESSION: a due date typed by hand moved');
+    assert.deepEqual(await save({ issueDate: null, dueDate: null }), [null, 'Net 30', null]);
+    const [issued, , due] = await save({ status: 'issued' });
+    assert.match(issued, /^\d{4}-\d{2}-\d{2}$/, 'the day it was issued');
+    assert.equal(due, dueDateFromTerms(issued, 'Net 30'), 'REGRESSION: issued with no due date');
 });

@@ -378,7 +378,7 @@ test('THE GUARD — every tab that draws from the app\'s lists is drawn through 
     retryFn(ORG_LOADS);
     assert.deepEqual(ran.splice(0), [['settings', 'org_a'], ['profile', 'org_a', true]], 'RUN: Try again reads the settings alone, and the profile, which knows it is one (state §0.400)');
     retryFn(Object.keys(LIST_NAMES)); retryFn(['no such list']);
-    assert.deepEqual(ran.sort(), ['accounts', 'activities', 'contacts', 'documents', 'leads', 'opportunities', 'products0', 'quotes', 'spiffClaims', 'tasks', 'users0'], 'RUN: each list by its own loader, the price book the active products alone');
+    assert.deepEqual(ran.sort(), ['accounts', 'activities', 'contacts', 'documents', 'leads', 'opportunities', 'products0', 'quotes', 'spiffClaims', 'tasks', 'users0'], 'RUN: each list by its own loader, the price book as every load asks it');
     // The banner: no ✕ — what it says stands until it is read.
     const banner = app.slice(app.indexOf('{loadBanner && ('), app.indexOf('<nav className="nav-tabs">'));
     assert.ok(banner.includes('onClick={() => retryLoads(loadBanner.failed)} disabled={loadBanner.trying}') && count(banner, '<button') === 1 && !banner.includes('✕'));
@@ -510,6 +510,7 @@ const SAYS_ITS_OWN = {
     'src/components/layout/ModalLayer.jsx': 'hands the lists to the windows it draws once they were read (L8); the claim window waits inside itself (below); the reminders show a task that stands in the list',
     'src/Tabs/settings/people/UsersDetail.jsx': "a member's figures, said in their card until the deals were read (member-page UP9)", 'src/Tabs/settings/people/TeamsDetail.jsx': 'the same, above the table',
     'src/Tabs/settings/salesProcess/PainPointsDetail.jsx': 'the open deals that name each one, said in their card until the deals were read (settings-words SW5)',
+    'src/Tabs/settings/quoting/QuoteTemplatesDetail.jsx': 'the price book, said on each template and in its window until it was read (unreadWords; §0.442)',
     'src/Tabs/settings/people/TerritoriesDetail.jsx': 'the same: each counted column a dash until its list was read (member-page TP5)',
     'src/Tabs/DuplicateScanView.jsx': "the scan's own request; the list is its rescan key", 'src/Tabs/ContactDuplicateScanView.jsx': 'the same',
 };
@@ -542,13 +543,14 @@ const TEAM_HELD = ['src/Tabs/HomeTab.jsx', 'src/Tabs/DispatchTab.jsx', 'src/comp
     'src/Tabs/settings/people/TerritoriesDetail.jsx', 'src/Tabs/settings/people/UsersDetail.jsx', 'src/Tabs/settings/quoting/ApprovalTiersDetail.jsx', 'src/Tabs/settings/integrations/AutomationsDetail.jsx',
     'src/Tabs/settings/data/ExportDetail.jsx',   // §0.342: a schedule's Admins to email (PANEL_LISTS export)
     'src/components/ListView.jsx',   // §0.355: the Rep column's owner by id — drawn only inside the Pipeline tab, which waits for the team (TAB_LISTS.pipeline)
+    'src/Tabs/QuotesTab.jsx',   // §0.442: the rep a customer's copy names, by the owner's id — the tab waits for the team (TAB_LISTS.quotes)
     'src/Tabs/AccountsTab.jsx'];   // §0.356: the Owner cell, filter and sort by owner id — the tab waits for the team (TAB_LISTS.accounts)
 const TEAM_NAMED = {
     'src/utils/ruleChoices.js': 'the lists the Automations window picks from, drawn once Settings holds the team (PANEL_LISTS automations; §0.429)',
     'src/Tabs/TasksTab.jsx': 'the Viewing banner\'s name: a team not read reads "a member" and says why (unreadWords) — the tab waits for no team (§0.354)',
     'src/Tabs/AdminView.jsx': 'the cards and the check, as read (cardSettings)',
     'src/utils/settingsCards.js': 'the same: no team counts nothing, and passes no check (settings-cards)',
-    'src/Tabs/QuotesTab.jsx': 'an approver\'s name by id',
+    'src/Tabs/settings/quoting/QuoteTemplatesDetail.jsx': 'a template\'s maker by id: none named over a team that was not read (unreadWords; §0.442)',
     'src/utils/reportQuery.js': 'the report engine, whose a record is by id (§0.364): run by the Reports tab and Home, which wait for the team (TAB_LISTS), and by the delivery job over the org\'s own roster read',
     'src/components/layout/AppHeader.jsx': 'a comment, and a rename of one row', 'src/components/layout/ModalLayer.jsx': 'handed to the team import, which waits (TEAM_LISTS)',
     'src/components/modals/CoachingNoteDialog.jsx': 'whom a note is to: none to pick, none sent', 'src/components/modals/OpportunityModal.jsx': 'a rep picker: none to pick, the one stored kept', 'src/components/rails/AccountRail.jsx': 'the same; since §0.368 its Owner picker disabled with the load\'s words, and its Owner row said in them, while the team is not read (below)',
@@ -567,7 +569,7 @@ test('THE GUARD — every file that reads the team of the settings copy is held 
     const reads = walk('src/').filter((f) => /settings\?*\.users\b/.test(read(f)));
     assert.deepEqual(reads.filter((f) => !TEAM_HELD.includes(f) && !TEAM_NAMED[f]), [], 'REGRESSION: a screen reads the team and nothing holds it until it was read');
     for (const f of [...TEAM_HELD, ...Object.keys(TEAM_NAMED)]) assert.ok(reads.includes(f), `${f}: gone, or reads no team now — take its name out`);
-    for (const t of ['leads', 'pipeline', 'reports', 'salesManager', 'home', 'dispatch', 'accounts']) assert.ok(TAB_LISTS[t].includes('users'), t);
+    for (const t of ['leads', 'pipeline', 'reports', 'salesManager', 'home', 'dispatch', 'accounts', 'quotes']) assert.ok(TAB_LISTS[t].includes('users'), t);
     assert.ok(!TAB_LISTS.tasks.includes('users'), 'the Tasks tab waits for no team: only the Viewing banner names one, and says when it was not read (§0.354)');
     // Moved in §0.366: the owner drawn by id (ownerShownOf) — an owner id the team does not hold says the team was not read.
     assert.ok(code('src/components/rails/ContactRail.jsx').includes("if (shown.kind === 'former') return unreadWords(loads, ['users']) || ownerWords(shown);"), 'REGRESSION: an owned contact reads as nobody\'s over a team that was not read');
@@ -663,7 +665,7 @@ test('the notes read again — RUN: an answer a later read overtook, or for anot
     assert.ok(src.includes('reloadCoachingNotes: reloadSaid,'));
 });
 
-test('the loads T16 does not run — the quotes, the price book, the library, the leads: each its own rows to its own setter, its own count of loads, the price book the active products — RUN as written', async () => {
+test('the loads T16 does not run — the quotes, the price book, the library, the leads: each its own rows to its own setter, its own count of loads, the price book with the inactive ones — RUN as written', async () => {
     const q = code('src/hooks/useQuotes.js'), d = code('src/hooks/useDocuments.js'), a = code('src/App.jsx');
     const cutOf = (src, from, to) => { const i = src.indexOf(from); assert.ok(i > 0, from); const j = src.indexOf(to, i); assert.ok(j > i, to); return src.slice(i, j + to.length); };
     const body = {
@@ -687,10 +689,9 @@ test('the loads T16 does not run — the quotes, the price book, the library, th
         await Promise.all([r.loadQuotes(), r.loadProducts(), r.loadDocuments(), r.loadLeads()]);
         assert.deepEqual(r.did.took, { quotes: [{ id: 'quotes' }], products: [{ id: 'products' }], documents: [{ id: 'documents' }], leads: [{ id: 'leads' }] }, 'REGRESSION: a list read and not set, or one load overtaking another list\'s');
         assert.deepEqual(r.t.loads(), { quotes: READ, products: READ, documents: READ, leads: READ });
-        assert.deepEqual(r.did.urls.sort(), ['documents', 'leads', 'products', 'quotes'].map((x) => `/.netlify/functions/${x}`), 'the price book: the active products alone');
+        // Since §0.442 the inactive ones too, asked for at every load (the server hands them to an Admin alone).
+        assert.deepEqual(r.did.urls.sort(), ['documents', 'leads', 'products?includeInactive=true', 'quotes'].map((x) => `/.netlify/functions/${x}`), 'REGRESSION: a product set inactive gone from the Price Book at the next load');
         assert.deepEqual([r.did.loading, r.did.error], [[true, false], [null, null]], 'the library: loading, then not; no error');
-        await r.loadProducts(true);
-        assert.equal(r.did.urls.at(-1), '/.netlify/functions/products?includeInactive=true');
         const f = make(async () => refused(502));
         await quietly(() => Promise.all([f.loadQuotes(), f.loadProducts(), f.loadDocuments(), f.loadLeads()]));
         assert.deepEqual([f.did.took, f.did.loading, f.did.error, Object.values(f.t.loads()).map((e) => e.error)], [{}, [true, false], [null, 'The server returned 502.'], Array(4).fill('The server returned 502.')], 'REGRESSION: the library left loading, its failure never said');

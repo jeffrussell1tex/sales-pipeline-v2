@@ -26,6 +26,7 @@ import { APP_ROLES } from './roles.js';
 import { painPointCount, painPointGroups } from './painPoints.js';
 import { benchmarkRowsOf } from './settingsNumbers.js';
 import { plural } from './plural.js';
+import { ownTemplates } from './quoteTemplates.js';
 import { backupsHealthy } from './backupSchedule.js';
 import { subscriptionFailing } from './webhookSubs.js';
 import { pipelinesOf } from './pipelines.js';
@@ -149,7 +150,7 @@ export function cardStateOf(item, settings, liveCounts = {}) {
 
     // ── Quoting ───────────────────────────────────────────────────────────────
     if (item.id === 'approval-tiers')  statusDetail = countOrNull(len(settings?.approvalTiers), 'tier');
-    if (item.id === 'quote-templates') statusDetail = countOrNull(len(settings?.quoteTemplates), 'template');
+    if (item.id === 'quote-templates') statusDetail = countOrNull(len(settings?.quoteTemplates && ownTemplates(settings.quoteTemplates)), 'template');   // the org's own (state §0.442)
     // 'price-book' claims no count: the card opens Quotes → Price Book (the products
     // table, loaded there); the stored priceBookProducts demo list is read by nothing (§0.149).
     if (item.id === 'product-types')   statusDetail = countOrNull(len(settings?.productTypes), 'type');

@@ -16,7 +16,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { contactsReadable, quoteRecipientOf } from '../src/utils/quoteRecipient.js';
+import { billingContactRefused, contactsReadable, quoteRecipientOf } from '../src/utils/quoteRecipient.js';
 
 const read = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const code = (src) => src.split('\n').filter((l) => !l.trim().startsWith('//')).join('\n');
@@ -91,7 +91,15 @@ test('quote-email.mjs finds the recipient by the rule, over the org\'s contacts 
         '            if (to) { customerEmail = to.email; customerName = to.name; }',
     ]) assert.equal(count(s, x), 1, x);
     assert.ok(!s.includes("(opp.contacts || '').split(") && !s.includes('allContacts'), 'REGRESSION (§0.314): the old find by the text\'s first name over the whole org');
-    assert.ok(s.includes("error: 'No customer email found. Please add a billing contact email to the quote.',"), 'no recipient: the one 422, whatever the reason — advice true in every case');
+    assert.ok(s.includes("error: 'No customer email found. Add an email address to the deal’s primary contact, then send the quote again.',"), 'no recipient: the one 422, whatever the reason — advice true in every case');
+});
+
+test('a billing contact named anew that is no one address is refused in words; a name alone, none, and the one held are not (state §0.442)', () => {
+    const said = 'The billing contact must hold one email address that reaches someone, like Pat Lee <pat@acme.com>, or a name alone.';
+    assert.deepEqual(['a@b.co, c@d.co', 'Pat <pat@acme>', 'Pat pat@acme.com'].map((v) => billingContactRefused(v)), [said, said, said]);
+    assert.deepEqual(['Pat Lee <pat@acme.com>', 'pat@acme.com', 'Pat Lee', '', null, undefined].map((v) => billingContactRefused(v, [])), [null, null, null, null, null, null]);
+    assert.equal(billingContactRefused(' a@b.co, c@d.co ', [null, 'a@b.co, c@d.co']), null, 'held');
+    assert.equal(billingContactRefused('a@b.co, c@d.co', ['a@b.co']), said);
 });
 
 test('the suites: this file is graded by the harness', () => {

@@ -710,7 +710,7 @@ export const ROWS = {
             'User ReadOnly Nonsense: quotes=mine ; from opportunities where org_id = \'org_a\' ; from quotes where org_id = \'org_a\' order by created_at desc',
             'Technician: quotes= ; from opportunities where org_id = \'org_a\' ; from quotes where org_id = \'org_a\' order by created_at desc',
         ], {
-            'quotes': 'acceptedAt approvalNote approvalReason approvalTier approvedAt approvedBy billingContact createdAt createdBy dealDiscount id lineItems name notes oneTimeValue opportunityId orgId paymentTerms quoteNumber recurringValue sentAt status subtotal syncedToOpp taxAmount taxExempt taxRate totalValue updatedAt validUntil version',
+            'quotes': 'acceptedAt approvalNote approvalReason approvalTier approvedAt approvedBy billingContact createdAt createdBy dealDiscount id lineItems name notes oneTimeValue opportunityId orgId paymentTerms quoteNumber recurringValue sentAt showDiscounts status subtotal syncedToOpp taxAmount taxExempt taxRate totalValue updatedAt validUntil version',
         }],
         ['GET ?activity=true', [
             'Admin Manager User Dispatcher ReadOnly Nonsense: {events,days} ; from opportunities where org_id = \'org_a\' ; from quotes where org_id = \'org_a\' ; from audit_log where (org_id = \'org_a\' and entity_type = \'quote\' and action in (\'quote.submitted\', \'quote.approved\', \'quote.sentback\', \'quote.withdrawn\') and timestamp >= \'a time\') order by timestamp desc limit 5000',
@@ -730,7 +730,7 @@ export const ROWS = {
             'User ReadOnly Nonsense: quotes=mine ; from opportunities where org_id = \'org_a\' ; from quotes where org_id = \'org_a\' order by created_at desc',
             'Technician: quotes= ; from opportunities where org_id = \'org_a\' ; from quotes where org_id = \'org_a\' order by created_at desc',
         ], {
-            'quotes': 'acceptedAt approvalNote approvalReason approvalTier approvedAt approvedBy billingContact createdAt createdBy dealDiscount id lineItems name notes oneTimeValue opportunityId orgId paymentTerms quoteNumber recurringValue sentAt status subtotal syncedToOpp taxAmount taxExempt taxRate totalValue updatedAt validUntil version',
+            'quotes': 'acceptedAt approvalNote approvalReason approvalTier approvedAt approvedBy billingContact createdAt createdBy dealDiscount id lineItems name notes oneTimeValue opportunityId orgId paymentTerms quoteNumber recurringValue sentAt showDiscounts status subtotal syncedToOpp taxAmount taxExempt taxRate totalValue updatedAt validUntil version',
         }],
         ['unassigned deals shown to reps', [
             'Admin Manager Dispatcher: quotes=mine,theirs,none ; from opportunities where org_id = \'org_a\' ; from quotes where org_id = \'org_a\' order by created_at desc',
@@ -754,7 +754,7 @@ export const ROWS = {
             'Admin Manager Dispatcher: quotes=mine,theirs,none ; from opportunities where org_id = \'org_a\' ; from quotes where (org_id = \'org_a\' and opportunity_id = \'opportunities:theirs\') order by quote_number asc, version asc',
             'User Technician ReadOnly Nonsense: quotes= ; from opportunities where org_id = \'org_a\'',
         ], {
-            'quotes': 'acceptedAt approvalNote approvalReason approvalTier approvedAt approvedBy billingContact createdAt createdBy dealDiscount id lineItems name notes oneTimeValue opportunityId orgId paymentTerms quoteNumber recurringValue sentAt status subtotal syncedToOpp taxAmount taxExempt taxRate totalValue updatedAt validUntil version',
+            'quotes': 'acceptedAt approvalNote approvalReason approvalTier approvedAt approvedBy billingContact createdAt createdBy dealDiscount id lineItems name notes oneTimeValue opportunityId orgId paymentTerms quoteNumber recurringValue sentAt showDiscounts status subtotal syncedToOpp taxAmount taxExempt taxRate totalValue updatedAt validUntil version',
         }],
         ['the history of the quote theirs', [
             'Admin Manager Dispatcher: {events} ; from opportunities where org_id = \'org_a\' ; from quotes where (id = \'quotes:theirs\' and org_id = \'org_a\') limit 1 ; from audit_log where (org_id = \'org_a\' and entity_type = \'quote\' and entity_id = \'quotes:theirs\') order by timestamp desc limit 201',

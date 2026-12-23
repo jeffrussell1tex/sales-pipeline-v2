@@ -325,7 +325,7 @@ test('LK6 each use of the hook draws its list, its rows and its field — the he
             assert.ok(s.includes(`={${name}.onKey} role="combobox" autoComplete="off" aria-autocomplete="list" aria-expanded={!!${name}.listId} aria-controls={${name}.listId} aria-activedescendant={${name}.activeId}`) || s.includes(`keys={${name}}`), `${f}: ${name}'s field`);
         }
     }
-    assert.deepEqual(uses.sort(), ['AccountPicker.jsx keys', 'AccountRail.jsx keys', 'ActivityRail.jsx keys', 'ActivityRail.jsx keys', 'AppHeader.jsx searchKeys', 'ContactRail.jsx keys', 'DispatchTab.jsx keys', 'OpportunityModal.jsx contactKeys', 'OpportunityModal.jsx siteKeys', 'QuickLogFab.jsx contactKeys', 'TaskRail.jsx contactKeys', 'TaskRail.jsx keys']);
+    assert.deepEqual(uses.sort(), ['AccountPicker.jsx keys', 'AccountRail.jsx keys', 'ActivityRail.jsx keys', 'ActivityRail.jsx keys', 'AppHeader.jsx searchKeys', 'ContactRail.jsx keys', 'DispatchTab.jsx keys', 'OpportunityModal.jsx contactKeys', 'OpportunityModal.jsx siteKeys', 'QuickLogFab.jsx contactKeys', 'QuoteTemplateWindow.jsx keys', 'TaskRail.jsx contactKeys', 'TaskRail.jsx keys']);
     const h = read('src/components/layout/AppHeader.jsx');
     for (const row of ["row={searchKeys.row('a:'+a.id)}", "row={searchKeys.row('ma')}", "row={searchKeys.row('c:'+c.id)}", "row={searchKeys.row('mc')}", "row={searchKeys.row('o:'+o.id)}"]) assert.equal(h.split(row).length, 2, row);
     assert.ok(h.includes('<div {...row} style={{') && h.includes('onClick={onOpen} row={row}/>'));

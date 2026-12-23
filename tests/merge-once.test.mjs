@@ -181,7 +181,7 @@ const READS_STORED = {
 const TOKEN_FILLS = {
     'src/utils/automationEvents.js': 2,         // renderMerge's pattern; mailTosRefused's test — a To holding one is refused, never filled (§0.343)
     'src/utils/emailTemplates.js': 1,           // renderTemplate's pattern
-    'src/Tabs/settings/company/CompanyProfileDetail.jsx': 7,   // the quote header's preview, sample words into the Admin's own header (4); its help text (3)
+    'src/Tabs/settings/company/CompanyProfileDetail.jsx': 3,   // the quote header's help text; its preview fills none since §0.442
     'src/Tabs/settings/integrations/AutomationsDetail.jsx': 5,  // the editor's placeholders and merge-field chips — written, never filled
     'src/Tabs/settings/salesProcess/EmailTemplatesDetail.jsx': 4,   // the insert button's token, its title, the body's placeholder — written, never filled
 };

@@ -87,9 +87,9 @@ import { parse } from '@babel/parser';
 import { quotePdfOf } from '../src/utils/quotePdfAnswer.js';
 import { historyReportOf } from '../src/utils/reportQuery.js';   // what "Save as report" saves (state §0.363)
 import { quoteTotals } from '../src/utils/quoteTotals.js';
-import { quoteMoneyRows } from '../src/utils/quoteMoneyRows.js';
+import { quoteMoneyRows, quoteDocLines, dayWords } from '../src/utils/quoteMoneyRows.js';
 import { printPage, openPrint, PRINT_POLICY } from '../src/utils/printWindow.js';   // the print copy's window (state §0.334)
-import { fmtMoney, isLiveInvoice } from '../src/utils/invoices.js';
+import { isLiveInvoice } from '../src/utils/invoices.js';
 import { esc, to12h } from '../src/utils/customerNotifications.js';
 import { jobChanges, scheduleFields, heldCrewFields, unassignFields, editorFields, rebaseDraft, appointmentDropped, jobAnswerOf, sentOf, seenOf, listOf, movedWords, jobHolds, JOB_STATUSES } from '../src/utils/jobChanges.js';
 import { heldCreate, overStored, keptSaid } from '../src/utils/createResend.js';
@@ -2237,18 +2237,20 @@ let builtExport;
 const exportPdf = () => builtExport || (builtExport = (() => {
     const fn = between(quotesSrc(), '    const handleExportPDF = async () => {', '\n    };') + '\n    };';
     return new Function('activeQuote', 'pdfBusy', 'setPdfError', 'setPdfBusy', 'quotePdfOf', 'dbFetch', 'requestOrg', 'stillOrg', 'URL', 'document', 'window',
+        'pdfPress', 'pdfShown',   // §0.442: only the last press counts, and only for the quote on screen
         `${fn}\nreturn handleExportPDF;`);
 })());
 const Q7 = Object.freeze({ id: 'q_7', quoteNumber: 'Q-2026-013', version: 2, lineItems: [] });
-const pressPdf = async ({ answer, busy = false, switchOrg = false, quote = Q7 }) => {
+const pressPdf = async ({ answer, busy = false, switchOrg = false, quote = Q7, meanwhile = () => {} }) => {
     const did = { sent: [], errors: [], busy: [], clicks: [], opened: 0, revoked: [] };
     let org = 'org_a';
+    const press = { current: 0 }, shown = { current: quote?.id };
     const doc = { createElement: (tag) => { const el = { tag }; el.click = () => did.clicks.push({ href: el.href, download: el.download }); return el; } };
     const url = { createObjectURL: (b) => `blob:${b.size}`, revokeObjectURL: (u) => did.revoked.push(u) };
     const win = { open: () => { did.opened++; return null; } };
     const run = exportPdf()(quote, busy, (e) => did.errors.push(e), (b) => did.busy.push(b), quotePdfOf,
-        async (u, opts) => { did.sent.push([u, opts.method, JSON.parse(opts.body)]); if (switchOrg) org = 'org_b'; if (answer instanceof Error) throw answer; return answer; },
-        () => 'org_a', (o) => o === org, url, doc, win);
+        async (u, opts) => { did.sent.push([u, opts.method, JSON.parse(opts.body)]); if (switchOrg) org = 'org_b'; meanwhile({ press, shown }); if (answer instanceof Error) throw answer; return answer; },
+        () => 'org_a', (o) => o === org, url, doc, win, press, shown);
     await run();
     return did;
 };
@@ -2258,7 +2260,7 @@ test('Part 7a: a PDF not made is said for its quote in the house words — nothi
         const d = await pressPdf({ answer });
         assert.deepEqual(d.sent, [['/.netlify/functions/quote-pdf', 'POST', { quoteId: 'q_7' }]], 'the stored quote by its id');
         assert.deepEqual(d.errors, [null, { quoteId: 'q_7', words: `The PDF was not made — ${words}` }], `REGRESSION: a PDF not made said nothing (${words})`);
-        assert.deepEqual(d.busy, [true, false], 'one request at a time, let go once answered');
+        assert.deepEqual(d.busy, ['q_7', null], 'one request at a time a quote, let go once answered');
         assert.deepEqual([d.clicks, d.opened], [[], 0], 'REGRESSION: the print copy opened on its own, with no word');
     }
 });
@@ -2266,19 +2268,24 @@ test('Part 7a: a PDF not made is said for its quote in the house words — nothi
 test('Part 7a: a landed PDF downloads under its name and says nothing; a press while one is out sends nothing — RUN', async () => {
     const d = await pressPdf({ answer: pdfAnswer(200, { size: 9 }) });
     assert.deepEqual(d.errors, [null], 'the words cleared at the press, none set');
-    assert.deepEqual(d.busy, [true, false]);
+    assert.deepEqual(d.busy, ['q_7', null]);
     assert.deepEqual(d.clicks, [{ href: 'blob:9', download: 'Q-2026-013-v2.pdf' }]);
     assert.deepEqual([d.revoked, d.opened], [['blob:9'], 0]);
     const busy = await pressPdf({ answer: pdfAnswer(200, { size: 9 }), busy: true });
     assert.deepEqual([busy.sent, busy.errors, busy.busy, busy.clicks], [[], [], [], []], 'REGRESSION: a second press while the first is out');
     const none = await pressPdf({ answer: pdfAnswer(200, { size: 9 }), quote: null });
     assert.deepEqual(none.sent, []);
+    // Since §0.442 (Q90 A): off the screen, let go and not downloaded; another quote's pressed since, nothing at all.
+    const away = await pressPdf({ answer: pdfAnswer(200, { size: 9 }), meanwhile: ({ shown }) => { shown.current = 'q_8'; } });
+    assert.deepEqual([away.busy, away.clicks, away.errors], [['q_7', null], [], [null]], 'REGRESSION: a PDF saved under another quote');
+    const later = await pressPdf({ answer: pdfAnswer(200, { size: 9 }), meanwhile: ({ press }) => { press.current += 1; } });
+    assert.deepEqual([later.busy, later.clicks], [['q_7'], []], "REGRESSION: an older press's answer lets go the newer one's");
 });
 
 test('Part 7a: an answer after an org switch — refused or landed — downloads nothing and says nothing — RUN', async () => {
     for (const answer of [pdfAnswer(500, { error: 'Database error' }), UNSENT(), pdfAnswer(200, { size: 9 })]) {
         const d = await pressPdf({ answer, switchOrg: true });
-        assert.deepEqual([d.errors, d.busy, d.clicks, d.opened], [[null], [true], [], 0], 'REGRESSION: the org check after the answer is gone');
+        assert.deepEqual([d.errors, d.busy, d.clicks, d.opened], [[null], ['q_7'], [], 0], 'REGRESSION: the org check after the answer is gone');
     }
 });
 
@@ -2290,15 +2297,15 @@ const printCopy = () => builtPrint || (builtPrint = (() => {
     const calc = between(s, 'function calcLineTotals(', '\n}\n') + '\n}';
     // Since §0.334 with its style, and opened by printWindow.js — the real printPage, openPrint on a made-up window.
     const fn = between(s, 'const QUOTE_PRINT_STYLE = ', '\n};') + '\n};';
-    return new Function('quoteTotals', 'quoteMoneyRows', 'esc', 'fmtMoney', 'T', 'printPage', 'openPrint', `${calc}\n${fn}\nreturn printQuoteCopy;`);
+    return new Function('quoteTotals', 'quoteMoneyRows', 'esc', 'quoteDocLines', 'dayWords', 'T', 'printPage', 'openPrint', `${calc}\n${fn}\nreturn printQuoteCopy;`);
 })());
 const printed = (quote, { blocked = false } = {}) => {
     const did = { html: '', closed: 0, printed: 0, timers: [] };
     const w = { opener: 'the app', document: { open: () => {}, write: (h) => { did.html += h; }, close: () => { did.closed++; } }, focus: () => {}, print: () => { did.printed++; } };
     const win = { open: () => (blocked ? null : w), setTimeout: (f, ms) => did.timers.push([f, ms]) };
     did.window = w;
-    did.answered = printCopy()(quoteTotals, quoteMoneyRows, esc, fmtMoney, T, printPage, (html, features) => openPrint(html, features, { win }))(
-        { activeQuote: quote, products: [], orgIdentity: { name: 'Acme & Sons' }, configuratorOpp: { account: 'Beta <Co>' } });
+    did.answered = printCopy()(quoteTotals, quoteMoneyRows, esc, quoteDocLines, dayWords, T, printPage, (html, features) => openPrint(html, features, { win }))(
+        { activeQuote: quote, productTypes: [], orgIdentity: { name: 'Acme & Sons' }, configuratorOpp: { account: 'Beta <Co>' }, rep: 'Ann <Lee>' });
     for (const [f] of did.timers) f();
     return did;
 };
@@ -2310,6 +2317,17 @@ test('Part 7a: the print copy\'s lines are to the cent and add up to its own Sub
     assert.ok(d.html.includes('<td>$59.97</td>') && d.html.includes('<td>$0.50</td>'), 'REGRESSION (Q15): the lines in whole dollars ($60, $1) beside a Subtotal of $60.47');
     assert.ok(d.html.includes('<p>Subtotal: $60.47</p>') && d.html.includes('<p><strong>Total: $60.47</strong></p>'));
     assert.ok(d.html.includes('Acme &amp; Sons') && d.html.includes('Beta &lt;Co&gt;'), 'the org\'s name and the account, escaped');
+    // Since §0.442 the PDF's own columns and facts: the price after discount alone, the list price and the percent only where the
+    // rep shows discounts; the quote's number, version, last day and rep.
+    const heads = (h) => [...h.matchAll(/<th>([^<]*)<\/th>/g)].map((m) => m[1]);
+    const off = [{ productName: 'Seats', listPrice: 100, quantity: 2, discountPct: 10, unit: 'month' }];
+    const clean = printed({ ...quote, version: 3, validUntil: '2026-12-31', lineItems: off }).html;
+    assert.deepEqual(heads(clean), ['Product', 'Type', 'Qty', 'Unit Price', 'Total']);
+    assert.ok(clean.includes('<td>2</td><td>$90.00</td><td>$180.00</td></tr>') && !clean.includes('$100.00') && !clean.includes('10%'), 'REGRESSION: a discount on a copy that hides it');
+    assert.ok(clean.includes('<p>Quote Q-2026-013 · Version 3 · Valid until: December 31, 2026 · Rep: Ann &lt;Lee&gt;</p>'), clean.slice(0, 900));
+    const shown = printed({ ...quote, showDiscounts: true, lineItems: [...off, { productName: 'Setup', listPrice: 5, quantity: 1 }] }).html;
+    assert.deepEqual(heads(shown), ['Product', 'Type', 'Qty', 'List Price', 'Disc %', 'Unit Price', 'Total']);
+    assert.ok(shown.includes('<td>2</td><td>$100.00</td><td>10%</td><td>$90.00</td><td>$180.00</td></tr>') && shown.includes('<td>$5.00</td><td>—</td><td>$5.00</td>'), 'line by line');
     assert.deepEqual([d.closed, d.printed], [1, 1]);
     // Since §0.334: the page's policy first, no script in it, the window cut off from the app.
     assert.ok(d.html.startsWith(`<!DOCTYPE html><html><head><meta http-equiv="Content-Security-Policy" content="${PRINT_POLICY}">`));
@@ -2324,27 +2342,27 @@ test('Part 7a: WIRING — the PDF\'s words under Download PDF with a Close; the 
     assert.ok(s.includes("import { dbFetch, requestOrg, stillOrg } from '../utils/storage';"));
     assert.ok(s.includes("import { quotePdfOf } from '../utils/quotePdfAnswer.js';"));
     const fn = between(s, '    const handleExportPDF = async () => {', '\n    };');
-    order(fn, 'if (!activeQuote || pdfBusy) return;', 'const askedOrg = requestOrg();', 'setPdfError(null); setPdfBusy(true);',
+    order(fn, 'if (!activeQuote || pdfBusy) return;', 'const askedOrg = requestOrg();', 'setPdfError(null); setPdfBusy(quoteId);',
         "quotePdfOf(() => dbFetch('/.netlify/functions/quote-pdf', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ quoteId: activeQuote.id }) }));",
-        'if (!stillOrg(askedOrg)) return;', 'if (answer.error) { setPdfError({ quoteId, words: `The PDF was not made — ${answer.error}` }); setPdfBusy(false); return; }',
-        'setPdfBusy(false);', 'URL.createObjectURL(answer.blob)');
+        'if (!stillOrg(askedOrg) || pdfPress.current !== press) return;', 'setPdfBusy(null);', 'if (answer.error) { setPdfError({ quoteId, words: `The PDF was not made — ${answer.error}` }); return; }',
+        'if (pdfShown.current !== quoteId) return;', 'URL.createObjectURL(answer.blob)');   // moved (§0.442)
     // The org check is the first thing after the answer — before any setter.
     const after = fn.slice(fn.indexOf('quotePdfOf('));
-    assert.ok(after.includes('if (!stillOrg(askedOrg)) return;') && after.indexOf('if (!stillOrg(askedOrg)) return;') < after.indexOf('setPdf'), 'REGRESSION: a setter before the org check');
+    assert.ok(after.includes('if (!stillOrg(askedOrg)') && after.indexOf('if (!stillOrg(askedOrg)') < after.indexOf('setPdf'), 'REGRESSION: a setter before the org check');
     assert.ok(!fn.includes('window.open') && !fn.includes('printQuoteCopy') && !fn.includes('catch'), 'REGRESSION: the print copy opened on a failure, with no word');
     assert.ok(!s.includes("'PDF generation failed'"), 'REGRESSION: the server\'s words dropped');
     // Moved (§0.334): the print copy's window is printWindow.js's — none opened here.
     assert.equal(count(s, 'window.open('), 0, 'one tab opened, by the print copy');
     assert.equal(count(s, 'openPrint('), 1);
     assert.equal(count(between(s, 'const printQuoteCopy = (', '\n};'), 'openPrint(printPage({'), 1);
-    assert.ok(s.includes('const [pdfBusy,            setPdfBusy]          = useState(false);') && s.includes('const [pdfError,           setPdfError]         = useState(null);'));
+    assert.ok(s.includes('const [pdfError,           setPdfError]         = useState(null);'));
     assert.equal(count(s, 'setPdfError('), 3, 'cleared at a press, set on a refusal, the Close — none else');
     assert.ok(!/setTimeout\([^;]*setPdfError/.test(s), 'REGRESSION: the words leave on a timer');
     // Drawn under Download PDF, only for its quote, kept until its Close; the copy a button there — its one call.
     const drawn = between(s, '{pdfError && pdfError.quoteId === activeQuote.id && (', '\n                                            )}');
-    order(s, '<button onClick={handleExportPDF} disabled={pdfBusy}', '{pdfError && pdfError.quoteId === activeQuote.id && (');
+    order(s, '<button onClick={handleExportPDF} disabled={pdfBusy || saving}', '{pdfError && pdfError.quoteId === activeQuote.id && (');
     order(drawn, '<div role="alert"', '⚠ {pdfError.words}', '<button onClick={() => setPdfError(null)}', 'Close</button>',
-        '<button onClick={() => setPrintBlockedOn(printQuoteCopy({ activeQuote, products, orgIdentity, configuratorOpp }) ? null : pdfError)}', 'Print a copy instead</button>',
+        '<button onClick={() => setPrintBlockedOn(printQuoteCopy({ activeQuote, productTypes, orgIdentity, configuratorOpp, rep: repName }) ? null : pdfError)}', 'Print a copy instead</button>',
         '{printBlockedOn === pdfError && <div role="alert"', '⚠ {PRINT_BLOCKED}');   // a blocked window said there since §0.363
     assert.equal(count(s, 'printQuoteCopy({'), 1, 'the copy opened only by the button');
 });
@@ -8473,7 +8491,7 @@ test('Part 12b: WIRING — Quotes: the job card draws neither "No job yet" nor C
     for (const w of ["} catch (err) { setError(`The quote was not created — ${failureWords(err)}`); }", "} catch (err) { setError(`The version was not created — ${failureWords(err)}`); }",
         'catch (err) { setError(failureWords(err)); return null; }']) assert.ok(s.includes(w), w);
     // Moved in §0.280: Save draft is gone (Jeff, 21 Nov: "Remove the button") — its catch with it.
-    assert.equal(count(s, 'catch (err) { setError(failureWords(err)); }'), 2, 'the line editor and the Price Book');
+    assert.equal(count(s, 'catch (err) { setError(failureWords(err)); }'), 3, 'the line editor, the Price Book and the discounts switch (§0.442)');
     assert.ok(!s.includes('handleSaveDraft'), 'Save draft gone');
     assert.ok(!/HTTP \$\{|'HTTP '|check your connection/.test(s), 'REGRESSION: "HTTP N" or "check your connection" said');
     assert.ok(!P12B_NO_RAW.test(s), 'REGRESSION: a raw e.message said');
@@ -13787,7 +13805,7 @@ const P12FXG5_FLOORS = [
     ['tests/open-states.test.mjs', 'assert.ok(files.length > ', [241, 241], 'the 242 sources under src/, both walks'],
     ['tests/org-roles.test.mjs', 'assert.ok(files.length > ', [347], 'the 348 sources under netlify/functions/ and src/'],
     ['tests/quota-plan.test.mjs', 'assert.ok(seen >= ', [14, 10], 'the 14 quota reads, then the 10 members writes'],
-    ['tests/quote-templates.test.mjs', 'assert.ok(money.length >= ', [21], 'the Quotes tab\'s 21 money lines'],
+    ['tests/quote-templates.test.mjs', 'assert.ok(money.length >= ', [22], 'the Quotes tab\'s 22 money lines'],   // the preview's cells counted since §0.442
     ['tests/quote-templates.test.mjs', 'assert.ok(money.filter(([, ctx]) => ctx.includes(\'fontFamily: T.sans\')).length >= ', [18], 'the 18 that name the app face'],
     ['tests/resize-targets.test.mjs', 'assert.ok(files.length > ', [241], 'the 242 sources under src/'],
     ['tests/resize-targets.test.mjs', 'assert.ok(all.length >= ', [8], 'the 8 window listeners'],   // AnchoredMenu's one took the place of five menus' own; 12 since AI scoring batch 2B took the bulkScore listener out

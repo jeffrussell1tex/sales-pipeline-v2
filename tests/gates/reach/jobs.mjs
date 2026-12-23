@@ -71,7 +71,7 @@ export const REACH = {
     ],
     'quote-reminders': [
         atNoon({ what: 'a quote waiting past its SLA: recorded, then its approvers mailed', rows: { users: [MAX], opportunities: [DEAL],
-            quotes: [{ id: 'q1', ...o, quoteNumber: 'Q-0001', version: 1, name: 'Chiller', status: 'Pending Approval', dealDiscount: '15', lineItems: [], opportunityId: 'opp1' }],
+            quotes: [{ id: 'q1', ...o, quoteNumber: 'Q-0001', version: 1, name: 'Chiller', status: 'Pending Approval', dealDiscount: '15', lineItems: [{ id: 'l1', name: 'Chiller', quantity: 1, listPrice: 1000, discountPct: 0 }], opportunityId: 'opp1' }],
             audit_log: [{ id: 'audit_1', ...o, entityType: 'quote', entityId: 'q1', action: 'quote.submitted', timestamp: new Date('2026-12-18T12:00:00Z') }] } }),
     ],
     'report-deliveries': [

@@ -302,10 +302,10 @@ const PLAN = { id: 'plan_1', name: 'Gold plan', cadence: 'annual', active: true,
 const VAN = { id: 'veh_1', name: 'Van 1', type: 'van', status: 'available' }, METER = { id: 'eq_1', name: 'Meter', category: 'Tester', status: 'available' };
 const fleet = (url) => (url.includes('dispatch-vehicles') ? { vehicles: [VAN] } : url.includes('dispatch-equipment') ? { equipment: [METER] } : url.includes('service-plans') ? { plans: [PLAN] } : null);
 const named = (words) => (s) => s.press(s.all((n) => typeof n.props.onClick === 'function' && s.textOf(n) === words).at(-1));
-// A template's name is typed on its card, opened by the Edit its hover shows.
+// A template's name is typed on its card, opened by its menu's Rename; Edit opens its window (tests/quote-template-panel.test.mjs).
 const templateName = (s) => {
     s.all((n) => typeof n.props.onMouseEnter === 'function' && s.textOf(n).includes('Plain')).at(-1).props.onMouseEnter(); s.settle();
-    s.one((n) => typeof n.props.onMouseDown === 'function' && s.textOf(n) === '✎ Edit').props.onMouseDown({ preventDefault() {}, stopPropagation() {} }); s.settle();
+    press(s, '⋯'); s.press(s.all((n) => typeof n.props.onClick === 'function' && s.textOf(n) === 'Rename').at(-1));
 };
 // Each form a panel adds or renames in: how it is opened, its box, what it holds as it opens; `shut` closes it unsaved.
 const FORMS = [

@@ -29,6 +29,15 @@ export function billingRecipientOf(text) {
     return email ? { email, name: named ? named[1].trim() : '' } : { refused: true };
 }
 
+// A billing contact a quote's save names anew that is not one address, in words, or null (state §0.442; §0.430's rule, where it is
+// stored): it was told at the send, after the approval an edit clears. A name with no address, a blank, and the value the quote —
+// or a version it copies — holds are taken.
+export function billingContactRefused(value, held = []) {
+    const text = (v) => String(v ?? '').trim();
+    if (!billingRecipientOf(value)?.refused || held.some((h) => text(h) === text(value))) return null;
+    return 'The billing contact must hold one email address that reaches someone, like Pat Lee <pat@acme.com>, or a name alone.';
+}
+
 // The recipient: the deal's primary contact by the Quotes tab's rule — its people (dealCommittee: its contactIds first,
 // then a name no id accounts for, the ONE contact of the whole name or none), the first with a name — run over the org's
 // LIVE contacts rather than the caller's list, so, unlike the screen, a link still naming a merged-away contact is not

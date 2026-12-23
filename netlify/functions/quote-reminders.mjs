@@ -17,7 +17,7 @@ import { sendEmail, emailTemplates } from './send-email.mjs';
 import { withHeartbeat } from './_heartbeat.mjs';
 import { recordAudit } from './_lib.mjs';
 import { appUrl } from './_approvalMail.mjs';
-import { approvalTierFor, quoteDiscountPct, DEFAULT_QUOTE_APPROVAL_TIERS, slaHours } from '../../src/utils/quoteRules.js';
+import { approvalTierFor, quoteDiscountPct, discountShown, DEFAULT_QUOTE_APPROVAL_TIERS, slaHours } from '../../src/utils/quoteRules.js';
 import { APPROVAL_NOTICE_KEYS, wantsNotice, reminderRecipients, reminderDue, quoteLink } from '../../src/utils/approvalNotices.js';
 
 const latestAt = (events, quoteId, action) => events
@@ -64,7 +64,7 @@ export async function runQuoteReminders({ orgId = null, now = Date.now() } = {})
                 });
                 const results = await Promise.allSettled(to.map(u => sendEmail({ to: u.email, ...emailTemplates.quoteWaiting({
                     name: u.name, quoteNumber: q.quoteNumber, account: deal?.account || '', dealName: deal?.opportunityName || '',
-                    discountPct: Math.round(quoteDiscountPct(q.lineItems, q.dealDiscount)), value: q.totalValue, tierLabel: tier?.label || '',
+                    discountPct: discountShown(quoteDiscountPct(q.lineItems, q.dealDiscount)), value: q.totalValue, tierLabel: tier?.label || '',
                     url: quoteLink(appUrl(), q.id, org), reminder: true, waitedHours, orgId: org,
                 }) })));
                 results.forEach((r, i) => { if (r.status === 'rejected') console.error(`quote-reminders: to ${to[i].id} failed:`, r.reason?.message); });

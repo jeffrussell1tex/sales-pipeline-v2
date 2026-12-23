@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
-import { HISTORY_WORDS, historyLines } from '../src/utils/quoteHistory.js';
+import { DISCOUNTS_MARK, HISTORY_WORDS, historyLines } from '../src/utils/quoteHistory.js';
 import { CLEARED_MARK, SENT_BACK_MARK } from '../src/utils/approvalStats.js';
 
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
@@ -29,6 +29,13 @@ test('QH2 an edit that cleared an approval is a line of its own, never a "saved 
 test('QH3 a send-back carries its note, a reminder whom it went to', () => {
     const lines = historyLines([ev('quote.sentback', { detail: `Q-1 v1${SENT_BACK_MARK}Too deep` }), ev('quote.reminded', { detail: 'Q-1 v1 · to Bob, Cy' }), ev('quote.approved')]);
     assert.deepEqual(lines.map((l) => l.detail), ['Too deep', 'to Bob, Cy', null]);
+});
+
+test('QH5 "Show discounts" turned on or off is a line of its own, saying which way — never folded into the saves beside it; an edit that cleared an approval says that first', () => {
+    const on = ev('quote.updated', { detail: `Q-1 v1${DISCOUNTS_MARK.on}` }), off = ev('quote.updated', { detail: `Q-1 v1${DISCOUNTS_MARK.off}` });
+    const lines = historyLines([ev('quote.updated'), on, off, ev('quote.updated')]);
+    assert.deepEqual(lines.map((l) => [l.note, l.detail, l.count]), [['saved changes', null, 1], ['changed the customer’s copy', 'Discounts shown to the customer', 1], ['changed the customer’s copy', 'Discounts hidden from the customer', 1], ['saved changes', null, 1]]);
+    assert.equal(historyLines([ev('quote.updated', { detail: `Q-1 v1${CLEARED_MARK}${DISCOUNTS_MARK.on}` })])[0].type, 'cleared');
 });
 
 test('QH4 every action the server records of a quote has its words, and every kind of line its look', () => {

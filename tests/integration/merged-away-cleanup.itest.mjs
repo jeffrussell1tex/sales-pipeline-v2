@@ -223,10 +223,10 @@ before(async () => {
           stage: 'Proposal', forecastedCloseDate: '2026-12-15', arr: '20000', salesRep: 'Ada Cleanup', ownerId: USR.admin, contacts: 'Kim Old (Engineer)' },
     ]);
     // Approved quotes (quoteRules.js: Approved → Sent to Customer needs no approval check), no billing contact: the
-    // recipient is the deal's primary contact (these deals were saved before links: by name, one contact of it or none).
+    // recipient is the deal's primary contact (each with a priced line: one with none goes nowhere, §0.442) (these deals were saved before links: by name, one contact of it or none).
     await db.insert(quotes).values([
-        { id: QUOTE.lee, orgId: A, opportunityId: DEAL.won, quoteNumber: 'Q-ITEST-CLEANUP-1', version: 1, name: 'Resinall expansion', status: 'Approved', billingContact: null, createdBy: 'Rita Cleanup' },
-        { id: QUOTE.kim, orgId: A, opportunityId: DEAL.laf, quoteNumber: 'Q-ITEST-CLEANUP-2', version: 1, name: 'Lafayette retrofit', status: 'Approved', billingContact: null, createdBy: 'Ada Cleanup' },
+        { id: QUOTE.lee, orgId: A, opportunityId: DEAL.won, quoteNumber: 'Q-ITEST-CLEANUP-1', version: 1, name: 'Resinall expansion', status: 'Approved', lineItems: [{ id: 'l1', productName: 'Retrofit', productType: 'one_time', unit: 'flat', listPrice: 500, quantity: 1, discountPct: 0 }], billingContact: null, createdBy: 'Rita Cleanup' },
+        { id: QUOTE.kim, orgId: A, opportunityId: DEAL.laf, quoteNumber: 'Q-ITEST-CLEANUP-2', version: 1, name: 'Lafayette retrofit', status: 'Approved', lineItems: [{ id: 'l1', productName: 'Retrofit', productType: 'one_time', unit: 'flat', listPrice: 500, quantity: 1, discountPct: 0 }], billingContact: null, createdBy: 'Ada Cleanup' },
     ]);
 });
 after(cleanup);
@@ -450,8 +450,8 @@ test('I6 the quote email goes to the deal\'s first person by its link, as the ca
         { id: D7, orgId: A, pipelineId: 'default', opportunityName: 'By its link', account: 'Open Co', stage: 'Proposal', arr: '1000', salesRep: 'Rita Cleanup', ownerId: USR.rep, contacts: 'Lee Ng (Plant Manager)', contactIds: [mine] },
     ]);
     await db.insert(quotes).values([
-        { id: Q6, orgId: A, opportunityId: D6, quoteNumber: 'Q-ITEST-CLEANUP-6', version: 1, name: 'Hidden first', status: 'Approved', billingContact: null, createdBy: 'Rita Cleanup' },
-        { id: Q7, orgId: A, opportunityId: D7, quoteNumber: 'Q-ITEST-CLEANUP-7', version: 1, name: 'By its link', status: 'Approved', billingContact: null, createdBy: 'Rita Cleanup' },
+        { id: Q6, orgId: A, opportunityId: D6, quoteNumber: 'Q-ITEST-CLEANUP-6', version: 1, name: 'Hidden first', status: 'Approved', lineItems: [{ id: 'l1', productName: 'Retrofit', productType: 'one_time', unit: 'flat', listPrice: 500, quantity: 1, discountPct: 0 }], billingContact: null, createdBy: 'Rita Cleanup' },
+        { id: Q7, orgId: A, opportunityId: D7, quoteNumber: 'Q-ITEST-CLEANUP-7', version: 1, name: 'By its link', status: 'Approved', lineItems: [{ id: 'l1', productName: 'Retrofit', productType: 'one_time', unit: 'flat', listPrice: 500, quantity: 1, discountPct: 0 }], billingContact: null, createdBy: 'Rita Cleanup' },
     ]);
 
     mails.length = 0;

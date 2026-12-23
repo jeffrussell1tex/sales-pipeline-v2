@@ -157,7 +157,7 @@ const ROLE_TIERS = [{ id: 'rep', label: 'Rep', maxDiscount: 0.1 }, { id: 'vp', l
 const DROPPED = (name) => `Tier "${name}": it needs approval, but names no approver for this routing — choose one, or No approval needed.`;
 
 test('SN9 a change of approval routing that leaves a tier with no approver is refused, naming it — its discounts went out with no approval', async () => {
-    const stored = { approvalRouting: 'role', approvalTiers: ROLE_TIERS }, half = { lineItems: [{ discountPct: 50 }] };
+    const stored = { approvalRouting: 'role', approvalTiers: ROLE_TIERS }, half = { lineItems: [{ listPrice: 100, discountPct: 50 }] };
     assert.deepEqual([quoteNeedsApproval(half, ROLE_TIERS), quoteNeedsApproval(half, cleanApprovalTiers(ROLE_TIERS, 'person'))], [true, false], 'what the switch would open');
     for (const approvalRouting of ['person', null]) {
         const r = await put({ approvalRouting }, stored);

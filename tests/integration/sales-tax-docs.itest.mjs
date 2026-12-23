@@ -93,7 +93,7 @@ const pdfWords = (b64) => {
     }
     return out;
 };
-const totalsBlock = (w) => w.slice(w.indexOf('Subtotal'), w.indexOf('QUOTE TOTAL'));
+const totalsBlock = (w) => w.slice(w.indexOf('Subtotal'), w.indexOf('Total') + 2);   // the page's last figure: no boxes under it since §0.442
 const cents = (s) => Math.round(Number(String(s).replace(/[$,]/g, '')) * 100);
 
 const line = (productId, productName, listPrice, extra = {}) => ({ productId, productName, productType: 'one_time', unit: 'flat', listPrice, quantity: 1, discountPct: 0, ...extra });
@@ -219,20 +219,37 @@ test('EMAIL: each row the line\'s quantity, net price and total, the rows the Su
     assert.equal(r.status, 200, JSON.stringify(r.body));
     assert.equal(mails.length, 1);
     const html = mails[0].html;
-    const rows = [...html.matchAll(/<tr>([\s\S]*?)<\/tr>/g)].map((m) => [...m[1].matchAll(/<td[^>]*>([^<]*)<\/td>/g)].map((t) => t[1])).filter((cells) => cells.length === 4);
-    assert.deepEqual(rows, [['Itest Taxdoc taxed', '2', '$270.00', '$540.00'], ['Itest Taxdoc untaxed', '1', '$400.00', '$400.00']],
+    const rows = [...html.matchAll(/<tr>([\s\S]*?)<\/tr>/g)].map((m) => [...m[1].matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map((t) => t[1].replace(/<[^>]*>/g, '|').replace(/\|$/, ''))).filter((cells) => cells.length === 5);
+    assert.deepEqual(rows, [['Itest Taxdoc taxed', 'One-time', '2', '$270.00', '$540.00'], ['Itest Taxdoc untaxed|Not taxed', 'One-time', '1', '$400.00', '$400.00']],
         'REGRESSION (§0.241): the email\'s rows read fields no line has — Qty 1 at the list price');
-    for (const [, qty, unit, total] of rows) assert.equal(Number(qty) * cents(unit), cents(total), 'a row\'s quantity times its price is its total');
+    for (const [, , qty, unit, total] of rows) assert.equal(Number(qty) * cents(unit), cents(total), 'a row\'s quantity times its price is its total');
     const block = [...html.matchAll(/<div style="text-align:right;[^"]*">([^<]*)<\/div>/g)].map((m) => m[1]);
     assert.deepEqual(block, ['Subtotal: $940.00', 'Deal discount (10%): -$94.00', 'Tax (8.25%): $40.10', 'Total: $886.10']);
     const amount = (s) => cents(s.slice(s.lastIndexOf(': ') + 2));
-    assert.equal(rows.reduce((sum, row) => sum + cents(row[3]), 0), amount(block[0]), 'the rows are the Subtotal');
+    assert.equal(rows.reduce((sum, row) => sum + cents(row[4]), 0), amount(block[0]), 'the rows are the Subtotal');
     assert.equal(amount(block[0]) + amount(block[1]) + amount(block[2]), amount(block[3]), 'the block adds up to its Total');
     // Written before tax: no tax row, the Total the pre-tax total as before.
     const old = await makeQuote({ lineItems: SPLIT().map(({ taxable, ...li }) => li), taxRate: null, taxExempt: false, billingContact: 'pat@customer.itest' }, 'Approved');
     mails.length = 0;
     assert.equal((await emailFn(ev(A, 'User', CLERK.rep, 'POST', { quoteId: old.id }))).statusCode, 200);
     assert.deepEqual([...mails[0].html.matchAll(/<div style="text-align:right;[^"]*">([^<]*)<\/div>/g)].map((m) => m[1]), ['Subtotal: $940.00', 'Total: $940.00']);
+});
+
+test('SHOW DISCOUNTS (§0.442): off, neither the PDF nor the email says a list price or a percent of a line; on, both do, line by line; the total alike, no average and no boxes either way', async () => {
+    for (const showDiscounts of [undefined, true]) {
+        const q = await makeQuote({ lineItems: SPLIT(), taxRate: null, taxExempt: false, billingContact: 'pat@customer.itest', ...(showDiscounts ? { showDiscounts } : {}) }, 'Approved');
+        assert.equal(q.showDiscounts, showDiscounts ?? null, 'a quote that names none stores none: off');
+        const w = pdfWords((await pdfAs(A, 'User', CLERK.rep, { quoteId: q.id })).body);
+        mails.length = 0;
+        assert.equal((await emailFn(ev(A, 'User', CLERK.rep, 'POST', { quoteId: q.id }))).statusCode, 200);
+        const cells = [...mails[0].html.matchAll(/<t[dh][^>]*>([\s\S]*?)<\/t[dh]>/g)].map((m) => m[1]);
+        for (const [what, said] of [['the PDF', w], ['the email', cells]]) {
+            for (const word of ['$300.00', '10%']) assert.equal(said.includes(word), showDiscounts === true, `REGRESSION: ${what}, discounts ${showDiscounts ? 'shown' : 'hidden'}: "${word}"`);
+            for (const word of ['$270.00', '$540.00']) assert.ok(said.includes(word), `${what}: "${word}"`);
+        }
+        assert.ok(![...w, mails[0].html].some((s) => /avg|average/i.test(s)) && !w.includes('QUOTE TOTAL'), 'REGRESSION: an average or a summary box to the customer');
+        assert.deepEqual(totalsBlock(w), ['Subtotal', '$940.00', 'Total', '$940.00']);
+    }
 });
 
 // ── JOB → INVOICE ────────────────────────────────────────────────────────────

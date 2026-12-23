@@ -184,7 +184,7 @@ test('WIRING: the PDF reads the STORED quote by its id in the caller\'s org, its
     const read1 = f.indexOf('.where(and(eq(quotes.id, String(quoteId)), eq(quotes.orgId, orgId))).limit(1);');
     const access = f.indexOf("if (!(await dealAccess(auth, quote.opportunityId)).canRead) return json(404, { error: 'Quote not found' });");
     const opp = f.indexOf('.where(and(eq(opportunities.id, quote.opportunityId), eq(opportunities.orgId, orgId))).limit(1);');
-    const draw = f.indexOf('const pdfBuffer = await buildPDF(quote, opportunity || null, null, await orgIdentityFor(auth.orgId), owner, requestDay(event));');
+    const draw = f.indexOf('const pdfBuffer = await buildPDF(quote, opportunity || null, null, await identityOfRow(auth.orgId, settingsRow), owner, requestDay(event), cleanProductTypes(settingsRow?.extra?.productTypes));');   // moved (§0.442): the settings row read once
     assert.ok(read1 > 0 && access > read1 && opp > access && draw > opp, 'the quote in the org, then its deal\'s access, then its deal in the org, then the PDF');
     assert.ok(f.includes("if (!quote) return json(404, { error: 'Quote not found' });"), 'another org\'s quote is a 404');
     const tab = code(read('src/Tabs/QuotesTab.jsx'));
@@ -196,18 +196,13 @@ test('WIRING: the PDF reads the STORED quote by its id in the caller\'s org, its
 
 test('WIRING: the PDF and the email read the one money copy and the one block of rows — no copy of their own', () => {
     const pdf = code(read('netlify/functions/_quotePdf.mjs'));
-    assert.ok(pdf.includes("import { quoteTotals } from '../../src/utils/quoteTotals.js';") && pdf.includes("import { quoteMoneyRows } from '../../src/utils/quoteMoneyRows.js';"));
-    assert.ok(pdf.includes('const totals = quoteTotals({ lineItems, dealDiscount: quote.dealDiscount, taxRate: quote.taxRate, taxExempt: quote.taxExempt });'), 'the stored rate and switch');
+    // Moved (§0.442): both copies draw their lines and money from quoteDocLines, RUN in quote-pdf-pages.test.mjs and quote-server.test.mjs.
+    assert.match(pdf, /import \{[^}]*\bquoteMoneyRows\b[^}]*\bquoteDocLines\b[^}]*\} from '\.\.\/\.\.\/src\/utils\/quoteMoneyRows\.js';|import \{[^}]*\bquoteDocLines\b[^}]*\bquoteMoneyRows\b[^}]*\} from '\.\.\/\.\.\/src\/utils\/quoteMoneyRows\.js';/);
     assert.ok(pdf.includes('const totalsRows = quoteMoneyRows(totals, quote.dealDiscount).map((row) => ({'));
     assert.ok(!pdf.includes('subtotal += ') && !pdf.includes("'Deal Discount ("), 'REGRESSION (§0.241): the PDF\'s own untaxed copy of the money');
-    assert.ok(pdf.includes('.text(row.label, totalsX, y, { width: 130, height: 10, ellipsis: true });')
-        && pdf.includes(".text(row.value, totalsX + 130, y, { width: 90, align: 'right', height: row.bold ? 14 : 10, ellipsis: true });"), 'each totals text bounded to its line (§18b118 rule 3)');
-    assert.ok(pdf.includes("{ label: 'Quote Total',        value: fmtMoney(grandTotal),"), 'the Quote Total figure with the tax');
+    assert.ok(!/quoteTotals\(|calcTotals/.test(pdf), 'REGRESSION (§0.442): a money reading of the layout\'s own');
     const mail = code(read('netlify/functions/quote-email.mjs'));
-    assert.ok(mail.includes('const totals = quoteTotals({ lineItems: quote.lineItems, dealDiscount: quote.dealDiscount, taxRate: quote.taxRate, taxExempt: quote.taxExempt });'));
-    assert.ok(mail.includes('const lineRows = totals.lines.map(li => `') && mail.includes('${esc(li.pricedQty)}')
-        && mail.includes('${esc(fmtMoney(li.netPrice))}') && mail.includes('${esc(fmtMoney(li.lineTotal))}'), 'each row its quantity, net price and total');
-    assert.ok(!/li\.qty|li\.unitPrice/.test(mail), 'REGRESSION (§0.241): the email reads fields no quote line has — every row Qty 1 at list');
+    assert.ok(mail.includes('const { lines, totals, showDiscounts } = quoteDocLines(quote,') && !/quoteTotals\(|li\.unitPrice/.test(mail), 'REGRESSION (§0.241): the email reads fields no quote line has — every row Qty 1 at list');
     assert.ok(mail.includes('const moneyRows = quoteMoneyRows(totals, quote.dealDiscount).map(r => r.total') && mail.includes('      ${moneyRows}` : \'\'}'), 'the block of rows, under the table');
     assert.ok(mail.includes('${esc(r.label)}: ${esc(r.value)}'), 'escaped, as every value in the email is');
     assert.ok(!mail.includes('quote.totalValue ?? quote.subtotal'), 'REGRESSION (§0.241): the email\'s Total its pre-tax stored figure');

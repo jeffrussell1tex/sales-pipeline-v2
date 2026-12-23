@@ -25,7 +25,7 @@ import { printPage, openPrint } from '../utils/printWindow.js';
 import { quoteCanBeAccepted, quoteCanBecomeJob, invoiceStatusLabel, fmtMoney, cleanProductTypes, productTypeLabel, DEFAULT_PRODUCT_TYPES } from '../utils/invoices.js';
 // What may happen to a quote (§0.155): the server's one rule — the buttons, the gauge
 // and the "needs approval" words read it, so a click is never one the server refuses.
-import { quoteDiscountPct, approvalTierFor, tierNeedsApproval, quoteNeedsApproval, quoteIsLocked, quoteTermsEditable, quoteMoveAllowed, canApproveQuotes, SEND_BACK_NOTE_MAX, mayDecideQuote, tierApproverWords, quoteTermChanges, quoteIsHeld, DEFAULT_QUOTE_APPROVAL_TIERS } from '../utils/quoteRules.js';
+import { quoteDiscountPct, discountShown, approvalTierFor, tierNeedsApproval, quoteNeedsApproval, quoteIsLocked, quoteTermsEditable, quoteMoveAllowed, canApproveQuotes, SEND_BACK_NOTE_MAX, mayDecideQuote, tierApproverWords, quoteTermChanges, quoteIsHeld, DEFAULT_QUOTE_APPROVAL_TIERS } from '../utils/quoteRules.js';
 // What the approvals DID (§0.156): the server's record of each submission and
 // decision — the Approvals cards, the decisions and a quote's history read it.
 import { approvalSummary, formatHours } from '../utils/approvalStats.js';
@@ -34,12 +34,15 @@ import { historyLines } from '../utils/quoteHistory.js';
 // it — the deal discount and the tax with it; the totals block's rows and the typed rate (R6, R3).
 import { quoteTotals, lineTaxable, pricedQuantity } from '../utils/quoteTotals.js';
 // A line's price is the price book's (state §0.441, guide §18b254): the server's own rules, asked here first.
-import { bookPriced, pricedLines, linePriceRefusal, repeatedProductRefusal, lineMoneyRefusal } from '../utils/quotePrices.js';
+import { bookPriced, openingPrice, pricedLines, linePriceRefusal, repeatedProductRefusal, lineMoneyRefusal, unpricedRefusal, movesForward } from '../utils/quotePrices.js';
 import { lineDiscountRefusal, lineQuantityRefusal } from '../utils/quoteTotals.js';
 import { productForm, productChanges } from '../utils/productChanges.js';
 import { dayOf } from '../utils/reportPeriod';
 import { isOpenDeal } from '../utils/stageOrder.js';   // open: the one rule (§0.377)
-import { quoteMoneyRows, quoteTaxNote, taxRateFromInput, taxRateInputOf, productTaxable } from '../utils/quoteMoneyRows.js';
+import { quoteMoneyRows, quoteDocLines, dayWords, untaxedMark, quoteTaxNote, taxRateFromInput, taxRateInputOf, productTaxable } from '../utils/quoteMoneyRows.js';
+import { repOf } from '../utils/quoteRep.js';
+import { rosterById } from '../utils/recordOwner.js';
+import { PAYMENT_TERMS } from '../utils/paymentTerms.js';
 // A name the app builds fits its column (state §0.335): a deal's 500-character name and " v1" was refused whole.
 import { fitWithTail, COLUMN_MAX } from '../utils/columnFit.js';
 
@@ -53,7 +56,6 @@ const fmt = (n) => {
     if (v >= 1e3) return '$' + (v / 1e3).toFixed(1) + 'K';
     return '$' + Math.round(v).toLocaleString();
 };
-const fmtFull = (n) => '$' + (parseFloat(n) || 0).toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 });
 const pct = (n) => (parseFloat(n) || 0).toFixed(1) + '%';
 const eyebrow = (color) => ({ fontSize: 10, fontWeight: 700, color: color || T.inkMuted, letterSpacing: 0.8, textTransform: 'uppercase', fontFamily: T.sans });
 
@@ -114,16 +116,14 @@ const approverWordsOf = (tier, approverNames) => tierApproverWords(tier, (id) =>
 // A thin wrapper over quoteTotals (state §0.241, R1) — the money the server stores, worked out one way. It kept its
 // own copy, which ignored the deal discount: a quote with one showed a Net the server never stored. `terms` is the
 // quote (its dealDiscount, taxRate, taxExempt) — left out, no deal discount and no tax, as before. Only what the
-// screens add is here: the cost of each line for the margin, and the average line discount.
+// screens add is here: the lines' own discount. `products` is the price book for the line editor alone: a stored quote is
+// worked out from itself, as the server and its documents do (state §0.442) — a line stored with no price showed the book's.
 function calcLineTotals(lineItems = [], products = [], terms = {}) {
     const catalog = products || [];
     const t = quoteTotals({ lineItems: lineItems || [], products: catalog, dealDiscount: terms?.dealDiscount, taxRate: terms?.taxRate ?? null, taxExempt: terms?.taxExempt });
-    const costTotal = t.lines.reduce((s, li) => s + (Number((catalog.find(p => p.id === li.productId) || {}).cost) || 0) * li.pricedQty, 0);
     const netTotal = t.subtotal;
     const avgDisc  = t.listTotal > 0 ? 1 - netTotal / t.listTotal : 0;
-    const margin   = netTotal > 0 ? (netTotal - costTotal) / netTotal : 0;
-    const offList  = t.listTotal > 0 ? 1 - t.totalValue / t.listTotal : 0;   // with the deal discount: what the quote is off list (state §0.441)
-    return { ...t, netTotal, avgDisc, avgDiscPct: avgDisc * 100, offList, margin };
+    return { ...t, netTotal, avgDisc, avgDiscPct: avgDisc * 100 };
 }
 
 // The totals block's rows (R6) in each block's own shape ({ l, v, bold }) — money to the cent there only.
@@ -135,18 +135,27 @@ const moneyRowsOf = (totals, dealDiscount) => quoteMoneyRows(totals, dealDiscoun
 // by printWindow.js (state §0.334): every value escaped — a line's Qty the quantity its total was priced at, never the
 // stored value, which a save could name as any text — the page holds no script and the window is cut off from the app.
 // Null when the browser blocked the window (state §0.363).
+// Since §0.442 the lines, columns and words are quoteDocLines' — the PDF's, the email's and the preview's — and it names the
+// quote's number and version, its last day and its rep (`rep` the name repOf gives).
 const QUOTE_PRINT_STYLE = `body{font-family:system-ui,sans-serif;color:#1c1917;padding:2rem}table{width:100%;border-collapse:collapse;margin-top:1.5rem}th,td{padding:0.5rem 0.75rem;border-bottom:1px solid ${T.border};font-size:0.875rem}th{background:${T.surface2};font-weight:700;text-transform:uppercase;font-size:0.75rem}`;
-const printQuoteCopy = ({ activeQuote, products, orgIdentity, configuratorOpp }) => {
-    const totals = calcLineTotals(activeQuote.lineItems || [], products || [], activeQuote);
-    const { lines } = totals;
+const DOC_COLUMNS = (showDiscounts) => ['Product', 'Type', 'Qty', ...(showDiscounts ? ['List Price', 'Disc %'] : []), 'Unit Price', 'Total'];
+const printQuoteCopy = ({ activeQuote, productTypes, orgIdentity, configuratorOpp, rep }) => {
+    const { showDiscounts, lines, totals } = quoteDocLines(activeQuote, { types: productTypes });
     // The print copy's totals block (R6), to the cent; its rows' words escaped as every interpolation is.
     const moneyHtml = quoteMoneyRows(totals, activeQuote.dealDiscount)
         .map(r => r.total ? `<p><strong>${esc(r.label)}: ${esc(r.value)}</strong></p>` : `<p>${esc(r.label)}: ${esc(r.value)}</p>`).join('');
-    const linesHtml = lines.map(li => `<tr><td>${esc(li.productName)}</td><td>${esc(li.pricedQty)}</td><td>${esc(fmtMoney(li.lineTotal))}</td></tr>`).join('');
+    const headHtml  = DOC_COLUMNS(showDiscounts).map(h => `<th>${esc(h)}</th>`).join('');
+    const linesHtml = lines.map(li => {
+        const under = [li.unit, li.mark].filter(Boolean).join(' · ');
+        const cells = [li.type, li.qty, ...(showDiscounts ? [li.list, li.disc || '—'] : []), li.price, li.total];
+        return `<tr><td>${esc(li.name)}${under ? `<br><small>${esc(under)}</small>` : ''}</td>${cells.map(c => `<td>${esc(c)}</td>`).join('')}</tr>`;
+    }).join('');
+    const factsHtml = [activeQuote.quoteNumber && `Quote ${activeQuote.quoteNumber}`, `Version ${activeQuote.version || 1}`,
+        activeQuote.validUntil && `Valid until: ${dayWords(activeQuote.validUntil)}`, rep && `Rep: ${rep}`].filter(Boolean).map(f => esc(f)).join(' · ');
     return openPrint(printPage({
         title: activeQuote.quoteNumber || 'Quote',
         style: QUOTE_PRINT_STYLE,
-        body: `${orgIdentity?.name ? `<p style="font-size:0.75rem;font-weight:700;letter-spacing:0.1em;text-transform:uppercase;color:#8a8378;margin:0">${esc(orgIdentity.name)}</p>` : ''}<h1>${esc(activeQuote.name || activeQuote.quoteNumber || 'Quote')}</h1><p>${esc(configuratorOpp?.account || '')}</p><table><thead><tr><th>Product</th><th>Qty</th><th>Total</th></tr></thead><tbody>${linesHtml}</tbody></table>${moneyHtml}${activeQuote.paymentTerms ? `<p>Payment terms: ${esc(activeQuote.paymentTerms)}</p>` : ''}${activeQuote.notes?.trim() ? `<h3 style="font-size:0.75rem;text-transform:uppercase;color:#8a8378;margin-top:1.5rem">Notes</h3><p style="white-space:pre-wrap">${esc(activeQuote.notes.trim())}</p>` : ''}`,
+        body: `${orgIdentity?.name ? `<p style="font-size:0.75rem;font-weight:700;letter-spacing:0.1em;text-transform:uppercase;color:#8a8378;margin:0">${esc(orgIdentity.name)}</p>` : ''}<h1>${esc(activeQuote.name || activeQuote.quoteNumber || 'Quote')}</h1><p>${esc(configuratorOpp?.account || '')}</p><p>${factsHtml}</p><table><thead><tr>${headHtml}</tr></thead><tbody>${linesHtml}</tbody></table>${moneyHtml}${activeQuote.paymentTerms ? `<p>Payment terms: ${esc(activeQuote.paymentTerms)}</p>` : ''}${activeQuote.notes?.trim() ? `<h3 style="font-size:0.75rem;text-transform:uppercase;color:#8a8378;margin-top:1.5rem">Notes</h3><p style="white-space:pre-wrap">${esc(activeQuote.notes.trim())}</p>` : ''}`,
     }));
 };
 
@@ -287,10 +296,13 @@ const QuoteActivityLog = ({ quote, events, error, more = false }) => {
 };
 
 // ─── PDF preview ──────────────────────────────────────────────
-// `org` is the sending org's identity (src/utils/orgIdentity.js) — what the PDF and the email print too.
-const QuotePDFPreview = ({ quote, opp, products, org }) => {
-    const totals = calcLineTotals(quote.lineItems || [], products || [], quote);
-    const { lines, listTotal, netTotal, avgDisc } = totals;
+// `org` is the sending org's identity (src/utils/orgIdentity.js) — what the PDF and the email print too; `rep` the name repOf
+// gives (Q89). Its lines and columns are quoteDocLines', the same on every copy: the price after discount, and the list price and
+// the percent only where the rep shows discounts on this quote (state §0.442; Jeff, 23 Dec).
+const QuotePDFPreview = ({ quote, opp, org, rep }) => {
+    const { productTypes } = useQuoteConfig();
+    const { showDiscounts, lines, totals } = quoteDocLines(quote, { types: productTypes });
+    const columns = DOC_COLUMNS(showDiscounts);
     const orgContact = contactLineOf(org);
     return (
         <div style={{ background: '#fafaf7', padding: '20px 24px 24px', border: `1px solid ${T.border}`, borderRadius: T.r }}>
@@ -307,7 +319,9 @@ const QuotePDFPreview = ({ quote, opp, products, org }) => {
                     <div style={{ textAlign: 'right' }}>
                         <div style={{ fontFamily: T.sans, fontSize: 11, fontWeight: 700, letterSpacing: 0.5, color: T.inkMuted }}>QUOTE</div>
                         <div style={{ fontFamily: 'ui-monospace,Menlo,monospace', fontSize: 13, fontWeight: 600, color: '#2a2622', marginTop: 2 }}>{quote.quoteNumber || quote.id}</div>
-                        <div style={{ fontFamily: T.sans, fontSize: 10.5, color: T.inkMuted, marginTop: 4 }}>Valid until: {quote.validUntil || '—'}</div>
+                        <div style={{ fontFamily: T.sans, fontSize: 10.5, color: T.inkMuted, marginTop: 4 }}>Version {quote.version || 1}</div>
+                        <div style={{ fontFamily: T.sans, fontSize: 10.5, color: T.inkMuted, marginTop: 2 }}>Valid until: {dayWords(quote.validUntil) || '—'}</div>
+                        <div style={{ fontFamily: T.sans, fontSize: 10.5, color: T.inkMuted, marginTop: 2 }}>Rep: {rep || '—'}</div>
                     </div>
                 </div>
                 <div style={{ marginBottom: 24 }}>
@@ -318,7 +332,7 @@ const QuotePDFPreview = ({ quote, opp, products, org }) => {
                 <table style={{ width: '100%', borderCollapse: 'collapse', marginBottom: 20, fontFamily: T.sans }}>
                     <thead>
                         <tr style={{ borderBottom: '1.5px solid #2a2622' }}>
-                            {['Product', 'Type', 'Qty', 'Unit Price', 'Total'].map((h, i) => (
+                            {columns.map((h, i) => (
                                 <th key={i} style={{ padding: '6px 8px 8px', fontSize: 9.5, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.8, color: T.inkMuted, textAlign: i >= 2 ? 'right' : 'left' }}>{h}</th>
                             ))}
                         </tr>
@@ -326,7 +340,7 @@ const QuotePDFPreview = ({ quote, opp, products, org }) => {
                     <tbody>
                         {lines.length === 0 && (
                             <tr>
-                                <td colSpan={5} style={{ padding: '22px 8px', textAlign: 'center', fontSize: 12.5,
+                                <td colSpan={columns.length} style={{ padding: '22px 8px', textAlign: 'center', fontSize: 12.5,
                                     fontStyle: 'italic', color: T.inkMuted }}>
                                     No products on this quote yet — add them in the builder before sending.
                                 </td>
@@ -334,11 +348,16 @@ const QuotePDFPreview = ({ quote, opp, products, org }) => {
                         )}
                         {lines.map((li, i) => (
                             <tr key={i} style={{ borderBottom: `1px solid ${T.border}` }}>
-                                <td style={{ padding: '8px', fontSize: 12.5, color: '#2a2622', fontWeight: 500 }}>{li.productName}</td>
-                                <td style={{ padding: '8px', fontSize: 11 }}><TypeBadge type={li.productType} /></td>
-                                <td style={{ padding: '8px', fontSize: 12.5, textAlign: 'right', color: T.inkMid }}>{li.pricedQty}</td>
-                                <td style={{ padding: '8px', fontSize: 12.5, textAlign: 'right', fontFamily: T.sans }}>{fmtFull(li.netPrice)}</td>
-                                <td style={{ padding: '8px', fontSize: 13, textAlign: 'right', fontFamily: T.sans, fontWeight: 600, color: '#2a2622' }}>{fmtFull(li.lineTotal)}</td>
+                                <td style={{ padding: '8px', fontSize: 12.5, color: '#2a2622', fontWeight: 500 }}>
+                                    {li.name}
+                                    {(li.unit || li.mark) && <div style={{ fontSize: 10.5, fontWeight: 400, color: T.inkMuted, marginTop: 2 }}>{[li.unit, li.mark].filter(Boolean).join(' · ')}</div>}
+                                </td>
+                                <td style={{ padding: '8px', fontSize: 11.5, color: T.inkMid }}>{li.type}</td>
+                                <td style={{ padding: '8px', fontSize: 12.5, textAlign: 'right', color: T.inkMid }}>{li.qty}</td>
+                                {showDiscounts && <td style={{ padding: '8px', fontSize: 12.5, textAlign: 'right', color: T.inkMid }}>{li.list}</td>}
+                                {showDiscounts && <td style={{ padding: '8px', fontSize: 12.5, textAlign: 'right', color: T.inkMid }}>{li.disc || '—'}</td>}
+                                <td style={{ padding: '8px', fontSize: 12.5, textAlign: 'right', fontFamily: T.sans }}>{li.price}</td>
+                                <td style={{ padding: '8px', fontSize: 13, textAlign: 'right', fontFamily: T.sans, fontWeight: 600, color: '#2a2622' }}>{li.total}</td>
                             </tr>
                         ))}
                     </tbody>
@@ -346,14 +365,10 @@ const QuotePDFPreview = ({ quote, opp, products, org }) => {
                 <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 24 }}>
                     <div style={{ width: 280 }}>
                         {/* The totals block (R6): to the cent — Subtotal, the deal discount, the tax or "Tax exempt", Total. */}
-                        {[
-                            { l: 'List total', v: fmtMoney(listTotal), muted: true },
-                            { l: `Line discount (${Math.round(avgDisc * 100)}%)`, v: fmtMoney(-(listTotal - netTotal)), muted: true },
-                            ...moneyRowsOf(totals, quote.dealDiscount),
-                        ].map(r => (
+                        {moneyRowsOf(totals, quote.dealDiscount).map(r => (
                             <div key={r.l} style={{ display: 'flex', justifyContent: 'space-between', padding: '4px 0', borderBottom: r.bold ? '1.5px solid #2a2622' : undefined, marginTop: r.bold ? 4 : 0 }}>
-                                <span style={{ fontFamily: T.sans, fontSize: r.bold ? 13 : 11.5, fontWeight: r.bold ? 700 : 400, color: r.muted ? T.inkMid : '#2a2622' }}>{r.l}</span>
-                                <span style={{ fontFamily: T.sans, fontSize: r.bold ? 14 : 11.5, fontWeight: r.bold ? 700 : 400, color: r.muted ? T.inkMid : '#2a2622' }}>{r.v}</span>
+                                <span style={{ fontFamily: T.sans, fontSize: r.bold ? 13 : 11.5, fontWeight: r.bold ? 700 : 400, color: '#2a2622' }}>{r.l}</span>
+                                <span style={{ fontFamily: T.sans, fontSize: r.bold ? 14 : 11.5, fontWeight: r.bold ? 700 : 400, color: '#2a2622' }}>{r.v}</span>
                             </div>
                         ))}
                     </div>
@@ -366,15 +381,27 @@ const QuotePDFPreview = ({ quote, opp, products, org }) => {
                         <div style={{ fontSize: 11.5, color: '#2a2622', whiteSpace: 'pre-wrap', lineHeight: 1.5 }}>{quote.notes.trim()}</div>
                     </div>
                 )}
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 40, marginTop: 30, fontFamily: T.sans }}>
-                    {['Customer signature', `${org?.name || 'Company'} signature`].map(s => (
-                        <div key={s}>
-                            <div style={{ borderBottom: `1px solid #2a2622`, height: 40, marginBottom: 6 }} />
-                            <div style={{ fontSize: 10, color: T.inkMuted, letterSpacing: 0.4, textTransform: 'uppercase' }}>{s}</div>
-                        </div>
-                    ))}
-                </div>
             </div>
+        </div>
+    );
+};
+
+// ─── Show discounts ───────────────────────────────────────────
+// The rep's choice for this one quote (state §0.442; Jeff, 23 Dec: "allow a rep to choose to show the discount or not"): off, the
+// customer reads the price after discount alone; on, the list price and the percent beside it, line by line. Drawn from the quote
+// as stored. Off for a standing reason, it says the reason.
+const ShowDiscounts = ({ quote, canEdit, saving, typed, onChange }) => {
+    const status = quote.status || 'Draft';
+    const locked = quoteIsLocked(status);
+    const why = !canEdit ? null : locked ? `This quote is ${status} — use “+ New version” to change what it shows.` : typed ? 'Save or cancel your changes in the builder first.' : null;
+    const off = !canEdit || locked || typed || saving;
+    return (
+        <div>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: T.surface, cursor: off ? 'not-allowed' : 'pointer', opacity: off ? 0.6 : 1, padding: '4px 0', fontFamily: T.sans }}>
+                <input type="checkbox" checked={quote.showDiscounts === true} disabled={off} onChange={e => onChange(e.target.checked)} style={{ cursor: off ? 'not-allowed' : 'pointer' }} />
+                Show discounts to the customer
+            </label>
+            {why && <div style={{ fontSize: 11, color: 'rgba(255,255,255,0.75)', lineHeight: 1.45, fontFamily: T.sans }}>{why}</div>}
         </div>
     );
 };
@@ -414,15 +441,19 @@ const TemplatePickerModal = ({ opp, templates, onPick, onClose }) => {
                         return (
                             <div key={t.id} onClick={() => setSelected(t.id)} style={{ background: T.surface, border: `1.5px solid ${isSel ? T.ink : T.border}`, borderRadius: T.r + 1, padding: 16, cursor: 'pointer', position: 'relative', transition: 'border-color 120ms' }}>
                                 {isSel && <div style={{ position: 'absolute', top: 12, right: 12, width: 18, height: 18, borderRadius: 9, background: T.ink, color: T.surface, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 11, fontWeight: 700 }}>✓</div>}
-                                <div style={{ fontSize: 14, fontWeight: 600, color: T.ink, marginBottom: 4, fontFamily: T.sans }}>{t.name}</div>
+                                <div style={{ fontSize: 14, fontWeight: 600, color: T.ink, marginBottom: 4, fontFamily: T.sans }}>
+                                    {t.name}
+                                    {t.isDefault && <span style={{ marginLeft: 6, fontSize: 9.5, fontWeight: 700, color: T.inkMid, background: T.surface2, border: `1px solid ${T.border}`, padding: '1px 6px', borderRadius: 10 }}>Default</span>}
+                                </div>
                                 <div style={{ fontSize: 11.5, color: T.inkMid, lineHeight: 1.45, marginBottom: 12, fontFamily: T.sans }}>{t.desc}</div>
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: 3, marginBottom: 12, paddingBottom: 12, borderBottom: `1px solid ${T.border}` }}>
                                     {t.products.slice(0, 4).map(p => (
                                         <div key={p.id} style={{ fontSize: 11, color: T.inkMid, display: 'flex', alignItems: 'center', gap: 6, fontFamily: T.sans }}>
-                                            <span style={{ width: 4, height: 4, borderRadius: 2, background: T.inkMuted }} />{p.name}
+                                            <span style={{ width: 4, height: 4, borderRadius: 2, background: T.inkMuted }} />{p.name}{Number(p.quantity) !== 1 ? ` × ${p.quantity}` : ''}
                                         </div>
                                     ))}
                                     {t.products.length > 4 && <div style={{ fontSize: 11, color: T.inkMuted, fontFamily: T.sans }}>… and {t.products.length - 4} more</div>}
+                                    {t.missing > 0 && <div style={{ fontSize: 11, color: T.warn, fontFamily: T.sans }}>{t.missing === 1 ? '1 product is' : `${t.missing} products are`} no longer in the price book</div>}
                                 </div>
                                 <div style={{ display: 'flex', justifyContent: 'flex-end', fontSize: 10.5, color: T.inkMuted, fontFamily: T.sans }}>
                                     <span style={{ color: T.inkMid, fontWeight: 600 }}>{t.productIds.length} line item{t.productIds.length === 1 ? '' : 's'}</span>
@@ -453,10 +484,11 @@ const TemplatePickerModal = ({ opp, templates, onPick, onClose }) => {
 // ─── Quote column — side-by-side comparator ───────────────────
 const QuoteColumn = ({ quote, otherQuote, label, readOnly, editable, products, onEdit, busy }) => {
     const { approvalTiers, approverNames } = useQuoteConfig();
-    // Each version's own terms (§0.241): its deal discount, rate and exempt switch. The headline stays pre-tax.
-    const totals = calcLineTotals(quote.lineItems || [], products || [], quote);
-    const { lines, listTotal, netTotal, totalValue, avgDisc, margin } = totals;
-    const otherResult = otherQuote ? calcLineTotals(otherQuote.lineItems || [], products || [], otherQuote) : null;
+    // Each version's own terms (§0.241): its deal discount, rate and exempt switch. The headline stays pre-tax. The price book
+    // only names a line and gives its SKU here (§0.442).
+    const totals = calcLineTotals(quote.lineItems || [], [], quote);
+    const { lines, listTotal, netTotal, totalValue, avgDisc } = totals;
+    const otherResult = otherQuote ? calcLineTotals(otherQuote.lineItems || [], [], otherQuote) : null;
     const otherIds    = new Set((otherQuote?.lineItems || []).map(li => li.productId));
     const myIds       = new Set((quote.lineItems || []).map(li => li.productId));
     // The tier as the server decides it (quoteRules.js) — the chip agrees with a save.
@@ -485,7 +517,7 @@ const QuoteColumn = ({ quote, otherQuote, label, readOnly, editable, products, o
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', gap: 10 }}>
                     <div>
                         <div style={{ fontSize: 20, fontWeight: 600, color: T.ink, letterSpacing: -0.5, fontFamily: T.sans }}>{fmt(totalValue)}</div>
-                        <div style={{ fontSize: 11, color: T.inkMid, fontFamily: T.sans }}>{quote.paymentTerms || 'Annual'}</div>
+                        <div style={{ fontSize: 11, color: T.inkMid, fontFamily: T.sans }}>{quote.paymentTerms || 'No payment terms'}</div>
                     </div>
                     {otherResult && (
                         <div style={{ textAlign: 'right' }}>
@@ -530,7 +562,7 @@ const QuoteColumn = ({ quote, otherQuote, label, readOnly, editable, products, o
                                 <div style={{ color: T.ink, fontWeight: 500, display: 'flex', alignItems: 'center', gap: 5 }}>
                                     {li.productName || p.name}
                                     {isNew && <span style={{ fontSize: 8.5, fontWeight: 700, color: T.ok, background: `${T.ok}20`, padding: '1px 4px', borderRadius: 999 }}>ADDED</span>}
-                                    {!li.taxable && totals.taxRate != null && !totals.taxExempt && <span style={{ fontSize: 8.5, fontWeight: 700, color: T.inkMid, background: T.surface2, padding: '1px 4px', borderRadius: 999 }}>NOT TAXED</span>}
+                                    {untaxedMark(totals, li) && <span style={{ fontSize: 8.5, fontWeight: 700, color: T.inkMid, background: T.surface2, padding: '1px 4px', borderRadius: 999 }}>NOT TAXED</span>}
                                 </div>
                                 <div style={{ fontSize: 9.5, color: T.inkMuted, fontFamily: 'ui-monospace,Menlo,monospace' }}>{p.sku || ''}</div>
                             </div>
@@ -564,13 +596,10 @@ const QuoteColumn = ({ quote, otherQuote, label, readOnly, editable, products, o
                     { label: 'List total',              value: fmtMoney(listTotal),                muted: true },
                     { label: `Line discount (${Math.round(avgDisc * 100)}%)`, value: fmtMoney(-(listTotal - netTotal)), color: T.warn },
                     ...moneyRowsOf(totals, quote.dealDiscount).map(r => ({ label: r.l, value: r.v, bold: r.bold })),
-                    { label: 'Est. margin',             value: null, extra: <span style={{ color: margin > 0.5 ? T.ok : margin > 0.35 ? T.inkMid : T.warn, fontWeight: 600 }}>{Math.round(margin * 100)}%</span> },
                 ].map(r => (
                     <div key={r.label} style={{ display: 'flex', justifyContent: 'space-between', padding: '3px 0', fontSize: r.bold ? 12.5 : 11.5, fontWeight: r.bold ? 600 : 400, color: r.color || (r.bold ? T.ink : T.inkMid) }}>
                         <span>{r.label}</span>
-                        <span style={{ fontFamily: T.sans, display: 'flex', alignItems: 'center', gap: 6 }}>
-                            {r.value}{r.extra}
-                        </span>
+                        <span style={{ fontFamily: T.sans }}>{r.value}</span>
                     </div>
                 ))}
                 <div style={{ marginTop: 8, padding: '6px 8px', background: `${tier.color}12`, border: `1px solid ${tier.color}40`, borderRadius: 2, display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -584,9 +613,14 @@ const QuoteColumn = ({ quote, otherQuote, label, readOnly, editable, products, o
 };
 
 // Whether a line's price is the rep's to type, and the book's price where a line the quote holds is not at it (state §0.441). A
-// product this list lacks — one not active, for a rep — is the server's to judge: its price is drawn, or typed where the line says so.
+// product this list lacks — one not active, for a rep — is the server's to judge: its price is drawn, or typed where the line says so
+// or the quote as opened (`held`) has none for it: "enter one" stood over a line with no box (state §0.442).
 const productOfLine = (item, products) => (products || []).find(p => p.id === item.productId) || null;
-const repPrices = (item, products) => { const p = productOfLine(item, products); return p ? !bookPriced(p) : item.customPrice === true; };
+const noPrice = (li) => li.listPrice == null || String(li.listPrice).trim() === '';
+const repPrices = (item, products, held) => {
+    const p = productOfLine(item, products);
+    return p ? !bookPriced(p) : item.customPrice === true || (held || []).some(li => li.productId === item.productId && noPrice(li));
+};
 const otherBookPrice = (item, products) => {
     const p = productOfLine(item, products), book = bookPriced(p) ? Number(p.listPrice) || Number(p.price) : null;
     return book === null || fmtMoney(book) === fmtMoney(item.listPrice) ? null : book;
@@ -597,13 +631,14 @@ const otherBookPrice = (item, products) => {
 // tells the tab whether there is any (state §0.441).
 const LineItemEditor = ({ quote, products, onSave, onClose, saving, onAskClose, onDirty }) => {
     // The quote as this editor opened on it (state §0.280): the stamp its Save names; and the form as it opened — what
-    // the Save is measured against, so a value the editor only shows (the default terms over none) is never a change (the review).
+    // the Save is measured against. Its terms are the quote's as stored, none too: the editor showed "Net 30 · Annual" over a quote
+    // that says something else (state §0.442).
     const [opened] = useState(quote);
-    const [openedForm] = useState(() => ({ lineItems: (quote.lineItems || []).map(({ _key, ...li }) => li), paymentTerms: quote.paymentTerms || 'Net 30 · Annual',
+    const [openedForm] = useState(() => ({ lineItems: (quote.lineItems || []).map(({ _key, ...li }) => li), paymentTerms: quote.paymentTerms || '',
         validUntil: quote.validUntil || '', notes: quote.notes || '', taxRate: taxRateFromInput(taxRateInputOf(quote.taxRate)).rate, taxExempt: quote.taxExempt === true }));
     const [typedLines,    setLineItems]     = useState(() => (quote.lineItems || []).map((li, i) => ({ ...li, _key: li._key || (Date.now() + i) })));
     const [catalogSearch, setCatalogSearch] = useState('');
-    const [paymentTerms,  setPaymentTerms]  = useState(quote.paymentTerms || 'Net 30 · Annual');
+    const [paymentTerms,  setPaymentTerms]  = useState(quote.paymentTerms || '');
     const [validUntil,    setValidUntil]    = useState(quote.validUntil || '');
     const [notes,         setNotes]         = useState(quote.notes || '');
     // The quote's own tax (state §0.241): its rate — filled from the org's default when the quote was made, changed
@@ -621,8 +656,8 @@ const LineItemEditor = ({ quote, products, onSave, onClose, saving, onAskClose, 
     const totals = calcLineTotals(lineItems, products || [], { dealDiscount: quote.dealDiscount, taxRate: typedRate.error ? quote.taxRate : typedRate.rate, taxExempt });
     const { lines, listTotal, netTotal } = totals;
     // The discount and its tier as the server reads them (quoteRules.js, §0.155).
-    const avgDiscPct = quoteDiscountPct(lineItems, quote.dealDiscount);
-    const tier = approvalTierFor(avgDiscPct, approvalTiers);
+    const discPct = quoteDiscountPct(lineItems, quote.dealDiscount);
+    const tier = approvalTierFor(discPct, approvalTiers);
 
     // Catalog — grouped by category, filtered
     const catalogGroups = useMemo(() => {
@@ -646,7 +681,7 @@ const LineItemEditor = ({ quote, products, onSave, onClose, saving, onAskClose, 
             productName: prod.name,
             productType: normType,
             unit:        prod.unit || 'flat',
-            listPrice:   prod.customPrice ? '' : (Number(prod.listPrice || prod.price) || 0),
+            listPrice:   openingPrice(prod),
             quantity:    1,
             discountPct: 0,
             customPrice: prod.customPrice === true,
@@ -665,7 +700,10 @@ const LineItemEditor = ({ quote, products, onSave, onClose, saving, onAskClose, 
     // rate typed that no save would take.
     const form = { lineItems: lineItems.map(({ _key, ...li }) => li), paymentTerms, validUntil, notes, taxRate: typedRate.rate, taxExempt };
     const changed = quoteTermChanges({ ...opened, ...openedForm }, { ...opened, ...form });
-    const dirty = changed.length > 0 || (!!typedRate.error && taxRateInput !== taxRateInputOf(opened.taxRate));
+    // A held line with no price takes the book's the moment the editor opens (state §0.442): a Save sends it, but nobody typed it.
+    const openedLines = pricedLines(openedForm.lineItems, products, opened.lineItems);
+    const typed = quoteTermChanges({ ...opened, ...openedForm, lineItems: openedLines }, { ...opened, ...form });
+    const dirty = typed.length > 0 || (!!typedRate.error && taxRateInput !== taxRateInputOf(opened.taxRate));
     useEffect(() => { onDirty('editor', dirty); return () => onDirty('editor', false); }, [dirty, onDirty]);
 
     const handleSave = async () => {
@@ -708,7 +746,7 @@ const LineItemEditor = ({ quote, products, onSave, onClose, saving, onAskClose, 
                 <div style={{ flex: 1 }} />
                 {tierNeedsApproval(tier) && (
                     <span style={{ fontSize: 10, fontWeight: 700, color: T.warn, background: `${T.warn}25`, border: `1px solid ${T.warn}50`, padding: '2px 8px', borderRadius: 10, fontFamily: T.sans }}>
-                        ⚠ {tier.label} — {Math.round(avgDiscPct)}% avg disc
+                        ⚠ {tier.label} — {discountShown(discPct)}% discount
                     </span>
                 )}
                 <button onClick={() => onAskClose()} style={{ background: 'rgba(255,255,255,0.12)', border: 'none', color: T.surface, borderRadius: T.r, padding: '5px 10px', fontSize: 12, cursor: 'pointer', fontFamily: T.sans }}>✕ Close</button>
@@ -729,7 +767,7 @@ const LineItemEditor = ({ quote, products, onSave, onClose, saving, onAskClose, 
                     <div style={{ flex: 1, overflowY: 'auto', padding: '4px 0' }}>
                         {Object.keys(catalogGroups).length === 0 && (
                             <div style={{ padding: '1rem', fontSize: 12, color: T.inkMuted, textAlign: 'center', fontFamily: T.sans }}>
-                                {(products || []).length === 0 ? 'No products in the price book yet.' : 'No products match.'}
+                                {!(products || []).some(p => p.active !== false) ? 'No products in the price book yet.' : 'No products match.'}
                             </div>
                         )}
                         {Object.entries(catalogGroups).map(([cat, prods]) => (
@@ -772,7 +810,9 @@ const LineItemEditor = ({ quote, products, onSave, onClose, saving, onAskClose, 
                         <div>
                             <label style={lbl}>Payment Terms</label>
                             <select value={paymentTerms} onChange={e => setPaymentTerms(e.target.value)} style={inp}>
-                                {['Net 30 · Annual', 'Net 30 · Monthly', 'Net 60 · Annual', 'Net 15 · Annual', 'Due on Receipt'].map(t => <option key={t} value={t}>{t}</option>)}
+                                <option value="">None</option>
+                                {PAYMENT_TERMS.map(t => <option key={t} value={t}>{t}</option>)}
+                                {paymentTerms && !PAYMENT_TERMS.includes(paymentTerms) && <option value={paymentTerms} disabled>{paymentTerms} (not in your payment terms)</option>}
                             </select>
                         </div>
                         <div>
@@ -824,11 +864,11 @@ const LineItemEditor = ({ quote, products, onSave, onClose, saving, onAskClose, 
                                     </div>
                                     <div style={{ textAlign: 'right' }}>
                                         {/* The rep types a price only where the book sets none; a held one that is not the book's now says so. */}
-                                        {repPrices(item, products) ? (
-                                        <input type="number" min="0" value={item.listPrice} aria-label={`Unit price — ${item.productName || 'this line'}`}
-                                            onChange={e => updateLine(item._key, 'listPrice', Number(e.target.value))}
+                                        {repPrices(item, products, opened.lineItems) ? (
+                                        <input type="number" min="0" value={item.listPrice ?? ''} aria-label={`Unit price — ${item.productName || 'this line'}`}
+                                            onChange={e => updateLine(item._key, 'listPrice', e.target.value === '' ? '' : Number(e.target.value))}
                                             style={{ ...inp, width: '100%', textAlign: 'right', padding: '3px 6px', borderColor: item.customPrice ? T.info : undefined, boxShadow: item.customPrice ? '0 0 0 2px rgba(124,58,237,0.1)' : undefined }}
-                                            placeholder={item.customPrice ? 'Enter $' : '0'}
+                                            placeholder="Enter $"
                                         />
                                         ) : <div style={{ fontSize: 12.5, color: T.ink, fontFamily: T.sans }}>{fmtMoney(item.listPrice)}</div>}
                                         {otherBookPrice(item, products) !== null && <div style={{ fontSize: 10, color: T.inkMuted, fontFamily: T.sans }}>Price book: {fmtMoney(otherBookPrice(item, products))}</div>}
@@ -922,15 +962,13 @@ const SendBackForm = ({ onSend, onCancel, saving, tone = 'light' }) => {
     );
 };
 
-const ConfiguratorPanel = ({ quote, products, onSubmitApproval, onSendToCustomer, onPreviewPDF, saving,
+const ConfiguratorPanel = ({ quote, onSubmitApproval, onSendToCustomer, onPreviewPDF, saving,
     onAccept, dispatchEnabled, job, jobLoading, jobBusy, jobError, jobUnread, onCreateJob, onOpenJob, canEdit, userRole, tiers,
     onApprove, onSendBack, onWithdraw, sentBackBy, userId }) => {
     const { approverNames } = useQuoteConfig();
-    const { margin } = calcLineTotals(quote.lineItems || [], products || []);
     // The quote's discount, its tier and what it may do next, by the rules the
     // server applies (quoteRules.js, §0.155) — so a button is never refused.
     const discPct = quoteDiscountPct(quote.lineItems, quote.dealDiscount);
-    const avgDisc = discPct / 100;
     const tier = approvalTierFor(discPct, tiers);
     const needsApproval = tierNeedsApproval(tier);
     const status = quote.status || 'Draft';
@@ -938,6 +976,10 @@ const ConfiguratorPanel = ({ quote, products, onSubmitApproval, onSendToCustomer
     // "Send" on one already sent (quoteMoveAllowed).
     const canSend   = !!canEdit && quoteMoveAllowed({ from: status, to: 'Sent to Customer', role: userRole, needsApproval });
     const canSubmit = !!canEdit && needsApproval && quoteMoveAllowed({ from: status, to: 'Pending Approval', role: userRole, needsApproval });
+    // A line with no price yet, or no products at all: the server refuses the move (state §0.442; Jeff: "Stop both"), so its button
+    // is off and says why. An accept of a quote the customer already holds is never asked.
+    const unpriced = unpricedRefusal(quote.lineItems);
+    const acceptHeld = movesForward(status, 'Accepted') ? unpriced : null;
     // An approval stamped before §0.155 holds a Clerk id, not a name — not shown.
     const approver  = quote.approvedBy && !/^user_/.test(quote.approvedBy) ? quote.approvedBy : null;
     // A quote waiting for approval (§0.156): an approver decides it here — approve, or
@@ -950,27 +992,14 @@ const ConfiguratorPanel = ({ quote, products, onSubmitApproval, onSendToCustomer
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             <div style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: T.r, padding: '14px 16px' }}>
                 <div style={{ ...eyebrow(T.inkMid), fontSize: 10.5, marginBottom: 10 }}>Approval threshold</div>
-                <ApprovalGauge discount={avgDisc} />
+                <ApprovalGauge discount={discPct / 100} />
                 <div style={{ fontSize: 11.5, color: T.inkMid, lineHeight: 1.45, marginTop: 10, fontFamily: T.sans }}>
-                    <b style={{ color: T.ink }}>{Math.round(discPct)}% avg discount.</b>{' '}
+                    <b style={{ color: T.ink }}>{discountShown(discPct)}% discount.</b>{' '}
                     {!needsApproval
                         ? <>Within your discretion — no approval needed.</>
                         : standsApproved(quote)
                             ? <><b style={{ color: tier.color }}>{tier.label}</b> — approved{approver ? <> by {approver}</> : null}.</>
                             : <>Needs approval before it is sent.</>}
-                </div>
-            </div>
-
-            <div style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: T.r, padding: '14px 16px' }}>
-                <div style={{ ...eyebrow(T.inkMid), fontSize: 10.5, marginBottom: 8 }}>Margin</div>
-                <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, marginBottom: 6 }}>
-                    <div style={{ fontSize: 26, fontWeight: 600, color: margin > 0.5 ? T.ok : margin > 0.35 ? T.ink : T.warn, letterSpacing: -0.5, fontFamily: T.sans }}>{Math.round(margin * 100)}%</div>
-                    <div style={{ fontSize: 11, color: T.inkMuted, fontFamily: T.sans }}>gross margin</div>
-                </div>
-                <div style={{ fontSize: 11, color: T.inkMid, lineHeight: 1.4, fontFamily: T.sans }}>
-                    Target: 40%. This quote is {margin > 0.4
-                        ? <b style={{ color: T.ok }}>above target</b>
-                        : <b style={{ color: T.warn }}>below target</b>}.
                 </div>
             </div>
 
@@ -989,9 +1018,10 @@ const ConfiguratorPanel = ({ quote, products, onSubmitApproval, onSendToCustomer
             {quoteCanBeAccepted(quote) && onAccept && (
                 <div style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: T.r, padding: '12px 16px' }}>
                     <div style={{ ...eyebrow(T.inkMid), fontSize: 10.5, marginBottom: 8 }}>Customer decision</div>
-                    <button onClick={onAccept} disabled={saving} style={{ width: '100%', background: T.surface2, color: T.ink, border: `1px solid ${T.borderStrong}`, padding: '8px 12px', fontSize: 12, fontWeight: 600, borderRadius: T.r, cursor: saving ? 'not-allowed' : 'pointer', fontFamily: T.sans }}>
+                    <button onClick={onAccept} disabled={saving || !!acceptHeld} style={{ width: '100%', background: T.surface2, color: T.ink, border: `1px solid ${T.borderStrong}`, padding: '8px 12px', fontSize: 12, fontWeight: 600, borderRadius: T.r, cursor: saving || acceptHeld ? 'not-allowed' : 'pointer', fontFamily: T.sans, opacity: acceptHeld ? 0.6 : 1 }}>
                         Customer accepted this quote →
                     </button>
+                    {acceptHeld && <div style={{ marginTop: 6, fontSize: 11.5, color: T.warn, lineHeight: 1.45, fontFamily: T.sans }}>{acceptHeld}</div>}
                 </div>
             )}
 
@@ -1047,7 +1077,7 @@ const ConfiguratorPanel = ({ quote, products, onSubmitApproval, onSendToCustomer
                     approver decides here — approve, or send it back with a note — and
                     its writer may withdraw (§0.156). */}
                 {(canSend || canSubmit) && (
-                    <button onClick={canSend ? onSendToCustomer : onSubmitApproval} disabled={saving} style={{ background: T.gold, color: T.ink, border: 'none', padding: '10px 14px', fontSize: 13, fontWeight: 600, borderRadius: T.r, cursor: saving ? 'not-allowed' : 'pointer', fontFamily: T.sans, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, opacity: saving ? 0.6 : 1 }}>
+                    <button onClick={canSend ? onSendToCustomer : onSubmitApproval} disabled={saving || !!unpriced} style={{ background: T.gold, color: T.ink, border: 'none', padding: '10px 14px', fontSize: 13, fontWeight: 600, borderRadius: T.r, cursor: saving || unpriced ? 'not-allowed' : 'pointer', fontFamily: T.sans, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, opacity: saving || unpriced ? 0.6 : 1 }}>
                         {saving ? 'Saving…' : canSend ? 'Send to customer' : 'Submit for Approval'} →
                     </button>
                 )}
@@ -1058,7 +1088,7 @@ const ConfiguratorPanel = ({ quote, products, onSubmitApproval, onSendToCustomer
                         : (
                             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
                                 <button onClick={() => setSendingBack(true)} disabled={saving} style={{ background: 'transparent', color: T.surface, border: `1px solid rgba(255,255,255,0.3)`, padding: '10px 12px', fontSize: 12.5, fontWeight: 600, borderRadius: T.r, cursor: saving ? 'not-allowed' : 'pointer', fontFamily: T.sans }}>Send back…</button>
-                                <button onClick={() => onApprove(quote)} disabled={saving} style={{ background: T.ok, color: '#fff', border: 'none', padding: '10px 12px', fontSize: 12.5, fontWeight: 600, borderRadius: T.r, cursor: saving ? 'not-allowed' : 'pointer', fontFamily: T.sans, opacity: saving ? 0.6 : 1 }}>{saving ? 'Saving…' : 'Approve'}</button>
+                                <button onClick={() => onApprove(quote)} disabled={saving || !!unpriced} style={{ background: T.ok, color: '#fff', border: 'none', padding: '10px 12px', fontSize: 12.5, fontWeight: 600, borderRadius: T.r, cursor: saving || unpriced ? 'not-allowed' : 'pointer', fontFamily: T.sans, opacity: saving || unpriced ? 0.6 : 1 }}>{saving ? 'Saving…' : 'Approve'}</button>
                             </div>
                         )
                 ) : (
@@ -1070,6 +1100,7 @@ const ConfiguratorPanel = ({ quote, products, onSubmitApproval, onSendToCustomer
                         )}
                     </>
                 ))}
+                {unpriced && (canSend || canSubmit || decides) && <div style={{ color: 'rgba(255,255,255,0.85)', fontSize: 11.5, lineHeight: 1.45, fontFamily: T.sans }}>{unpriced}</div>}
                 {canEdit && quoteIsLocked(status) && (
                     <div style={{ color: 'rgba(255,255,255,0.75)', fontSize: 11.5, lineHeight: 1.45, padding: '4px 0', fontFamily: T.sans }}>
                         {status === 'Accepted' ? 'Accepted — this quote is final.' : `${status} — its lines and terms are final.`} Use “+ New version” to change it.
@@ -1109,7 +1140,7 @@ function calcProductIntelligence(products, quotes, opportunities) {
         const wins = containing.filter(q => { const opp = (opportunities || []).find(o => o.id === q.opportunityId); return opp?.stage === 'Closed Won'; });
         const oppArrs = containing.map(q => { const opp = (opportunities || []).find(o => o.id === q.opportunityId); return parseFloat(opp?.arr) || 0; }).filter(v => v > 0);
         const avgDealSize = oppArrs.length > 0 ? oppArrs.reduce((a, b) => a + b, 0) / oppArrs.length : 0;
-        map[p.id] = { attachRate: total > 0 ? containing.length / total : 0, avgDiscount: avgDiscount / 100, winRate: containing.length > 0 ? wins.length / containing.length : 0, avgDealSize, quoteCount: containing.length, margin: p.cost && p.listPrice ? (Number(p.listPrice) - Number(p.cost)) / Number(p.listPrice) : 0 };
+        map[p.id] = { attachRate: total > 0 ? containing.length / total : 0, avgDiscount: avgDiscount / 100, winRate: containing.length > 0 ? wins.length / containing.length : 0, avgDealSize, quoteCount: containing.length };
     });
     return map;
 }
@@ -1126,6 +1157,7 @@ function CatalogTab({ products, settings, userRole, quotes, opportunities, onSav
     const [editing,   setEditing]   = useState(null);
     const [form,      setForm]      = useState({});
     const [openedForm, setOpenedForm] = useState({});   // as it opened: what is typed over it is work the tab's leave guard asks about (state §0.441)
+    const [openedProduct, setOpenedProduct] = useState(null);   // the product it opened on: what a save's changes are measured against (state §0.442)
     const [saving,    setSaving]    = useState(false);
     const [error,     setError]     = useState(null);
     const [search,    setSearch]    = useState('');
@@ -1146,6 +1178,9 @@ function CatalogTab({ products, settings, userRole, quotes, opportunities, onSav
         if (search.trim()) list = list.filter(p => (p.name || '').toLowerCase().includes(search.toLowerCase()) || (p.category || '').toLowerCase().includes(search.toLowerCase()) || (p.sku || '').toLowerCase().includes(search.toLowerCase()));
         if (filterCat) list = list.filter(p => p.category === filterCat);
         list.sort((a, b) => {
+            // One not active after every active one, whatever the order (state §0.442): the server hands them to an Admin alone.
+            const retired = (a.active === false) - (b.active === false);
+            if (retired) return retired;
             if (sortBy === 'attach')   return (intelligence[b.id]?.attachRate  || 0) - (intelligence[a.id]?.attachRate  || 0);
             if (sortBy === 'discount') return (intelligence[b.id]?.avgDiscount || 0) - (intelligence[a.id]?.avgDiscount || 0);
             if (sortBy === 'winrate')  return (intelligence[b.id]?.winRate     || 0) - (intelligence[a.id]?.winRate     || 0);
@@ -1159,10 +1194,10 @@ function CatalogTab({ products, settings, userRole, quotes, opportunities, onSav
     // A new product's id is the form's, one per opening (state §0.261, Part 6): a press after an answer that proved
     // nothing sends the same id, and the hook reads the server's "already in use" as the earlier press landed.
     const newProductId = useRef(null);
-    const openNew  = () => { newProductId.current = 'prod_' + crypto.randomUUID(); setForm(EMPTY); setOpenedForm(EMPTY); setEditing('new'); setError(null); };
+    const openNew  = () => { newProductId.current = 'prod_' + crypto.randomUUID(); setForm(EMPTY); setOpenedForm(EMPTY); setOpenedProduct(null); setEditing('new'); setError(null); };
     // The form's first type and unit, shown for a product that holds none (productChanges.js productForm).
     const formDefaults = { typeId: typeOpts[0]?.id || 'recurring', unit: unitOpts[0] || 'flat' };
-    const openEdit = (p) => { const f = productForm(p, formDefaults); setForm(f); setOpenedForm(f); setEditing(p.id); setError(null); };
+    const openEdit = (p) => { const f = productForm(p, formDefaults); setForm(f); setOpenedForm(f); setOpenedProduct(p); setEditing(p.id); setError(null); };
     const cancel   = () => { setEditing(null); setError(null); };
     const dirty    = !!editing && JSON.stringify(form) !== JSON.stringify(openedForm);
     // Cancel, another product and a new one ask over what is typed (state §0.441), and do nothing while a save is out: its
@@ -1172,14 +1207,15 @@ function CatalogTab({ products, settings, userRole, quotes, opportunities, onSav
     useEffect(() => { onDirty('product', dirty); return () => onDirty('product', false); }, [dirty, onDirty]);
 
     // A save sends only what changed (state §0.242, productChanges.js): a new product the whole form, an edit the
-    // fields that differ from the product as stored — an edit that changed nothing sends nothing. A refused save keeps
-    // the form open and says why (the server's words) until it is saved or cancelled.
+    // fields that differ from the product the form opened on — an edit that changed nothing sends nothing. A refused save keeps
+    // the form open and says why (the server's words) until it is saved or cancelled. Measured against the list as it is now
+    // (until §0.442), a price another member changed under the open form went back to the old one with any save of it.
     const handleSave = async () => {
         if (!form.name.trim()) { setError('Product name is required.'); return; }
         if (!form.customPrice && (form.listPrice === '' || isNaN(Number(form.listPrice)))) { setError('A valid list price is required.'); return; }
         const stored = editing === 'new' ? null : (products || []).find(p => p.id === editing) || null;
         if (editing !== 'new' && !stored) { setError('This product is no longer in the Price Book — cancel and reload.'); return; }
-        const changes = productChanges(stored, form, formDefaults);
+        const changes = productChanges(stored && openedProduct, form, formDefaults);
         if (stored && !Object.keys(changes).length) { cancel(); return; }
         setSaving(true);
         try {
@@ -1289,11 +1325,14 @@ function CatalogTab({ products, settings, userRole, quotes, opportunities, onSav
             {/* Products table — grouped by category */}
             {filtered.length === 0 ? (
                 <div style={{ padding: '3rem', textAlign: 'center', color: T.inkMuted, fontSize: '0.875rem', fontStyle: 'italic', fontFamily: T.sans }}>
-                    {search ? <>No products match <strong>"{search}"</strong>.</> : isAdmin ? 'No products yet. Click "+ Add product" to build your price book.' : 'Contact your admin to add products.'}
+                    {!(products || []).length
+                        ? (isAdmin ? 'No products yet. Click "+ Add product" to build your price book.' : 'Contact your admin to add products.')
+                        : search.trim() ? <>No products match <strong>"{search}"</strong>{filterCat ? ` in ${filterCat}` : ''}.</> : `No products in ${filterCat}.`}
                 </div>
             ) : (() => {
                 // Group filtered products by category, preserving category order
                 const catOrder = [...new Set((products || []).map(p => p.category || 'Other'))];
+                const activeIn = (cat) => groups[cat].filter(p => p.active !== false).length;
                 const groups = {};
                 filtered.forEach(p => {
                     const cat = p.category || 'Other';
@@ -1308,25 +1347,26 @@ function CatalogTab({ products, settings, userRole, quotes, opportunities, onSav
                         {/* Category header */}
                         <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, padding: '0 2px 8px' }}>
                             <div style={{ fontSize: 13, fontWeight: 600, color: T.ink, fontFamily: T.sans }}>{cat}</div>
-                            <div style={{ fontSize: 11, color: T.inkMuted, fontFamily: T.sans }}>{groups[cat].length} product{groups[cat].length !== 1 ? 's' : ''}</div>
+                            <div style={{ fontSize: 11, color: T.inkMuted, fontFamily: T.sans }}>{activeIn(cat)} product{activeIn(cat) !== 1 ? 's' : ''}{activeIn(cat) < groups[cat].length ? ` · ${groups[cat].length - activeIn(cat)} inactive` : ''}</div>
                         </div>
                         <div style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: T.r, overflow: 'hidden' }}>
                             {/* Column headers */}
-                            <div style={{ display: 'grid', gridTemplateColumns: '90px 1fr 90px 90px 90px 90px 80px 50px', padding: '7px 14px', gap: 10, background: T.surface2, borderBottom: `1px solid ${T.border}`, alignItems: 'center' }}>
+                            <div style={{ display: 'grid', gridTemplateColumns: '90px 1fr 90px 90px 90px 90px 50px', padding: '7px 14px', gap: 10, background: T.surface2, borderBottom: `1px solid ${T.border}`, alignItems: 'center' }}>
                                 {colHeader('SKU')}
                                 {colHeader('Name')}
                                 {colHeader('List price')}
                                 {colHeader('Attach')}
                                 {colHeader('Avg disc')}
                                 {colHeader('Win rate')}
-                                {colHeader('Margin')}
                                 <div style={{ textAlign: 'right', fontSize: '0.5625rem', fontWeight: 700, color: T.inkMuted, textTransform: 'uppercase', letterSpacing: '0.08em', fontFamily: T.sans }}>Edit</div>
                             </div>
                             {/* Product rows */}
                             {groups[cat].map((prod, i) => {
                                 const intel = intelligence[prod.id] || {};
                                 const discColor = (intel.avgDiscount || 0) > 0.12 ? T.warn : (intel.avgDiscount || 0) > 0.08 ? T.inkMid : T.ok;
-                                const margin    = intel.margin || 0;
+                                // Greyed on its cells, never the row: its Edit is how it comes back (state §0.442).
+                                const inactive  = prod.active === false;
+                                const dim       = inactive ? { opacity: 0.45 } : null;
                                 const hasData   = intel.quoteCount > 0;
                                 const isLast    = i === groups[cat].length - 1;
                                 const normType  = (prod.productType || prod.type || '').replace('_', '-');
@@ -1334,15 +1374,16 @@ function CatalogTab({ products, settings, userRole, quotes, opportunities, onSav
                                 const unitLabel = prod.unit === 'month' ? '/mo' : prod.unit === 'year' ? '/yr' : prod.unit === 'user' ? '/user' : prod.unit ? `/${prod.unit}` : '';
                                 return (
                                     <div key={prod.id}
-                                        style={{ display: 'grid', gridTemplateColumns: '90px 1fr 90px 90px 90px 90px 80px 50px', padding: '10px 14px', gap: 10, alignItems: 'center', borderBottom: isLast ? 'none' : `1px solid ${T.border}`, background: 'transparent', transition: 'background 80ms' }}
+                                        style={{ display: 'grid', gridTemplateColumns: '90px 1fr 90px 90px 90px 90px 50px', padding: '10px 14px', gap: 10, alignItems: 'center', borderBottom: isLast ? 'none' : `1px solid ${T.border}`, background: 'transparent', transition: 'background 80ms' }}
                                         onMouseEnter={e => e.currentTarget.style.background = T.surface2}
                                         onMouseLeave={e => e.currentTarget.style.background = 'transparent'}>
                                         {/* SKU */}
-                                        <div style={{ fontFamily: 'ui-monospace,Menlo,monospace', fontSize: 11, color: T.inkMid }}>{prod.sku || '—'}</div>
+                                        <div style={{ fontFamily: 'ui-monospace,Menlo,monospace', fontSize: 11, color: T.inkMid, ...dim }}>{prod.sku || '—'}</div>
                                         {/* Name + type subtitle */}
-                                        <div>
+                                        <div style={{ ...dim }}>
                                             <div style={{ fontSize: 12, fontWeight: 500, color: T.ink, fontFamily: T.sans, display: 'flex', alignItems: 'center', gap: 6 }}>
                                                 {prod.name}
+                                                {inactive && <span style={{ fontSize: 8.5, fontWeight: 700, color: T.inkMid, border: `1px solid ${T.border}`, padding: '0 4px', borderRadius: 2, textTransform: 'uppercase' }}>Inactive</span>}
                                                 {prod.customPrice && <span style={{ fontSize: 8.5, fontWeight: 700, color: T.info, background: `${T.info}14`, padding: '1px 4px', borderRadius: 2, textTransform: 'uppercase' }}>Custom</span>}
                                                 {!productTaxable(prod) && <span style={{ fontSize: 8.5, fontWeight: 700, color: T.inkMid, border: `1px solid ${T.border}`, padding: '0 4px', borderRadius: 2, textTransform: 'uppercase' }}>Not taxed</span>}
                                                 {prod.isNew && <span style={{ fontSize: 8.5, fontWeight: 700, color: T.info, background: `${T.info}18`, padding: '1px 5px', borderRadius: 2, textTransform: 'uppercase' }}>NEW</span>}
@@ -1351,17 +1392,15 @@ function CatalogTab({ products, settings, userRole, quotes, opportunities, onSav
                                         </div>
                                         {/* List price */}
                                         {/* Money is set in the app's face, like every other tab; only identifiers (quote numbers, SKUs) stay monospace (Jeff, 15 Sep). */}
-                                        <div style={{ fontSize: 12, fontWeight: 600, color: prod.customPrice ? T.info : T.ink, fontFamily: T.sans, fontStyle: prod.customPrice ? 'italic' : 'normal' }}>
+                                        <div style={{ fontSize: 12, fontWeight: 600, color: prod.customPrice ? T.info : T.ink, fontFamily: T.sans, fontStyle: prod.customPrice ? 'italic' : 'normal', ...dim }}>
                                             {prod.customPrice ? 'Variable' : '$' + Number(prod.listPrice || prod.price || 0).toLocaleString()}
                                         </div>
                                         {/* Attach */}
-                                        <BarCell value={hasData ? intel.attachRate : null} max={1} color={T.info} />
+                                        <div style={{ ...dim }}><BarCell value={hasData ? intel.attachRate : null} max={1} color={T.info} /></div>
                                         {/* Avg disc */}
-                                        <BarCell value={hasData ? intel.avgDiscount : null} max={0.3} color={discColor} />
+                                        <div style={{ ...dim }}><BarCell value={hasData ? intel.avgDiscount : null} max={0.3} color={discColor} /></div>
                                         {/* Win rate */}
-                                        <BarCell value={hasData ? intel.winRate : null} max={0.7} color={T.ok} />
-                                        {/* Margin */}
-                                        <BarCell value={hasData && margin > 0 ? margin : null} max={1} color={margin > 0.5 ? T.ok : margin > 0.35 ? T.inkMid : T.warn} />
+                                        <div style={{ ...dim }}><BarCell value={hasData ? intel.winRate : null} max={0.7} color={T.ok} /></div>
                                         {/* Edit */}
                                         <div style={{ textAlign: 'right' }}>
                                             {isAdmin && <button onClick={() => askForm(() => openEdit(prod))} disabled={saving} style={{ background: 'none', border: 'none', color: T.info, cursor: saving ? 'not-allowed' : 'pointer', fontSize: '0.75rem', fontFamily: T.sans, padding: 0, opacity: saving ? 0.6 : 1 }}>Edit</button>}
@@ -1454,11 +1493,14 @@ function ApprovalsTab({ quotes, opportunities, userRole, userId, events, eventsE
                             const qTotals = calcLineTotals(q.lineItems || [], [], q);
                             const tv = qTotals.totalValue;
                             const taxNote = quoteTaxNote(qTotals);
-                            const avgDiscPct = quoteDiscountPct(q.lineItems, q.dealDiscount);
-                            const tier = approvalTierFor(avgDiscPct, approvalTiers);
-                            const reason = q.approvalReason || `Avg discount ${Math.round(avgDiscPct)}% — exceeds ${tierNeedsApproval(tier) ? Math.round((approvalTiers[approvalTiers.indexOf(tier) - 1]?.maxDiscount || 0) * 100) : 10}% rep tier`;
+                            const discPct = quoteDiscountPct(q.lineItems, q.dealDiscount);
+                            const tier = approvalTierFor(discPct, approvalTiers);
+                            // One submitted before §0.442 holds the old average: worked out again, beside the figure and the tier it decides.
+                            const live = `Discount ${discountShown(discPct)}% — ${tierNeedsApproval(tier) ? `exceeds ${Math.round((approvalTiers[approvalTiers.indexOf(tier) - 1]?.maxDiscount || 0) * 100)}% rep tier` : 'within the rep tier now'}`;
+                            const reason = q.approvalReason && !q.approvalReason.startsWith('Avg discount') ? q.approvalReason : live;
                             const open = sendingBackId === q.id;
                             const decides = mineToDecide(q);
+                            const unpriced = decides ? unpricedRefusal(q.lineItems) : null;   // an approve of it is refused (state §0.442)
                             return (
                                 <div key={q.id} style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: T.r, overflow: 'hidden' }}>
                                     {/* Card header strip */}
@@ -1481,7 +1523,8 @@ function ApprovalsTab({ quotes, opportunities, userRole, userId, events, eventsE
                                         <div style={{ textAlign: 'right', flexShrink: 0 }}>
                                             <div style={{ fontSize: 18, fontWeight: 700, color: T.ink, letterSpacing: -0.3, fontFamily: T.sans }}>{fmt(q.totalValue || tv || 0)}</div>
                                             {taxNote && <div style={{ fontSize: 10.5, color: T.inkMuted, fontFamily: T.sans }}>{taxNote}</div>}
-                                            <div style={{ fontSize: 10.5, color: T.inkMuted, marginBottom: 10, fontFamily: T.sans }}>{Math.round(avgDiscPct)}% disc · {tier.label}</div>
+                                            <div style={{ fontSize: 10.5, color: T.inkMuted, marginBottom: 10, fontFamily: T.sans }}>{discountShown(discPct)}% discount · {tier.label}</div>
+                                            {unpriced && <div style={{ fontSize: 11, color: T.warn, maxWidth: 260, marginLeft: 'auto', marginBottom: 8, lineHeight: 1.4, fontFamily: T.sans }}>{unpriced}</div>}
                                             <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
                                                 <button onClick={() => onOpen(q)}
                                                     style={{ background: 'transparent', color: T.inkMid, border: `1px solid ${T.border}`, borderRadius: T.r, padding: '6px 12px', fontSize: 12, fontWeight: 500, cursor: 'pointer', fontFamily: T.sans }}>
@@ -1494,8 +1537,8 @@ function ApprovalsTab({ quotes, opportunities, userRole, userId, events, eventsE
                                                     </button>
                                                 )}
                                                 {decides && (
-                                                    <button onClick={() => onApprove(q)} disabled={saving}
-                                                        style={{ background: T.ok, color: '#fff', border: 'none', borderRadius: T.r, padding: '6px 14px', fontSize: 12, fontWeight: 600, cursor: saving ? 'not-allowed' : 'pointer', fontFamily: T.sans, opacity: saving ? 0.6 : 1 }}>
+                                                    <button onClick={() => onApprove(q)} disabled={saving || !!unpriced}
+                                                        style={{ background: T.ok, color: '#fff', border: 'none', borderRadius: T.r, padding: '6px 14px', fontSize: 12, fontWeight: 600, cursor: saving || unpriced ? 'not-allowed' : 'pointer', fontFamily: T.sans, opacity: saving || unpriced ? 0.6 : 1 }}>
                                                         Approve
                                                     </button>
                                                 )}
@@ -1596,9 +1639,9 @@ export default function QuotesTab() {
     // The job lookup failed (state §0.249, docs/design/refusal-sweep Part 12): whether a job exists is not known, so the
     // card draws neither "No job yet" nor Create over it — a read that failed is never "none".
     const [jobUnread,          setJobUnread]        = useState(false);
-    // The quote PDF (state §0.246, docs/design/refusal-sweep 7a; Jeff's Q14): one request at a time, and a PDF not made
+    // The quote PDF (state §0.246, docs/design/refusal-sweep 7a; Jeff's Q14): one request at a time a quote, and a PDF not made
     // said under that quote's Download PDF — { quoteId, words } — kept until its Close, with the print copy a button.
-    const [pdfBusy,            setPdfBusy]          = useState(false);
+    const [pdfBusyFor,         setPdfBusy]          = useState(null);   // the quote whose PDF is being made (state §0.442)
     const [pdfError,           setPdfError]         = useState(null);
     // The refusal whose print copy the browser blocked (state §0.363): said in its box, gone with it or at the next press.
     const [printBlockedOn,     setPrintBlockedOn]   = useState(null);
@@ -1632,6 +1675,7 @@ export default function QuotesTab() {
     const approvalTiers = useMemo(() => buildApprovalTiers(settings?.approvalTiers), [settings?.approvalTiers]);
     // The approvers' names, for a tier routed to a person (§0.157).
     const approverNames = useMemo(() => new Map((settings?.users || []).map(u => [u.id, u.name])), [settings?.users]);
+    const roster        = useMemo(() => rosterById(settings?.users), [settings?.users]);
     const productTypes  = useMemo(() => cleanProductTypes(settings?.productTypes), [settings?.productTypes]);
     // Every component in this file reads them from here, in the render that draws
     // it (QuoteConfigContext, state §0.173).
@@ -1680,6 +1724,10 @@ export default function QuotesTab() {
         const idx = configuratorQuotes.indexOf(activeQuote);
         return idx > 0 ? configuratorQuotes[idx - 1] : null;
     }, [activeQuote, configuratorQuotes]);
+
+    // The rep the customer reads, by the PDF's own rule (quoteRep.js; Q89 A): the deal's owner by their name now, else its Sales
+    // Rep as stored, else who made the quote.
+    const repName = activeQuote ? repOf(activeQuote, configuratorOpp, roster.get(configuratorOpp?.ownerId) || null) : '';
 
     const pendingCount = visibleQuotes.filter(q => q.status === 'Pending Approval').length;
     // What the active quote may do next, by the rules the server applies (§0.155).
@@ -1824,8 +1872,7 @@ export default function QuotesTab() {
                 opportunityId: oppId,
                 lineItems: template ? templateLineItems(template, products) : [],
                 status: 'Draft',
-                // No createdBy: who made it is the server's (guide §18b125 rule 2).
-                paymentTerms: 'Net 30 · Annual',
+                // No createdBy: who made it is the server's (guide §18b125 rule 2); no payment terms: the org's default is (§0.442).
             };
             const made = await createQuote(payload);
             // Refused: the server's own words are on the banner already — handleSaveQuote keeps them in
@@ -1874,6 +1921,15 @@ export default function QuotesTab() {
         catch (err) { setError(failureWords(err)); return null; }
         finally { setSaving(false); }
     };
+    // Whether the customer reads this quote's discounts (state §0.442): a choice of how it is shown, so it moves no status and clears
+    // no approval. An editor open with nothing typed is shut first: it holds the stamp this save replaces.
+    const handleShowDiscounts = (showDiscounts) => leavingEditor(async () => {
+        if (!activeQuote) return;
+        setSaving(true); setError(null);
+        try { await handleSaveQuote({ id: activeQuote.id, showDiscounts, ifStamp: activeQuote.stamp }, activeQuote); }
+        catch (err) { setError(failureWords(err)); }
+        finally { setSaving(false); }
+    });
     const handleSubmitApproval  = () => leavingEditor(() => moveQuote(activeQuote, 'Pending Approval'));
     const handleSendToCustomer  = () => leavingEditor(() => moveQuote(activeQuote, 'Sent to Customer'));
     // Save draft is gone (state §0.280; Jeff, 21 Nov: "Remove the button"): it changed nothing of its own and sent the
@@ -1986,19 +2042,27 @@ export default function QuotesTab() {
     // The quote PDF (state §0.246, docs/design/refusal-sweep 7a; Jeff's Q14): a PDF not made is said under Download PDF in
     // the house words (quotePdfOf: the server's words with their ref, else "The server returned N.", or "The server could
     // not be reached."), kept until its Close, with "Print a copy instead" a button — the copy is never opened on its own.
-    // One request at a time; an answer after an org switch downloads and says nothing; the words name their quote, drawn
-    // only while it is the one shown.
+    // One request at a time a quote; an answer after an org switch downloads and says nothing; the words name their quote, drawn
+    // only while it is the one shown. A PDF for a quote no longer on screen — another picked, a new version made, the tab left — is
+    // dropped (state §0.442; Jeff, Q90 A): it was saved under a screen that showed another customer's. Another quote's may be asked
+    // for meanwhile, and only the last press's answer counts.
+    const pdfShown = useRef(null);
+    pdfShown.current = configuratorOpp && subTab === 'configurator' ? activeQuote?.id || null : null;
+    useEffect(() => () => { pdfShown.current = null; }, []);
+    const pdfPress = useRef(0);
+    const pdfBusy  = !!activeQuote && pdfBusyFor === activeQuote.id;
     const handleExportPDF = async () => {
         if (!activeQuote || pdfBusy) return;
-        const quoteId  = activeQuote.id;
+        const quoteId  = activeQuote.id, press = ++pdfPress.current;
         const fileName = (activeQuote.quoteNumber || 'quote') + '-v' + (activeQuote.version || 1) + '.pdf';
         const askedOrg = requestOrg();
-        setPdfError(null); setPdfBusy(true);
+        setPdfError(null); setPdfBusy(quoteId);
         // The stored quote by its id (state §0.241): the server reads it in this org, its deal's access checked, and prints its own figures.
         const answer = await quotePdfOf(() => dbFetch('/.netlify/functions/quote-pdf', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ quoteId: activeQuote.id }) }));
-        if (!stillOrg(askedOrg)) return;
-        if (answer.error) { setPdfError({ quoteId, words: `The PDF was not made — ${answer.error}` }); setPdfBusy(false); return; }
-        setPdfBusy(false);
+        if (!stillOrg(askedOrg) || pdfPress.current !== press) return;
+        setPdfBusy(null);
+        if (answer.error) { setPdfError({ quoteId, words: `The PDF was not made — ${answer.error}` }); return; }
+        if (pdfShown.current !== quoteId) return;
         const url  = URL.createObjectURL(answer.blob);
         const a    = document.createElement('a'); a.href = url; a.download = fileName; a.click(); URL.revokeObjectURL(url);
     };
@@ -2132,8 +2196,8 @@ export default function QuotesTab() {
                                 {oppQuoteSummaries.map(s => {
                                     const { opp, quotes: qs, latest } = s;
                                     // The latest version's own terms (§0.241): its value pre-tax, its tax said beside it.
-                                    const latestTotals = calcLineTotals(latest?.lineItems || [], products || [], latest);
-                                    const { totalValue, offList, margin } = latestTotals;
+                                    const latestTotals = calcLineTotals(latest?.lineItems || [], [], latest);
+                                    const { totalValue } = latestTotals;
                                     const taxNote = quoteTaxNote(latestTotals);
                                     const sc = stageColors[opp.stage] || T.inkMid;
                                     return (
@@ -2174,7 +2238,7 @@ export default function QuotesTab() {
                                                 <div style={{ fontSize: 10.5, color: T.inkMuted, marginBottom: 2, fontFamily: T.sans }}>latest quote</div>
                                                 <div style={{ fontSize: 18, fontWeight: 600, color: T.ink, letterSpacing: -0.3, fontFamily: T.sans }}>{fmt(latest?.totalValue || totalValue || 0)}</div>
                                                 {taxNote && <div style={{ fontSize: 10.5, color: T.inkMuted, fontFamily: T.sans }}>{taxNote}</div>}
-                                                <div style={{ fontSize: 10.5, color: T.inkMuted, fontFamily: T.sans }}>{Math.round(offList * 100)}% off list · {Math.round(margin * 100)}% margin</div>
+                                                <div style={{ fontSize: 10.5, color: T.inkMuted, fontFamily: T.sans }}>{discountShown(quoteDiscountPct(latest?.lineItems, latest?.dealDiscount))}% off list</div>
                                             </div>
                                         </div>
                                     );
@@ -2299,7 +2363,7 @@ export default function QuotesTab() {
 
                             {configuratorQuotes.length === 0 && (
                                 <div style={{ padding: '3rem', textAlign: 'center', color: T.inkMuted, fontSize: 13, fontFamily: T.sans }}>
-                                    No quotes for this deal yet.{canEdit && <> <button onClick={() => askNewQuote(configuratorOpp.id)} style={{ background: 'none', border: 'none', color: T.info, cursor: 'pointer', fontSize: 13, fontWeight: 600, fontFamily: T.sans }}>Create one →</button></>}
+                                    No quotes for this deal yet.{canEdit && <> <button onClick={() => setTplOpp(configuratorOpp)} style={{ background: 'none', border: 'none', color: T.info, cursor: 'pointer', fontSize: 13, fontWeight: 600, fontFamily: T.sans }}>Create one →</button></>}
                                 </div>
                             )}
 
@@ -2342,7 +2406,7 @@ export default function QuotesTab() {
                                                 onEdit={() => { if (!saving && editingQuoteId !== activeQuote.id) leavingEditor(() => setEditingQuoteId(activeQuote.id)); }}
                                             />
                                         )}
-                                        {activeQuote && <ConfiguratorPanel key={activeQuote.id} quote={activeQuote} products={products || []} onSubmitApproval={handleSubmitApproval} onSendToCustomer={handleSendToCustomer} onPreviewPDF={() => setViewMode('preview')} saving={saving}
+                                        {activeQuote && <ConfiguratorPanel key={activeQuote.id} quote={activeQuote} onSubmitApproval={handleSubmitApproval} onSendToCustomer={handleSendToCustomer} onPreviewPDF={() => setViewMode('preview')} saving={saving}
                                             onAccept={canEdit ? handleAccept : null} dispatchEnabled={!!settings?.dispatchEnabled} canEdit={canEdit} userRole={userRole} tiers={approvalTiers}
                                             onApprove={handleApprove} onSendBack={handleSendBack} onWithdraw={canEdit ? handleWithdraw : null} sentBackBy={sentBackBy} userId={currentUserId}
                                             onOpenJob={openJob} job={linkedJob} jobLoading={jobLoading} jobBusy={jobBusy} jobError={jobError} jobUnread={jobUnread} onCreateJob={canCreateJob ? handleCreateJob : null} />}
@@ -2354,16 +2418,19 @@ export default function QuotesTab() {
                             {/* Preview mode */}
                             {configuratorQuotes.length > 0 && viewMode === 'preview' && activeQuote && (
                                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 340px', gap: 10, alignItems: 'flex-start' }}>
-                                    <QuotePDFPreview quote={activeQuote} opp={configuratorOpp} products={products || []} org={orgIdentity} />
+                                    <QuotePDFPreview quote={activeQuote} opp={configuratorOpp} org={orgIdentity} rep={repName} />
                                     <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                                         <div style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: T.r, padding: '14px 16px' }}>
                                             <div style={{ ...eyebrow(T.inkMid), fontSize: 10.5, marginBottom: 10 }}>Customer preview</div>
                                             <div style={{ fontSize: 12, color: T.inkMid, lineHeight: 1.5, marginBottom: 12, fontFamily: T.sans }}>
-                                                This is what the customer sees when you send v{activeQuote.version || 1}. No internal margin or approval details.
+                                                This is what the customer sees when you send v{activeQuote.version || 1}. Approval details are never shown.
                                             </div>
                                             {typedIn.includes('editor') && <div role="status" style={{ fontSize: 11.5, color: T.warn, fontWeight: 600, lineHeight: 1.45, marginBottom: 10, fontFamily: T.sans }}>What you changed in the builder is not saved yet, so it is not in this preview or its PDF.</div>}
                                             {(() => {
-                                                // The server's rule (quoteRules.js): approved, or within the rep's discretion.
+                                                // The server's rules: a line with no price, or no products, goes nowhere (quotePrices.js, §0.442); then
+                                                // approved, or within the rep's discretion (quoteRules.js).
+                                                const unpriced = quoteIsLocked(activeQuote.status) ? null : unpricedRefusal(activeQuote.lineItems);
+                                                if (unpriced) return <div role="status" style={{ fontSize: 11, color: T.warn, fontWeight: 600, lineHeight: 1.45, fontFamily: T.sans }}>⚠ {unpriced}</div>;
                                                 const tier = approvalTierFor(quoteDiscountPct(activeQuote.lineItems, activeQuote.dealDiscount), approvalTiers);
                                                 return tierNeedsApproval(tier) && !standsApproved(activeQuote)
                                                     ? <div style={{ fontSize: 11, color: tier.color, fontWeight: 600, fontFamily: T.sans }}>⚠ Needs approval before it is sent.</div>
@@ -2371,9 +2438,10 @@ export default function QuotesTab() {
                                             })()}
                                         </div>
                                         <div style={{ background: T.ink, borderRadius: T.r, padding: '12px 16px', display: 'flex', flexDirection: 'column', gap: 6 }}>
-                                            {activeCanSend && <button onClick={handleSendToCustomer} disabled={saving} style={{ background: T.gold, color: T.ink, border: 'none', padding: '10px 14px', fontSize: 13, fontWeight: 600, borderRadius: T.r, cursor: 'pointer', fontFamily: T.sans, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, opacity: saving ? 0.6 : 1 }}>Send to customer →</button>}
+                                            {activeCanSend && <button onClick={handleSendToCustomer} disabled={saving || !!unpricedRefusal(activeQuote.lineItems)} style={{ background: T.gold, color: T.ink, border: 'none', padding: '10px 14px', fontSize: 13, fontWeight: 600, borderRadius: T.r, cursor: saving || unpricedRefusal(activeQuote.lineItems) ? 'not-allowed' : 'pointer', fontFamily: T.sans, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, opacity: saving || unpricedRefusal(activeQuote.lineItems) ? 0.6 : 1 }}>Send to customer →</button>}
+                                            <ShowDiscounts quote={activeQuote} canEdit={canEdit} saving={saving} typed={typedIn.includes('editor')} onChange={handleShowDiscounts} />
                                             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
-                                                <button onClick={handleExportPDF} disabled={pdfBusy} style={{ background: 'transparent', color: T.surface, border: `1px solid rgba(255,255,255,0.2)`, padding: '7px 10px', fontSize: 11.5, fontWeight: 500, borderRadius: T.r, cursor: pdfBusy ? 'default' : 'pointer', fontFamily: T.sans, opacity: pdfBusy ? 0.6 : 1 }}>{pdfBusy ? 'Making PDF…' : 'Download PDF'}</button>
+                                                <button onClick={handleExportPDF} disabled={pdfBusy || saving} style={{ background: 'transparent', color: T.surface, border: `1px solid rgba(255,255,255,0.2)`, padding: '7px 10px', fontSize: 11.5, fontWeight: 500, borderRadius: T.r, cursor: pdfBusy ? 'default' : 'pointer', fontFamily: T.sans, opacity: pdfBusy ? 0.6 : 1 }}>{pdfBusy ? 'Making PDF…' : 'Download PDF'}</button>
                                                 <button onClick={() => setViewMode('build')} style={{ background: 'transparent', color: T.surface, border: `1px solid rgba(255,255,255,0.2)`, padding: '7px 10px', fontSize: 11.5, fontWeight: 500, borderRadius: T.r, cursor: 'pointer', fontFamily: T.sans }}>← Back to build</button>
                                             </div>
                                             {pdfError && pdfError.quoteId === activeQuote.id && (
@@ -2382,7 +2450,7 @@ export default function QuotesTab() {
                                                         <span style={{ flex: 1, fontSize: 11.5, fontWeight: 600, color: T.danger, lineHeight: 1.45 }}>⚠ {pdfError.words}</span>
                                                         <button onClick={() => setPdfError(null)} style={{ background: 'none', border: 'none', color: T.inkMid, cursor: 'pointer', fontSize: 11.5, fontWeight: 600, fontFamily: T.sans, padding: 0 }}>Close</button>
                                                     </div>
-                                                    <button onClick={() => setPrintBlockedOn(printQuoteCopy({ activeQuote, products, orgIdentity, configuratorOpp }) ? null : pdfError)} style={{ marginTop: 6, background: 'transparent', color: T.ink, border: `1px solid ${T.borderStrong}`, padding: '5px 10px', fontSize: 11.5, fontWeight: 600, borderRadius: T.r, cursor: 'pointer', fontFamily: T.sans }}>Print a copy instead</button>
+                                                    <button onClick={() => setPrintBlockedOn(printQuoteCopy({ activeQuote, productTypes, orgIdentity, configuratorOpp, rep: repName }) ? null : pdfError)} style={{ marginTop: 6, background: 'transparent', color: T.ink, border: `1px solid ${T.borderStrong}`, padding: '5px 10px', fontSize: 11.5, fontWeight: 600, borderRadius: T.r, cursor: 'pointer', fontFamily: T.sans }}>Print a copy instead</button>
                                                     {printBlockedOn === pdfError && <div role="alert" style={{ marginTop: 6, fontSize: 11.5, fontWeight: 600, color: T.danger, lineHeight: 1.45 }}>⚠ {PRINT_BLOCKED}</div>}
                                                 </div>
                                             )}
@@ -2433,7 +2501,7 @@ export default function QuotesTab() {
             {tplOpp && (
                 <TemplatePickerModal
                     opp={tplOpp}
-                    templates={usableQuoteTemplates(settings?.quoteTemplates, products)}
+                    templates={usableQuoteTemplates(settings?.quoteTemplates, products, userRole)}
                     onClose={() => setTplOpp(null)}
                     onPick={(pick) => { setTplOpp(null); askNewQuote(tplOpp.id, pick === 'blank' ? null : pick); }}
                 />

@@ -15,7 +15,7 @@ import { cleanProductTypes } from '../../src/utils/invoices.js';
 import { cleanApprovalRouting, cleanApprovalTiers, canApproveQuotes, approverRefusal, approvalDropRefusal } from '../../src/utils/quoteRules.js';
 import { randomBytes } from 'crypto';
 import { encrypt, decrypt } from './crypto.mjs';
-import { serverErrorBody, writeAudit, getCallerName } from './_lib.mjs';
+import { serverErrorBody, writeAudit, getCallerName, getCallerId } from './_lib.mjs';
 import { DEFAULT_LEAD_SCORING } from './score-lead.mjs';
 // A key a workspace has never saved is the shared default (state §0.170) — the
 // app's own copy, so a read, a save and the app's first paint agree.
@@ -54,6 +54,9 @@ import { dropsRefused } from './_listHolds.mjs';
 import { funnelStagesOf, scoreOrgDeals } from './_dealScore.mjs';
 // The org's default tax rate a save names (state §0.242): a percent, checked by the quote money's one rule.
 import { percentRefused } from '../../src/utils/quoteTotals.js';
+// The org's quote templates: a line no quote would take, who made one; and its default payment terms (state §0.442).
+import { templatesRefused, templatesToStore, hasNewTemplate } from '../../src/utils/quoteTemplates.js';
+import { defaultTermsRefused } from '../../src/utils/paymentTerms.js';
 import { sql } from 'drizzle-orm';
 import { invalidateRoster } from './_lib.mjs';
 // The stale settings save (state §0.224 — batch 4b-3, step B): a save writes only its own keys, each with a revision
@@ -253,7 +256,7 @@ const handle = async (event, retry) => {
                 // Who approves (§0.157): 'role' | 'person', null until an Admin
                 // chooses (any Admin or Manager approves meanwhile). Both halves (18b12).
                 // The six approval "triggers" this blob carried were read by nothing
-                // and are gone — the average discount is the rule (Jeff, 2 Oct).
+                // and are gone — the discount is the rule (Jeff, 2 Oct).
                 approvalRouting:      cleanApprovalRouting(row.extra?.approvalRouting),
                 // Product & service types (§0.149): the built-ins always, then the org's own.
                 productTypes:         cleanProductTypes(row.extra?.productTypes),
@@ -425,6 +428,12 @@ const handle = async (event, retry) => {
             const badThanks = 'webToLead' in data ? thankYouRefused(data.webToLead, existingExtra.webToLead) : null;
             if (badThanks) return { statusCode: 400, headers, body: JSON.stringify({ error: badThanks, field: 'webToLead' }) };
             if (quoteDefaultRateRefused(data, existingExtra)) return { statusCode: 400, headers, body: JSON.stringify({ error: QUOTE_DEFAULT_RATE_REFUSED, field: 'quoteDefaults' }) };
+            // Default payment terms named anew are on the list, and a quote template's quantities and discounts ones a quote would take
+            // (state §0.442): refused in words, nothing written; one the row holds is never asked again.
+            const badTerms = 'quoteDefaults' in data ? defaultTermsRefused(data.quoteDefaults, existingExtra.quoteDefaults) : null;
+            if (badTerms) return { statusCode: 400, headers, body: JSON.stringify({ error: badTerms, field: 'quoteDefaults' }) };
+            const badTemplate = 'quoteTemplates' in data ? templatesRefused(data.quoteTemplates, existingExtra.quoteTemplates) : null;
+            if (badTemplate) return { statusCode: 400, headers, body: JSON.stringify({ error: badTemplate, field: 'quoteTemplates' }) };
             // The territory rules and lead scoring's rules named anew are lists of rules (state §0.409): refused naming the
             // setting, nothing written; one the row already holds is never asked again.
             const badRules = ruleListsRefused(data, existingExtra);
@@ -501,6 +510,9 @@ const handle = async (event, retry) => {
             if (heldEntry) return { statusCode: heldEntry.status, headers, body: JSON.stringify({ error: heldEntry.error, code: heldEntry.code, field: heldEntry.field }) };
             const linked = await checkSettingsLinks(data, existingExtra, orgId);
             if (linked.status) return { statusCode: linked.status, headers, body: JSON.stringify({ error: linked.error, field: linked.field }) };
+            // Who made a quote template is the server's (state §0.442; Jeff, Q88 A): the caller by app id, read only when the list
+            // holds a new one — a failed read is an error, never a guess; a member with no row here is none.
+            const templateMaker = 'quoteTemplates' in data && hasNewTemplate(data.quoteTemplates, existingExtra.quoteTemplates) ? await getCallerId(userId, orgId) : null;
             // The teams this save renames (state §0.222 — Q7): every member holding one is renamed with it, below.
             const renames = 'teams' in data ? teamRenames(data.teams, existingExtra.teams) : [];
 
@@ -594,7 +606,7 @@ const handle = async (event, retry) => {
                 approvalTiers:        'approvalTiers'        in data ? (data.approvalTiers        || null) : existingExtra.approvalTiers        || null,
                 approvalRouting:      'approvalRouting'      in data ? cleanApprovalRouting(data.approvalRouting) : cleanApprovalRouting(existingExtra.approvalRouting),
                 productTypes:         'productTypes'         in data ? cleanProductTypes(data.productTypes)    : existingExtra.productTypes         || null,
-                quoteTemplates:       'quoteTemplates'       in data ? (data.quoteTemplates       || null) : existingExtra.quoteTemplates       || null,
+                quoteTemplates:       'quoteTemplates'       in data ? templatesToStore(data.quoteTemplates, existingExtra.quoteTemplates, templateMaker) : existingExtra.quoteTemplates       || null,
                 quoteBrand:       'quoteBrand'       in data ? (data.quoteBrand       || null) : existingExtra.quoteBrand       || null,
                 quoteDefaults:        'quoteDefaults'        in data ? (data.quoteDefaults        || null) : existingExtra.quoteDefaults        || null,
                 quoteBoilerplate:     'quoteBoilerplate'     in data ? (data.quoteBoilerplate     || null) : existingExtra.quoteBoilerplate     || null,
@@ -767,6 +779,8 @@ const handle = async (event, retry) => {
                 ...(renamedStages.length ? { renamed: { deals: dealsCarried, histories: historiesCarried, automations: rulesCarried, reports: reportsCarried } } : {}),
                 // The web form as stored, beside its token (state §0.415): the link this save made is known nowhere else.
                 ...('webToLead' in data ? { webToLead: extra.webToLead } : {}),
+                // The quote templates as stored (state §0.442): who made each is known to the server alone.
+                ...('quoteTemplates' in data ? { quoteTemplates: extra.quoteTemplates } : {}),
                 ...(renamedLicenses.length ? { levelsRenamed: { technicians: techsCarried, jobs: jobsCarried, templates: templatesCarried > 0 } } : {}) }) };
         }
 

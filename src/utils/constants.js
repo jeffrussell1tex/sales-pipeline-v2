@@ -97,16 +97,6 @@ export const PRODUCT_UNITS = [
     { value: 'day',   label: 'Per day' },
 ];
 
-export const PAYMENT_TERMS = [
-    'Due on Receipt',
-    'Net 15',
-    'Net 30',
-    'Net 45',
-    'Net 60',
-    'Annual Upfront',
-    'Monthly',
-];
-
 // ── Field label renames (ARR → Revenue) ───────────────────────────────────────
 // The DB column stays `arr` for backward compatibility.
 // Use this label everywhere in the UI.

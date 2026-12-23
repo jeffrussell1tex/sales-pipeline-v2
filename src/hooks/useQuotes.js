@@ -21,7 +21,7 @@ const storedRowOf = async (url, key, id) => {
  *   handleSaveQuote()   — POST (new) or PUT (update existing)
  *
  * Products (Price Book):
- *   products[]          — all active products
+ *   products[]          — an Admin's every product, an inactive one too; every other role's the active ones (products.mjs)
  *   loadProducts()      — fetch from /products
  *   handleSaveProduct() — POST or PUT
  */
@@ -46,10 +46,10 @@ export function useQuotes(deps = {}) {
     }), []);   // eslint-disable-line react-hooks/exhaustive-deps
 
     const productsGen = useRef(0);
-    const loadProducts = useCallback((includeInactive = false) => readList('products', {
-        read: () => dbFetch(includeInactive
-            ? '/.netlify/functions/products?includeInactive=true'
-            : '/.netlify/functions/products'),
+    // Always asks for the inactive ones (state §0.442): the server hands them to an Admin alone. Nothing asked for them, so a product
+    // set inactive left the Price Book at the next load, and no screen could set it active again.
+    const loadProducts = useCallback(() => readList('products', {
+        read: () => dbFetch('/.netlify/functions/products?includeInactive=true'),
         take: setProducts, gen: productsGen, report: deps.reportLoad, wait: waitForToken,
     }), []);   // eslint-disable-line react-hooks/exhaustive-deps
 

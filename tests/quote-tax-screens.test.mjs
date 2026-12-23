@@ -13,6 +13,7 @@ import { quoteTotals } from '../src/utils/quoteTotals.js';
 import { quoteMoneyRows, quoteTaxNote, taxRateFromInput, taxRateInputOf, productTaxable, TAX_RATE_REFUSAL } from '../src/utils/quoteMoneyRows.js';
 import { quoteTermsChanged, quoteEditOutcome } from '../src/utils/quoteRules.js';
 import { productForm, productChanges } from '../src/utils/productChanges.js';
+import { templateLineItems } from '../src/utils/quoteTemplates.js';
 
 const read = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const code = (src) => src.split('\n').filter((l) => !l.trim().startsWith('//')).join('\n');
@@ -190,7 +191,8 @@ test("the tab's calcLineTotals is quoteTotals': no loop of its own; with no term
         }
         // The ratios off the lines' total to the cent, as stored (the old copy's was unrounded): within a ten-thousandth.
         const near = (x, y) => Math.abs(x - y) <= 1e-4 * Math.max(1, Math.abs(y));
-        assert.ok(near(a.margin, b.margin) && near(a.avgDisc, b.avgDisc), `#${i} margin/avgDisc: ${a.margin}/${a.avgDisc} vs ${b.margin}/${b.avgDisc}`);
+        assert.ok(near(a.avgDisc, b.avgDisc), `#${i} avgDisc: ${a.avgDisc} vs ${b.avgDisc}`);
+        assert.ok(!('margin' in a) && !('costTotal' in a), 'no margin (state §0.442; Jeff, 23 Dec: "Take them off"): no product holds a cost');
         assert.equal(a.lines.length, b.lines.length);
         a.lines.forEach((li, j) => { assert.ok(Math.abs(li.lineTotal - b.lines[j].lineTotal) < 1e-9); assert.equal(li.productName, b.lines[j].productName); });
         assert.equal(a.grandTotal, a.totalValue, 'no terms: no tax');
@@ -202,7 +204,7 @@ test("the tab's calcLineTotals with a quote's terms: the deal discount the serve
     const lineItems = [{ listPrice: 600, quantity: 1 }, { listPrice: 400, quantity: 1, taxable: false }];
     const t = calc(lineItems, [], { dealDiscount: '10.00', taxRate: '5.00', taxExempt: null });
     assert.equal(t.subtotal, 1000);
-    assert.equal(t.netTotal, 1000, 'netTotal is the lines (the margin and average discount read it)');
+    assert.equal(t.netTotal, 1000, 'netTotal is the lines (their own discount reads it)');
     assert.equal(t.totalValue, 900, 'pre-tax, the deal discount taken — what the server stores');
     assert.equal(t.taxAmount, 27, '5% of the taxable 600 less 10%');
     assert.equal(t.grandTotal, 927);
@@ -216,28 +218,29 @@ test("the tab's calcLineTotals with a quote's terms: the deal discount the serve
 test('QuotesTab: every totals block draws the rows (preview, compare columns, builder), the print copy too — to the cent', () => {
     const s = code(read(TAB));
     assert.ok(s.includes("import { quoteTotals, lineTaxable, pricedQuantity } from '../utils/quoteTotals.js';"));   // moved (§0.334)
-    assert.ok(s.includes("import { quoteMoneyRows, quoteTaxNote, taxRateFromInput, taxRateInputOf, productTaxable } from '../utils/quoteMoneyRows.js';"));
+    assert.ok(s.includes("import { quoteMoneyRows, quoteDocLines, dayWords, untaxedMark, quoteTaxNote, taxRateFromInput, taxRateInputOf, productTaxable } from '../utils/quoteMoneyRows.js';"));   // moved (§0.442)
     assert.ok(s.includes("const moneyRowsOf = (totals, dealDiscount) => quoteMoneyRows(totals, dealDiscount).map(r => ({ l: r.label, v: r.value, bold: !!r.total }));"));
     const preview = between(s, 'const QuotePDFPreview = (', '\n};\n');
-    assert.ok(preview.includes('const totals = calcLineTotals(quote.lineItems || [], products || [], quote);'), 'the preview reads the quote\'s own terms');
-    assert.equal(count(preview, '...moneyRowsOf(totals, quote.dealDiscount),'), 1);
+    // Moved in §0.442: the preview and the print copy read quoteDocLines, the PDF's own (RUN: quote-editor QE22), and end at the Total.
+    assert.ok(preview.includes('= quoteDocLines(quote, { types: productTypes });'), 'the preview reads the quote\'s own terms');
+    assert.equal(count(preview, '{moneyRowsOf(totals, quote.dealDiscount).map(r => ('), 1);
     assert.ok(!preview.includes("'Net total'"), 'the old Net row is the Total row now');
     const column = between(s, 'const QuoteColumn = (', '\n};\n');
-    assert.ok(column.includes('const totals = calcLineTotals(quote.lineItems || [], products || [], quote);'));
-    assert.ok(column.includes('const otherResult = otherQuote ? calcLineTotals(otherQuote.lineItems || [], products || [], otherQuote) : null;'), 'each version its own terms');
+    assert.ok(column.includes('const totals = calcLineTotals(quote.lineItems || [], [], quote);'));
+    assert.ok(column.includes('const otherResult = otherQuote ? calcLineTotals(otherQuote.lineItems || [], [], otherQuote) : null;'), 'each version its own terms');
     assert.equal(count(column, '...moneyRowsOf(totals, quote.dealDiscount).map(r => ({ label: r.l, value: r.v, bold: r.bold })),'), 1);
     assert.ok(column.includes('{fmt(totalValue)}'), 'the column headline stays pre-tax');
     const editor = between(s, 'const LineItemEditor = (', '\n};\n');
     assert.equal(count(editor, '...moneyRowsOf(totals, quote.dealDiscount),'), 1);
     // Since §0.246 (docs/design/refusal-sweep 7a) the print copy is its own module-scope function, opened only by
     // "Print a copy instead" — the same text; its lines to the cent too (Q15).
-    const print = between(s, 'const printQuoteCopy = ({ activeQuote, products, orgIdentity, configuratorOpp }) => {', '\n};\n');
-    assert.ok(print.includes('const totals = calcLineTotals(activeQuote.lineItems || [], products || [], activeQuote);'));
+    const print = between(s, 'const printQuoteCopy = ({ activeQuote, productTypes, orgIdentity, configuratorOpp, rep }) => {', '\n};\n');
+    assert.ok(print.includes('= quoteDocLines(activeQuote, { types: productTypes });'));
     assert.ok(print.includes('const moneyHtml = quoteMoneyRows(totals, activeQuote.dealDiscount)'));
     assert.ok(print.includes('`<p><strong>${esc(r.label)}: ${esc(r.value)}</strong></p>` : `<p>${esc(r.label)}: ${esc(r.value)}</p>`'), 'the rows escaped');
     assert.ok(print.includes('</tbody></table>${moneyHtml}${activeQuote.paymentTerms'), 'the block where the Total was');
     assert.ok(!print.includes('Math.round(netTotal)'), 'REGRESSION: the print copy\'s whole-dollar pre-tax Total');
-    assert.ok(print.includes('<td>${esc(fmtMoney(li.lineTotal))}</td>') && !print.includes('Math.round(li.lineTotal)'), 'REGRESSION (§0.246, Q15): the print copy\'s lines in whole dollars');
+    assert.ok(!print.includes('Math.round('), 'REGRESSION (§0.246, Q15): the print copy\'s lines in whole dollars');   // its cells: refusal-sweep Part 7a
 });
 
 test('QuotesTab: the builder edits the rate and the "Tax exempt" switch, and each line\'s Taxable; a refused rate is said, never sent', () => {
@@ -281,7 +284,7 @@ test('QuotesTab: "Total quoted", the waiting value and the card headlines stay p
     assert.ok(s.includes('const waitingValue = pending.reduce((s, q) => s + (parseFloat(q.totalValue) || 0), 0);'));
     assert.ok(!/grandTotal/.test(s), 'no screen here sums or heads with the taxed total');
     assert.ok(s.includes('const qTotals = calcLineTotals(q.lineItems || [], [], q);') && s.includes('const taxNote = quoteTaxNote(qTotals);'));
-    assert.ok(s.includes('const latestTotals = calcLineTotals(latest?.lineItems || [], products || [], latest);') && s.includes('const taxNote = quoteTaxNote(latestTotals);'));
+    assert.ok(s.includes('const latestTotals = calcLineTotals(latest?.lineItems || [], [], latest);') && s.includes('const taxNote = quoteTaxNote(latestTotals);'));
     assert.equal(count(s, '{taxNote && <div style={{ fontSize: 10.5, color: T.inkMuted, fontFamily: T.sans }}>{taxNote}</div>}'), 2);
 });
 
@@ -289,12 +292,12 @@ test('QuotesTab → Price Book: a Taxable switch per product — on for a new on
     const cat = between(code(read(TAB)), 'function CatalogTab(', '\n}\n');
     assert.ok(cat.includes("description: '', active: true, customPrice: false, taxable: true };"), 'a new product is taxable');
     // Moved in §0.242: the form an edit opens with is productForm (src/utils/productChanges.js), the body productChanges.
-    assert.ok(cat.includes('const openEdit = (p) => { const f = productForm(p, formDefaults); setForm(f); setOpenedForm(f); setEditing(p.id); setError(null); };'), 'an edit opens with the stored Taxable');
+    assert.ok(cat.includes('const openEdit = (p) => { const f = productForm(p, formDefaults); setForm(f); setOpenedForm(f); setOpenedProduct(p); setEditing(p.id); setError(null); };'), 'an edit opens with the stored Taxable');
     assert.equal(productForm({ id: 'p1', name: 'A', taxable: false }).taxable, false);
     assert.equal(productForm({ id: 'p1', name: 'A', taxable: null }).taxable, true, 'none reads taxable');
     assert.ok(cat.includes('<input type="checkbox" id="prod-taxable" checked={form.taxable !== false} onChange={e => setForm(f => ({ ...f, taxable: e.target.checked }))} />'));
     assert.ok(cat.includes('<label htmlFor="prod-taxable"'));
-    assert.ok(cat.includes('const changes = productChanges(stored, form, formDefaults);') && cat.includes('await onSave(stored ? { ...changes, id: stored.id } : { ...changes, id: newProductId.current }, stored);'), 'the form, Taxable with it, is the body');
+    assert.ok(cat.includes('const changes = productChanges(stored && openedProduct, form, formDefaults);') && cat.includes('await onSave(stored ? { ...changes, id: stored.id } : { ...changes, id: newProductId.current }, stored);'), 'the form, Taxable with it, is the body');
     // A new product sends its Taxable; an edit sends it when switched (§0.242: only what changed).
     const NEW = { name: 'A', category: '', productType: 'recurring', listPrice: '10', unit: 'flat', description: '', active: true, customPrice: false, taxable: false };
     assert.equal(productChanges(null, NEW).taxable, false);
@@ -303,17 +306,17 @@ test('QuotesTab → Price Book: a Taxable switch per product — on for a new on
 });
 
 test('quoteTemplates: a template\'s lines copy each product\'s Taxable by the one rule', () => {
-    const s = code(read('src/utils/quoteTemplates.js'));
-    assert.ok(s.includes("import { lineTaxable } from './quoteTotals.js';"));
-    assert.ok(s.includes('taxable:     lineTaxable(prod),'));
+    // RUN since §0.442 (it read the file's words): only false is not taxable.
+    const products = [true, false, null, undefined].map((taxable, i) => ({ id: `p${i}`, name: 'A', listPrice: '10', taxable }));
+    assert.deepEqual(templateLineItems({ productIds: products.map((p) => p.id) }, products).map((l) => l.taxable), [true, false, true, true]);
 });
 
 test('Settings → Quote templates: a "Default tax rate %" in the panel\'s defaults, saved in quoteDefaults by the panel\'s one save with its tokens; no load of its own', () => {
     const s = code(read(DEFAULTS));
-    assert.ok(s.includes("import { defaultTaxRateOf } from '../../../utils/quoteTotals.js';"));
+    assert.ok(/import \{ defaultTaxRateOf\b[^}]*\} from '\.\.\/\.\.\/\.\.\/utils\/quoteTotals\.js';/.test(s));
     assert.ok(s.includes("import { taxRateFromInput, taxRateInputOf } from '../../../utils/quoteMoneyRows.js';"));
-    assert.ok(s.includes('const [taxRateText,  setTaxRateText] = useState(() => taxRateInputOf(defaultTaxRateOf(savedDefaults)));'), 'seeded through the one clamped reader');
-    assert.ok(s.includes('setTaxRateText(taxRateInputOf(defaultTaxRateOf(savedDefaults)));'), 'Cancel puts it back');
+    assert.ok(s.includes('const [taxRateText,  setTaxRateText] = useState(() => taxRateInputOf(defaultTaxRateOf(base.quoteDefaults)));'), 'seeded through the one clamped reader');
+    assert.ok(s.includes('setTaxRateText(taxRateInputOf(defaultTaxRateOf(saved.quoteDefaults)));'), 'Cancel puts it back');
     const onText = between(s, '    const onTaxRateText = (text) => {', '\n    };');
     order(onText, 'setTaxRateText(text);', 'const typed = taxRateFromInput(text);', "if (typed.error) setDirty(true); else setfd('taxRate', typed.rate);");
     assert.ok(s.includes('<input id="qd-tax-rate" type="text" inputMode="decimal" autoComplete="off" value={taxRateText} placeholder="None"'));
@@ -326,8 +329,9 @@ test('Settings → Quote templates: a "Default tax rate %" in the panel\'s defau
     order(save,
         'const typedRate = taxRateFromInput(taxRateText);',
         'if (typedRate.error) { setSaveError(typedRate.error); throw new Error(typedRate.error); }',
+        'if (!sameValue(defaults, base.quoteDefaults)) changed.quoteDefaults = defaults;',   // §0.442: only the settings changed
         'setSaving(true);',
-        'await putSettings({ quoteTemplates:templates, quoteDefaults:defaults, quoteBoilerplate:boilerplate }, opened);');
+        'await putSettings(changed, opened);');
     assert.equal(count(s, 'putSettings('), 1, 'one save');
     assert.ok(!/functions\/settings/.test(s), 'no load or send of the settings of its own');
 });

@@ -47,7 +47,7 @@ export const TAB_LISTS = {
     accounts: ['accounts', 'opportunities', 'contacts', 'tasks', 'activities', 'users'],   // the owner by id: the cell, filter and sort (§0.356)
     contacts: ['contacts', 'opportunities', 'accounts', 'tasks', 'activities'],
     leads: ['leads', 'users'],
-    quotes: ['quotes', 'products', 'opportunities'],
+    quotes: ['quotes', 'products', 'opportunities', 'users'],   // the rep a customer's copy names, by the owner's id (§0.442)
     dispatch: ['accounts', 'opportunities', 'users'],
     reports: ['opportunities', 'accounts', 'contacts', 'tasks', 'activities', 'leads', 'users'],
     salesManager: ['opportunities', 'tasks', 'activities', 'users', 'spiffClaims'],

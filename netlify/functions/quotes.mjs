@@ -19,7 +19,7 @@ import { sendApprovalNotices } from './_approvalMail.mjs';
 import {
     DEFAULT_QUOTE_APPROVAL_TIERS, approvalTierFor, quoteDiscountPct, quoteNeedsApproval,
     quoteTransitionRefusal, quoteEditOutcome, quoteTermsChanged, canApproveQuotes, quoteSendBackRefusal,
-    mayDecideQuote, decidedByWords, quoteHoldsBody,
+    mayDecideQuote, decidedByWords, quoteHoldsBody, quoteIsLocked, discountShown,
 } from '../../src/utils/quoteRules.js';
 // What the approvals DID is read from the record (state §0.156): the audit log's
 // quote events, which this function writes as it moves a quote.
@@ -31,7 +31,10 @@ import { productIdsOf } from '../../src/utils/linkIds.js';
 // A quote's money, one copy (state §0.241): the pre-tax totals as they were always stored, and the tax beside them.
 import { quoteTotals, cleanTaxRate, cleanTaxExempt, defaultTaxRateOf, cleanDealDiscount, percentRefused, lineDiscountRefusal, lineQuantityRefusal, heldDealDiscount } from '../../src/utils/quoteTotals.js';
 // A line's price is the price book's (state §0.441), by the rule the line editor asks too.
-import { productsAsked, linePriceRefusal, repeatedProductRefusal, lineMoneyRefusal } from '../../src/utils/quotePrices.js';
+import { productsAsked, linePriceRefusal, repeatedProductRefusal, lineMoneyRefusal, unpricedRefusal, movesForward } from '../../src/utils/quotePrices.js';
+import { defaultTermsOf, QUOTE_TERMS_FALLBACK } from '../../src/utils/paymentTerms.js';   // a new quote's terms where it names none (state §0.442)
+import { billingContactRefused } from '../../src/utils/quoteRecipient.js';
+import { DISCOUNTS_MARK } from '../../src/utils/quoteHistory.js';
 // A new quote's "Tax exempt" is its deal's dispatch customer's — the customer found by Dispatch's one rule.
 import { customerForDeal } from '../../src/utils/dispatchCustomer.js';
 import { requestYear } from './_screenDay.mjs';   // a quote number's year (state §0.425)
@@ -78,6 +81,8 @@ const ALLOWED_FIELDS = [
     // The quote's tax rate and "Tax exempt" switch (state §0.241) — each cleaned below before it is stored; the
     // tax AMOUNT is the server's, never the body's, so it is not here.
     'taxRate', 'taxExempt',
+    // Whether the customer's copy shows the line discounts (state §0.442): true only for true.
+    'showDiscounts',
     // createdBy is NOT here (guide §18b125 rule 2): who made a quote is the server's, stamped by the POST.
 ];
 
@@ -88,6 +93,7 @@ function sanitize(data) {
     // A quote's name is the app's own ("<deal> v1", "<base> vN" — QuotesTab), never typed: cut to its column at the write
     // (state §0.335; Jeff, 7 Dec: "Cut it to fit").
     if ('name' in out) out.name = fitColumn(quotes.name, out.name);
+    if ('showDiscounts' in out) out.showDiscounts = out.showDiscounts == null ? null : out.showDiscounts === true;
     return out;
 }
 
@@ -187,27 +193,28 @@ async function linesRefused(orgId, lines, heldLists) {
 // this deal, in this org. `versions` are the number's, whose values the copy holds; `copy` what the create then reads as sent.
 async function versionCopy(orgId, dealId, id) {
     const rows = await db.select({ id: quotes.id, quoteNumber: quotes.quoteNumber, version: quotes.version, name: quotes.name, lineItems: quotes.lineItems, dealDiscount: quotes.dealDiscount,
-        taxRate: quotes.taxRate, taxExempt: quotes.taxExempt, validUntil: quotes.validUntil, paymentTerms: quotes.paymentTerms, billingContact: quotes.billingContact, notes: quotes.notes })
+        taxRate: quotes.taxRate, taxExempt: quotes.taxExempt, showDiscounts: quotes.showDiscounts, validUntil: quotes.validUntil, paymentTerms: quotes.paymentTerms, billingContact: quotes.billingContact, notes: quotes.notes })
         .from(quotes).where(and(eq(quotes.orgId, orgId), eq(quotes.opportunityId, dealId)));
     const named = rows.find((q) => q.id === id);
     if (!named) return null;
     const versions = rows.filter((q) => q.quoteNumber === named.quoteNumber);
     const top = versions.reduce((best, q) => ((q.version || 1) > (best.version || 1) ? q : best));
     const version = (top.version || 1) + 1;
-    const { lineItems, dealDiscount, taxExempt, validUntil, paymentTerms, billingContact, notes, quoteNumber } = top;
-    return { versions, copy: { lineItems, dealDiscount, taxExempt, validUntil, paymentTerms, billingContact, notes, quoteNumber, version,
+    const { lineItems, dealDiscount, taxExempt, showDiscounts, validUntil, paymentTerms, billingContact, notes, quoteNumber } = top;
+    return { versions, copy: { lineItems, dealDiscount, taxExempt, showDiscounts, validUntil, paymentTerms, billingContact, notes, quoteNumber, version,
         taxRate: defaultTaxRateOf({ taxRate: top.taxRate }),   // the rate it is taxed at: none stays none, never the org's default
         name: fitWithTail(String(top.name || '').replace(/\s+v\d+$/, ''), ` v${version}`, quotes.name.length) } };
 }
 const VERSION_INDEX = 'quotes_org_number_version_uq';
 const VERSION_TRIES = 5;   // how often a copy is made again when its version was taken meanwhile
 
-// The org's default tax rate (R3): Settings → Quotes keeps it in quoteDefaults, read through the one clamped reader
-// (defaultTaxRateOf — the blob is stored as sent). Only a NEW quote reads it; from then on the rate is the quote's.
+// The org's quote defaults: its tax rate (R3) and, since §0.442, its payment terms — Settings → Quotes keeps both in quoteDefaults,
+// each read through its one reader (defaultTaxRateOf, defaultTermsOf — the blob is stored as sent). Only a NEW quote reads them,
+// once, and only for what it does not name; from then on they are the quote's.
 // A failed read throws to the 500 — a quote quietly made untaxed is worse than one not made.
-export async function getDefaultTaxRate(orgId) {
+export async function getQuoteDefaults(orgId) {
     const [row] = await db.select({ extra: settingsTable.extra }).from(settingsTable).where(eq(settingsTable.orgId, orgId)).limit(1);
-    return defaultTaxRateOf(row?.extra?.quoteDefaults);
+    return row?.extra?.quoteDefaults ?? null;
 }
 
 // A new quote's "Tax exempt" (Jeff's Q3): on when the deal's dispatch customer is marked exempt — the customer
@@ -257,13 +264,13 @@ async function approvalEvents(orgId, days = APPROVAL_EVENTS_DAYS) {
 }
 
 // What a quote submitted for approval is stamped with: the tier its discount falls
-// in, and why — "Avg discount 25% > 20% Mgr approval tier".
+// in, and why — "Discount 25% > 20% Mgr approval tier".
 function approvalStamp(quote, tiers) {
     const disc = quoteDiscountPct(quote.lineItems, quote.dealDiscount);
     const tier = approvalTierFor(disc, tiers);
     const prevTier = tiers[tiers.indexOf(tier) - 1];
-    const threshold = prevTier ? Math.round(prevTier.maxDiscount * 100) : 0;
-    return { approvalTier: tier.label, approvalReason: `Avg discount ${Math.round(disc)}% > ${threshold}% ${prevTier?.label || 'rep'} tier` };
+    const threshold = prevTier ? discountShown(prevTier.maxDiscount * 100) : 0;
+    return { approvalTier: tier.label, approvalReason: `Discount ${discountShown(disc)}% > ${threshold}% ${prevTier?.label || 'rep'} tier` };
 }
 
 // When a quote is accepted, push its totalValue to the linked opportunity's arr field — a statement of the accept's
@@ -426,7 +433,7 @@ export const handler = async (event) => {
             // again (a restore could land a value out of range, and no screen edits a deal discount).
             const claimedNumber = String(data.quoteNumber || '').trim();
             const versions = copied ? copied.versions : (Number(data.version) || 1) > 1 && claimedNumber
-                ? await db.select({ dealDiscount: quotes.dealDiscount, lineItems: quotes.lineItems }).from(quotes)
+                ? await db.select({ dealDiscount: quotes.dealDiscount, lineItems: quotes.lineItems, billingContact: quotes.billingContact }).from(quotes)
                     .where(and(eq(quotes.orgId, orgId), eq(quotes.opportunityId, access.deal.id), eq(quotes.quoteNumber, claimedNumber)))
                 : [];
             const heldLines = versions.flatMap((q) => (Array.isArray(q.lineItems) ? q.lineItems : []));
@@ -451,11 +458,16 @@ export const handler = async (event) => {
             if (taxRateRefused(data)) return { statusCode: 400, headers, body: JSON.stringify({ error: TAX_RATE_REFUSED, field: 'taxRate' }) };
             if (dealDiscountRefused(data, heldDeal)) return { statusCode: 400, headers, body: JSON.stringify({ error: DEAL_DISCOUNT_REFUSED, field: 'dealDiscount' }) };
             if (money) return await refused({ error: money.words, field: money.field });
+            const billing = billingContactRefused(data.billingContact, versions.map((q) => q.billingContact));
+            if (billing) return { statusCode: 400, headers, body: JSON.stringify({ error: billing, field: 'billingContact' }) };
             const dealDiscount = cleanDealDiscount(data.dealDiscount) ?? heldDeal;
             // Its tax (state §0.241): the rate the body names (a number 0-100, two places; anything else none — a new
             // version copies its source's, none included), else the org's default, stored on the quote from now on;
             // "Tax exempt" as the body names it, else the deal's dispatch customer's. The tax amount is the server's.
-            const taxRate = 'taxRate' in data ? cleanTaxRate(data.taxRate) : await getDefaultTaxRate(orgId);
+            // Its payment terms likewise (state §0.442): as named, none too, else the org's default, else the app's.
+            const defaults = 'taxRate' in data && 'paymentTerms' in data ? null : await getQuoteDefaults(orgId);
+            const taxRate = 'taxRate' in data ? cleanTaxRate(data.taxRate) : defaultTaxRateOf(defaults);
+            const paymentTerms = 'paymentTerms' in data ? data.paymentTerms : defaultTermsOf(defaults) || QUOTE_TERMS_FALLBACK;
             const taxExempt = data.taxExempt != null ? cleanTaxExempt(data.taxExempt) : await dealCustomerExempt(orgId, access.deal.id);
             const totals = calcTotals(lineItems, dealDiscount, taxRate, taxExempt);
 
@@ -467,6 +479,7 @@ export const handler = async (event) => {
                 ...totals,
                 taxRate: taxRate == null ? null : String(taxRate),
                 taxExempt,
+                paymentTerms,
                 version: Number(data.version) || 1,
                 dealDiscount: String(dealDiscount),
                 status: 'Draft',
@@ -570,6 +583,8 @@ export const handler = async (event) => {
             if (taxRateRefused(data)) return { statusCode: 400, headers, body: JSON.stringify({ error: TAX_RATE_REFUSED, field: 'taxRate' }) };
             if (dealDiscountRefused(data, existing.dealDiscount)) return { statusCode: 400, headers, body: JSON.stringify({ error: DEAL_DISCOUNT_REFUSED, field: 'dealDiscount' }) };
             if (money) return { statusCode: 400, headers, body: JSON.stringify({ error: money.words, field: money.field }) };
+            const billing = 'billingContact' in data ? billingContactRefused(data.billingContact, [existing.billingContact]) : null;
+            if (billing) return { statusCode: 400, headers, body: JSON.stringify({ error: billing, field: 'billingContact' }) };
 
             // Merged over the stored row: a save names what it changes, and a field it
             // leaves out keeps its value — a PUT without lineItems used to write [] and
@@ -601,6 +616,10 @@ export const handler = async (event) => {
             const termsChanged = quoteTermsChanged(existing, merged);
             const edit = quoteEditOutcome({ status: from, termsChanged });
             if (edit.refusal) return refuse(409, edit.refusal);
+            // What the customer's copy shows (state §0.442): no term — it clears no approval, and one waiting may change it — but the
+            // copy a customer holds is theirs, refused as its lines and terms are.
+            const shows = (merged.showDiscounts === true) !== (existing.showDiscounts === true);
+            if (shows && quoteIsLocked(from)) return refuse(409, quoteEditOutcome({ status: from, termsChanged: true }).refusal);
             // A SEND-BACK (Jeff, 2 Oct — §0.156): an approver returns a quote waiting
             // for approval to the rep as a Draft, with a note saying what to change —
             // the quote as it is: a quote waiting for approval is HELD, so an edit in
@@ -648,6 +667,11 @@ export const handler = async (event) => {
                     return refuse(403, `Forbidden: ${tier.label} is decided by ${decidedByWords(tier, nameOf)}.`);
                 }
             }
+
+            // No price yet, or no products (state §0.442; Jeff, 23 Dec: "Stop both"): it went out at $0, and its accept set the deal's
+            // value to $0. After who may decide: an approver who may not is told that, not a line's price.
+            const unpricedMove = movesForward(from, to) ? unpricedRefusal(lineItems) : null;
+            if (unpricedMove) return { statusCode: 400, headers, body: JSON.stringify({ error: unpricedMove, field: 'lineItems', code: 'noPrice' }) };
 
             const stamps = {};
             // Back to Draft from Approved, by an edit or by the move alone (state §0.441): the approval is gone, its stamps too.
@@ -720,7 +744,7 @@ export const handler = async (event) => {
                 : (moved && QUOTE_STATUS_ACTIONS[to]) || 'quote.updated';
             await auditAs(orgId, auth.userId, {
                 action, entityType: 'quote', entityId: updated.id, entityName: updated.name || updated.quoteNumber,
-                detail: `${updated.quoteNumber} v${updated.version} · ${moved ? `${from} → ${to}` : (updated.status || 'Draft')}${edit.approvalCleared ? CLEARED_MARK : ''}${stamps.approvalTier ? ' · ' + stamps.approvalTier : ''}${sendBack ? SENT_BACK_MARK + stamps.approvalNote : ''}`,
+                detail: `${updated.quoteNumber} v${updated.version} · ${moved ? `${from} → ${to}` : (updated.status || 'Draft')}${edit.approvalCleared ? CLEARED_MARK : ''}${shows ? DISCOUNTS_MARK[merged.showDiscounts === true ? 'on' : 'off'] : ''}${stamps.approvalTier ? ' · ' + stamps.approvalTier : ''}${sendBack ? SENT_BACK_MARK + stamps.approvalNote : ''}`,
             });
             // An accepted value is one the deal's score reads (state §0.376): scored again, and the deal's two handed back. After the
             // audit row (state §0.441): a scoring that fails leaves the accept on the record, and a press sent again reads it there.

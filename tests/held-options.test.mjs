@@ -84,6 +84,7 @@ const HELD = [
     'src/Tabs/PipelineTab.jsx <option value={draftStage} disabled>',   // a saved view's stage the org no longer has and no deal is in (§0.374)
     'src/Tabs/PipelineTab.jsx <option value={draftTerritory} disabled>',   // a saved view's territory off the box: the org's on a Sales Rep's box (it offers none), or one the org no longer has (§0.355)
     'src/Tabs/QuotesTab.jsx <option value={form.productType} disabled>',
+    'src/Tabs/QuotesTab.jsx <option value={paymentTerms} disabled>',   // a quote's payment terms off the list (§0.442)
     'src/Tabs/settings/dispatch/DispatchCrewsDetail.jsx <option value={selectedCrew.defaultVehicle} disabled>',
     'src/Tabs/settings/dispatch/DispatchJobTemplatesDetail.jsx <option value={String(selected.vehicleType).toLowerCase()} disabled>',
     'src/Tabs/settings/dispatch/DispatchServicePlansDetail.jsx <option value={draft.visitTemplateId} disabled>',
@@ -114,6 +115,8 @@ const HELD = [
     'src/Tabs/settings/integrations/AutomationsDetail.jsx <option value={action.params.field} disabled>',
     'src/Tabs/settings/integrations/AutomationsDetail.jsx <option value={action.params.priority} disabled>',
     'src/Tabs/settings/quoting/ApprovalTiersDetail.jsx <option value={value} disabled>',
+    'src/Tabs/settings/quoting/QuoteTemplateWindow.jsx <option value={v} disabled>',      // §0.442: an audience no rule holds ("My team only")
+    'src/Tabs/settings/quoting/QuoteTemplatesDetail.jsx <option value={v} disabled>',     // §0.442: a default off its list
     'src/Tabs/settings/dispatch/DispatchJobTypesDetail.jsx <option value={t.categoryId} disabled>',
     // §0.340: the backup schedule's three selects — a frequency, a weekday and a retention the lists lack, drawn as
     // themselves and never sent unless changed (tests/backup-screen.test.mjs SCHEDULE renders each)

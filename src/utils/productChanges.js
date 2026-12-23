@@ -5,7 +5,7 @@
 // sent, and a blank Category or Description never writes '' over a stored none. A new product is the whole form.
 // "Custom / Variable Price" is a real column since §0.242 (Q2): a custom product's list price is none here — the
 // server stores 0 — and a product switched back from custom always names its list price, which the server needs
-// (a switch off that names none keeps the stored 0).
+// (a switch off that names none is refused: the stored 0 is no price — state §0.442).
 import { lineTaxable } from './quoteTotals.js';
 
 // The Price Book form's fields, as CatalogTab (QuotesTab.jsx) draws them.

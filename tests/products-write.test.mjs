@@ -112,7 +112,7 @@ test('a new product sends the whole form — a blank text as none, a custom one 
 
 const handlerOf = (s) => ({
     post: between(s, "if (event.httpMethod === 'POST') {", "if (event.httpMethod === 'PUT') {"),
-    put: between(s, "if (event.httpMethod === 'PUT') {", "if (event.httpMethod === 'DELETE') {"),
+    put: between(s, "if (event.httpMethod === 'PUT') {", 'return { statusCode: 405'),
 });
 
 test('products PUT: an update read in the org first, 404 for an id it does not hold, no insert, never the maker (Q1)', () => {
@@ -152,6 +152,30 @@ test('products POST and PUT: what a product cannot hold is a 400 naming the fiel
     }
     assert.deepEqual(await run('PUT', { id: 'prod_1', name: ' ' }), [400, 'name', false]);
     assert.deepEqual((await run('PUT', { id: 'prod_1', name: 'Renamed' })).slice(1), [null, true], 'one it can hold is written');
+});
+
+// The 0 a custom-price product stores is no price: switched off with none named, it became the list price (state §0.442).
+test('products PUT: Custom / Variable Price switched off with no list price is refused, nothing written; with one, or left alone, it is saved — RUN', async () => {
+    const handler = await load('products');
+    const run = async (body, stored) => {
+        let answer;
+        const x = await ask(async (e, c) => (answer = await handler(e, c)), 'products', { method: 'PUT', body: { id: 'prod_1', ...body }, rows: { products: [{ ...STORED, orgId: 'org_a', ...stored }], settings: [{ orgId: 'org_a', extra: {} }] } }, 'Admin');
+        return [answer.statusCode, JSON.parse(answer.body).field ?? null, x.wrote];
+    };
+    const custom = { customPrice: true, listPrice: '0.00' };
+    for (const off of [false, null]) assert.deepEqual(await run({ customPrice: off }, custom), [400, 'listPrice', false], `REGRESSION: a product sold at $0.00: ${off}`);
+    assert.deepEqual(await run({ customPrice: false, listPrice: 0 }, custom), [200, null, true], 'a 0 typed is a price');
+    for (const [body, stored] of [[{ customPrice: false, listPrice: 40 }, custom], [{ customPrice: true }, custom], [{ name: 'New name' }, custom], [{ customPrice: false }, { customPrice: false, listPrice: '40.00' }], [{ customPrice: false }, { customPrice: null, listPrice: '40.00' }]]) {
+        assert.deepEqual(await run(body, stored), [200, null, true], JSON.stringify([body, stored]));
+    }
+});
+
+test('products has no DELETE (state §0.442): a 405, nothing read of a product and nothing written — RUN', async () => {
+    const handler = await load('products');
+    let answer;
+    const x = await ask(async (e, c) => (answer = await handler(e, c)), 'products', { method: 'DELETE', qs: { id: 'prod_1' }, rows: { products: [{ ...STORED, orgId: 'org_a' }] } }, 'Admin');
+    assert.deepEqual([answer.statusCode, x.wrote], [405, false]);
+    assert.ok(!answer.headers['Access-Control-Allow-Methods'].includes('DELETE'));
 });
 
 test('products POST: the maker stamped by the server, a taken id a 409', () => {
@@ -209,7 +233,7 @@ test('the Price Book sends productChanges, closes only on success and draws a re
     order(save,
         "if (!form.name.trim()) { setError('Product name is required.'); return; }",
         'const stored = editing === \'new\' ? null : (products || []).find(p => p.id === editing) || null;',
-        'const changes = productChanges(stored, form, formDefaults);',
+        'const changes = productChanges(stored && openedProduct, form, formDefaults);',   // §0.442: against the product as opened (quote-editor QE25)
         'if (stored && !Object.keys(changes).length) { cancel(); return; }',
         'setSaving(true);',
         // Moved in §0.262 (Part 6): a new product sends the form's id, one per opening.

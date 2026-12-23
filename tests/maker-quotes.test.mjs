@@ -56,13 +56,13 @@ test('the allowlist leaves the maker out: sanitize drops a body\'s createdBy and
 
 const basePayloadOf = () => {
     const body = inner(POST, 'const basePayload = {', '\n            };');
-    return new AsyncFunction('sanitize', 'data', 'orgId', 'access', 'lineItems', 'totals', 'taxRate', 'taxExempt', 'dealDiscount', 'getCallerName', 'auth',
+    return new AsyncFunction('sanitize', 'data', 'orgId', 'access', 'lineItems', 'totals', 'taxRate', 'taxExempt', 'paymentTerms', 'dealDiscount', 'getCallerName', 'auth',
         `return {${body}\n};`);
 };
 const runCreate = async (rosterName, data = { ...FORGED }) => {
     const asked = [];
     const getCallerName = async (clerkUserId, orgId) => { asked.push([clerkUserId, orgId]); return rosterName; };
-    const payload = await basePayloadOf()(sanitizeOf(), data, 'org_A', { deal: { id: 'opp_1' } }, [], {}, null, null, 0, getCallerName, { userId: 'clerk_caller' });
+    const payload = await basePayloadOf()(sanitizeOf(), data, 'org_A', { deal: { id: 'opp_1' } }, [], {}, null, null, null, 0, getCallerName, { userId: 'clerk_caller' });
     return { payload, asked };
 };
 
@@ -141,6 +141,6 @@ test('the Quotes tab sends no maker: New quote and New version leave it to the s
     assert.ok(!/\bcreatedBy\s*:/.test(tab), 'no screen in the tab names a maker');
     assert.ok(tab.includes("{q.createdBy || '—'}"), 'the Approvals card shows the stored maker, never the viewer');
     const raw = read('src/Tabs/QuotesTab.jsx');
-    assert.ok(raw.includes("                // No createdBy: who made it is the server's (guide §18b125 rule 2)."));
+    assert.ok(raw.includes("                // No createdBy: who made it is the server's (guide §18b125 rule 2)"));
 });
 

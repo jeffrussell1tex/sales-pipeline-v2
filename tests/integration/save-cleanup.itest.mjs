@@ -239,9 +239,20 @@ test('PRODUCTS: a custom-price product saves with a list price of 0 and comes ba
     r = await one(products, P.plain);
     assert.equal(r.listPrice, '75.00');
     assert.equal(r.customPrice, false);
+    // Switched off with no price named (state §0.442): refused, or the stored 0 becomes its list price.
+    const none = await admin(productsFn, 'PUT', { id: 'p_itest_save_custom', customPrice: false });
+    assert.deepEqual([none.status, none.body.field], [400, 'listPrice'], JSON.stringify(none.body));
+    assert.equal((await one(products, 'p_itest_save_custom')).customPrice, true, 'nothing written');
     // A stored custom product's list price none is not refused.
     assert.equal((await admin(productsFn, 'PUT', { id: 'p_itest_save_custom', listPrice: null, name: 'Itest Save custom, renamed' })).status, 200);
     assert.equal((await one(products, 'p_itest_save_custom')).listPrice, '0.00');
+});
+
+test('PRODUCTS: no DELETE (§0.442) — a 405, the product as it was, no audit row', async () => {
+    const before = await rowText(products, P.min), logged = await auditsFor(P.min);
+    assert.equal((await admin(productsFn, 'DELETE', undefined, { id: P.min })).status, 405);
+    assert.equal(await rowText(products, P.min), before);
+    assert.equal(await auditsFor(P.min), logged);
 });
 
 test('THE PRICE BOOK: the bodies productChanges builds, through the real handler — only what changed is written, the switch round-trips', async () => {
@@ -472,6 +483,19 @@ test('PERCENTS: the org\'s default tax rate named out of range is refused naming
     const again = await admin(settingsFn, 'PUT', { quoteDefaults: { validity: '60 days', taxRate: 150 } });
     assert.equal(again.status, 200, JSON.stringify(again.body));
     assert.equal(JSON.parse(await extraText(A)).quoteDefaults.validity, '60 days');
+});
+
+test('TERMS (§0.442): default payment terms named anew are on the list, or refused naming quoteDefaults, nothing written; as the page once stored them they stand', async () => {
+    const held = JSON.parse(await extraText(A)).quoteDefaults;
+    const before = await extraText(A);
+    const bad = await admin(settingsFn, 'PUT', { quoteDefaults: { ...held, paymentTerms: 'Net 37' } });
+    assert.deepEqual([bad.status, bad.body.field], [400, 'quoteDefaults'], JSON.stringify(bad.body));
+    assert.match(bad.body.error, /^Default payment terms: "Net 37" is not on the list/);
+    assert.equal(await extraText(A), before, 'nothing written');
+    for (const paymentTerms of ['Net-30', 'Net 45', '']) {
+        const ok = await admin(settingsFn, 'PUT', { quoteDefaults: { ...held, paymentTerms } });
+        assert.equal(ok.status, 200, `${paymentTerms}: ${JSON.stringify(ok.body)}`);
+    }
 });
 
 test('PERCENTS: a service plan\'s discount named out of range is refused naming the field, nothing written; blank is none; the stored value re-sent stands', async () => {

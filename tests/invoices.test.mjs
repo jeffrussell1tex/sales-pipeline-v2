@@ -384,7 +384,6 @@ test('invoices.mjs: technician 403, every read and write by org, totals recomput
     assert.ok(f.includes("const forbidden = requireRole(auth, ['Admin'], headers);\n            if (forbidden) return forbidden;"));
     assert.ok(f.includes("if (current.status !== 'draft') return reply(422, { error: `${current.invoiceNumber} is ${current.status} — void it instead of deleting it.` });"));
     for (const a of ['invoice.created', 'invoice.issued', 'invoice.paid', 'invoice.voided', 'invoice.updated', 'invoice.deleted']) assert.ok(f.includes(`'${a}'`), a);
-    assert.ok(f.includes("paymentTerms = q?.paymentTerms || DEFAULT_PAYMENT_TERMS;"), 'terms from the quote the job came from');
     const s = code(read('src/Tabs/settings/audit/AuditDetail.jsx'));
     assert.ok(s.includes("invoice:'data',"), 'the log files an invoice under Data');
 });
@@ -419,7 +418,7 @@ test('QuotesTab: Customer accepted for an acceptable quote (editors only); the j
 
 test('DispatchTab: the invoice panel and the Invoices view at module scope; the sub-tab, the caption and the mount; the panel under the job editor adopting the mirrored job; a void through the app-wide confirm; the board reads the mirror', () => {
     const s = code(read('src/Tabs/DispatchTab.jsx'));
-    assert.ok(s.includes("    JOB_LINE_TYPES, todayYmd as invoiceToday, fmtMoney, sortInvoicesForList } from '../utils/invoices.js';"));
+    assert.ok(s.includes("    JOB_LINE_TYPES, todayYmd as invoiceToday, fmtMoney, sortInvoicesForList, dueDateFollowing } from '../utils/invoices.js';"));
     assert.ok(s.includes("const rows = sortInvoicesForList(list.filter(i => filter === 'all' || i.status === filter));"), 'the Invoices view runs the list order');
     assert.ok(s.includes("opacity: inv.status === 'void' ? 0.55 : 1"), 'a void row is dimmed');
     assert.ok(s.includes("style={{ width: '100%', marginTop: 2, background: T.surface2, border: `1px solid ${T.borderStrong}`, color: T.ink, padding: '8px 12px', fontSize: 12.5, fontWeight: 600,"), '+ Add line is a full-width button, not a faint dashed chip');

@@ -130,8 +130,8 @@ const AFTER_SAVE = [
     ['dispatch/DispatchJobTemplatesDetail.jsx', 'putSettings({ dispatchJobTemplates: clean }, opened)', 'setSettings(prev => ({ ...prev, dispatchJobTemplates: clean }));'],
     ['dispatch/DispatchCustomerNotificationsDetail.jsx', 'putSettings(payload, opened)',              'setSettings(prev => ({ ...prev, ...payload }));'],
     ['dispatch/DispatchPropertyTypesDetail.jsx', 'putSettings({ dispatchPropertyTypes: clean }, opened)', 'setSettings(s => ({ ...s, dispatchPropertyTypes: clean }));'],
-    ['quoting/QuoteTemplatesDetail.jsx',        'putSettings({ quoteTemplates:templates, quoteDefaults:defaults, quoteBoilerplate:boilerplate }, opened)',
-                                                'setSettings(prev => ({ ...prev, quoteTemplates:templates, quoteDefaults:defaults, quoteBoilerplate:boilerplate }));'],
+    // Only what changed (state §0.442), the templates as the server stored them (tests/quote-template-panel.test.mjs).
+    ['quoting/QuoteTemplatesDetail.jsx',        'putSettings(changed, opened)',                       'setSettings(prev => ({ ...prev, ...stored }));'],
 ];
 
 test('every settings screen changes the app\'s copy only once its save has landed — never before, never a snapshot put back', () => {

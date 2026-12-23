@@ -1490,3 +1490,4 @@ On the browser check Jeff could not find Lead routing among Features & AI's flag
 - **A quote that would go out at $0** (a custom-priced line with no price; no products at all): "Stop both (Recommended)" at Submit and Send; a $0 typed on purpose is taken.
 - **The discount that decides who approves**: "By money given away (Recommended)" — credits and the discount on the whole quote count.
 - **The margin figures**: "Take them off (Recommended)".
+- **The new column for the rep's choice** (`quotes.show_discounts`, asked with the 43 stored quotes untouched): "Yes, both (Recommended)" — the test database first, the shared one before the commit.

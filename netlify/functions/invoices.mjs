@@ -3,8 +3,8 @@
 // GET                 → { invoices } — the org's, newest first; ?jobId= narrows; ?id= one
 // POST { jobId, … }   → 201 { invoice, job } — a DRAFT from the job's line items
 //                       (or the body's), numbered INV-YYYY-NNNN, terms from the
-//                       quote the job came from (else Net 30), due date from the
-//                       terms; the tax rate the body's, else that quote's (0 when
+//                       quote the job came from (else the org's default, else Net
+//                       30 — state §0.442), due date from the terms; the tax rate the body's, else that quote's (0 when
 //                       it is exempt or has none — state §0.241, R7), else 0.
 //                       One live (non-void) invoice per job: 409 otherwise.
 // PUT ?id= { … }      → 200 { invoice, job } — on a draft: lines, tax rate, dates,
@@ -33,8 +33,9 @@ import { requestDay, requestYear } from './_screenDay.mjs';   // the day an invo
 import { normaliseJob } from './dispatch-jobs.mjs';
 import {
     canTransition, isInvoiceEditable, isLiveInvoice, cleanInvoicePatch, linesFromJobItems,
-    invoiceTotals, dueDateFromTerms, isYmd, mirrorForJob, DEFAULT_PAYMENT_TERMS, invoiceTaxRateOfQuote,
+    invoiceTotals, dueDateFromTerms, dueDateFollowing, isYmd, mirrorForJob, DEFAULT_PAYMENT_TERMS, invoiceTaxRateOfQuote,
 } from '../../src/utils/invoices.js';
+import { defaultTermsOf } from '../../src/utils/paymentTerms.js';
 
 const headers = {
     'Content-Type': 'application/json',
@@ -172,16 +173,17 @@ export const handler = async (event) => {
                     .where(and(eq(dispatchJobLineItems.orgId, orgId), eq(dispatchJobLineItems.jobId, jobId)));
                 lines = linesFromJobItems(items);
             }
-            // Terms and the tax rate: the quote the job came from (read in this org) — its terms, else the house
-            // default; its rate (R7, Jeff's Q4: 0 when it is exempt or has none), unless the request names one. The
-            // rate stays editable on the draft.
+            // Terms and the tax rate: the quote the job came from (read in this org) — its terms, else the org's default
+            // (state §0.442, off the settings the gate read), else the app's; its rate (R7, Jeff's Q4: 0 when it is exempt or has
+            // none), unless the request names one. The org's default RATE is never read here: a job with no quote is taxed 0
+            // (Jeff, Q91 B). The rate stays editable on the draft.
             let paymentTerms = patch.paymentTerms;
             let taxRate = patch.taxRate;
             if (paymentTerms === undefined || taxRate === undefined) {
                 const [q] = job.quoteId
                     ? await db.select({ paymentTerms: quotes.paymentTerms, taxRate: quotes.taxRate, taxExempt: quotes.taxExempt }).from(quotes).where(and(eq(quotes.id, job.quoteId), eq(quotes.orgId, orgId))).limit(1)
                     : [null];
-                if (paymentTerms === undefined) paymentTerms = q?.paymentTerms || DEFAULT_PAYMENT_TERMS;
+                if (paymentTerms === undefined) paymentTerms = q?.paymentTerms || defaultTermsOf(gate.extra?.quoteDefaults) || DEFAULT_PAYMENT_TERMS;
                 if (taxRate === undefined) taxRate = invoiceTaxRateOfQuote(q);
             }
             const issueDate = patch.issueDate === undefined ? requestDay(event) : patch.issueDate;
@@ -221,6 +223,7 @@ export const handler = async (event) => {
             if (!id) return reply(400, { error: 'id required' });
             let data;
             try { data = JSON.parse(event.body || '{}'); } catch { return reply(400, { error: 'Invalid JSON' }); }
+            if (!data || typeof data !== 'object' || Array.isArray(data)) return reply(400, { error: 'Invalid JSON' });
             const [current] = await db.select({ ...getTableColumns(invoices), stamp: stampAsRead(invoices) }).from(invoices).where(and(eq(invoices.id, id), eq(invoices.orgId, orgId)));
             if (!current) return reply(404, { error: 'Not found' });
 
@@ -236,11 +239,6 @@ export const handler = async (event) => {
             const lines   = patch.lineItems ?? (Array.isArray(current.lineItems) ? current.lineItems : []);
             const taxRate = patch.taxRate ?? Number(current.taxRate || 0);
             if ('lineItems' in patch || 'taxRate' in patch) { updates.lineItems = lines; Object.assign(updates, totalsFor(lines, taxRate)); }
-            if ('issueDate' in patch && !('dueDate' in patch) && patch.issueDate) {
-                const due = dueDateFromTerms(patch.issueDate, updates.paymentTerms ?? current.paymentTerms);
-                if (due) updates.dueDate = due;
-            }
-
             let action = 'invoice.updated';
             const to = data.status;
             if (to !== undefined && to !== current.status) {
@@ -250,7 +248,8 @@ export const handler = async (event) => {
                 updates.status = to;
                 if (to === 'issued') {
                     updates.issuedAt = new Date();
-                    if (!current.issueDate && !updates.issueDate) updates.issueDate = requestDay(event);
+                    // Issued with a day on it (state §0.442): one the draft lacks, or this very request clears.
+                    if (!('issueDate' in updates ? updates.issueDate : current.issueDate)) updates.issueDate = requestDay(event);
                     action = 'invoice.issued';
                 } else if (to === 'paid') {
                     const paidAt = patch.paidAt ?? requestDay(event);
@@ -266,6 +265,13 @@ export const handler = async (event) => {
                     updates.voidedAt = new Date();
                     action = 'invoice.voided';
                 }
+            }
+
+            // The due date follows the issue date and the terms, unless one was typed by hand or is named here (state §0.442): a
+            // draft moved from Net 30 to Net 60 kept the thirty days, and one issued with no dates had no due date.
+            if (!('dueDate' in patch) && ('issueDate' in updates || 'paymentTerms' in updates)) {
+                const due = dueDateFollowing(current, { ...current, ...updates });
+                if (due !== (current.dueDate || null)) updates.dueDate = due;
             }
 
             const misfit = fitRefusal(invoices, updates, headers) || (current.jobId && 'total' in updates ? fitRefusal(dispatchJobs, { invoiceAmount: updates.total }, headers) : null);

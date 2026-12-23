@@ -286,7 +286,7 @@ test('the hourly quote reminders: an org that cannot be read is counted and left
     const now = Date.now();
     // Two orgs, each with one quote waiting past its tier's SLA (15% — the defaults' 8 h tier), submitted 10 h ago; org_1's
     // second quote waits 1 h — not due.
-    const Q = [{ id: 'q1', orgId: 'org_1' }, { id: 'q1b', orgId: 'org_1' }, { id: 'q2', orgId: 'org_2' }].map((q) => ({ ...q, status: 'Pending Approval', quoteNumber: q.id.toUpperCase(), version: 1, lineItems: [{ discountPct: 15 }], dealDiscount: 0 }));
+    const Q = [{ id: 'q1', orgId: 'org_1' }, { id: 'q1b', orgId: 'org_1' }, { id: 'q2', orgId: 'org_2' }].map((q) => ({ ...q, status: 'Pending Approval', quoteNumber: q.id.toUpperCase(), version: 1, lineItems: [{ listPrice: 100, discountPct: 15 }], dealDiscount: 0 }));
     const rowsWith = (failAt, what) => { let n = 0; return (op) => {
         if (op.kind === 'select' && op.table === what) { n++; if (failAt === 'all' || n === failAt) down(); }
         if (op.table === 'quotes') return Q;
