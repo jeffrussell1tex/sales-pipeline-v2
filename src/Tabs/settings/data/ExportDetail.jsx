@@ -893,7 +893,7 @@ const NewDsrModal = ({ onClose, onSave }) => {
         <DataModal onClose={requestClose}>
             <DataModalHead title="New DSR request" sub="Log a GDPR Data Subject Request. 30-day SLA starts today." onClose={requestClose}/>
             <div style={{ flex:1, overflowY:'auto', padding:22 }}>
-                <FLm label="Subject (email or identifier)"><input value={subject} onChange={e => setSubject(e.target.value)} placeholder="user@example.com" style={inpStyle}/></FLm>
+                <FLm label="Subject (email or identifier)"><input maxLength={COLUMN_MAX['dsr_queue.subject']} value={subject} onChange={e => setSubject(e.target.value)} placeholder="user@example.com" style={inpStyle}/></FLm>
                 <FLm label="Request type">
                     <select value={type} onChange={e => setType(e.target.value)} style={{ ...inpStyle, appearance:'none', cursor:'pointer' }}>
                         <option value="access">Access — provide a copy of their data</option>

@@ -23,6 +23,7 @@ import { CategoryDetailChrome } from '../shared/CategoryDetailChrome.jsx';
 import { useEdited } from '../shared/useEdited.js';
 // A legacy label's plan (state §0.223): its name and whether this org has one already — one rule with the tests.
 import { labelise, legacyPlansToCreate } from '../../../utils/planLinks.js';
+import { COLUMN_MAX } from '../../../utils/columnFit.js';
 
 const CADENCES = [
     { id: 'monthly',    label: 'Monthly',       days: 30,  visits: 12 },
@@ -84,7 +85,7 @@ const PlanForm = ({ draft, set, templates, jobTypes, holders, busy, error, onSav
     return (
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
             <Field label="Plan name *">
-                <input value={draft.name || ''} onChange={e => set('name', e.target.value)}
+                <input maxLength={COLUMN_MAX['dispatch_service_plans.name']} value={draft.name || ''} onChange={e => set('name', e.target.value)}
                     placeholder="e.g. Gold PM — Quarterly" style={inputSt}/>
             </Field>
             <Field label="Status">

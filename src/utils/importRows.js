@@ -35,6 +35,7 @@
 import { parseDaysInStage, backdate } from './stageClock.js';
 import { toLocalDay } from './dateLocal.js';
 import { probabilityOfCell } from './dealProbability.js';
+import { amountOfCell } from './importCells.js';
 
 // Coercions, keyed by column. Applied ONLY to keys the caller actually supplied —
 // `mapCsvRows` omits unmapped fields, and that omission has to survive this step
@@ -55,8 +56,8 @@ const CSV_COLUMNS = {
     account:            (v) => v || '',
     salesRep:           (v) => v || '',
     stage:              (v) => v || '',
-    arr:                (v) => parseFloat(v) || 0,
-    implementationCost: (v) => parseFloat(v) || 0,
+    arr:                (v) => amountOfCell(v).value ?? 0,   // "50,000" is 50,000 (state §0.420: parseFloat saved $50); no amount is refused at Preview
+    implementationCost: (v) => amountOfCell(v).value ?? 0,
     forecastedCloseDate:csvDay,
     products:           (v) => v || '',
     notes:              (v) => v || '',

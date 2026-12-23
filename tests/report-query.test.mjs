@@ -291,7 +291,7 @@ test('a saved report OPENS into the builder and saves back to its own row; the n
     // Moved pin (§0.250): an answer with no row merges over the row in the list (its maker and schedule kept) —
     // tests/maker-reports.test.mjs runs it.
     assert.ok(s.includes('setSavedReportsList(prev => prev.some(r => r.id === saved.id) ? prev.map(r => r.id === saved.id ? (listed || keptInPlace(r)) : r) : [listed || saved, ...prev]);'), 'the library updates in place');
-    assert.ok(s.includes('<input value={builderName} onChange={e=>setBuilderName(e.target.value)} placeholder="Name this report" aria-label="Report name"'), 'the name input');
+    assert.ok(s.includes('value={builderName} onChange={e=>setBuilderName(e.target.value)} placeholder="Name this report" aria-label="Report name"'), 'the name input');
     const header = s.slice(s.indexOf('\nconst BuilderHeader = ('), s.indexOf('\nfunction SavedReportsTab('));
     assert.ok(header.length > 800 && header.length < 6000, 'the header slice is bounded');
     assert.ok(!header.includes('<input'), 'REGRESSION: a form control in the header: the name is typed outside it');

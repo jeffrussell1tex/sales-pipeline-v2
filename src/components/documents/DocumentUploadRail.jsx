@@ -17,6 +17,7 @@ import {
 import { validateFile } from '../../utils/documentsStorage';
 import { failureWords } from '../../utils/refusalWords.js';
 import { sharablePeople, toggled } from '../../utils/documentPeople.js';
+import { COLUMN_MAX } from '../../utils/columnFit.js';
 
 const ACCEPT = '.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.png,.jpg,.jpeg,.gif,.webp,.csv,.txt';
 
@@ -198,7 +199,7 @@ export default function DocumentUploadRail() {
                         <>
                             <div style={{ marginTop: 18 }}>
                                 <div style={{ fontSize: 10, fontWeight: 700, color: T.inkMuted, textTransform: 'uppercase', letterSpacing: '0.07em', marginBottom: 5 }}>Document name</div>
-                                <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Document name"
+                                <input maxLength={COLUMN_MAX['documents.name']} value={name} onChange={(e) => setName(e.target.value)} placeholder="Document name"
                                     style={{ width: '100%', padding: '8px 10px', border: `1px solid ${T.border}`, borderRadius: T.r, fontSize: 13, background: T.surface, color: T.ink, fontFamily: T.sans, boxSizing: 'border-box', outline: 'none' }} />
                             </div>
 

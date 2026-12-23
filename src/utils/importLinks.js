@@ -30,6 +30,7 @@ import { parentProblem, parentRefusal, rankOf } from './accountParent.js';
 import { dealKeeps } from './dealAccount.js';
 import { stageToStore } from './stages.js';
 import { probabilityOfCell, cellRefused } from './dealProbability.js';
+import { cellRefusal } from './importCells.js';
 
 const TIERS = ['account', 'business_unit', 'site'];
 const TIER_WORDS = { account: 'an account', business_unit: 'a business unit', site: 'a site' };
@@ -109,6 +110,9 @@ export function planAccountImport(records, rowNumbers, accounts) {
         else if (gone.has(key)) refuse(i, 'Account Name', rec.name, mergedWords(rec.name, survivorNamed(gone.get(key), all), (n) => `write ${n} in its place to update it`));
         else fresh.push(i);
     });
+
+    // A cell its column cannot hold refuses the row (state §0.420), and with it the rows naming it as their parent (step 4).
+    rows.forEach((rec, i) => { const r = cellRefusal('accounts', rec); if (r) refuse(i, r.field, r.value, r.why); });
 
     // 2. Two rows of the file matching one account: both refused — never two overwrites of one account.
     const byExisting = new Map();
@@ -305,6 +309,9 @@ export function planContactImport(records, rowNumbers, accounts, contacts) {
     const refused = new Map();
     const refuse = (i, field, value, why) => { if (!refused.has(i)) refused.set(i, { rowNumber: rowOf(i), field, value: String(value ?? '').trim(), why }); };
 
+    // A cell its column cannot hold refuses the row (state §0.420).
+    rows.forEach((rec, i) => { const r = cellRefusal('contacts', rec); if (r) refuse(i, r.field, r.value, r.why); });
+
     // 1. Each row's Company: none, one account, a new company of the file — or refused.
     const companyOf = new Map();
     rows.forEach((rec, i) => {
@@ -428,6 +435,9 @@ export function planDealImport(records, rowNumbers, accounts, deals, stages = nu
     const rowOf = (i) => (Array.isArray(rowNumbers) && rowNumbers[i]) || i + 2;
     const refused = new Map();
     const refuse = (i, field, value, why) => { if (!refused.has(i)) refused.set(i, { rowNumber: rowOf(i), field, value: String(value ?? '').trim(), why }); };
+
+    // A cell its column cannot hold, or an amount that is none, refuses the row (state §0.420).
+    rows.forEach((rec, i) => { const r = cellRefusal('opportunities', rec); if (r) refuse(i, r.field, r.value, r.why); });
 
     // 1. Each row's Account: one account the deal window takes, or a site's account — or refused.
     const linkOf = new Map();

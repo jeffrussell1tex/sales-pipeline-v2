@@ -21,6 +21,7 @@ import { planWeekDrop } from '../utils/weekDrop.js';
 import { licenseLevelsOf, licenseFit } from '../utils/licenseRank.js';
 import { entryIdOf, notListed } from '../utils/listLinks.js';   // what a row holds that the org's list lacks now (state §0.410)
 import { propertyTypesOf } from '../utils/propertyTypes.js';
+import { COLUMN_MAX } from '../utils/columnFit.js';   // the typed fields' lengths (state §0.420)
 import { techChanges } from '../utils/techChanges.js';   // a technician's edit sends only what was changed (state §0.325), a customer's too (§0.392)
 // An office save names only what it changed, a status move where it moved from (state §0.286).
 import { jobChanges, scheduleFields, heldCrewFields, unassignFields, editorFields, rebaseDraft, appointmentDropped, jobHolds, jobAnswerOf, sentOf, seenOf, listOf, JOB_STATUSES as KNOWN_STATUSES } from '../utils/jobChanges.js';
@@ -2822,7 +2823,7 @@ const CustomerEditForm = ({ draft, set, accounts, accountsById, takenBy, techs, 
     prefTech, prefMissing, prefOptions, saving, status, onSave, onCancel }) => (
     <div style={{ maxWidth: 620 }}>
             <CustFieldRow label="Name *">
-                <input value={draft.name || ''} onChange={e => set('name', e.target.value)} style={custInput}/>
+                <input maxLength={COLUMN_MAX['dispatch_customers.name']} value={draft.name || ''} onChange={e => set('name', e.target.value)} style={custInput}/>
             </CustFieldRow>
 
             <CustFieldRow label="Linked CRM account">
@@ -2954,9 +2955,9 @@ const CustomerEditForm = ({ draft, set, accounts, accountsById, takenBy, techs, 
             </CustFieldRow>
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 12 }}>
-                {[['contactName', 'Contact'], ['contactPhone', 'Phone'], ['contactEmail', 'Email']].map(([k, l]) => (
+                {[['contactName', 'Contact', COLUMN_MAX['dispatch_customers.contact_name']], ['contactPhone', 'Phone'], ['contactEmail', 'Email']].map(([k, l, most]) => (
                     <CustFieldRow key={k} label={l}>
-                        <input value={draft[k] || ''} onChange={e => set(k, e.target.value)} style={custInput}/>
+                        <input maxLength={most} value={draft[k] || ''} onChange={e => set(k, e.target.value)} style={custInput}/>
                     </CustFieldRow>
                 ))}
             </div>
@@ -2965,9 +2966,9 @@ const CustomerEditForm = ({ draft, set, accounts, accountsById, takenBy, techs, 
                 <input value={draft.serviceAddress || ''} onChange={e => set('serviceAddress', e.target.value)} style={custInput}/>
             </CustFieldRow>
             <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr', gap: 12 }}>
-                {[['serviceCity', 'City'], ['serviceState', 'State'], ['serviceZip', 'Zip']].map(([k, l]) => (
+                {[['serviceCity', 'City', COLUMN_MAX['dispatch_customers.service_city']], ['serviceState', 'State', COLUMN_MAX['dispatch_customers.service_state']], ['serviceZip', 'Zip']].map(([k, l, most]) => (
                     <CustFieldRow key={k} label={l}>
-                        <input value={draft[k] || ''} onChange={e => set(k, e.target.value)} style={custInput}/>
+                        <input maxLength={most} value={draft[k] || ''} onChange={e => set(k, e.target.value)} style={custInput}/>
                     </CustFieldRow>
                 ))}
             </div>
@@ -3825,10 +3826,10 @@ const TechniciansView = ({ techsRaw, users, vehicles, skills, certs, licenseLeve
 
                         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
                             <CustFieldRow label="First name *">
-                                <input value={draft.firstName || ''} onChange={e => set('firstName', e.target.value)} style={custInput}/>
+                                <input maxLength={COLUMN_MAX['dispatch_technicians.first_name']} value={draft.firstName || ''} onChange={e => set('firstName', e.target.value)} style={custInput}/>
                             </CustFieldRow>
                             <CustFieldRow label="Last name *">
-                                <input value={draft.lastName || ''} onChange={e => set('lastName', e.target.value)} style={custInput}/>
+                                <input maxLength={COLUMN_MAX['dispatch_technicians.last_name']} value={draft.lastName || ''} onChange={e => set('lastName', e.target.value)} style={custInput}/>
                             </CustFieldRow>
                         </div>
 
@@ -3951,10 +3952,10 @@ const TechniciansView = ({ techsRaw, users, vehicles, skills, certs, licenseLeve
 
                         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 12 }}>
                             <CustFieldRow label="Labor rate / hr">
-                                <input type="number" step="0.01" value={draft.laborRate ?? ''} onChange={e => set('laborRate', e.target.value)} style={custInput}/>
+                                <input type="number" step="0.01" min="0" value={draft.laborRate ?? ''} onChange={e => set('laborRate', e.target.value)} style={custInput}/>
                             </CustFieldRow>
                             <CustFieldRow label="Overtime rate / hr">
-                                <input type="number" step="0.01" value={draft.overtimeRate ?? ''} onChange={e => set('overtimeRate', e.target.value)} style={custInput}/>
+                                <input type="number" step="0.01" min="0" value={draft.overtimeRate ?? ''} onChange={e => set('overtimeRate', e.target.value)} style={custInput}/>
                             </CustFieldRow>
                             <CustFieldRow label="Assigned vehicle">
                                 <select value={draft.assignedVehicleId || ''} onChange={e => set('assignedVehicleId', e.target.value)} style={custInput}>
@@ -4268,7 +4269,7 @@ const JobInvoicePanel = ({ job, showConfirm, onJobMirror }) => {
                         <CustFieldRow label="Tax rate %"><input type="number" step="0.01" min="0" max="100" value={draft.taxRate} onChange={e => setD('taxRate', e.target.value)} style={invoiceInput}/></CustFieldRow>
                         <CustFieldRow label="Issue date"><input type="date" value={draft.issueDate} onChange={e => setD('issueDate', e.target.value)} style={invoiceInput}/></CustFieldRow>
                         <CustFieldRow label="Due date"><input type="date" value={draft.dueDate} onChange={e => setD('dueDate', e.target.value)} style={invoiceInput}/></CustFieldRow>
-                        <CustFieldRow label="Terms"><input value={draft.paymentTerms} onChange={e => setD('paymentTerms', e.target.value)} placeholder="Net 30" style={invoiceInput}/></CustFieldRow>
+                        <CustFieldRow label="Terms"><input maxLength={COLUMN_MAX['invoices.payment_terms']} value={draft.paymentTerms} onChange={e => setD('paymentTerms', e.target.value)} placeholder="Net 30" style={invoiceInput}/></CustFieldRow>
                     </div>
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: 10 }}>
                         <CustFieldRow label="Customer PO"><input value={draft.customerPoNumber} onChange={e => setD('customerPoNumber', e.target.value)} style={invoiceInput}/></CustFieldRow>
@@ -4607,7 +4608,7 @@ const JobsView = ({ jobsRaw, customers, techs, skills, licenseLevels, categories
                         </div>
 
                         <CustFieldRow label="Title *">
-                            <input value={draft.title || ''} onChange={e => set('title', e.target.value)} style={custInput}/>
+                            <input maxLength={COLUMN_MAX['dispatch_jobs.title']} value={draft.title || ''} onChange={e => set('title', e.target.value)} style={custInput}/>
                         </CustFieldRow>
 
                         <CustFieldRow label="Customer">
@@ -4816,10 +4817,10 @@ const JobsView = ({ jobsRaw, customers, techs, skills, licenseLevels, categories
                                 </CustFieldRow>
                                 <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr', gap: 12 }}>
                                     <CustFieldRow label="City *">
-                                        <input value={loc.city || ''} onChange={e => setLocF('city', e.target.value)} style={custInput}/>
+                                        <input maxLength={COLUMN_MAX['dispatch_service_locations.city']} value={loc.city || ''} onChange={e => setLocF('city', e.target.value)} style={custInput}/>
                                     </CustFieldRow>
                                     <CustFieldRow label="State">
-                                        <input value={loc.state || ''} onChange={e => setLocF('state', e.target.value)} style={custInput}/>
+                                        <input maxLength={COLUMN_MAX['dispatch_service_locations.state']} value={loc.state || ''} onChange={e => setLocF('state', e.target.value)} style={custInput}/>
                                     </CustFieldRow>
                                     <CustFieldRow label="Zip">
                                         <input value={loc.zip || ''} onChange={e => setLocF('zip', e.target.value)} style={custInput}/>
@@ -7539,7 +7540,7 @@ export default function DispatchTab() {
                             {/* Title */}
                             <div>
                                 <label style={{ display: 'block', fontSize: 11, fontWeight: 700, color: T.inkMid, textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 5 }}>Job Title *</label>
-                                <input value={newJobForm.title}
+                                <input maxLength={COLUMN_MAX['dispatch_jobs.title']} value={newJobForm.title}
                                     onChange={e => setNewJobForm(f => ({ ...f, title: e.target.value }))}
                                     placeholder="e.g. Rooftop unit not cooling"
                                     style={{ width: '100%', padding: '8px 10px', border: `1px solid ${T.border}`, borderRadius: T.r, fontSize: 13, color: T.ink, fontFamily: T.sans, background: T.bg, boxSizing: 'border-box', outline: 'none' }} />
@@ -7580,10 +7581,10 @@ export default function DispatchTab() {
                             {/* City / State / Zip — city is required by dispatch_service_locations */}
                             {newJobForm.address.trim() && (
                                 <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr', gap: 12 }}>
-                                    {[['city', 'City *', 'Houston'], ['state', 'State', 'TX'], ['zip', 'Zip', '77006']].map(([k, lbl, ph]) => (
+                                    {[['city', 'City *', 'Houston', COLUMN_MAX['dispatch_service_locations.city']], ['state', 'State', 'TX', COLUMN_MAX['dispatch_service_locations.state']], ['zip', 'Zip', '77006']].map(([k, lbl, ph, most]) => (
                                         <div key={k}>
                                             <label style={{ display: 'block', fontSize: 11, fontWeight: 700, color: T.inkMid, textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 5 }}>{lbl}</label>
-                                            <input value={newJobForm[k]}
+                                            <input maxLength={most} value={newJobForm[k]}
                                                 onChange={e => setNewJobForm(f => ({ ...f, [k]: e.target.value }))}
                                                 placeholder={ph}
                                                 style={{ width: '100%', padding: '8px 10px', border: `1px solid ${T.border}`, borderRadius: T.r, fontSize: 13, color: T.ink, fontFamily: T.sans, background: T.bg, boxSizing: 'border-box', outline: 'none' }} />

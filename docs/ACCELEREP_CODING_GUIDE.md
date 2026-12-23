@@ -1,6 +1,6 @@
 # Accelerep — Claude Coding Guide
 
-**Updated:** December 21, 2026 · rules current through **§18b233** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
+**Updated:** December 21, 2026 · rules current through **§18b234** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
 A missing date line here is why a reader once judged this file stale from its
 header while the body was current — check the highest §18b number, not the date.
 
@@ -4940,6 +4940,18 @@ THE GUARD: tests/gate-matrix.test.mjs.
 6. **A dedupe is the one read whose failure is an answer, by Jeff's choice** (§0.293, 23 Nov: "Send alert again"): an alert or a reminder not known to have gone goes again, the org's rules with it (pipeline-alerts.mjs `wasRecentlyAlerted`, task-reminders.mjs `wasReminderSent`; held by tests/own-key.test.mjs) — never skipped on a failed read, and no other read takes this shape without his word.
 
 THE GUARD: tests/failed-reads.test.mjs (every function as every role, the caller's read rejected; each other read rejected alone); tests/integration/failed-reads.itest.mjs.
+
+## 18b234. A Name Stops At Its Length, A Code Is Refused In Words (hard rule)
+
+**Origin (§0.420, 22 Dec 2026; the batch plan's step 71).** A row that did not fit was counted and never said; "50,000" was imported as $50; a form put back what another member had changed.
+
+1. **A typed name, title, place or prose bound to a `varchar` carries `maxLength={COLUMN_MAX['table.column']}`**, its own column's.
+2. **A code, a number, a phone, an email, a ZIP or a link never does**: the browser cuts a paste at maxLength without a word. The server refuses it in words (guide §18b233).
+3. **An import asks `cellRefusal` of every mapped row at Preview** (src/utils/importCells.js) — a new field with a length gets a line in CELLS — and reads an amount by `amountOfCell`, never parseFloat.
+4. **A refused row is named by its row in the file, its cell and why**, before anything else left out; a new row the server refused by its first reason (`postNew`'s `why`, carried by every step between it and the Results).
+5. **An edit sends what changed in its form** (`techChanges`); a field of an unproven save again, until the form is opened anew.
+
+THE GUARD: tests/form-limits.test.mjs (a new form's fields go in FORMS), tests/import-cells.test.mjs, tests/dispatch-panels.test.mjs A10-A11.
 
 ## 18b233. Ask What A Column Holds Before Writing It (hard rule)
 

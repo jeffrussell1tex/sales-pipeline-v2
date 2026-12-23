@@ -20,6 +20,7 @@ import { mailTosRefused, runLines, runStatusShown, runStatusWords } from '../../
 // A rule's webhook (state §0.346): one per rule, its address the one rule's (checkDestination), refused at Save as the
 // server refuses it; a held address the rule refuses said beside the box — the engine does not post to it.
 import { webhookUrlsRefused, webhookAddressWords } from '../../../utils/automationEvents.js';
+import { COLUMN_MAX } from '../../../utils/columnFit.js';
 
 const ACTION_TYPES = [
     { value:'create_task',  label:'Create task',       icon:'✅' },
@@ -256,7 +257,7 @@ const AutomationModal = ({ rule, onClose, onSaved, heldWords = '', onHeld }) => 
                 {step === 1 && (<>
                     <div style={{ marginBottom:14 }}>
                         <label style={{ display:'block', fontSize:11, fontWeight:600, color:T.inkMid, marginBottom:4 }}>Automation name</label>
-                        <input value={name} onChange={e=>{setName(e.target.value);setError('');}} placeholder="e.g. New lead → create follow-up task" style={inp} autoFocus/>
+                        <input maxLength={COLUMN_MAX['automations.name']} value={name} onChange={e=>{setName(e.target.value);setError('');}} placeholder="e.g. New lead → create follow-up task" style={inp} autoFocus/>
                     </div>
                     <div style={{ fontSize:11, fontWeight:600, color:T.inkMid, marginBottom:10 }}>Trigger event</div>
                     {TRIGGER_GROUPS.map(group => (

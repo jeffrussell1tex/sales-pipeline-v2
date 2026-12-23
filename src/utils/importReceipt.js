@@ -59,6 +59,7 @@ export const emptyReceipt = () => ({
     refused:     0,      // a name in the row is no one record (state §0.215) — refused at Preview, never sent
     attempted:   0,      // created + updated + failed + unread + maybe
     error:       null,   // fatal transport/server message, if any
+    why:         null,   // the first refused row's reason, in the server's words (state §0.420) — a row's, never the import's
     // Outside the invariant too (state §0.216). `companies`: the new accounts the contact import made for its rows'
     // Companies — accounts, never counted as contacts (they were summed into `created`, and a 5-contact import that
     // made 2 read "7 contacts created"). The owner names: those the server matched to no member, or to more than
@@ -82,11 +83,12 @@ export const mergeReceipts = (...parts) => {
     for (const p of parts) {
         if (!p) continue;
         for (const k of Object.keys(out)) {
-            if (k === 'error') continue;
+            if (k === 'error' || k === 'why') continue;
             if (OWNER_KEYS.includes(k)) { out[k] = [...new Set([...out[k], ...(Array.isArray(p[k]) ? p[k] : [])])]; continue; }
             out[k] += p[k] || 0;
         }
         if (!out.error && p.error) out.error = p.error;
+        if (!out.why && p.why) out.why = p.why;
     }
     return out;
 };
@@ -100,7 +102,7 @@ export const mergeReceipts = (...parts) => {
 // sent at all — and the old code reported only failed.length, which silently
 // omitted them. On a 1,500-row import failing at chunk 2, that is the difference
 // between "400 failed" and the truth, which is 1,100.
-export const receiptFromInsert = ({ attempted = 0, landed = [], error = null, unsure = 0, ambiguousOwners = [], unmatchedOwners = [] } = {}) => {
+export const receiptFromInsert = ({ attempted = 0, landed = [], error = null, why = null, unsure = 0, ambiguousOwners = [], unmatchedOwners = [] } = {}) => {
     const created = landed.length;
     const maybe = Math.min(unsure || 0, Math.max(0, attempted - created));   // a chunk whose answer proved nothing (§0.261)
     return {
@@ -110,6 +112,7 @@ export const receiptFromInsert = ({ attempted = 0, landed = [], error = null, un
         failed: Math.max(0, attempted - created - maybe),
         attempted,
         error: error || null,
+        why: why || null,
         ambiguousOwners, unmatchedOwners,
     };
 };
@@ -227,6 +230,7 @@ export const describeReceipt = (r, noun = 'record', words = {}) => {
     if (r.forbidden)   reasons.push(`${r.forbidden} owned by another rep`);
     if (r.merged)      reasons.push(`${r.merged} merged into another record since`);
     if (r.discrepancy) reasons.push(`${r.discrepancy} the server reported inconsistently`);
+    if (r.why)         reasons.push(`${r.failed > 1 ? 'the first: ' : ''}${String(r.why).trim().replace(/[.]+$/, '')}`);
 
     const tail = [];
     if (r.failed) {
@@ -242,6 +246,20 @@ export const describeReceipt = (r, noun = 'record', words = {}) => {
     const body = tail.length ? `${saved}. ${tail.join('. ')}.` : `${saved}.`;
     return r.error ? `${body} ${r.error}` : body;
 };
+
+/**
+ * What a contact import says when a new company did not save, so no contact was sent — from postNew's answer for the companies
+ * and how many were sent. One whose answer proved nothing may be in (state §0.261): said so. The server's reason with it, the
+ * request's or the first refused company's (state §0.420).
+ */
+export function companiesStopped({ landed = [], unsure = 0, error = null, why = null } = {}, sent = 0) {
+    const missing = sent - landed.length, maybe = Math.min(unsure || 0, missing);
+    const because = String(error || why || '').trim().replace(/[.]+$/, '');
+    const reason = because ? ` (${because})` : '';
+    return maybe
+        ? `${maybe} of ${sent} new companies may have saved — reload the page to see whether they did${reason}; no contact was sent.`
+        : `${missing} of ${sent} new companies did not save${reason}, so no contact was sent.`;
+}
 
 // ── The error ────────────────────────────────────────────────────────────────
 

@@ -11286,7 +11286,7 @@ const p12fxL2Handler = ({ answers, switchAt = -1, switchInRead = false, check = 
 };
 const p12fxL2DoImport = async (onImport, leads = p12fxL2Leads(3)) => {
     const did = { errors: [], importing: [], stats: [], steps: [] };
-    const preview = { leads, added: leads.length, skipped: 1, errors: ['Row 5: missing first and last name'] };
+    const preview = { leads, added: leads.length, skipped: 1, errors: ['Row 5: missing first and last name'], refused: [] };
     const doImport = new Function('preview', 'setParseError', 'setImporting', 'onImport', 'setImportStats', 'setStep', 'receiptFromError',
         'describeReceipt', 'failureWords', 'describeOwners', `${between(code(read(P12FXL2_MODAL)), '    const doImport = async () => {', '\n    };')}\n    };\nreturn doImport;`)(
         preview, (v) => did.errors.push(v), (v) => did.importing.push(v), onImport, (v) => did.stats.push(v), (v) => did.steps.push(v),
@@ -11340,11 +11340,11 @@ test('Part 12 fixes, round 2 (L2): the lead import — a chunk refused after ear
 test('Part 12 fixes, round 2 (L2): the lead import modal — once any lead landed the Results say how many, and no second Import re-sends them; nothing landed, Preview says why; a failure in plain words — RUN', async () => {
     const run = await p12fxL2DoImport(p12fxL2Handler({ answers: ['ok', P11_PAGE()] }).onImport, p12fxL2Leads(900));
     assert.deepEqual(run.steps, ['results'], 'REGRESSION: stayed on Preview — its Import re-sends the 400 leads that landed');
-    assert.deepEqual(run.stats, [{ added: 400, failed: 100, said: P12FXL2_PARTIAL, skipped: 1, errors: ['Row 5: missing first and last name'], owners: null }]);
+    assert.deepEqual(run.stats, [{ added: 400, failed: 100, said: P12FXL2_PARTIAL, skipped: 1, errors: ['Row 5: missing first and last name'], refused: [], owners: null }]);
     assert.deepEqual([run.errors, run.importing], [[''], [true, false]]);
     // Moved in §0.261: a page proves nothing — the 3 may have saved, said on the Results, and no second Import re-sends them.
     const none = await p12fxL2DoImport(p12fxL2Handler({ answers: [P11_PAGE()] }).onImport);
-    assert.deepEqual([none.steps, none.stats, none.errors], [['results'], [{ added: 0, failed: 0, said: 'Nothing was saved. 3 may have saved — reload the page to see whether they did. The server returned 502.', skipped: 1, errors: ['Row 5: missing first and last name'], owners: null }], ['']],
+    assert.deepEqual([none.steps, none.stats, none.errors], [['results'], [{ added: 0, failed: 0, said: 'Nothing was saved. 3 may have saved — reload the page to see whether they did. The server returned 502.', skipped: 1, errors: ['Row 5: missing first and last name'], refused: [], owners: null }], ['']],
         'nothing known landed, but may have: the Results say it, no Import again');
     const refusedFirst = await p12fxL2DoImport(p12fxL2Handler({ answers: [onceOf(400, { error: 'Bad rows' })] }).onImport);
     assert.deepEqual([refusedFirst.steps, refusedFirst.errors], [[], ['', 'Import failed — Nothing was saved. 3 did not save. Bad rows']],
@@ -11355,7 +11355,7 @@ test('Part 12 fixes, round 2 (L2): the lead import modal — once any lead lande
         assert.deepEqual([r.steps, r.errors], [[], ['', `Import failed — ${words}`]], `REGRESSION: a raw message — ${thrown.message}`);
     }
     const clean = await p12fxL2DoImport(async () => ({ created: 3, failed: 0 }));
-    assert.deepEqual([clean.steps, clean.stats], [['results'], [{ added: 3, skipped: 1, errors: ['Row 5: missing first and last name'], owners: null }]]);
+    assert.deepEqual([clean.steps, clean.stats], [['results'], [{ added: 3, skipped: 1, errors: ['Row 5: missing first and last name'], refused: [], owners: null }]]);
 });
 
 test('Part 12 fixes, round 2 (L2): WIRING — the lead import ends on its receipt; the Results say a partial import and offer no Import', () => {
@@ -12368,13 +12368,13 @@ test('Part 12 fixes, round 3 (L3): the lead import\'s Results say the owner name
     const owners = { unmatchedOwners: ['Jon Smith'], ambiguousOwners: ['Pat Lee'] };
     const clean = await p12fxL2DoImport(p12fxL2Handler({ answers: [p12fxL3Answer(p12fxL3Ids(0, 3), owners)] }).onImport);
     assert.deepEqual(clean.steps, ['results']);
-    assert.deepEqual(clean.stats, [{ added: 3, skipped: 1, errors: ['Row 5: missing first and last name'], owners: [P12FXL3_NO_MEMBER, P12FXL3_TWO_MEMBERS] }],
+    assert.deepEqual(clean.stats, [{ added: 3, skipped: 1, errors: ['Row 5: missing first and last name'], refused: [], owners: [P12FXL3_NO_MEMBER, P12FXL3_TWO_MEMBERS] }],
         'REGRESSION: the owner names the server reported never said');
     assert.equal(clean.stats[0].said, undefined, 'never a failure: a clean run with owner lines is still "Import Complete" (isClean)');
     // Owner names kept across the chunks, each once, then a later chunk refused: partial, with its lines.
     const partial = await p12fxL2DoImport(p12fxL2Handler({ answers: [p12fxL3Answer(p12fxL3Ids(0, 400), { unmatchedOwners: ['Jon Smith'] }), P11_PAGE()] }).onImport,
         p12fxL2Leads(900));
-    assert.deepEqual(partial.stats, [{ added: 400, failed: 100, said: P12FXL2_PARTIAL, skipped: 1, errors: ['Row 5: missing first and last name'], owners: [P12FXL3_NO_MEMBER] }],
+    assert.deepEqual(partial.stats, [{ added: 400, failed: 100, said: P12FXL2_PARTIAL, skipped: 1, errors: ['Row 5: missing first and last name'], refused: [], owners: [P12FXL3_NO_MEMBER] }],
         'REGRESSION: a partial import drops the owner names of the leads that landed');
     const none = await p12fxL2DoImport(p12fxL2Handler({ answers: ['ok'] }).onImport);
     assert.equal(none.stats[0].owners, null, 'no owner names: no lines');

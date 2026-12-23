@@ -7,7 +7,7 @@ import { useEscapeLayer } from '../../hooks/useEscapeLayer';
 import { receiptFromError, describeReceipt, describeOwners } from '../../utils/importReceipt';
 import { failureWords } from '../../utils/refusalWords.js';
 import { parseCsv, readCsvFile, NOT_UTF8 } from '../../utils/csvCells.js';   // the one CSV parser (state §0.332); a file not UTF-8 refused (§0.337)
-import { leadRowsOf, planLeadImport, pastedTextRefusal } from '../../utils/leadImport.js';   // each row by its row in the file (state §0.337)
+import { leadRowsOf, planLeadImport, pastedTextRefusal, leftOutLines } from '../../utils/leadImport.js';   // each row by its row in the file (state §0.337)
 import { importOwnerWords } from '../../utils/importRows';   // whose the leads are (state §0.369)
 
 const LEAD_FIELDS = [
@@ -113,7 +113,7 @@ export default function LeadImportModal({ onClose, onImport, existingLeads = [] 
             // The owner names the server matched to no member, or to more than one (§0.249, the review's round 3): said on
             // the Results as the other three importers say them (describeOwners; state §0.216) — never a failure, so a
             // clean run is still "Import Complete" (isClean), with the lines beneath it. They were never said here.
-            setImportStats({ added: receipt ? receipt.created : preview.added, skipped: preview.errors.length, errors: preview.errors, owners: describeOwners(receipt) });
+            setImportStats({ added: receipt ? receipt.created : preview.added, skipped: preview.errors.length, errors: preview.errors, refused: preview.refused, owners: describeOwners(receipt) });
             setStep('results');
         } catch (err) {
             // The handler's receipt (§0.249, the review's round 2): once any lead landed, the Results say how many in the
@@ -122,7 +122,7 @@ export default function LeadImportModal({ onClose, onImport, existingLeads = [] 
             const receipt = receiptFromError(err);
             // Rows that may have saved (state §0.261) are said on the Results too — no second Import over them.
             if (receipt && (receipt.created > 0 || receipt.maybe > 0)) {
-                setImportStats({ added: receipt.created, failed: receipt.failed, said: describeReceipt(receipt, 'lead'), skipped: preview.errors.length, errors: preview.errors, owners: describeOwners(receipt) });
+                setImportStats({ added: receipt.created, failed: receipt.failed, said: describeReceipt(receipt, 'lead'), skipped: preview.errors.length, errors: preview.errors, refused: preview.refused, owners: describeOwners(receipt) });
                 setStep('results');
             } else {
                 setParseError(`Import failed — ${receipt ? describeReceipt(receipt, 'lead') : failureWords(err)}`);
@@ -282,13 +282,19 @@ export default function LeadImportModal({ onClose, onImport, existingLeads = [] 
                                 <div style={{ fontSize:'1.25rem', fontWeight:'800', color:T.warn }}>{preview.missingName.length}</div>
                                 <div style={{ fontSize:'0.6875rem', color:T.warn, fontWeight:'600' }}>Missing name</div>
                             </div>
+                            {preview.refused.length > 0 && (
+                                <div style={{ background:`${T.warn}18`, border:`1px solid ${T.warn}40`, borderRadius:'8px', padding:'0.5rem 0.875rem', textAlign:'center' }}>
+                                    <div style={{ fontSize:'1.25rem', fontWeight:'800', color:T.warn }}>{preview.refused.length}</div>
+                                    <div style={{ fontSize:'0.6875rem', color:T.warn, fontWeight:'600' }}>Refused</div>
+                                </div>
+                            )}
                         </div>
 
                         {preview.errors.length > 0 && (
                             <div style={{ background:`${T.danger}14`, border:`1px solid ${T.danger}33`, borderRadius:'8px', padding:'0.625rem 0.875rem', marginBottom:'1rem' }}>
                                 <div style={{ fontSize:'0.75rem', fontWeight:'700', color:T.danger, marginBottom:'0.25rem' }}>Rows with issues (will be skipped):</div>
-                                {preview.errors.slice(0,5).map((e,i) => <div key={i} style={{ fontSize:'0.75rem', color:T.danger }}>• {e}</div>)}
-                                {preview.errors.length > 5 && <div style={{ fontSize:'0.75rem', color:T.danger }}>...and {preview.errors.length-5} more</div>}
+                                {leftOutLines(preview, 5).lines.map((e,i) => <div key={i} style={{ fontSize:'0.75rem', color:T.danger, overflowWrap:'anywhere' }}>• {e}</div>)}
+                                {leftOutLines(preview, 5).more > 0 && <div style={{ fontSize:'0.75rem', color:T.danger }}>...and {leftOutLines(preview, 5).more} more</div>}
                             </div>
                         )}
 
@@ -369,7 +375,7 @@ export default function LeadImportModal({ onClose, onImport, existingLeads = [] 
                         ))}
                         {importStats.errors.length > 0 && (
                             <div style={{ background:`${T.warn}18`, borderRadius:'8px', padding:'0.75rem', textAlign:'left', fontSize:'0.75rem', color:T.warn }}>
-                                <strong>Skipped rows:</strong> {importStats.errors.slice(0,3).join('; ')}{importStats.errors.length>3?` (+${importStats.errors.length-3} more)`:''}
+                                <strong>Skipped rows:</strong> {leftOutLines(importStats, 3).lines.join('; ')}{leftOutLines(importStats, 3).more > 0 ? ` (+${leftOutLines(importStats, 3).more} more)` : ''}
                             </div>
                         )}
                     </div>

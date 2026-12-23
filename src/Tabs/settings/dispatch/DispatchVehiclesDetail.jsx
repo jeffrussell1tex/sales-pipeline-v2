@@ -23,6 +23,8 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { dbFetch, requestOrg, stillOrg } from '../../../utils/storage';
 import { readRefusal, failureWords, maybeSaid, writeRefusalOf, refusalError, thrownSaid, unknownOf, alreadySaid } from '../../../utils/refusalWords.js';
 import { heldCreate, overStored, keptSaid } from '../../../utils/createResend.js';
+import { techChanges } from '../../../utils/techChanges.js';
+import { COLUMN_MAX } from '../../../utils/columnFit.js';
 import { planImport, importCardShows, IMPORT_UNREAD } from '../../../utils/legacyDispatchImport.js';
 import { T } from '../shared/tokens.js';
 import { useRecordGuard } from '../shared/useRecordGuard.js';
@@ -89,7 +91,7 @@ const RowMenuButton = ({ onOpen }) => (
 const VehicleForm = ({ draft, set, techs, onSave, onDelete, onCancel, busy, error }) => (
     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
         <FieldRow label="Name *">
-            <input value={draft.name || ''} onChange={e => set('name', e.target.value)}
+            <input maxLength={COLUMN_MAX['dispatch_vehicles.name']} value={draft.name || ''} onChange={e => set('name', e.target.value)}
                 placeholder="e.g. Van 3 — HVAC" style={inputSt}/>
         </FieldRow>
         <FieldRow label="Type">
@@ -106,10 +108,10 @@ const VehicleForm = ({ draft, set, techs, onSave, onDelete, onCancel, busy, erro
             </select>
         </FieldRow>
         <FieldRow label="Make">
-            <input value={draft.make || ''} onChange={e => set('make', e.target.value)} style={inputSt}/>
+            <input maxLength={COLUMN_MAX['dispatch_vehicles.make']} value={draft.make || ''} onChange={e => set('make', e.target.value)} style={inputSt}/>
         </FieldRow>
         <FieldRow label="Model">
-            <input value={draft.model || ''} onChange={e => set('model', e.target.value)} style={inputSt}/>
+            <input maxLength={COLUMN_MAX['dispatch_vehicles.model']} value={draft.model || ''} onChange={e => set('model', e.target.value)} style={inputSt}/>
         </FieldRow>
         <FieldRow label="Assigned technician">
             <select value={draft.assignedTechId || ''} onChange={e => set('assignedTechId', e.target.value || null)} style={inputSt}>
@@ -120,7 +122,7 @@ const VehicleForm = ({ draft, set, techs, onSave, onDelete, onCancel, busy, erro
             </select>
         </FieldRow>
         <FieldRow label="Odometer (miles)">
-            <input type="number" value={draft.odometer ?? ''}
+            <input type="number" min="0" value={draft.odometer ?? ''}
                 onChange={e => set('odometer', e.target.value)}
                 onBlur={e => { const n = parseInt(e.target.value, 10); set('odometer', Number.isFinite(n) ? n : null); }}
                 style={inputSt}/>
@@ -145,7 +147,7 @@ const VehicleForm = ({ draft, set, techs, onSave, onDelete, onCancel, busy, erro
 const EquipmentForm = ({ draft, set, categories, techs, onSave, onDelete, onCancel, busy, error }) => (
     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
         <FieldRow label="Name *">
-            <input value={draft.name || ''} onChange={e => set('name', e.target.value)}
+            <input maxLength={COLUMN_MAX['dispatch_equipment.name']} value={draft.name || ''} onChange={e => set('name', e.target.value)}
                 placeholder="e.g. Pressure Tester #1" style={inputSt}/>
         </FieldRow>
         <FieldRow label="Category *">
@@ -153,7 +155,7 @@ const EquipmentForm = ({ draft, set, categories, techs, onSave, onDelete, onCanc
                 the field that matters operationally. Free typing is allowed, but
                 existing categories are offered first to stop near-duplicates
                 ("Pressure Tester" vs "Pressure tester") splitting the pool. */}
-            <input list="equip-categories" value={draft.category || ''}
+            <input list="equip-categories" maxLength={COLUMN_MAX['dispatch_equipment.category']} value={draft.category || ''}
                 onChange={e => set('category', e.target.value)}
                 placeholder="e.g. Pressure Tester" style={inputSt}/>
             <datalist id="equip-categories">
@@ -247,8 +249,10 @@ export const DispatchVehiclesDetail = ({ settings, onBack, setSettingsDirty }) =
     // What each form was last filled from: its edits are measured against that (useEdited.js, state §0.411).
     const [vFrom, setVFrom] = useState(null);
     const [eFrom, setEFrom] = useState(null);
-    const openVehicle = (rec) => { setVDraft(rec); setVFrom(rec); setVError(''); };
-    const openEquipment = (rec) => { setEDraft(rec); setEFrom(rec); setEError(''); };
+    // Taken from the list: a field an earlier press sent, its answer proving nothing, is measured against the row again, as
+    // Dispatch's own forms do — sent once more, it put an old value over what is stored.
+    const openVehicle = (rec) => { delete unsure.current[rec.id]; setVDraft(rec); setVFrom(rec); setVError(''); };
+    const openEquipment = (rec) => { delete unsure.current[rec.id]; setEDraft(rec); setEFrom(rec); setEError(''); };
     const [vBusy,  setVBusy]  = useState(false);   // each card its own: one's press out never frees, or holds, the other's form
     const [eBusy,  setEBusy]  = useState(false);
     // Text typed and not saved: the leave guards ask about it (state §0.411).
@@ -261,6 +265,11 @@ export const DispatchVehiclesDetail = ({ settings, onBack, setSettingsDirty }) =
     const [eSaid, setESaid] = useState('');
     // A new record's bodies whose answer proved nothing, by its id (state §0.291): any may be the one stored.
     const unproven = useRef({});
+    // An edit sends only what was changed in its form (state §0.420; guide §18b157): it sent the whole record as the form took it,
+    // so a form opened before another member's change put the old technician, status or odometer back. The fields of an edit
+    // whose answer proved nothing, by its record's id: sent again though they read as the form took them.
+    const unsure = useRef({});
+    const keepSentEdit = (id, sent) => { unsure.current[id] = [...new Set([...(unsure.current[id] || []), ...Object.keys(sent)])]; };
     const keepSentNew = (body) => { if (body) (unproven.current[body.id] = unproven.current[body.id] || []).push(body); };
 
     const [importing,    setImporting]    = useState(false);
@@ -336,18 +345,19 @@ export const DispatchVehiclesDetail = ({ settings, onBack, setSettingsDirty }) =
         if (!vDraft) return;
         if (!(vDraft.name || '').trim()) { setVError('Name is required.'); return; }
         setVBusy(true); setVError(''); setVSaid('');
-        let sentNew = null;
+        let sentNew = null, sentEdit = null;
         try {
             const body = { ...vDraft, name: vDraft.name.trim() };
             delete body._isNew;
             if (vDraft._isNew) sentNew = body;
+            else sentEdit = techChanges(body, vFrom, unsure.current[vDraft.id]);
             const url = vDraft._isNew
                 ? '/.netlify/functions/dispatch-vehicles'
                 : '/.netlify/functions/dispatch-vehicles?id=' + encodeURIComponent(vDraft.id);
             const res = await dbFetch(url, {
                 method: vDraft._isNew ? 'POST' : 'PUT',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(body),
+                body: JSON.stringify(sentEdit || body),
             });
             // The ok check first (§0.243): the server's words, else its status — never "HTTP N".
             // The role's sentence only for the server's own 403 (state §0.264, the unknown-save rule, Part 5).
@@ -366,12 +376,13 @@ export const DispatchVehiclesDetail = ({ settings, onBack, setSettingsDirty }) =
                 setVDraft(null); setVBusy(false); return;
             }
             delete unproven.current[vDraft.id];
+            delete unsure.current[vDraft.id];
             await load();
             setVDraft(null);
         } catch (err) {
             // An answer that proves nothing may have saved it: said so, the draft kept with its id — a press again is answered
             // with the vehicle it made (state §0.264, the unknown-save rule, Part 5; §0.291).
-            if (unknownOf(err)) keepSentNew(sentNew);
+            if (unknownOf(err)) { keepSentNew(sentNew); if (sentEdit) keepSentEdit(vDraft.id, sentEdit); }
             noteToGuard(unknownOf(err) ? 'unknown' : true, vFrom);
             setVError(thrownSaid(err, 'The vehicle', 'saved'));
         }
@@ -402,18 +413,19 @@ export const DispatchVehiclesDetail = ({ settings, onBack, setSettingsDirty }) =
         if (!(eDraft.name || '').trim())     { setEError('Name is required.'); return; }
         if (!(eDraft.category || '').trim()) { setEError('Category is required — job requirements point at it.'); return; }
         setEBusy(true); setEError(''); setESaid('');
-        let sentNew = null;
+        let sentNew = null, sentEdit = null;
         try {
             const body = { ...eDraft, name: eDraft.name.trim(), category: eDraft.category.trim() };
             delete body._isNew;
             if (eDraft._isNew) sentNew = body;
+            else sentEdit = techChanges(body, eFrom, unsure.current[eDraft.id]);
             const url = eDraft._isNew
                 ? '/.netlify/functions/dispatch-equipment'
                 : '/.netlify/functions/dispatch-equipment?id=' + encodeURIComponent(eDraft.id);
             const res = await dbFetch(url, {
                 method: eDraft._isNew ? 'POST' : 'PUT',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(body),
+                body: JSON.stringify(sentEdit || body),
             });
             // The ok check first (§0.243): the server's words, else its status — never "HTTP N".
             // The role's sentence only for the server's own 403 (state §0.264, the unknown-save rule, Part 5).
@@ -432,11 +444,12 @@ export const DispatchVehiclesDetail = ({ settings, onBack, setSettingsDirty }) =
                 setEDraft(null); setEBusy(false); return;
             }
             delete unproven.current[eDraft.id];
+            delete unsure.current[eDraft.id];
             await load();
             setEDraft(null);
         } catch (err) {
             // An answer that proves nothing may have saved it: said so, the draft kept with its id (state §0.264, Part 5; §0.291).
-            if (unknownOf(err)) keepSentNew(sentNew);
+            if (unknownOf(err)) { keepSentNew(sentNew); if (sentEdit) keepSentEdit(eDraft.id, sentEdit); }
             noteToGuard(unknownOf(err) ? 'unknown' : true, eFrom);
             setEError(thrownSaid(err, 'The equipment', 'saved'));
         }

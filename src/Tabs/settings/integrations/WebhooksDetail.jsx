@@ -8,6 +8,7 @@ import AnchoredMenu from '../../../components/ui/AnchoredMenu.jsx';
 import { IntCrumb, IntTitle, IntBtn, IntModal, IntModalHeader, IntModalFooter, MenuRow, useRowMenu } from './shared.jsx';
 import { checkDestination, DESTINATION_HELP } from '../../../utils/outboundUrl.js';
 import { WEBHOOK_EVENTS, subscriptionStatusOf, subscriptionFailing, DELIVERY_TERMS } from '../../../utils/webhookSubs.js';
+import { COLUMN_MAX } from '../../../utils/columnFit.js';
 
 // The New endpoint window's boxes, grouped from the one event list (src/utils/webhookSubs.js) — never a copy of it.
 const EVENT_GROUP_NAMES = { opportunity: 'Pipeline', lead: 'Leads', task: 'Tasks' };
@@ -103,7 +104,7 @@ const NewWebhookModal = ({ onClose, onCreated, heldWords = '', onHeld }) => {
                         <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:12, marginBottom:14 }}>
                             <div>
                                 <label style={{ display:'block', fontSize:11, fontWeight:600, color:T.inkMid, marginBottom:4 }}>Name</label>
-                                <input value={name} onChange={e=>{setName(e.target.value);if(!held)setError('');}} placeholder="e.g. Pipeline → Zapier" style={inp} autoFocus/>
+                                <input maxLength={COLUMN_MAX['webhook_subscriptions.name']} value={name} onChange={e=>{setName(e.target.value);if(!held)setError('');}} placeholder="e.g. Pipeline → Zapier" style={inp} autoFocus/>
                             </div>
                             <div>
                                 <label style={{ display:'block', fontSize:11, fontWeight:600, color:T.inkMid, marginBottom:4 }}>Signing</label>

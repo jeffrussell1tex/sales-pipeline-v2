@@ -34,6 +34,7 @@ import { actorOf, severityOf, stopsShort } from '../../../utils/auditTrail.js'; 
 import { useApp } from '../../../AppContext';
 import { T } from '../shared/tokens.js';
 import { SecCrumb, SecTitle, SecBtn, DropdownOption, PolicySelect } from '../security/shared.jsx';
+import { COLUMN_MAX } from '../../../utils/columnFit.js';
 
 const STREAM_URL = '/.netlify/functions/audit-stream';
 
@@ -255,7 +256,7 @@ const AddDestinationModal = ({ onClose, onSave, held = null }) => {
                         ))}
                     </div>}
                     <FL label="Destination name">
-                        <input value={dest} onChange={e => { setDest(e.target.value); setErr(''); }} placeholder="e.g. Datadog production" style={{ ...inpSt, fontFamily:T.sans }}/>
+                        <input maxLength={COLUMN_MAX['audit_stream_destinations.name']} value={dest} onChange={e => { setDest(e.target.value); setErr(''); }} placeholder="e.g. Datadog production" style={{ ...inpSt, fontFamily:T.sans }}/>
                     </FL>
                     <FL label="Endpoint URL" hint={DESTINATION_HELP}>
                         <input value={url} onChange={e => { setUrl(e.target.value); setErr(''); }} placeholder="https://…" style={inpSt}/>

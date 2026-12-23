@@ -100,11 +100,12 @@ function FieldGroup({ label, wide, children }) {
     );
 }
 
-function TextInput({ value, onChange, placeholder, type = 'text' }) {
+function TextInput({ value, onChange, placeholder, type = 'text', maxLength }) {
     return (
         <input
             type={type}
             value={value || ''}
+            maxLength={maxLength}
             onChange={e => onChange(e.target.value)}
             placeholder={placeholder}
             style={{ width: '100%', padding: '6px 8px', border: `1px solid ${T.border}`, borderRadius: T.r, fontSize: 13, background: T.surface, color: T.ink, fontFamily: T.sans, boxSizing: 'border-box', outline: 'none' }}
@@ -765,7 +766,7 @@ export default function AccountRail() {
                         {isEditing ? (
                             <div style={grid2}>
                                 <FieldGroup label="Account Name *" wide>
-                                    <TextInput value={formData.name} onChange={v => { hc('name', v); if (dupWarning) setDupWarning(null); }} />
+                                    <TextInput maxLength={COLUMN_MAX['accounts.name']} value={formData.name} onChange={v => { hc('name', v); if (dupWarning) setDupWarning(null); }} />
                                 </FieldGroup>
                                 {/* Parent Account (state §0.198; Jeff, 11 Oct — D3, D16): the account picked, as a
                                     chip naming its own parent; a parent the user can't open, said so, with an ×
@@ -905,19 +906,19 @@ export default function AccountRail() {
                                     <TextInput value={formData.address} onChange={v => hc('address', v)} placeholder="123 Main St" />
                                 </FieldGroup>
                                 <FieldGroup label="Address Line 2" wide>
-                                    <TextInput value={formData.address2} onChange={v => hc('address2', v)} placeholder="Suite, floor…" />
+                                    <TextInput maxLength={COLUMN_MAX['accounts.address2']} value={formData.address2} onChange={v => hc('address2', v)} placeholder="Suite, floor…" />
                                 </FieldGroup>
                                 <FieldGroup label="City">
-                                    <TextInput value={formData.city} onChange={v => hc('city', v)} />
+                                    <TextInput maxLength={COLUMN_MAX['accounts.city']} value={formData.city} onChange={v => hc('city', v)} />
                                 </FieldGroup>
                                 <FieldGroup label="State">
-                                    <TextInput value={formData.state} onChange={v => hc('state', v)} />
+                                    <TextInput maxLength={COLUMN_MAX['accounts.state']} value={formData.state} onChange={v => hc('state', v)} />
                                 </FieldGroup>
                                 <FieldGroup label="ZIP">
                                     <TextInput value={formData.zip} onChange={v => hc('zip', v)} />
                                 </FieldGroup>
                                 <FieldGroup label="Country">
-                                    <TextInput value={formData.country} onChange={v => hc('country', v)} />
+                                    <TextInput maxLength={COLUMN_MAX['accounts.country']} value={formData.country} onChange={v => hc('country', v)} />
                                 </FieldGroup>
                             </div>
                         ) : (

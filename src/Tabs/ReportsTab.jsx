@@ -4423,7 +4423,7 @@ function SavedReportsTab({ showConfirm, accounts = [], reportData, reportsOpps, 
                                 <div style={{ flex:1 }}/>
                             </div>
                             {/* The report's name. */}
-                            <input value={builderName} onChange={e=>setBuilderName(e.target.value)} placeholder="Name this report" aria-label="Report name"
+                            <input maxLength={COLUMN_MAX['saved_reports.name']} value={builderName} onChange={e=>setBuilderName(e.target.value)} placeholder="Name this report" aria-label="Report name"
                                 style={{ fontSize:14, fontWeight:600, fontFamily:T.sans, color:T.ink, background:T.surface, border:`1px solid ${T.border}`, borderRadius:T.r, padding:'7px 10px', width:'100%', maxWidth:520, boxSizing:'border-box' }}/>
                             {builderRendered ? (
                                 <div style={{ background:T.surface, border:`1px solid ${T.border}`, borderRadius:T.r+1, padding:'20px 24px', minHeight:320, display:'flex', flexDirection:'column', gap:14 }}>

@@ -37,6 +37,7 @@ import { ownerOptionsOf, heldOwnerOption, openedOwnerOf, ownerSaveOf, adoptedOwn
 import { sliceSeedNoteOf } from '../../utils/viewingSlice.js';
 import { ownerIdOf } from '../../utils/recordOwner.js';
 import OwnerSelect from '../ui/OwnerSelect.jsx';
+import { COLUMN_MAX } from '../../utils/columnFit.js';
 
 // ─────────────────────────────────────────────────────────────
 //  Design tokens (inline — no build-time import needed)
@@ -1919,7 +1920,7 @@ export default function OpportunityModal({
                                     <div style={{ display: 'grid', gridTemplateColumns: allPipelines.length > 1 ? '1fr 180px' : '1fr', gap: 12, marginBottom: 16 }}>
                                         <div>
                                             <label style={fieldLabelStyle}>Opportunity Name *</label>
-                                            <input type="text" value={formData.opportunityName}
+                                            <input type="text" maxLength={COLUMN_MAX['opportunities.opportunity_name']} value={formData.opportunityName}
                                                 onChange={e => handleChange('opportunityName', e.target.value)}
                                                 placeholder="e.g. Acme Corp — Q3 Expansion"
                                                 style={inputStyle(validationErrors.opportunityName)}/>
@@ -1988,7 +1989,7 @@ export default function OpportunityModal({
                                         {/* Site */}
                                         <div style={{ position: 'relative' }}>
                                             <label style={fieldLabelStyle}>Site Name</label>
-                                            <input type="text" value={siteSearch}
+                                            <input type="text" maxLength={COLUMN_MAX['opportunities.site']} value={siteSearch}
                                                 onChange={e => { setSiteSearch(e.target.value); handleChange('site', e.target.value); setShowSiteSuggestions(true); keptSiteRef.current = null; }}
                                                 onFocus={() => setShowSiteSuggestions(true)}
                                                 onBlur={() => setTimeout(() => setShowSiteSuggestions(false), 200)}

@@ -38,13 +38,13 @@ export function importLevels(rows, makeId) {
 // land sent with none (levelAfterLanded); a request that failed sends no level after it, and its error is the
 // answer's. stillOrg() — the org that started the import is still on screen (state §0.175): once it is not, the
 // levels stop and the answer says so ({ stopped: true }). onLanded(rows) — each level's landed rows, as they land.
-// { stopped, res: { landed, failed, error, attempted } } — attempted, every row of every level.
+// { stopped, res: { landed, failed, error, why, unsure, attempted } } — attempted, every row of every level.
 export async function sendLevels(levels, post, { stillOrg = () => true, onLanded = () => {} } = {}) {
     const list = Array.isArray(levels) ? levels : [];
     const all = list.flat();
     const fileIds = new Set(all.map((r) => r.id));
     const landedIds = new Set();
-    const res = { landed: [], failed: [], error: null, attempted: all.length };
+    const res = { landed: [], failed: [], error: null, why: null, unsure: 0, attempted: all.length };
     let sent = 0;
     for (const level of list) {
         if (res.error) break;
@@ -55,6 +55,8 @@ export async function sendLevels(levels, post, { stillOrg = () => true, onLanded
         res.landed.push(...out.landed);
         res.failed.push(...out.failed);
         res.error = out.error;
+        res.why = res.why || out.why || null;   // the first refused row's reason (state §0.420)
+        res.unsure += out.unsure || 0;          // rows that may have saved, never "did not save"
         sent += level.length;
     }
     return { stopped: false, res };

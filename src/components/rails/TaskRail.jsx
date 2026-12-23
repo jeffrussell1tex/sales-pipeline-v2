@@ -27,6 +27,7 @@ import { unreadWords } from '../../utils/listLoads.js';
 import { ownerShownOf, ownerWords, rosterById } from '../../utils/recordOwner.js';
 import { pressNoticeOf, notesEdited } from '../../utils/pressNotice.js';
 import OwnerSelect from '../ui/OwnerSelect.jsx';
+import { COLUMN_MAX } from '../../utils/columnFit.js';
 
 // ── Design tokens ─────────────────────────────────────────────────────────────
 
@@ -68,12 +69,13 @@ function ReadRow({ label, value, wide }) {
     );
 }
 
-function TextInput({ value, onChange, placeholder, type = 'text', onFocus, onBlur, inputRef, keys }) {
+function TextInput({ value, onChange, placeholder, type = 'text', onFocus, onBlur, inputRef, keys, maxLength }) {
     return (
         <input
             ref={inputRef}
             type={type}
             value={value || ''}
+            maxLength={maxLength}
             onChange={e => onChange(e.target.value)}
             onFocus={onFocus}
             onBlur={onBlur}
@@ -724,7 +726,7 @@ export default function TaskRail() {
                         <SectionHeading label="Task Details" />
                         <div style={grid2}>
                             <FieldGroup label="Title *" wide>
-                                <TextInput value={formData.title} onChange={v => hc('title', v)} placeholder="e.g. Follow up with client" />
+                                <TextInput maxLength={COLUMN_MAX['tasks.title']} value={formData.title} onChange={v => hc('title', v)} placeholder="e.g. Follow up with client" />
                             </FieldGroup>
                             <FieldGroup label="Type">
                                 <select value={formData.type || ''} onChange={e => hc('type', e.target.value)}

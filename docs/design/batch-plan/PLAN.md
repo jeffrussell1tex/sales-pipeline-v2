@@ -1403,7 +1403,7 @@ From Jeff: Clerk token v2 (auth-org-id-fallback).
 
 ### 71. Server create input checks: foreign and non-text ids, typed names
 
-*server endpoints (create checks) · L · medium* · **the server half built 22 Dec (§0.419; harness deferred; not pushed)**; its second half: limits in the forms, the imports' own check and words, and the vehicle and equipment forms sending only what changed ("Left by §0.419" (b))
+*server endpoints (create checks) · L · medium* · **built 22 Dec (the server half §0.419, the forms and the imports §0.420; harness deferred; not pushed)**
 
 Create input checks (n=18): the creates that 500 on a client id another org holds (coaching notes, lead requests, recommendation log, audit log, export-dsr, export-schedules) with a scan test; quotes and export-runs taking a non-text id; stored ids taken as given; typed names over their column (saved reports, deal names, export run names) cut or refused on the server.
 

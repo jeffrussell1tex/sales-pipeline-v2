@@ -9,6 +9,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { importLevels, levelAfterLanded, sendLevels } from '../src/utils/importParents.js';
+import { receiptFromInsert, describeReceipt } from '../src/utils/importReceipt.js';
 
 const ROOT = new URL('../', import.meta.url);
 const read = (p) => readFileSync(new URL(p, ROOT), 'utf8').replace(/\r\n/g, '\n');
@@ -88,7 +89,19 @@ test('sendLevels: a request that failed whole sends no level after it, and the a
     const two = fakePost();
     const cut = await sendLevels(LEVELS, async (rows, offset) => { const r = await two.post(rows, offset); ok = false; return r; }, { stillOrg: () => ok });
     assert.deepEqual([cut.stopped, two.calls.length], [true, 1], 'the org switched: nothing more sent, and the answer says so');
-    assert.deepEqual(await sendLevels(undefined, post), { stopped: false, res: { landed: [], failed: [], error: null, attempted: 0 } });
+    assert.deepEqual(await sendLevels(undefined, post), { stopped: false, res: { landed: [], failed: [], error: null, why: null, unsure: 0, attempted: 0 } });
+});
+
+test('sendLevels: the first refused row\'s reason and the rows that may have saved reach the Results, whichever level they were in (state §0.420) — RUN', async () => {
+    const said = [{ landed: [{ id: 'p1' }, { id: 'p2' }], failed: [], error: null, why: null, unsure: 0 }, { landed: [{ id: 'k1' }], failed: [{ id: 'k2' }], error: null, why: 'Phone can be at most 50 characters.', unsure: 0 },
+        { landed: [], failed: [{ id: 'g1' }], error: 'The server could not be reached.', why: 'Another.', unsure: 1 }];
+    const { res } = await sendLevels(LEVELS, async () => said.shift());
+    assert.deepEqual([res.why, res.unsure, res.error], ['Phone can be at most 50 characters.', 1, 'The server could not be reached.']);
+    const one = await sendLevels([[{ id: 'p1' }, { id: 'p2' }]], async () => ({ landed: [{ id: 'p1' }], failed: [{ id: 'p2' }], error: null, why: 'Phone can be at most 50 characters.', unsure: 0 }));
+    assert.equal(describeReceipt(receiptFromInsert(one.res), 'account'), '1 account created. 1 did not save (Phone can be at most 50 characters).');
+    const two = await sendLevels([[{ id: 'p1' }], [{ id: 'k1' }]], async (rows) => ({ landed: [], failed: rows, error: null, unsure: 1 }));
+    assert.equal(two.res.unsure, 2, 'counted over the levels');
+    assert.equal(receiptFromInsert(two.res).maybe, 2, 'REGRESSION: accounts that may have saved said as not saved');
 });
 
 test("THE GUARD: ModalLayer's account import sends the plan's rows level by level, each level knowing which rows landed; a failed request sends no level after it; an overwrite sends neither the name nor the Parent Account", () => {

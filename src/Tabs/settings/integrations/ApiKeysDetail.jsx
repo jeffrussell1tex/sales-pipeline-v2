@@ -6,6 +6,7 @@ import { readRefusal, failureWords, writeRefusalOf, refusalError, unknownOf, thr
 import { T } from '../shared/tokens.js';
 import AnchoredMenu from '../../../components/ui/AnchoredMenu.jsx';
 import { IntCrumb, IntTitle, IntBtn, IntModal, IntModalHeader, IntModalFooter, MenuRow, useRowMenu } from './shared.jsx';
+import { COLUMN_MAX } from '../../../utils/columnFit.js';
 
 const NewApiKeyModal = ({ onClose, onCreated, heldWords = '', onHeld }) => {
     const [step,    setStep]    = React.useState('form'); // form | creating | reveal
@@ -90,7 +91,7 @@ const NewApiKeyModal = ({ onClose, onCreated, heldWords = '', onHeld }) => {
                         <div style={{ display:'grid', gridTemplateColumns:'1fr 120px', gap:12, marginBottom:14 }}>
                             <div>
                                 <label style={{ display:'block', fontSize:11, fontWeight:600, color:T.inkMid, marginBottom:4 }}>Key name</label>
-                                <input value={name} onChange={e => { setName(e.target.value); if (!held) setError(''); }}
+                                <input maxLength={COLUMN_MAX['api_keys.name']} value={name} onChange={e => { setName(e.target.value); if (!held) setError(''); }}
                                     placeholder="e.g. Production pipeline sync"
                                     onKeyDown={e => e.key === 'Enter' && handleCreate()}
                                     autoFocus style={inp}/>

@@ -119,6 +119,7 @@ export function makeBulkClient(fetchFn) {
     const postNew = async (url, items, { onProgress, progressOffset = 0, progressTotal = items.length, stillOrg } = {}) => {
         const landed = [];
         const failed = [];
+        let why = null;   // the first refused row's reason, in the server's words (state §0.420)
         const owners = ownerNames();
         // unsure (state §0.261, the unknown-save rule): the rows of the chunk whose answer proved nothing — a request that
         // threw, a 5xx, a page, a wordless 4xx — which may have saved: never counted as "did not save".
@@ -136,6 +137,7 @@ export function makeBulkClient(fetchFn) {
 
             if (!r.ok) { error = refusalWords(r, body); if (!heardRefusal(r.status, body)) unsure = chunk.length; break; }   // the server's words with their ref, else its status (§0.249)
             addOwners(owners, body);
+            why = why || (Array.isArray(body?.failed) ? body.failed.map((f) => f?.error).find((w) => typeof w === 'string' && w.trim()) : null) || null;
 
             if (Array.isArray(body?.insertedIds)) {
                 const ids = new Set(body.insertedIds);
@@ -152,7 +154,7 @@ export function makeBulkClient(fetchFn) {
         }
         // `attempted` is the caller's whole list. Rows in chunks after a fatal
         // error were never sent, and reporting only `failed` would omit them.
-        return { landed, failed, error, attempted: items.length, unsure, ...ownersOut(owners) };
+        return { landed, failed, error, why, attempted: items.length, unsure, ...ownersOut(owners) };
     };
 
     // ── PUT overwrites, reporting exactly which ids the server accepted ──────

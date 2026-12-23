@@ -19,6 +19,8 @@ import { parse } from '@babel/parser';
 import { heldCreate, overStored, keptSaid } from '../src/utils/createResend.js';
 import { readRefusal, failureWords, maybeSaid, writeRefusalOf, refusalError, thrownSaid, unknownOf, alreadySaid } from '../src/utils/refusalWords.js';
 import { planImport, importCardShows, IMPORT_UNREAD } from '../src/utils/legacyDispatchImport.js';
+import { techChanges } from '../src/utils/techChanges.js';
+import { COLUMN_MAX } from '../src/utils/columnFit.js';
 
 const ROOT = new URL('../', import.meta.url);
 const read = (rel) => readFileSync(new URL(rel, ROOT), 'utf8').replace(/\r\n/g, '\n');
@@ -150,7 +152,7 @@ const mount = async ({ vehicles = [], equipment = [], technicians = [], settings
             return new Promise((res, rej) => out.push({ url, res, rej }));
         },
         requestOrg: () => org.now, stillOrg: (asked) => asked === org.now,
-        readRefusal, failureWords, maybeSaid, writeRefusalOf, refusalError, thrownSaid, unknownOf, alreadySaid, heldCreate, overStored, keptSaid,
+        readRefusal, failureWords, maybeSaid, writeRefusalOf, refusalError, thrownSaid, unknownOf, alreadySaid, heldCreate, overStored, keptSaid, techChanges, COLUMN_MAX,
         planImport, importCardShows, IMPORT_UNREAD, T: new Proxy({}, { get: (_, k) => String(k) }),
         CSectionCard: 'CSectionCard', SPTable: 'SPTable', CategoryDetailChrome: 'CategoryDetailChrome',
         useEdited: () => false, useRecordGuard: () => () => {}, Held: 'Held',   // tests/panel-drafts.test.mjs and leave-guard.test.mjs LG16 mount them
@@ -377,7 +379,8 @@ test('A7 — held, with what was typed since: the record as stored under what is
         assert.equal(m.did.sent.length, 2, 'nothing written by itself');
         await m.press(k.card, k.save);
         assert.deepEqual(m.did.sent[2].slice(0, 2), ['PUT', `${k.url}?id=${encodeURIComponent(id)}`], 'an edit of the record it made');
-        assert.deepEqual([m.did.sent[2][2][column], m.did.sent[2][2].notes, m.did.sent[2][2].status], ['MINE-1', 'while out', k.theirs.status]);
+        // Moved pin (§0.420): the edit sends the member's own changes alone, and the other member's stand as stored.
+        assert.deepEqual(m.did.sent[2][2], { id, [column]: 'MINE-1', notes: 'while out' });
         await m.answer(answerOf(200, { [k.key]: row }));
         assert.deepEqual([m.form(k), m.said(k)], [null, '']);
     }
@@ -464,6 +467,55 @@ test('A9 — the record an earlier press made is listed though the read after it
 });
 
 // ── B: what a press holds ─────────────────────────────────────────────────────────────────────────────────────────
+
+test('A10 — an edit sends only what was changed in its form: another member\'s change since it was opened is never put back; a field whose answer proved nothing goes again, until one lands — RUN', async () => {
+    for (const k of KINDS) {
+        const [label, key] = k.changed;
+        const row = k.server.stored({ id: 'r1', name: 'One', category: 'C', status: 'available', notes: 'old' });
+        const m = await mount({ [k.list]: [row] });
+        await m.open(k, 'One');
+        await m.type(k, label, 'NEW-1');
+        // Another member moves it on while the form is open.
+        Object.assign(m.tables[k.list][0], k.theirs);
+        await m.press(k.card, k.save);
+        assert.deepEqual(m.did.sent, [['PUT', `${k.url}?id=r1`, { id: 'r1', [key]: 'NEW-1' }]], `REGRESSION (${k.kind}) — the whole form sent: the old ${Object.keys(k.theirs).join(', ')} put back`);
+        await m.answer(FAILED());
+        // Typed back to what the form opened with: the first press may have landed, so the field goes again.
+        await m.type(k, label, '');
+        await m.press(k.card, k.save);
+        assert.deepEqual(m.did.sent[1][2], { id: 'r1', [key]: '' }, 'sent again though it reads as the form took it');
+        Object.assign(m.tables[k.list][0], { [key]: '' });
+        await m.answer(answerOf(200, { [k.key]: m.tables[k.list][0] }));
+        assert.equal(m.form(k), null);
+        // It landed: the next edit sends its own field alone.
+        await m.open(k, 'One');
+        await m.type(k, 'Name', 'Two');
+        await m.press(k.card, k.save);
+        assert.deepEqual(m.did.sent[2][2], { id: 'r1', name: 'Two' });
+        await m.answer(answerOf(409, { error: 'No' }));
+        // A refusal wrote nothing: a field typed back is not sent.
+        await m.type(k, 'Name', 'One');
+        await m.press(k.card, k.save);
+        assert.deepEqual(m.did.sent[3][2], { id: 'r1' });
+    }
+});
+
+test('A11 — the form taken from the list again forgets what an unproven press sent: an old value never goes over what is stored — RUN', async () => {
+    for (const k of KINDS) {
+        const [label, key] = k.changed;
+        const m = await mount({ [k.list]: [k.server.stored({ id: 'r1', name: 'One', category: 'C', status: 'available', notes: 'old' })] });
+        await m.open(k, 'One');
+        await m.type(k, label, 'NEW-1');
+        await m.press(k.card, k.save);
+        await m.answer(FAILED());
+        await m.press(k.card, 'Cancel');
+        await m.open(k, 'One');
+        await m.type(k, 'Name', 'Two');
+        await m.press(k.card, k.save);
+        assert.deepEqual(m.did.sent[1][2], { id: 'r1', name: 'Two' }, `REGRESSION (${k.kind}) — the old ${key} sent over the one that may have landed`);
+        await m.answer(answerOf(200, { [k.key]: m.tables[k.list][0] }));
+    }
+});
 
 test('B1 — while a press is out: its Save, Cancel and Delete disabled and dead, its rows never swap the form — RUN', async () => {
     for (const k of KINDS) for (const how of ['save', 'delete']) {

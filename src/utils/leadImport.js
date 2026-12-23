@@ -6,6 +6,8 @@
 // ("Row 4" for the file's row 6). A duplicate email was skipped with nothing said, counted on a tile that also counted
 // rows missing a name ("Skipped (dupes)"); each is named now, with its row and the email, and counted on its own.
 
+import { amountOfCell, cellRefusal } from './importCells.js';
+
 export const LEAD_STATUSES = ['New', 'Contacted', 'Qualified', 'Working', 'Converted', 'Dead'];
 export const LEAD_SOURCES  = ['Web Form', 'LinkedIn', 'Trade Show', 'Referral', 'CSV Import', 'Cold List', 'Email', 'Other'];
 
@@ -17,7 +19,7 @@ export const leadRowsOf = (records) => (records || []).slice(1).filter((r) => r.
  * @param {{ cells: string[], row: number }[]} rows   leadRowsOf's
  * @param {Object} fieldMapping   field key → the column's index
  * @param {Object[]} existingLeads   the org's leads as the screen holds them
- * @returns {{ leads: Object[], added: number, missingName: string[], duplicates: string[], errors: string[] }}
+ * @returns {{ leads: Object[], added: number, missingName: string[], duplicates: string[], refused: string[], errors: string[] }}
  */
 export function planLeadImport(rows, fieldMapping, existingLeads = []) {
     const known = new Set(existingLeads.map((l) => String(l.email || '').toLowerCase()).filter(Boolean));
@@ -25,6 +27,7 @@ export function planLeadImport(rows, fieldMapping, existingLeads = []) {
     const leads = [];
     const missingName = [];
     const duplicates = [];
+    const refused = [];   // a cell its column cannot hold, or no amount (state §0.420)
     const errors = [];   // every row left out, in the file's order
     (rows || []).forEach(({ cells, row }, i) => {
         const get = (key) => {
@@ -34,6 +37,9 @@ export function planLeadImport(rows, fieldMapping, existingLeads = []) {
         const firstName = get('firstName');
         const lastName = get('lastName');
         if (!firstName && !lastName) { const w = `Row ${row}: missing first and last name`; missingName.push(w); errors.push(w); return; }
+
+        const cellOf = cellRefusal('leads', Object.fromEntries(Object.keys(fieldMapping).map((k) => [k, get(k)])));
+        if (cellOf) { const w = `Row ${row}: ${cellOf.field} “${cellOf.value}” — ${cellOf.why}`; refused.push(w); errors.push(w); return; }
 
         const shown = get('email');
         const email = shown.toLowerCase();
@@ -45,7 +51,7 @@ export function planLeadImport(rows, fieldMapping, existingLeads = []) {
         const rawScore = parseInt(cell);
         const cutToZero = rawScore === 0 && parseFloat(cell.replace(',', '.')) !== 0;
         const score = Number.isNaN(rawScore) || cutToZero ? 50 : Math.min(100, Math.max(0, rawScore));
-        const estARR = parseFloat((get('estimatedARR') || '').replace(/[$,]/g, '')) || 0;
+        const estARR = amountOfCell(get('estimatedARR')).value ?? 0;
         const rawStatus = get('status');
         const status = LEAD_STATUSES.includes(rawStatus) ? rawStatus : 'New';
         const rawSource = get('source');
@@ -58,7 +64,14 @@ export function planLeadImport(rows, fieldMapping, existingLeads = []) {
             _row: row });   // its row in the file, never sent — the import's check names a refused row by it (state §0.369)
         if (email) firstRowOf.set(email, row);
     });
-    return { leads, added: leads.length, missingName, duplicates, errors };
+    return { leads, added: leads.length, missingName, duplicates, refused, errors };
+}
+
+const REFUSED_SHOWN = 200;   // as the other imports' refused rows
+/** The rows left out as drawn: every refused one first — only its words say which cell to fix — then `most` of the others. */
+export function leftOutLines({ refused = [], errors = [] }, most) {
+    const lines = [...refused.slice(0, REFUSED_SHOWN), ...errors.filter((e) => !refused.includes(e)).slice(0, most)];
+    return { lines, more: errors.length - lines.length };
 }
 
 /**

@@ -20,7 +20,7 @@ import TaskAlertText from '../ui/TaskAlertText.jsx';
 import { addToSettingsList } from '../../Tabs/settings/shared/saveSettings.js';
 import { TEAMS_CHANGED_TWICE, teamsGoneSaid } from '../../utils/settingsRevs.js';
 import {
-    mergeReceipts, receiptFromInsert, receiptFromUpdate, isClean, ImportError, emptyReceipt, unreadOnRoster,
+    mergeReceipts, receiptFromInsert, receiptFromUpdate, isClean, companiesStopped, ImportError, emptyReceipt, unreadOnRoster,
 } from '../../utils/importReceipt';
 import OpportunityModal from '../modals/OpportunityModal';
 import ContactRail from '../rails/ContactRail';
@@ -552,13 +552,9 @@ export default function ModalLayer() {
                             // companies apart — they were counted, and named, as contacts.
                             if (companies < newAccts.length) {
                                 const total = newContacts.length + overwrites.length;
-                                // Companies whose answer proved nothing may be in (state §0.261): said so — reload and see.
-                                const unsureCo = Math.min(acc.unsure || 0, newAccts.length - companies);
                                 throw new ImportError({
                                     ...emptyReceipt(), failed: total, attempted: total, companies,
-                                    error: unsureCo
-                                        ? `${unsureCo} of ${newAccts.length} new companies may have saved — reload the page to see whether they did${acc.error ? ` (${acc.error})` : ''}; no contact was sent.`
-                                        : `${newAccts.length - companies} of ${newAccts.length} new companies did not save${acc.error ? ` (${acc.error})` : ''}, so no contact was sent.`,
+                                    error: companiesStopped(acc, newAccts.length),
                                 }, 'contact');
                             }
                         }

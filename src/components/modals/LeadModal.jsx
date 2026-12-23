@@ -7,6 +7,7 @@ import { useCloseRequest } from '../../hooks/useCloseRequest';
 import { ownerOptionsOf, leadRouteOptionsOf, leadRoutingOf } from '../../utils/ownerPicks.js';
 // Who a new lead goes to by the org's Lead routing (state §0.388): Round-robin, Whoever creates it or Unassigned.
 import { leadRoutingModeOf, routedOwnerOf, routedOwnerWords, poolWords, LEAD_ROUTING_LABELS } from '../../utils/leadRouting.js';
+import { COLUMN_MAX } from '../../utils/columnFit.js';
 import { contactOfEmail } from '../../utils/pickLink.js';   // a live contact of the address first (§0.382)
 
 // ── Design tokens ─────────────────────────────────────────────
@@ -120,10 +121,11 @@ const AlmLabel = ({ children, required, hint }) => (
     </label>
 );
 
-const AlmInput = ({ value, onChange, onBlur, placeholder, mono, error, autoFocus, type='text' }) => (
+const AlmInput = ({ value, onChange, onBlur, placeholder, mono, error, autoFocus, type='text', maxLength }) => (
     <input
         type={type}
         value={value}
+        maxLength={maxLength}
         onChange={e => onChange && onChange(e.target.value)}
         onBlur={onBlur}
         placeholder={placeholder}
@@ -495,12 +497,12 @@ export default function LeadModal({ onClose, onSaved, onSavedOpenCockpit }) {
                         <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:12, marginBottom:12 }}>
                             <div>
                                 <AlmLabel required>First name</AlmLabel>
-                                <AlmInput value={form.firstName} onChange={v => set('firstName', v)} error={errors.firstName} autoFocus placeholder="First name" />
+                                <AlmInput maxLength={COLUMN_MAX['leads.first_name']} value={form.firstName} onChange={v => set('firstName', v)} error={errors.firstName} autoFocus placeholder="First name" />
                                 {errors.firstName && <div style={{ fontSize:10.5, color:T.danger, marginTop:3 }}>{errors.firstName}</div>}
                             </div>
                             <div>
                                 <AlmLabel required>Last name</AlmLabel>
-                                <AlmInput value={form.lastName} onChange={v => set('lastName', v)} error={errors.lastName} placeholder="Last name"/>
+                                <AlmInput maxLength={COLUMN_MAX['leads.last_name']} value={form.lastName} onChange={v => set('lastName', v)} error={errors.lastName} placeholder="Last name"/>
                                 {errors.lastName && <div style={{ fontSize:10.5, color:T.danger, marginTop:3 }}>{errors.lastName}</div>}
                             </div>
                         </div>
@@ -508,7 +510,7 @@ export default function LeadModal({ onClose, onSaved, onSavedOpenCockpit }) {
                         {/* Company */}
                         <div style={{ marginBottom:12 }}>
                             <AlmLabel required hint="we'll enrich industry & employee count">Company</AlmLabel>
-                            <AlmInput value={form.company} onChange={v => set('company', v)} error={errors.company} placeholder="Company name"/>
+                            <AlmInput maxLength={COLUMN_MAX['leads.company']} value={form.company} onChange={v => set('company', v)} error={errors.company} placeholder="Company name"/>
                             {errors.company && <div style={{ fontSize:10.5, color:T.danger, marginTop:3 }}>{errors.company}</div>}
                         </div>
 
@@ -528,7 +530,7 @@ export default function LeadModal({ onClose, onSaved, onSavedOpenCockpit }) {
                         {/* Title */}
                         <div style={{ marginBottom:12 }}>
                             <AlmLabel>Title</AlmLabel>
-                            <AlmInput value={form.title} onChange={v => set('title', v)} placeholder="VP Operations"/>
+                            <AlmInput maxLength={COLUMN_MAX['leads.title']} value={form.title} onChange={v => set('title', v)} placeholder="VP Operations"/>
                         </div>
 
                         {/* Source + Revenue */}

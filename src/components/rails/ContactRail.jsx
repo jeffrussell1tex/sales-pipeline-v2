@@ -82,11 +82,12 @@ function FieldGroup({ label, wide, children }) {
     );
 }
 
-function TextInput({ value, onChange, placeholder, type = 'text' }) {
+function TextInput({ value, onChange, placeholder, type = 'text', maxLength }) {
     return (
         <input
             type={type}
             value={value || ''}
+            maxLength={maxLength}
             onChange={e => onChange(e.target.value)}
             placeholder={placeholder}
             style={{ width: '100%', padding: '6px 8px', border: `1px solid ${T.border}`, borderRadius: T.r, fontSize: 13, background: T.surface, color: T.ink, fontFamily: T.sans, boxSizing: 'border-box', outline: 'none' }}
@@ -784,19 +785,19 @@ export default function ContactRail() {
                                     </select>
                                 </FieldGroup>
                                 <FieldGroup label="First Name *">
-                                    <TextInput value={formData.firstName} onChange={v => hc('firstName', v)} />
+                                    <TextInput maxLength={COLUMN_MAX['contacts.first_name']} value={formData.firstName} onChange={v => hc('firstName', v)} />
                                 </FieldGroup>
                                 <FieldGroup label="Middle Name">
-                                    <TextInput value={formData.middleName} onChange={v => hc('middleName', v)} />
+                                    <TextInput maxLength={COLUMN_MAX['contacts.middle_name']} value={formData.middleName} onChange={v => hc('middleName', v)} />
                                 </FieldGroup>
                                 <FieldGroup label="Last Name *">
-                                    <TextInput value={formData.lastName} onChange={v => hc('lastName', v)} />
+                                    <TextInput maxLength={COLUMN_MAX['contacts.last_name']} value={formData.lastName} onChange={v => hc('lastName', v)} />
                                 </FieldGroup>
                                 <FieldGroup label="Suffix">
-                                    <TextInput value={formData.suffix} onChange={v => hc('suffix', v)} placeholder="Jr., III…" />
+                                    <TextInput maxLength={COLUMN_MAX['contacts.suffix']} value={formData.suffix} onChange={v => hc('suffix', v)} placeholder="Jr., III…" />
                                 </FieldGroup>
                                 <FieldGroup label="Nick Name">
-                                    <TextInput value={formData.nickName} onChange={v => hc('nickName', v)} />
+                                    <TextInput maxLength={COLUMN_MAX['contacts.nick_name']} value={formData.nickName} onChange={v => hc('nickName', v)} />
                                 </FieldGroup>
                             </div>
                         ) : (
@@ -810,7 +811,7 @@ export default function ContactRail() {
                         {isEditing ? (
                             <div style={grid2}>
                                 <FieldGroup label="Title" wide>
-                                    <TextInput value={formData.title} onChange={v => hc('title', v)} placeholder="e.g. Plant Manager" />
+                                    <TextInput maxLength={COLUMN_MAX['contacts.title']} value={formData.title} onChange={v => hc('title', v)} placeholder="e.g. Plant Manager" />
                                 </FieldGroup>
                                 <FieldGroup label="Company" wide>
                                     {/* A link the user can't open: the name the contact stores, said so; the ×
@@ -831,10 +832,10 @@ export default function ContactRail() {
                                     )}
                                 </FieldGroup>
                                 <FieldGroup label="Department">
-                                    <TextInput value={formData.department} onChange={v => hc('department', v)} />
+                                    <TextInput maxLength={COLUMN_MAX['contacts.department']} value={formData.department} onChange={v => hc('department', v)} />
                                 </FieldGroup>
                                 <FieldGroup label="Work Location">
-                                    <TextInput value={formData.workLocation} onChange={v => hc('workLocation', v)} />
+                                    <TextInput maxLength={COLUMN_MAX['contacts.work_location']} value={formData.workLocation} onChange={v => hc('workLocation', v)} />
                                 </FieldGroup>
                             </div>
                         ) : (
@@ -916,19 +917,19 @@ export default function ContactRail() {
                                     <TextInput value={formData.address} onChange={v => hc('address', v)} placeholder="123 Main St" />
                                 </FieldGroup>
                                 <FieldGroup label="Address Line 2" wide>
-                                    <TextInput value={formData.address2} onChange={v => hc('address2', v)} placeholder="Suite, floor, unit…" />
+                                    <TextInput maxLength={COLUMN_MAX['contacts.address2']} value={formData.address2} onChange={v => hc('address2', v)} placeholder="Suite, floor, unit…" />
                                 </FieldGroup>
                                 <FieldGroup label="City">
-                                    <TextInput value={formData.city} onChange={v => hc('city', v)} />
+                                    <TextInput maxLength={COLUMN_MAX['contacts.city']} value={formData.city} onChange={v => hc('city', v)} />
                                 </FieldGroup>
                                 <FieldGroup label="State">
-                                    <TextInput value={formData.state} onChange={v => hc('state', v)} />
+                                    <TextInput maxLength={COLUMN_MAX['contacts.state']} value={formData.state} onChange={v => hc('state', v)} />
                                 </FieldGroup>
                                 <FieldGroup label="ZIP">
                                     <TextInput value={formData.zip} onChange={v => hc('zip', v)} />
                                 </FieldGroup>
                                 <FieldGroup label="Country">
-                                    <TextInput value={formData.country} onChange={v => hc('country', v)} />
+                                    <TextInput maxLength={COLUMN_MAX['contacts.country']} value={formData.country} onChange={v => hc('country', v)} />
                                 </FieldGroup>
                             </div>
                         ) : (
@@ -1023,7 +1024,7 @@ export default function ContactRail() {
                         {isEditing ? (
                             <div>
                                 <FieldGroup label="Assistant's Name" wide>
-                                    <TextInput value={formData.assistantName} onChange={v => hc('assistantName', v)} />
+                                    <TextInput maxLength={COLUMN_MAX['contacts.assistant_name']} value={formData.assistantName} onChange={v => hc('assistantName', v)} />
                                 </FieldGroup>
                                 <FieldGroup label="Home Address" wide>
                                     <TextInput value={formData.homeAddress} onChange={v => hc('homeAddress', v)} />
