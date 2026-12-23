@@ -22,7 +22,7 @@ import { Resolver } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import { urlToHttpOptions } from 'node:url';
 import { checkDestination, addressRefused } from '../../src/utils/outboundUrl.js';
-import { DELIVERY_TIMEOUT_MS, DNS_TRY_MS } from '../../src/utils/outboundOutcome.js';
+import { DELIVERY_TIMEOUT_MS, DNS_TRY_MS, DNS_ALIVE_MS } from '../../src/utils/outboundOutcome.js';
 
 export const OUTBOUND_HEADER_MAX = 16 * 1024;
 const WHY = Symbol('outbound why');                           // the one thing read off an error of ours — never its message
@@ -31,29 +31,48 @@ const CERT_CODE = /^(ERR_TLS_|ERR_SSL_|CERT_|UNABLE_TO_|DEPTH_ZERO_|SELF_SIGNED_
 const NO_NAME = new Set(['ENOTFOUND', 'ENODATA']);            // the name has no address: the endpoint's fault, not ours
 // The name's own servers failed it (a lame or dead name server, broken DNSSEC) or never answered: the endpoint's too,
 // counted toward its pause — else a dead domain would cost every audited write its lookup, with no end (§0.345 review).
-// Anything else — our resolver refused, a bad answer, a throw — is ours, said and never counted.
+// A name nobody answered for either family is theirs only while our own resolver answers another (state §0.431): c-ares says
+// ETIMEOUT for both. Anything else — our resolver refused, a bad answer, a throw — is ours, said and never counted.
 const THEIRS = new Set(['ESERVFAIL', 'ETIMEOUT']);
+
+// A resolver for one wait of `ms`: each name server is given half of it before the next is asked, and it is asked again while there
+// is time. The wait itself is ended by `timed`, never by c-ares's count.
+const resolverFor = (ms) => new Resolver({ timeout: ms / 2, tries: 2 });
+/** Runs `ask` over the resolver and ends its lookups when the post ends, or after `ms` by our own clock — `late()` says it was the clock. */
+async function timed(resolver, signal, ms, ask) {
+    let late = false;
+    const cancel = () => resolver.cancel();
+    const clock = setTimeout(() => { late = true; cancel(); }, ms);
+    signal?.addEventListener('abort', cancel, { once: true });
+    try { return await ask(() => late); }
+    finally { clearTimeout(clock); signal?.removeEventListener('abort', cancel); }
+}
+
+/** Whether our own resolver answers: one well-known name, asked of it for DNS_ALIVE_MS — any answer, "no such name" too, is one. */
+export const resolverAnswers = (signal, resolver = resolverFor(DNS_ALIVE_MS)) => timed(resolver, signal, DNS_ALIVE_MS, async () => {
+    try { await resolver.resolve4('example.com'); return true; }
+    catch (e) { return NO_NAME.has(e?.code) || e?.code === 'ESERVFAIL'; }
+});
 
 /**
  * A name's addresses, by its own resolver (one per post, so a post's deadline cancels its own lookups and no other):
  * [{ address, family }], at least one, or it throws 'name' (no such name), 'dns' (the name's own servers failed it or
- * never answered) or 'lookup' (our resolver failed). One family failing leaves the other's answer; each family is tried
- * once, for DNS_TRY_MS.
+ * never answered) or 'lookup' (our resolver failed). One family failing leaves the other's answer; both have DNS_TRY_MS,
+ * and one still unanswered then is ETIMEOUT, as c-ares would have said.
  */
-export async function resolveName(hostname, signal, resolver = new Resolver({ timeout: DNS_TRY_MS, tries: 1 })) {
-    const cancel = () => resolver.cancel();
-    signal?.addEventListener('abort', cancel, { once: true });
-    try {
+export async function resolveName(hostname, signal, resolver = resolverFor(DNS_TRY_MS), answers = resolverAnswers) {
+    const { addresses, codes } = await timed(resolver, signal, DNS_TRY_MS, async (late) => {
         const ask = (family) => Promise.resolve().then(() => (family === 4 ? resolver.resolve4(hostname) : resolver.resolve6(hostname)));   // a throw is a failed family
         const [v4, v6] = await Promise.allSettled([ask(4), ask(6)]);
         const of = (r, family) => (r.status === 'fulfilled' && Array.isArray(r.value) ? r.value.map((address) => ({ address, family })) : []);
-        const addresses = [...of(v4, 4), ...of(v6, 6)];
-        if (addresses.length) return addresses;
-        const codes = [v4, v6].map((r) => (r.status === 'rejected' ? String(r.reason?.code ?? '') : 'ENODATA'));
-        throw fail(codes.every((c) => NO_NAME.has(c)) ? 'name' : codes.every((c) => NO_NAME.has(c) || THEIRS.has(c)) ? 'dns' : 'lookup');
-    } finally {
-        signal?.removeEventListener('abort', cancel);
-    }
+        const found = [...of(v4, 4), ...of(v6, 6)];
+        if (found.length) return { addresses: found };
+        const code = (r) => (r.status !== 'rejected' ? 'ENODATA' : late() && r.reason?.code === 'ECANCELLED' ? 'ETIMEOUT' : String(r.reason?.code ?? ''));
+        return { codes: [v4, v6].map(code) };
+    });
+    if (addresses) return addresses;
+    if (codes.every((c) => c === 'ETIMEOUT') && !(await answers(signal))) throw fail('lookup');
+    throw fail(codes.every((c) => NO_NAME.has(c)) ? 'name' : codes.every((c) => NO_NAME.has(c) || THEIRS.has(c)) ? 'dns' : 'lookup');
 }
 
 /**

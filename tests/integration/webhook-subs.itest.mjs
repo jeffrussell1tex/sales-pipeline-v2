@@ -49,7 +49,7 @@ const { db } = await import('../../db/index.js');
 const { webhookSubscriptions, auditLog } = await import('../../db/schema.js');
 const { eq, and } = await import('drizzle-orm');
 const { MAX_CONSECUTIVE_FAILURES, pausedWords, outboundSentence } = await import('../../src/utils/outboundOutcome.js');
-const { subscriptionStatusOf } = await import('../../src/utils/webhookSubs.js');
+const { subscriptionStatusOf, MAX_SUBSCRIPTIONS } = await import('../../src/utils/webhookSubs.js');
 
 // ORG NAMESPACE: this file owns 'itest_websub_*' and ONLY this file writes to it (guide §18b25).
 const A = 'itest_websub_A', B = 'itest_websub_B';
@@ -205,4 +205,47 @@ test('IT-SUB6 every save is the one rule\'s — refused whole in words, nothing 
     assert.ok(listA.includes(SUB) && !listA.includes(SUB_B));
     const listB = (await call('GET', B)).body.webhooks.map((w) => w.id);
     assert.deepEqual(listB, [SUB_B]);
+});
+
+// One endpoint an address and 25 an organization (state §0.431): what the write's own batch holds when saves are made at once.
+const inA = () => db.select().from(webhookSubscriptions).where(eq(webhookSubscriptions.orgId, A));
+test('IT-SUB7 creates at once at one address make one endpoint; the others say which has it; org B may use the same address', async () => {
+    await seed();
+    const body = { name: 'Once', targetUrl: 'https://once.example.com/h', eventTypes: [EVENT] };
+    const all = await Promise.all(Array.from({ length: 5 }, () => call('POST', A, body)));
+    assert.deepEqual(all.map((r) => r.status).sort(), [201, 409, 409, 409, 409]);
+    for (const r of all.filter((x) => x.status === 409)) assert.deepEqual([r.body.code, r.body.error], ['taken', '“Once” already sends to this address. Edit that endpoint to change its events.']);
+    assert.equal((await inA()).filter((r) => r.targetUrl === body.targetUrl).length, 1, 'REGRESSION: one address made twice');
+    // An address moved to it is refused too, by the check and by the batch; its own, named again with a new name, is not.
+    const moved = await call('PUT', A, { id: SUB, targetUrl: body.targetUrl });
+    assert.deepEqual([moved.status, moved.body.code, (await rowOf(A, SUB)).targetUrl], [409, 'taken', URL_A]);
+    assert.equal((await call('POST', B, body)).status, 201);
+    await db.delete(webhookSubscriptions).where(and(eq(webhookSubscriptions.orgId, B), eq(webhookSubscriptions.targetUrl, body.targetUrl)));
+});
+
+test('IT-SUB8 creates at once past the limit stop at it; two moved at once to one address leave one there', async () => {
+    await seed();
+    const more = MAX_SUBSCRIPTIONS - 3;
+    await db.insert(webhookSubscriptions).values(Array.from({ length: more }, (_, i) => ({ id: 'wh_itest_websub_f' + i, orgId: A, name: 'F' + i, targetUrl: 'https://f' + i + '.example.com/', eventTypes: [EVENT], secret: 'whsec_f', active: true })));
+    const all = await Promise.all(Array.from({ length: 5 }, (_, i) => call('POST', A, { name: 'N' + i, targetUrl: 'https://n' + i + '.example.com/', eventTypes: [EVENT] })));
+    assert.deepEqual(all.map((r) => r.status).sort(), [201, 201, 409, 409, 409], 'two places left');
+    assert.ok(all.filter((r) => r.status === 409).every((r) => r.body.code === 'limit'), JSON.stringify(all.map((r) => r.body.code)));
+    assert.equal((await inA()).length, MAX_SUBSCRIPTIONS, 'REGRESSION: more than the limit');
+    const to = 'https://both.example.com/';
+    const two = await Promise.all([0, 1].map((i) => call('PUT', A, { id: 'wh_itest_websub_f' + i, targetUrl: to })));
+    assert.deepEqual(two.map((r) => r.status).sort(), [200, 409], 'a full list still moves its own');
+    assert.equal((await inA()).filter((r) => r.targetUrl === to).length, 1);
+});
+
+test('IT-SUB9 two edits from one opening: one saves, the other is told and writes nothing; a pause between them is no change of theirs', async () => {
+    await seed({ eventTypes: ['lead.created', 'opportunity.won'] });
+    const from = { eventTypes: ['opportunity.won', 'lead.created'] };
+    const two = await Promise.all([['lead.created'], ['opportunity.won']].map((eventTypes) => call('PUT', A, { id: SUB, eventTypes, from })));
+    assert.deepEqual(two.map((r) => r.status).sort(), [200, 409]);
+    const [won, lost] = [200, 409].map((s) => two.find((r) => r.status === s));
+    assert.deepEqual([lost.body.code, lost.body.webhook.eventTypes], ['stale', won.body.webhook.eventTypes]);
+    assert.deepEqual((await rowOf(A, SUB)).eventTypes, won.body.webhook.eventTypes);
+    await call('PUT', A, { id: SUB, active: false });
+    const renamed = await call('PUT', A, { id: SUB, name: 'New name', from: { name: 'Zapier' } });
+    assert.deepEqual([renamed.status, renamed.body.webhook.name, renamed.body.webhook.active], [200, 'New name', false]);
 });

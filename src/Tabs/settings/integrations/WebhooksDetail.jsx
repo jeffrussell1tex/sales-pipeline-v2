@@ -4,14 +4,16 @@ import { useLocalLayer } from '../../../hooks/useLocalLayer';
 import { dbFetch, requestOrg, stillOrg } from '../../../utils/storage';
 import { readRefusal, failureWords, writeRefusalOf, refusalError, unknownOf, thrownSaid, landedBefore } from '../../../utils/refusalWords.js';
 import { T } from '../shared/tokens.js';
+import { useApp } from '../../../AppContext';
 import AnchoredMenu from '../../../components/ui/AnchoredMenu.jsx';
 import { IntCrumb, IntTitle, IntBtn, IntModal, IntModalHeader, IntModalFooter, MenuRow, useRowMenu } from './shared.jsx';
 import { checkDestination, DESTINATION_HELP } from '../../../utils/outboundUrl.js';
-import { WEBHOOK_EVENTS, subscriptionStatusOf, subscriptionFailing, DELIVERY_TERMS } from '../../../utils/webhookSubs.js';
+import { WEBHOOK_EVENTS, subscriptionStatusOf, subscriptionFailing, subscriptionEditBody, subscriptionWriteOf, DELIVERY_TERMS } from '../../../utils/webhookSubs.js';
 import { COLUMN_MAX } from '../../../utils/columnFit.js';
+import { Held } from '../shared/Held.jsx';
 
 // The New endpoint window's boxes, grouped from the one event list (src/utils/webhookSubs.js) — never a copy of it.
-const EVENT_GROUP_NAMES = { opportunity: 'Pipeline', lead: 'Leads', task: 'Tasks' };
+const EVENT_GROUP_NAMES = { opportunity: 'Pipeline', lead: 'Leads', task: 'Tasks', spiff: 'SPIFFs' };
 const EVENT_GROUPS = WEBHOOK_EVENTS.reduce((groups, ev) => {
     const group = EVENT_GROUP_NAMES[ev.split('.')[0]] || 'Other';
     const at = groups.find((g) => g.group === group);
@@ -22,16 +24,63 @@ const EVENT_GROUPS = WEBHOOK_EVENTS.reduce((groups, ev) => {
 // A status's colour by its kind (state §0.347): delivering green, not delivering red, paused or never sent grey.
 const STATUS_COLOR = { active: T.ok, resumed: T.ok, failing: T.danger, refused: T.danger, 'paused-failing': T.danger, paused: T.inkMuted, never: T.inkMuted };
 
-// The menu holds Pause / Resume and Delete. "Send test event" did nothing and is gone (state §0.347).
-const WebhookRowMenu = ({ wh, onToggle, onDelete, onClose }) => {
+// The menu holds Edit, Pause / Resume and Delete — none pressable while a request of its endpoint is out (state §0.431).
+// "Send test event" did nothing and is gone (state §0.347).
+const WebhookRowMenu = ({ wh, busy, onEdit, onToggle, onDelete, onClose }) => {
     return (
         <>
-            <MenuRow icon={wh.active?'⏸':'▶'} label={wh.active?'Pause':'Resume'} onClick={onToggle} onClose={onClose}/>
+            <MenuRow icon="✎" label="Edit endpoint" onClick={onEdit} onClose={onClose} disabled={busy}/>
+            <MenuRow icon={wh.active?'⏸':'▶'} label={wh.active?'Pause':'Resume'} onClick={onToggle} onClose={onClose} disabled={busy}/>
             <div style={{ height:1, background:T.border, margin:'2px 6px' }}/>
-            <MenuRow icon="🗑" label="Delete endpoint" danger onClick={onDelete} onClose={onClose}/>
+            <MenuRow icon="🗑" label="Delete endpoint" danger onClick={onDelete} onClose={onClose} disabled={busy}/>
         </>
     );
 };
+
+const INPUT = { padding:'8px 10px', border:`1px solid ${T.border}`, borderRadius:T.r, fontSize:13, color:T.ink, fontFamily:T.sans, outline:'none', width:'100%', boxSizing:'border-box', background:T.surface };
+
+// An endpoint's fields, in the New endpoint window and the Edit one (state §0.431). `held`: the events the endpoint has that
+// the list no longer offers — drawn as themselves, so an untouched Save keeps them.
+const EndpointFields = ({ name, onName, url, onUrl, checked, onToggle, held = [], note }) => (
+    <>
+        <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:12, marginBottom:14 }}>
+            <div>
+                <label style={{ display:'block', fontSize:11, fontWeight:600, color:T.inkMid, marginBottom:4 }}>Name</label>
+                <input maxLength={COLUMN_MAX['webhook_subscriptions.name']} value={name} onChange={e=>onName(e.target.value)} placeholder="e.g. Pipeline → Zapier" style={INPUT} autoFocus/>
+            </div>
+            <div>
+                <label style={{ display:'block', fontSize:11, fontWeight:600, color:T.inkMid, marginBottom:4 }}>Signing</label>
+                <div style={{ ...INPUT, background:T.surface2, color:T.inkMid, cursor:'default' }}>HMAC-SHA256 (always on)</div>
+            </div>
+        </div>
+        <div style={{ marginBottom:14 }}>
+            <label style={{ display:'block', fontSize:11, fontWeight:600, color:T.inkMid, marginBottom:4 }}>Endpoint URL</label>
+            <input value={url} onChange={e=>onUrl(e.target.value)} placeholder="https://hooks.example.com/accelerep" style={{ ...INPUT, fontFamily:'ui-monospace,Menlo,monospace', fontSize:12 }}/>
+            <div style={{ fontSize:11, color:T.inkMuted, marginTop:4, lineHeight:1.5 }}>{DESTINATION_HELP} {DELIVERY_TERMS}</div>
+            {note && <div style={{ fontSize:11, color:T.inkMid, marginTop:4, lineHeight:1.5 }}>{note}</div>}
+        </div>
+        <div style={{ fontSize:11, fontWeight:600, color:T.inkMid, marginBottom:8 }}>
+            Events <span style={{ color:T.inkMuted, fontWeight:400 }}>({checked.size} selected)</span>
+        </div>
+        {[...EVENT_GROUPS, ...(held.length ? [{ group: 'No longer sent', events: held }] : [])].map(({ group, events }) => (
+            <div key={group} style={{ marginBottom:12 }}>
+                <div style={{ fontSize:10.5, fontWeight:700, color:T.inkMuted, letterSpacing:0.5, textTransform:'uppercase', padding:'5px 0', borderBottom:`1px solid ${T.border}`, marginBottom:4, fontFamily:T.sans }}>{group}</div>
+                {events.map(ev => (
+                    <div key={ev} onClick={()=>onToggle(ev)}
+                        style={{ display:'flex', alignItems:'center', gap:10, padding:'7px 4px', cursor:'pointer', borderBottom:`1px solid ${T.border}` }}
+                        onMouseEnter={e=>e.currentTarget.style.background=T.surface2}
+                        onMouseLeave={e=>e.currentTarget.style.background='transparent'}>
+                        <span style={{ width:14, height:14, border:`1.5px solid ${checked.has(ev)?T.ok:T.border}`, borderRadius:2, background:checked.has(ev)?T.ok:'transparent', display:'inline-flex', alignItems:'center', justifyContent:'center', flexShrink:0 }}>
+                            {checked.has(ev) && <span style={{ color:'#fff', fontSize:9 }}>✓</span>}
+                        </span>
+                        <span style={{ fontFamily:'ui-monospace,Menlo,monospace', fontSize:12, color:T.ink }}>{ev}</span>
+                    </div>
+                ))}
+            </div>
+        ))}
+    </>
+);
+const toggled = (set, ev) => { const n = new Set(set); n.has(ev) ? n.delete(ev) : n.add(ev); return n; };
 
 const NewWebhookModal = ({ onClose, onCreated, heldWords = '', onHeld }) => {
     const [step,    setStep]    = React.useState('form'); // form | created
@@ -51,9 +100,7 @@ const NewWebhookModal = ({ onClose, onCreated, heldWords = '', onHeld }) => {
     // One close for Escape, the backdrop, × and Cancel (state §0.232): a name, a URL or an event changed asks "Discard
     // changes?"; nothing while it is created, nor once the signing secret shows — it closes only by "I've saved it".
     const requestClose = useLocalLayer(true, { onClose, dirty: step === 'form' && (!!(name.trim() || url.trim()) || [...checked].sort().join() !== 'opportunity.stage_changed,opportunity.won'), busy: saving || step !== 'form' });
-    const eventGroups = EVENT_GROUPS;
-    const toggle = (ev) => setChecked(p => { const n=new Set(p); n.has(ev)?n.delete(ev):n.add(ev); return n; });
-    const inp = { padding:'8px 10px', border:`1px solid ${T.border}`, borderRadius:T.r, fontSize:13, color:T.ink, fontFamily:T.sans, outline:'none', width:'100%', boxSizing:'border-box', background:T.surface };
+    const typed = (set) => (v) => { set(v); if (!held) setError(''); };
 
     const handleCreate = async () => {
         if (held) return;
@@ -101,40 +148,7 @@ const NewWebhookModal = ({ onClose, onCreated, heldWords = '', onHeld }) => {
             <div style={{ flex:1, overflowY:'auto', padding:'18px 22px' }}>
                 {step === 'form' ? (
                     <>
-                        <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:12, marginBottom:14 }}>
-                            <div>
-                                <label style={{ display:'block', fontSize:11, fontWeight:600, color:T.inkMid, marginBottom:4 }}>Name</label>
-                                <input maxLength={COLUMN_MAX['webhook_subscriptions.name']} value={name} onChange={e=>{setName(e.target.value);if(!held)setError('');}} placeholder="e.g. Pipeline → Zapier" style={inp} autoFocus/>
-                            </div>
-                            <div>
-                                <label style={{ display:'block', fontSize:11, fontWeight:600, color:T.inkMid, marginBottom:4 }}>Signing</label>
-                                <div style={{ ...inp, background:T.surface2, color:T.inkMid, cursor:'default' }}>HMAC-SHA256 (always on)</div>
-                            </div>
-                        </div>
-                        <div style={{ marginBottom:14 }}>
-                            <label style={{ display:'block', fontSize:11, fontWeight:600, color:T.inkMid, marginBottom:4 }}>Endpoint URL</label>
-                            <input value={url} onChange={e=>{setUrl(e.target.value);if(!held)setError('');}} placeholder="https://hooks.example.com/accelerep" style={{ ...inp, fontFamily:'ui-monospace,Menlo,monospace', fontSize:12 }}/>
-                            <div style={{ fontSize:11, color:T.inkMuted, marginTop:4, lineHeight:1.5 }}>{DESTINATION_HELP} {DELIVERY_TERMS}</div>
-                        </div>
-                        <div style={{ fontSize:11, fontWeight:600, color:T.inkMid, marginBottom:8 }}>
-                            Events <span style={{ color:T.inkMuted, fontWeight:400 }}>({checked.size} selected)</span>
-                        </div>
-                        {eventGroups.map(({ group, events }) => (
-                            <div key={group} style={{ marginBottom:12 }}>
-                                <div style={{ fontSize:10.5, fontWeight:700, color:T.inkMuted, letterSpacing:0.5, textTransform:'uppercase', padding:'5px 0', borderBottom:`1px solid ${T.border}`, marginBottom:4, fontFamily:T.sans }}>{group}</div>
-                                {events.map(ev => (
-                                    <div key={ev} onClick={()=>toggle(ev)}
-                                        style={{ display:'flex', alignItems:'center', gap:10, padding:'7px 4px', cursor:'pointer', borderBottom:`1px solid ${T.border}` }}
-                                        onMouseEnter={e=>e.currentTarget.style.background=T.surface2}
-                                        onMouseLeave={e=>e.currentTarget.style.background='transparent'}>
-                                        <span style={{ width:14, height:14, border:`1.5px solid ${checked.has(ev)?T.ok:T.border}`, borderRadius:2, background:checked.has(ev)?T.ok:'transparent', display:'inline-flex', alignItems:'center', justifyContent:'center', flexShrink:0 }}>
-                                            {checked.has(ev) && <span style={{ color:'#fff', fontSize:9 }}>✓</span>}
-                                        </span>
-                                        <span style={{ fontFamily:'ui-monospace,Menlo,monospace', fontSize:12, color:T.ink }}>{ev}</span>
-                                    </div>
-                                ))}
-                            </div>
-                        ))}
+                        <Held saving={saving}><EndpointFields name={name} onName={typed(setName)} url={url} onUrl={typed(setUrl)} checked={checked} onToggle={(ev) => setChecked(p => toggled(p, ev))}/></Held>
                         {error && <div style={{ fontSize:12, color:T.danger, marginTop:8, fontFamily:T.sans }}>{error}</div>}
                     </>
                 ) : (
@@ -184,15 +198,78 @@ const NewWebhookModal = ({ onClose, onCreated, heldWords = '', onHeld }) => {
     );
 };
 
+// An endpoint edited in place (state §0.431) — its address too, so one the rule refuses is put right and keeps its secret.
+// Only what changed is sent, beside what it was when the window opened: a change made meanwhile is said, never written over.
+const EditWebhookModal = ({ wh, onClose, onSaved }) => {
+    const [name,    setName]    = React.useState(wh.name || '');
+    const [url,     setUrl]     = React.useState(wh.targetUrl || '');
+    const [checked, setChecked] = React.useState(new Set(wh.eventTypes || []));
+    const [saving,  setSaving]  = React.useState(false);
+    const [error,   setError]   = React.useState('');
+    // Save held: the endpoint changed since, is gone, or may have been saved — this window's copy is no longer it. The list
+    // behind is as it stands, and the window opened again shows it.
+    const [stuck,   setStuck]   = React.useState(false);
+    const body = subscriptionEditBody(wh, { name, targetUrl: url, eventTypes: [...checked] });
+    const requestClose = useLocalLayer(true, { onClose, dirty: !!body, busy: saving });
+    const typed = (set) => (v) => { set(v); if (!stuck) setError(''); };
+
+    const handleSave = async () => {
+        if (stuck || saving || !body) return;
+        const asked = subscriptionWriteOf(body, wh);   // the server's own rule: refused here in its words, nothing sent
+        if (!asked.ok) { setError(asked.error); return; }
+        setSaving(true); setError('');
+        const askedOrg = requestOrg();   // after an org switch its answer changes nothing (state §0.175)
+        try {
+            const res  = await dbFetch('/.netlify/functions/webhooks', { method: 'PUT', body: JSON.stringify(body) });
+            const r    = res.ok ? null : await writeRefusalOf(res);
+            const data = res.ok ? await res.json().catch(() => null) : null;
+            if (!stillOrg(askedOrg)) return;
+            if (r) {
+                if (r.body?.code === 'stale' || res.status === 404) { setStuck(true); onSaved(r.body?.webhook || null); }
+                throw refusalError(r.words, r.heard);
+            }
+            onSaved(data?.webhook?.id === wh.id ? data.webhook : null);
+            onClose();
+        } catch (e) {
+            if (unknownOf(e)) { setStuck(true); onSaved(null); }
+            setError(thrownSaid(e, `"${wh.name}"`, 'saved'));
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    return (
+        <IntModal width={620} onClose={requestClose}>
+            <IntModalHeader onClose={requestClose} title="Edit webhook endpoint" sub="Its signing secret stays the same."/>
+            <div style={{ flex:1, overflowY:'auto', padding:'18px 22px' }}>
+                {/* Held while its save is out: a change made then would go with the window, unsaved and unsaid. */}
+                <Held saving={saving}><EndpointFields name={name} onName={typed(setName)} url={url} onUrl={typed(setUrl)} checked={checked} onToggle={(ev) => typed(setChecked)(toggled(checked, ev))}
+                    held={(wh.eventTypes || []).filter(ev => !WEBHOOK_EVENTS.includes(ev))}
+                    note={wh.active === false ? 'This endpoint is paused. Saving does not resume it.' : null}/></Held>
+                {error && <div role="alert" style={{ fontSize:12, color:T.danger, marginTop:8, fontFamily:T.sans }}>{error}</div>}
+            </div>
+            <IntModalFooter>
+                <IntBtn label="Cancel" onClick={requestClose}/>
+                <IntBtn label={saving?'Saving…':'Save'} primary onClick={handleSave} disabled={saving||stuck||!body}/>
+            </IntModalFooter>
+        </IntModal>
+    );
+};
+
 export const WebhooksDetail = ({ onBack }) => {
-    const [webhooks,  setWebhooks]  = React.useState([]);
+    const { showConfirm } = useApp();
+    const [webhooks,  drawWebhooks] = React.useState([]);
+    // A read begun before a row's own answer landed is older than it: it is read again, never drawn over it (state §0.431).
+    const landed = React.useRef(0);
+    const setWebhooks = (next) => { landed.current += 1; drawWebhooks(next); };
     const [loading,   setLoading]   = React.useState(true);
     const [error,     setError]     = React.useState(null);
     const [showModal, setShowModal] = React.useState(false);
     // A Create held in its window, and why — kept here so the window opened again stays held (state §0.266).
     const [createHeld, setCreateHeld] = React.useState('');
     const { activeMenu, setActiveMenu, menuAt, toggleMenu } = useRowMenu();
-    const [deleting,  setDeleting]  = React.useState(null);
+    const [deleting,  setDeleting]  = React.useState([]);   // every endpoint whose Delete is out, each dimmed (state §0.431)
+    const [editing,   setEditing]   = React.useState(null);   // the endpoint as its Edit window opened
     const menuRefs = React.useRef({});
 
     // Load from DB
@@ -200,6 +277,7 @@ export const WebhooksDetail = ({ onBack }) => {
     // docs/design/refusal-sweep Part 9): its counts read "—" until a load lands, after the banner's Close too.
     const [loadFailed, setLoadFailed] = React.useState(false);
     const load = React.useCallback(async () => {
+        const at = landed.current;
         try {
             const res  = await dbFetch('/.netlify/functions/webhooks');
             if (!res.ok) throw new Error(await readRefusal(res));   // the server's words, else its status (§0.243)
@@ -209,6 +287,7 @@ export const WebhooksDetail = ({ onBack }) => {
             // (Recommended)"). An answer without the list is a read that failed, never "No webhook endpoints yet" — thrown with
             // no words of its own, so failureWords says "Its answer could not be read."
             if (!Array.isArray(data?.webhooks)) throw new Error('');
+            if (at !== landed.current) return load();
             setWebhooks(data.webhooks);
             setLoadFailed(false);
         } catch (e) { setError(failureWords(e)); setLoadFailed(true); }
@@ -245,12 +324,17 @@ export const WebhooksDetail = ({ onBack }) => {
         finally { busyHooks.current.delete(wh.id); setBusyIds([...busyHooks.current]); }
     };
 
-    const handleDelete = async (wh) => {
+    const askDelete = (wh) => {
         setActiveMenu(null);
+        if (busyHooks.current.has(wh.id)) return;
+        showConfirm(`Delete webhook endpoint "${wh.name}"? It stops receiving events at once. This cannot be undone.`, () => handleDelete(wh));
+    };
+
+    const handleDelete = async (wh) => {
         if (busyHooks.current.has(wh.id)) return;
         busyHooks.current.add(wh.id);
         setBusyIds([...busyHooks.current]);
-        setDeleting(wh.id);
+        setDeleting(ids => [...ids, wh.id]);
         try {
             const res = await dbFetch(`/.netlify/functions/webhooks?id=${wh.id}`, { method: 'DELETE' });
             // Gone already (state §0.271): an earlier press landed — done, the row taken off.
@@ -258,7 +342,7 @@ export const WebhooksDetail = ({ onBack }) => {
             setWebhooks(prev => prev.filter(w => w.id !== wh.id));
         // An answer that proves nothing may have deleted it: said so (state §0.264, the unknown-save rule, Part 5).
         } catch (e) { setError(thrownSaid(e, wh.name ? `"${wh.name}"` : 'The endpoint', 'deleted')); }
-        finally { busyHooks.current.delete(wh.id); setBusyIds([...busyHooks.current]); setDeleting(null); }
+        finally { busyHooks.current.delete(wh.id); setBusyIds([...busyHooks.current]); setDeleting(ids => ids.filter(id => id !== wh.id)); }
     };
 
     const fmtDate = (iso) => {
@@ -279,6 +363,7 @@ export const WebhooksDetail = ({ onBack }) => {
         <div style={{ fontFamily:T.sans }}>
             {/* An endpoint made whose answer names none (or cannot be read): the list is read again, never handed undefined (§0.247). */}
             {showModal && <NewWebhookModal heldWords={createHeld} onHeld={setCreateHeld} onClose={() => setShowModal(false)} onCreated={wh => { if (wh && !loadFailed) setWebhooks(prev => [wh, ...prev]); else load(); }}/>}
+            {editing && <EditWebhookModal wh={editing} onClose={() => setEditing(null)} onSaved={row => { if (row) setWebhooks(prev => prev.map(w => (w.id === row.id ? row : w))); else load(); }}/>}
             <IntCrumb page="Webhooks" onBack={onBack}/>
             <IntTitle
                 title="Webhooks"
@@ -346,7 +431,7 @@ export const WebhooksDetail = ({ onBack }) => {
                             <div key={wh.id} style={{ display:'grid', gridTemplateColumns:'1fr 200px 120px 120px 90px 36px', gap:8,
                                 padding:'11px 16px', borderBottom:i<webhooks.length-1?`1px solid ${T.border}`:'none',
                                 alignItems:'center', background:isFailing?'rgba(156,58,46,0.03)':'transparent',
-                                opacity:deleting===wh.id?0.5:1, position:'relative' }}>
+                                opacity:deleting.includes(wh.id)?0.5:1, position:'relative' }}>
                                 {/* Name + URL */}
                                 <div>
                                     <div style={{ fontSize:13, fontWeight:600, color:T.ink }}>{wh.name}</div>
@@ -379,7 +464,7 @@ export const WebhooksDetail = ({ onBack }) => {
                                         style={{ display:'inline-flex', alignItems:'center', justifyContent:'center', width:24, height:24, borderRadius:3, fontSize:16, fontWeight:700, border:'none', cursor:'pointer', lineHeight:1, color:isMenuOpen?T.goldInk:T.inkMuted, background:isMenuOpen?'rgba(200,185,154,0.30)':'transparent' }}>⋯</button>
                                     {isMenuOpen && (
                                         <AnchoredMenu anchor={menuAt} align="right" onClose={() => setActiveMenu(null)} style={{ width:192, padding:4 }}>
-                                            <WebhookRowMenu wh={wh} onClose={() => setActiveMenu(null)} onToggle={() => handleToggle(wh)} onDelete={() => handleDelete(wh)}/>
+                                            <WebhookRowMenu wh={wh} busy={isBusy} onClose={() => setActiveMenu(null)} onEdit={() => setEditing(wh)} onToggle={() => handleToggle(wh)} onDelete={() => askDelete(wh)}/>
                                         </AnchoredMenu>
                                     )}
                                 </div>

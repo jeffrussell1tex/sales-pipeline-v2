@@ -62,7 +62,7 @@ const MergeHint = ({ fields, only }) => (
 const TO_HELP = "Sent as typed — merge fields are not filled in the To. Left blank: on a lead trigger, the lead's own email — never a web-form lead's (that send is skipped, and the run history says why); otherwise, or when the lead has no email, the record's owner.";
 
 // What a webhook does and where it may post (state §0.346; Jeff, 9 Dec: "Check where it connects", "Error, say the status").
-const HOOK_HELP = "Posts the event's record as JSON to this address when the rule runs — on a lead trigger, a web-form lead's too. One https:// address on the public internet — no user name or password in it, port 443 or 1024–65535; a private, local or reserved address is refused, at Save and before every post. Redirects are not followed. An answer outside 200–299, or none within 4 seconds, shows as an Error in the run history. One webhook per rule. The post is not signed; to verify where a post came from, use Settings → Webhooks.";
+const HOOK_HELP = "Posts the event's record as JSON to this address when the rule runs — on a lead trigger, a web-form lead's too, marked from_web_form. One https:// address on the public internet — no user name or password in it, port 443 or 1024–65535; a private, local or reserved address is refused, at Save and before every post. Redirects are not followed. An answer outside 200–299, or none within 4 seconds, shows as an Error in the run history. One webhook per rule. The post is not signed; to verify where a post came from, use Settings → Webhooks.";
 
 // A value picked from the org's own list; one the rule holds that is not on it is drawn as itself (state §0.429).
 const PickValue = ({ picks, label, onPick }) => (

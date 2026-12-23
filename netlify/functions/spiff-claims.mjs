@@ -4,6 +4,7 @@ import { eq, and, ne, or, isNull, desc, sql } from 'drizzle-orm';
 import { verifyAuth, requireWrite, canSeeAll } from './auth.mjs';
 import { serverErrorBody, auditAs, resolveCaller, getCallerName, rosterUserById } from './_lib.mjs';
 import { ownIdTaken } from './_lib.mjs';   // a create's taken id, this org's (state §0.261)
+import { dispatchWebhook } from './webhooks.mjs';   // spiff.claimed (state §0.431)
 import { claimRefused, rowLock } from './_lib.mjs';   // a batch its claim aborted (22012); the row it holds meanwhile (§0.295)
 import { checkLinks } from './_links.mjs';
 import { isRecordId } from './_inputs.mjs';   // an id that is an id, values their columns hold (state §0.419)
@@ -213,6 +214,21 @@ export const handler = async (event) => {
             if (!inserted && await ownIdTaken(spiffClaims, claim.id, orgId)) return said(409, { error: 'That claim id is already in use.', code: 'idInUse' });
             if (!inserted) return said(409, { error: 'That claim id is already in use.' });
             await auditAs(orgId, auth.userId, { action: 'spiff_claim.submitted', entityType: 'spiff_claim', entityId: inserted.id, entityName: `${inserted.repName} · ${inserted.spiffName || inserted.spiffId}`, detail: `${inserted.account || inserted.opportunityName || ''}${inserted.amount != null ? ` · $${Number(inserted.amount).toLocaleString()}` : ''}`.trim() || null });
+            // Webhook: spiff.claimed (state §0.431; Jeff, 15 Dec, Q79: "A") — once, for the claim this request filed.
+            await dispatchWebhook(orgId, 'spiff.claimed', {
+                id:               inserted.id,
+                spiff_id:         inserted.spiffId,
+                spiff_name:       inserted.spiffName,
+                spiff_type:       inserted.spiffType,
+                sales_rep:        inserted.repName,
+                opportunity_id:   inserted.opportunityId,
+                opportunity_name: inserted.opportunityName,
+                account:          inserted.account,
+                amount:           inserted.amount == null ? null : Number(inserted.amount),
+                multiplier:       inserted.multiplier == null ? null : Number(inserted.multiplier),
+                status:           inserted.status,
+                claimed_at:       inserted.claimedAt,
+            });
             return said(201, { spiffClaim: inserted });
         }
 

@@ -360,7 +360,7 @@ export const handler = async (event) => {
                     email:         upserted.email,
                     assigned_to:   upserted.assignedTo,
                     converted_at:  upserted.convertedAt,
-                });
+                }, { outside: fromWebForm(upserted) });
                 // A web-form lead's Convert: a stranger typed its fields — a rule's Slack post for it read as written (state §0.330).
                 // Waited for (state §0.358; guide §18b182): a run left behind is frozen with the function. Never throws; bounded.
                 await dispatchAutomations(orgId, 'lead.converted', leadEventData(upserted), { outside: fromWebForm(upserted) });

@@ -1022,5 +1022,10 @@ export const ANSWERS = {
     },
     'netlify/functions/webhooks.mjs': {
         plain: { GET: ". role role role role role role out", POST: ". role role role role role role out", PUT: ". role role role role role role out", PATCH: "x role role role role role role out", DELETE: ". role role role role role role out", HEAD: "x role role role role role role out" },
+        aimed: [   // §0.431: an Admin's alone, as every other request of it
+            ["an endpoint made at the same moment as another: nothing saved", "409 role role role role role role out"],
+            ["an endpoint moved to an address taken at the same moment: nothing saved", "409 role role role role role role out"],
+            ["an edit of an endpoint changed since it was read: stale, nothing written", "409 role role role role role role out"],
+        ],
     },
 };

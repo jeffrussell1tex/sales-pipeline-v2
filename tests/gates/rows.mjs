@@ -872,7 +872,7 @@ export const ROWS = {
     ],
     'webhooks': [
         ['GET no query', [
-            'Admin: webhooks=mine,theirs,none {supportedEvents} ; from webhook_subscriptions where org_id = \'org_a\'',
+            'Admin: webhooks=mine,theirs,none {supportedEvents} ; from webhook_subscriptions where org_id = \'org_a\' order by created_at desc, id',
             'Manager User Dispatcher Technician ReadOnly Nonsense: 403',
         ], {
             'webhooks': 'active createdAt eventTypes failures id lastError lastFiredAt lastStatus name pausedAt secretMasked targetUrl updatedAt',
@@ -933,5 +933,5 @@ export const UNREACHED = {
     'task-reminders.mjs': 4,
     'users-sync.mjs': 2,
     'users.mjs': 4,
-    'webhooks.mjs': 2,
+    'webhooks.mjs': 1,
 };

@@ -13,7 +13,8 @@
 // can carry the address, a user name and a password). Pure, no import, so a screen reads the same words.
 
 export const DELIVERY_TIMEOUT_MS = 4000;        // one post, all of it: the lookup, the connect, TLS and the answer's head
-export const DNS_TRY_MS = 2000;                 // one lookup of one family, once: a name server that never answers one family leaves the other its time
+export const DNS_TRY_MS = 2000;                 // one name's lookup, both families, by our own clock: c-ares counts its tries for each name server, so two silent ones outlast the post (state §0.431)
+export const DNS_ALIVE_MS = 1000;               // whether our own resolver answers at all, asked once a name never answered (state §0.431)
 export const MAX_CONSECUTIVE_FAILURES = 10;     // then a destination pauses itself
 const SECONDS = DELIVERY_TIMEOUT_MS / 1000;
 

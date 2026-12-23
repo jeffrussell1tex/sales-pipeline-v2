@@ -3107,6 +3107,7 @@ const webhookPress = async ({ press, wh = WH_A, list = [WH_A, WH_B], answer, mea
     const rows = stateOf(list);
     const busyHooks = { current: new Set(busy) };
     const did = { sent: [], said: [], menu: [], drawn: [], deleting: [] };
+    const dimmed = stateOf(['wh_other']);   // each endpoint whose Delete is out (§0.431)
     // Moved in §0.264 (the unknown-save rule, Part 5): the handlers read the unknown-save helpers — the real ones.
     const h = new Function('setWebhooks', 'setActiveMenu', 'dbFetch', 'readRefusal', 'failureWords', 'setError', 'busyHooks', 'setBusyIds', 'setDeleting',
         ...U4_NAMES, 'landedBefore', `${fns}\nreturn { handleToggle, handleDelete };`)(
@@ -3117,7 +3118,7 @@ const webhookPress = async ({ press, wh = WH_A, list = [WH_A, WH_B], answer, mea
             if (answer instanceof Error) throw answer;
             return answer;
         },
-        readRefusal, failureWords, (v) => did.said.push(v), busyHooks, (v) => did.drawn.push(v), (v) => did.deleting.push(v), ...U4, landedBefore);
+        readRefusal, failureWords, (v) => did.said.push(v), busyHooks, (v) => did.drawn.push(v), (v) => { dimmed.set(v); did.deleting.push(dimmed.value); }, ...U4, landedBefore);
     await h[press](wh);
     return { ...did, list: rows.value, busy: [...busyHooks.current] };
 };
@@ -3167,7 +3168,7 @@ test('Part 8 (§0.264): Webhooks — a Delete whose answer proves nothing says t
     for (const [answer, why, heard] of P8_REFUSALS()) {
         const r = await webhookPress({ press: 'handleDelete', answer });
         assert.deepEqual(r.sent, [['/.netlify/functions/webhooks?id=wh_1', 'DELETE', undefined]]);
-        assert.deepEqual([r.list, r.busy, r.deleting], [[WH_A, WH_B], [], ['wh_1', null]]);
+        assert.deepEqual([r.list, r.busy, r.deleting], [[WH_A, WH_B], [], [['wh_other', 'wh_1'], ['wh_other']]], 'another endpoint being deleted stays dimmed');
         assert.deepEqual(r.said, [heard ? why : maybeSaid('"Pipeline to Zapier"', 'deleted', why)], `REGRESSION: the Delete's words (${why})`);
     }
     const nameless = await webhookPress({ press: 'handleDelete', wh: { ...WH_A, name: '' }, list: [{ ...WH_A, name: '' }], answer: UNSENT() });
@@ -3179,9 +3180,10 @@ test('Part 8 review fix: Webhooks — one request per endpoint: a second Pause /
         const r = await webhookPress({ press, answer: answerOf(200, { success: true }), busy: ['wh_1'] });
         assert.deepEqual([r.sent, r.said, r.list, r.drawn, r.busy], [[], [], [WH_A, WH_B], [], ['wh_1']],
             `REGRESSION (${press}): a second press while the first is out — a second Delete says "Webhook not found."`);
-        assert.deepEqual(r.menu, [null], `${press}: the menu closed at the press, a busy one too`);
+        const shut = press === 'handleToggle' ? [null] : [];   // a Delete's menu closes at its own press, before it asks (askDelete, §0.431)
+        assert.deepEqual(r.menu, shut, `${press}: the menu closed at the press, a busy one too`);
         const sent = await webhookPress({ press, answer: UNSENT() });
-        assert.deepEqual([sent.sent.length, sent.drawn, sent.busy, sent.menu], [1, [['wh_1'], []], [], [null]], `${press}: drawn busy while out, let go after`);
+        assert.deepEqual([sent.sent.length, sent.drawn, sent.busy, sent.menu], [1, [['wh_1'], []], [], shut], `${press}: drawn busy while out, let go after`);
         const other = await webhookPress({ press, wh: WH_B, answer: UNSENT(), busy: ['wh_1'] });
         assert.deepEqual([other.sent.length, other.drawn, other.busy], [1, [['wh_1', 'wh_2'], ['wh_1']], ['wh_1']], `${press}: another endpoint is its own`);
     }
@@ -3191,10 +3193,11 @@ test('Part 8 review fix: Webhooks — one request per endpoint: a second Pause /
     const src = code(read(WEBHOOKS));
     for (const fn of ['    const handleToggle = async (wh) => {', '    const handleDelete = async (wh) => {']) {
         const body = between(src, fn, '\n    };');
-        order(body, 'setActiveMenu(null);', 'if (busyHooks.current.has(wh.id)) return;', 'busyHooks.current.add(wh.id);', 'setBusyIds([...busyHooks.current]);',
+        order(body, 'if (busyHooks.current.has(wh.id)) return;', 'busyHooks.current.add(wh.id);', 'setBusyIds([...busyHooks.current]);',
             'await dbFetch(', 'finally { busyHooks.current.delete(wh.id); setBusyIds([...busyHooks.current]);');
-        assert.equal(count(body, 'setActiveMenu('), 1, `${fn.trim()}: the menu closed once, at the press`);
+        assert.equal(count(body, 'setActiveMenu('), fn.includes('Toggle') ? 1 : 0, `${fn.trim()}: the menu closed once, at the press`);
     }
+    order(src, 'const handleToggle = async (wh) => {\n        setActiveMenu(null);', 'const askDelete = (wh) => {\n        setActiveMenu(null);\n        if (busyHooks.current.has(wh.id)) return;', 'showConfirm(`Delete webhook endpoint');
 });
 
 test('Part 8 review fix: Webhooks — WIRING: the toggle drawn busy, titled "Saving…", while out', () => {
@@ -4043,9 +4046,9 @@ const panelLoad = async (file, setList, answer) => {
     const fn = between(code(read(file)), '    const load = React.useCallback(', ', []);').slice('    const load = React.useCallback('.length);
     // Moved (§0.247 review fix 9): Automations' load lets go of the rule its banner spoke of — `errorRule` starts on one.
     const did = { list: [], said: [], failed: [], loading: [], errorRule: { current: 'aut_1' } };
-    const load = new Function('dbFetch', 'readRefusal', 'failureWords', setList, 'setError', 'setLoadFailed', 'setLoading', 'errorRule', `return ${fn};`)(
+    const load = new Function('dbFetch', 'readRefusal', 'failureWords', setList, 'setError', 'setLoadFailed', 'setLoading', 'errorRule', 'landed', `return ${fn};`)(
         async () => { if (answer instanceof Error) throw answer; return answer; }, readRefusal, failureWords,
-        (v) => did.list.push(v), (v) => did.said.push(v), (v) => did.failed.push(v), (v) => did.loading.push(v), did.errorRule);
+        (v) => did.list.push(v), (v) => did.said.push(v), (v) => did.failed.push(v), (v) => did.loading.push(v), did.errorRule, { current: 0 });   // Webhooks' count of the answers landed since (state §0.431)
     await load();
     return did;
 };
@@ -4342,7 +4345,7 @@ test('Part 9g (§0.264): a held Create sends nothing and says nothing new; drawn
         "const words = thrownSaid(e, 'The endpoint', 'created');", 'if (unknownOf(e)) setHeld(words); else setError(words);');
     assert.ok(wh.includes("const [error,   setError]   = React.useState(heldWords);"), 'the window opened again says why it is held');
     assert.ok(wh.includes("<IntBtn label={saving?'Creating…':'Create endpoint'} primary onClick={handleCreate} disabled={saving||held||!name.trim()||!url.trim()}/>"));
-    assert.ok(wh.includes('onChange={e=>{setName(e.target.value);if(!held)setError(\'\');}}') && wh.includes('onChange={e=>{setUrl(e.target.value);if(!held)setError(\'\');}}'),
+    assert.ok(wh.includes("const typed = (set) => (v) => { set(v); if (!held) setError(''); };") && wh.includes('onName={typed(setName)} url={url} onUrl={typed(setUrl)}'),
         'REGRESSION: typing cleared the held words — Create disabled with nothing saying why');
 });
 

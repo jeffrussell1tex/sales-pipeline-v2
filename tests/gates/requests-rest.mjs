@@ -409,6 +409,16 @@ const automationsAsked = [
         rows: (op) => (op.kind === 'update' ? [] : HOOK_RULE(op)) },
 ];
 
+// ── webhooks (state §0.431) ───────────────────────────────────────────────────
+// An address another save took between the check and the write: the batch refused (22012), the org's rows read again.
+const HOOKED = { id: 'x1', orgId: 'org_a', name: 'Zapier', targetUrl: 'https://hooks.example.com/held', eventTypes: ['lead.created'], secret: 'whsec_x', active: true };
+const taken = (op) => { if (/^select 1 \//.test(op.sql().text)) throw Object.assign(new Error('division by zero'), { code: '22012' }); return []; };
+const webhooksAsked = [
+    { what: 'an endpoint made at the same moment as another: nothing saved', method: 'POST', body: { name: 'Zap', targetUrl: 'https://hooks.example.com/new', eventTypes: ['lead.created'] }, rows: {}, execute: taken },
+    { what: 'an endpoint moved to an address taken at the same moment: nothing saved', method: 'PUT', body: { id: 'x1', targetUrl: 'https://hooks.example.com/new' }, rows: { webhook_subscriptions: [HOOKED] }, execute: taken },
+    { what: 'an edit of an endpoint changed since it was read: stale, nothing written', method: 'PUT', body: { id: 'x1', name: 'Zap', from: { name: 'Zapier' } }, rows: (op) => (op.table === 'webhook_subscriptions' && op.kind === 'select' ? [HOOKED] : []) },
+];
+
 // ── train-lead-model (state §0.421) ──────────────────────────────────────────
 // A model whose write failed is asked for again on the row before it is said not to be there.
 const TRAINED_ON = Array.from({ length: 24 }, (_, i) => ({ id: 'l' + i, orgId: 'org_a', firstName: 'A', lastName: 'B', email: i % 2 ? 'a@example.test' : '', status: i % 2 ? 'Converted' : 'Dead', source: i % 2 ? 'Web' : 'Event' }));
@@ -431,4 +441,5 @@ export const REQUESTS = {
     merge, backup,   // §0.318
     'export-dsr': dsr,   // §0.341
     automations: automationsAsked,   // §0.346
+    webhooks: webhooksAsked,   // §0.431
 };

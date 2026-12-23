@@ -1,6 +1,6 @@
 # Accelerep — Claude Coding Guide
 
-**Updated:** December 21, 2026 · rules current through **§18b243** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
+**Updated:** December 21, 2026 · rules current through **§18b244** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
 A missing date line here is why a reader once judged this file stale from its
 header while the body was current — check the highest §18b number, not the date.
 
@@ -4942,6 +4942,18 @@ THE GUARD: tests/gate-matrix.test.mjs.
 6. **A dedupe is the one read whose failure is an answer, by Jeff's choice** (§0.293, 23 Nov: "Send alert again"): an alert or a reminder not known to have gone goes again, the org's rules with it (pipeline-alerts.mjs `wasRecentlyAlerted`, task-reminders.mjs `wasReminderSent`; held by tests/own-key.test.mjs) — never skipped on a failed read, and no other read takes this shape without his word.
 
 THE GUARD: tests/failed-reads.test.mjs (every function as every role, the caller's read rejected; each other read rejected alone); tests/integration/failed-reads.itest.mjs.
+
+## 18b244. A List That Offers, A Limit That Holds, An Edit That Says What It Saw (hard rule)
+
+**Origin (§0.431, Dec 2026; the batch plan's step 84).** The webhooks list offered events nothing sent, and an endpoint could be made but never corrected.
+
+1. **An event on the list is one some function sends**, and a test reads the senders, not the list (WH4). One taken off stays with the row that holds it, drawn as no longer sent, and goes to no other.
+2. **A limit or a "one each" is asked twice**: before the write, for the words, and in the write's own batch under a lock of the org, for two saves at once. What the batch refuses is read again and said as it now stands.
+3. **An edit sends what changed beside what it was when its window opened**, and the write holds the row to what it read. A 409 hands the row back; the window holds its Save, says why, and the list behind is put right. A flag-only save (Pause) names no `from` and is held to nothing.
+4. **A payload with a stranger's words in it says so**, beside the record and never inside it.
+5. **A failure that may be ours is not counted as theirs until something else tells them apart.**
+
+THE GUARD: tests/webhook-endpoints.test.mjs (WH1-WH7), with tests/webhook-subs.test.mjs, tests/outbound.test.mjs OUT10 and tests/integration/webhook-subs.itest.mjs IT-SUB7-IT-SUB9.
 
 ## 18b243. What A Stranger Sends In, And Where Mail Goes Out (hard rule)
 

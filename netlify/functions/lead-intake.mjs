@@ -255,7 +255,7 @@ export const handler = async (event) => {
             id: inserted.id, first_name: inserted.firstName, last_name: inserted.lastName, company: inserted.company,
             email: inserted.email, source: inserted.source, status: inserted.status, score: inserted.score,
             estimated_arr: null, assigned_to: null,
-        }).catch(e => console.warn('lead-intake webhook:', e.message));
+        }, { outside: true }).catch(e => console.warn('lead-intake webhook:', e.message));
         await sendSlackToOrg(org.orgId, slackTemplates.webLead({
             name: [inserted.firstName, inserted.lastName].filter(Boolean).join(' ') || '—',
             company: inserted.company || '—', email: inserted.email || '—', phone: inserted.phone || '—', message: clean.lead.notes || '',

@@ -344,14 +344,14 @@ test('WS3 SERVER §0.346: the reads — a Manager reads every webhook as its hos
 // ── ENGINE ────────────────────────────────────────────────────────────────────────────────────────────────────────────
 const { dispatchAutomations } = await import(new URL('netlify/functions/dispatch-automations.mjs', ROOT).href);
 // One firing of one rule holding `actions`; the sender's network leg answers `hook(u, init)`: { runs, hooks, dialled }.
-const fire = async (actions, hook = () => ({ outcome: 'answered', status: 200 })) => {
+const fire = async (actions, hook = () => ({ outcome: 'answered', status: 200 }), opts) => {
     const rule = { id: 'auto_e1', orgId: 'org_e', name: 'Rule', triggerEvent: 'lead.created', active: true, conditions: [], actions, runCount: 0 };
     const was = { ops: G.ops, rows: G.rows, outbound: G.outbound };
     const hooks = [];
     G.ops = [];
     G.rows = (op) => (op.table === 'automations' ? [rule] : []);
     G.outbound = (u, init) => { hooks.push({ url: u.href, init }); return hook(u, init); };
-    try { await dispatchAutomations('org_e', 'lead.created', { id: 'lead_e1', first_name: 'Ada', email: 'ada@lead.example.com', owner_id: null }); }
+    try { await dispatchAutomations('org_e', 'lead.created', { id: 'lead_e1', first_name: 'Ada', email: 'ada@lead.example.com', owner_id: null }, opts); }
     finally { await new Promise((r) => setImmediate(r)); }
     const ops = G.ops;
     Object.assign(G, was);
@@ -407,6 +407,8 @@ test('WE3 ENGINE §0.346: what is posted — the event, the org and the record, 
     assert.equal(r.hooks.length, 1);
     assert.equal(r.hooks[0].url, PUBLIC);
     assert.deepEqual(JSON.parse(r.hooks[0].init.body), { event: 'lead.created', org_id: 'org_e', data: { id: 'lead_e1', first_name: 'Ada', email: 'ada@lead.example.com', owner_id: null } });
+    // A web-form lead's fields are a stranger's words: its payload says so (state §0.431), and no other's does.
+    assert.equal(JSON.parse((await fire([H(PUBLIC)], undefined, { outside: true })).hooks[0].init.body).from_web_form, true);
     assert.deepEqual(r.hooks[0].init.headers, { 'Content-Type': 'application/json', 'X-SPT-Event': 'lead.created', 'User-Agent': 'Accelerep-Automations/1.0' });
 });
 
@@ -449,7 +451,7 @@ test('WIRING §0.346: the engine and the endpoint post through the one sender al
     assert.ok(ep.includes('runs: runs.map((r) => ({ ...r, error: runErrorShown(r.error) }))'));
     const ui = code(read('src/Tabs/settings/integrations/AutomationsDetail.jsx'));
     assert.ok(ui.includes('        const badHook = webhookUrlsRefused(actions, editing ? rule?.actions : []);\n        if (badHook) { setError(badHook.error); setStep(3); return; }'));
-    assert.ok(read('src/Tabs/settings/integrations/AutomationsDetail.jsx').includes(`const HOOK_HELP = "Posts the event's record as JSON to this address when the rule runs — on a lead trigger, a web-form lead's too. One https:// address on the public internet — no user name or password in it, port 443 or 1024–65535; a private, local or reserved address is refused, at Save and before every post. Redirects are not followed. An answer outside 200–299, or none within 4 seconds, shows as an Error in the run history. One webhook per rule. The post is not signed; to verify where a post came from, use Settings → Webhooks.";`));
+    assert.ok(read('src/Tabs/settings/integrations/AutomationsDetail.jsx').includes(`const HOOK_HELP = "Posts the event's record as JSON to this address when the rule runs — on a lead trigger, a web-form lead's too, marked from_web_form. One https:// address on the public internet — no user name or password in it, port 443 or 1024–65535; a private, local or reserved address is refused, at Save and before every post. Redirects are not followed. An answer outside 200–299, or none within 4 seconds, shows as an Error in the run history. One webhook per rule. The post is not signed; to verify where a post came from, use Settings → Webhooks.";`));
     assert.ok(ui.includes('{webhookAddressWords(action.params.url, heldActions) && <div style={{ fontSize:11, color:T.danger, marginTop:4, lineHeight:1.5 }}>{webhookAddressWords(action.params.url, heldActions)}</div>}'), 'the words beside the box, WH6\'s');
     assert.ok(!ui.includes('checkDestination'), 'the editor asks the one module, never the rule a second way');
 });

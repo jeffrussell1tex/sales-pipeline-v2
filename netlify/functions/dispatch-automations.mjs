@@ -75,6 +75,7 @@ import { fitColumn } from '../../src/utils/columnFit.js';   // text the app buil
 // A rule's webhook (state §0.346): posted by the one sender, which checks the address again and dials only what it checked;
 // how it ended said in fixed words — never the address, never the network's own text.
 import { postOutbound } from './_outbound.mjs';
+import { WEB_FORM_MARK } from '../../src/utils/webToLead.js';
 import { outboundDelivered, outboundSaid } from '../../src/utils/outboundOutcome.js';
 
 // ── Condition evaluation ──────────────────────────────────────────────────────
@@ -222,7 +223,7 @@ const executeAction = async (action, orgId, triggerEvent, data, rule = {}, outsi
             // any other ending an Error, said in fixed words. A stored address the rule refuses is never dialled.
             const p = action.params || {};
             if (p.url == null || (typeof p.url === 'string' && !p.url.trim())) return { type: 'webhook', status: 'skipped', reason: 'no url' };
-            const payload = JSON.stringify({ event: triggerEvent, org_id: orgId, data });
+            const payload = JSON.stringify({ event: triggerEvent, org_id: orgId, data, ...(outside ? WEB_FORM_MARK : {}) });   // a web-form lead's: said so (state §0.431)
             const ended = await postOutbound(p.url, {
                 headers: { 'Content-Type': 'application/json', 'X-SPT-Event': triggerEvent, 'User-Agent': 'Accelerep-Automations/1.0' },
                 body: payload,

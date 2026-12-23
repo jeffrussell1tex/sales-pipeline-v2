@@ -15,6 +15,7 @@
  *   timestamp: "2025-01-15T10:30:00.000Z",
  *   org_id:    "org_abc123",
  *   data:      { ...entity fields }
+ *   from_web_form: true          // only on a lead a visitor typed into the org's web form (state §0.431)
  * }
  *
  * Signature header: X-SPT-Signature: sha256=<HMAC-SHA256 hex>
@@ -28,15 +29,16 @@
 
 import { db } from '../../db/index.js';
 import { webhookSubscriptions } from '../../db/schema.js';
-import { eq, and, sql } from 'drizzle-orm';
+import { eq, and, desc, sql } from 'drizzle-orm';
 import { verifyAuth, requireRole } from './auth.mjs';
 import { createHmac, randomBytes } from 'crypto';
-import { serverErrorBody, auditAs, writeAudit } from './_lib.mjs';
+import { serverErrorBody, auditAs, writeAudit, claimRefused } from './_lib.mjs';
 import { postOutbound } from './_outbound.mjs';
 import { isRecordId } from './_inputs.mjs';   // an id that is an id, values their columns hold (state §0.419)
 import { outboundDelivered, outboundCounted, outboundSaid, outboundSentence, pausedWords, MAX_CONSECUTIVE_FAILURES } from '../../src/utils/outboundOutcome.js';
 import { hostOf } from '../../src/utils/outboundUrl.js';
-import { WEBHOOK_EVENTS, subscriptionWriteOf, bodyRefusal } from '../../src/utils/webhookSubs.js';
+import { WEBHOOK_EVENTS, MAX_SUBSCRIPTIONS, SUBSCRIPTION_CHANGED, subscriptionWriteOf, subscriptionTaken, subscriptionMoved, bodyRefusal } from '../../src/utils/webhookSubs.js';
+import { WEB_FORM_MARK } from '../../src/utils/webToLead.js';
 
 // The one list (src/utils/webhookSubs.js), named here too for the callers and tests that read it from this module.
 export { WEBHOOK_EVENTS };
@@ -105,7 +107,8 @@ async function recordPost(orgId, sub, sent) {
 // Called by other functions (e.g. opportunities.mjs) when events occur.
 // Usage: await dispatchWebhook(orgId, 'opportunity.won', dealData);
 // This is exported so other Netlify functions can import and call it directly. It never throws.
-export const dispatchWebhook = async (orgId, eventType, data) => {
+// `outside`: a web-form lead's event — its fields are a stranger's words, and the payload says so (state §0.431).
+export const dispatchWebhook = async (orgId, eventType, data, { outside = false } = {}) => {
     try {
         // Find all active subscriptions for this org + event
         const subs = await db
@@ -127,6 +130,7 @@ export const dispatchWebhook = async (orgId, eventType, data) => {
             timestamp: new Date().toISOString(),
             org_id:    orgId,
             data,
+            ...(outside ? WEB_FORM_MARK : {}),
         };
         const payloadJson = JSON.stringify(payload);
 
@@ -169,6 +173,19 @@ export const subscriptionView = (s) => ({
     secretMasked: s.secret ? s.secret.slice(0, 12) + '••••••••' : null,
 });
 
+// The org's endpoints, newest first: what the list shows, and what an address and the limit are asked of.
+const subsOf = (orgId) => db.select().from(webhookSubscriptions).where(eq(webhookSubscriptions.orgId, orgId)).orderBy(desc(webhookSubscriptions.createdAt), webhookSubscriptions.id);
+
+// One address each, and the limit, held by the write's own batch (state §0.431): the org's lock, then asked again as the
+// rows stand — two creates at once wait for each other, and the second finds the first (1 / 0: 22012, claimRefused).
+const roomStill = (orgId, targetUrl, selfId) => [
+    db.execute(sql`select pg_advisory_xact_lock(hashtext(${`webhookSubscriptions:${orgId}`}))`),
+    db.execute(selfId === null
+        ? sql`select 1 / (case when exists (select 1 from ${W} where ${W.orgId} = ${orgId} and ${W.targetUrl} = ${targetUrl}) or (select count(*) from ${W} where ${W.orgId} = ${orgId}) >= ${MAX_SUBSCRIPTIONS} then 0 else 1 end) as ok`
+        : sql`select 1 / (case when exists (select 1 from ${W} where ${W.orgId} = ${orgId} and ${W.targetUrl} = ${targetUrl} and ${W.id} <> ${selfId}) then 0 else 1 end) as ok`),
+];
+const ROOM_RACE = { status: 409, error: 'Another endpoint was being saved at the same moment, so nothing was saved. Try again.' };
+
 // A body read as JSON, or the words that refuse it (state §0.347): never a 500 over a body that is not JSON.
 const readBody = (event) => {
     try { return { data: JSON.parse(event.body || '{}') }; } catch { return { error: 'The request body is not JSON.' }; }
@@ -190,16 +207,12 @@ export const handler = async (event) => {
 
     const forbidden = requireRole(auth, ['Admin'], headers);
     if (forbidden) return forbidden;
+    const no = ({ status, ...body }) => ({ statusCode: status, headers, body: JSON.stringify(body) });
 
     try {
         // ── GET — list all subscriptions ──────────────────────────────────────
         if (event.httpMethod === 'GET') {
-            const rows = await db
-                .select()
-                .from(webhookSubscriptions)
-                .where(eq(webhookSubscriptions.orgId, orgId));
-
-            const subs = rows.map(subscriptionView);
+            const subs = (await subsOf(orgId)).map(subscriptionView);
 
             return { statusCode: 200, headers, body: JSON.stringify({ webhooks: subs, supportedEvents: WEBHOOK_EVENTS }) };
         }
@@ -211,11 +224,13 @@ export const handler = async (event) => {
             // The one rule (src/utils/webhookSubs.js): a name, an address the rule takes, stored as it checked it, and events.
             const v = subscriptionWriteOf(data, null);
             if (!v.ok) return { statusCode: v.status, headers, body: JSON.stringify({ error: v.error }) };
+            const taken = subscriptionTaken(await subsOf(orgId), v.value.targetUrl);
+            if (taken) return no(taken);
 
             const secret = generateSecret();
             const id     = 'wh_' + Date.now() + '_' + randomBytes(3).toString('hex');
 
-            const [row] = await db.insert(webhookSubscriptions).values({
+            const insert = db.insert(webhookSubscriptions).values({
                 id,
                 orgId,
                 name:       v.value.name,
@@ -228,6 +243,12 @@ export const handler = async (event) => {
                 createdAt:  new Date(),
                 updatedAt:  new Date(),
             }).returning();
+            let row;
+            try { [row] = (await db.batch([...roomStill(orgId, v.value.targetUrl, null), insert])).at(-1); }
+            catch (e) {
+                if (!claimRefused(e)) throw e;
+                return no(subscriptionTaken(await subsOf(orgId), v.value.targetUrl) || ROOM_RACE);
+            }
 
             await auditAs(orgId, userId, { action: 'webhook.created', entityType: 'webhook', entityId: id, entityName: v.value.name, detail: `${hostOf(v.value.targetUrl)} · ${v.value.eventTypes.join(', ')}` });
             // Return the secret ONCE — not shown again after this
@@ -249,6 +270,7 @@ export const handler = async (event) => {
             if (shape) return { statusCode: 400, headers, body: JSON.stringify({ error: shape }) };
             if (!isRecordId(data?.id)) return { statusCode: 400, headers, body: JSON.stringify({ error: 'Webhook id is required.' }) };
             if (data.rotateSecret !== undefined && data.rotateSecret !== true) return { statusCode: 400, headers, body: JSON.stringify({ error: 'rotateSecret must be true, or left out.' }) };
+            if (data.from !== undefined && bodyRefusal(data.from)) return { statusCode: 400, headers, body: JSON.stringify({ error: 'from must be the fields as they were when the edit began, or left out.' }) };
 
             const [existing] = await db
                 .select()
@@ -257,9 +279,18 @@ export const handler = async (event) => {
 
             if (!existing) return { statusCode: 404, headers, body: JSON.stringify({ error: 'Webhook not found.' }) };
 
+            // An edit that names what it opened on (`from`) is never written over a change made since (state §0.431): the row
+            // handed back as it stands, nothing written — asked here, before the rule (an event it opened on may be gone from the
+            // row since, and is no unknown event of theirs), and held in the write below.
+            const stale = (stored) => no({ status: 409, code: 'stale', error: SUBSCRIPTION_CHANGED, webhook: subscriptionView(stored) });
+            if (data.from && subscriptionMoved(data, existing)) return stale(existing);
             // Only what the body names (the one rule): an address the row holds is not asked again, and not written.
             const v = subscriptionWriteOf(data, existing);
             if (!v.ok) return { statusCode: v.status, headers, body: JSON.stringify({ error: v.error }) };
+            if ('targetUrl' in v.value) {
+                const taken = subscriptionTaken(await subsOf(orgId), v.value.targetUrl, existing.id);
+                if (taken) return no(taken);
+            }
             const updates = { ...v.value, updatedAt: new Date() };
             if (v.value.active === true) {
                 // A resume (state §0.347): only a row that is paused starts its count again — decided in the write's own
@@ -280,8 +311,20 @@ export const handler = async (event) => {
                 updates.secret = newSecret;
             }
 
-            const [row] = await db.update(webhookSubscriptions).set(updates).where(and(eq(webhookSubscriptions.id, data.id), eq(webhookSubscriptions.orgId, orgId))).returning();
-            if (!row) return { statusCode: 404, headers, body: JSON.stringify({ error: 'Webhook not found.' }) };
+            const asRead = data.from ? [eq(W.name, existing.name), eq(W.targetUrl, existing.targetUrl), sql`${W.eventTypes} = ${JSON.stringify(existing.eventTypes)}::jsonb`] : [];
+            const update = db.update(webhookSubscriptions).set(updates)
+                .where(and(eq(webhookSubscriptions.id, data.id), eq(webhookSubscriptions.orgId, orgId), ...asRead)).returning();
+            let row;
+            try { [row] = 'targetUrl' in v.value ? (await db.batch([...roomStill(orgId, v.value.targetUrl, existing.id), update])).at(-1) : await update; }
+            catch (e) {
+                if (!claimRefused(e)) throw e;
+                return no(subscriptionTaken(await subsOf(orgId), v.value.targetUrl, existing.id) || ROOM_RACE);
+            }
+            if (!row) {
+                // Deleted since, or — an edit held to what it read — changed.
+                const [now] = data.from ? await db.select().from(webhookSubscriptions).where(and(eq(webhookSubscriptions.id, data.id), eq(webhookSubscriptions.orgId, orgId))) : [];
+                return now ? stale(now) : { statusCode: 404, headers, body: JSON.stringify({ error: 'Webhook not found.' }) };
+            }
             // A rotated secret is its own event (§0.143): the old signature stops verifying from this moment.
             await auditAs(orgId, userId, {
                 action: newSecret ? 'webhook.secret_rotated' : 'webhook.updated', entityType: 'webhook', entityId: existing.id, entityName: row.name,

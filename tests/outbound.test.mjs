@@ -7,6 +7,7 @@
 // driven by setImmediate turns and a fake timer that schedules nothing; OUT1 and OUT2 run Node's own https.request
 // against a socket on this machine — a resolve answering a refused address dials nothing, and the address dialled is the
 // address checked. No test reaches the internet.
+import { Resolver } from 'node:dns/promises';
 import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
@@ -14,11 +15,11 @@ import { readFileSync, readdirSync } from 'node:fs';
 import https from 'node:https';
 import net, { isIP } from 'node:net';
 import {
-    httpsNetwork, checkedLookup, resolveName, postOutbound, replaceOutboundNetwork, networkDeps, NO_NETWORK, NO_LOOKUP,
+    httpsNetwork, checkedLookup, resolveName, resolverAnswers, postOutbound, replaceOutboundNetwork, networkDeps, NO_NETWORK, NO_LOOKUP,
     OUTBOUND_HEADER_MAX, realTimer,
 } from '../netlify/functions/_outbound.mjs';
 import {
-    DELIVERY_TIMEOUT_MS, DNS_TRY_MS, MAX_CONSECUTIVE_FAILURES, deliveredStatus, outboundDelivered, outboundCounted,
+    DELIVERY_TIMEOUT_MS, DNS_TRY_MS, DNS_ALIVE_MS, MAX_CONSECUTIVE_FAILURES, deliveredStatus, outboundDelivered, outboundCounted,
     outboundSaid, outboundSentence, pausedWords,
 } from '../src/utils/outboundOutcome.js';
 
@@ -294,22 +295,63 @@ test('OUT10: resolveName asks both families, keeps what answered, says no-such-n
     assert.deepEqual(await resolveName('h', null, R(no('ETIMEOUT'), async () => ['2606:4700::1111'])), [{ address: '2606:4700::1111', family: 6 }]);
     assert.deepEqual(await resolveName('h', null, R(async () => ['8.8.8.8'], async () => ['::1'])), [{ address: '8.8.8.8', family: 4 }, { address: '::1', family: 6 }],
         'every answer is handed on — the lookup refuses the whole for one');
-    const whyOf = async (r) => { try { await resolveName('h', null, r); return 'no throw'; } catch (e) { return outboundSaid({ outcome: 'unreached', why: Object.getOwnPropertySymbols(e).map((k) => e[k])[0] }); } };
+    const whyOf = async (r, alive = true) => { try { await resolveName('h', null, r, async () => alive); return 'no throw'; } catch (e) { return outboundSaid({ outcome: 'unreached', why: Object.getOwnPropertySymbols(e).map((k) => e[k])[0] }); } };
     assert.equal(await whyOf(R(no('ENOTFOUND'), no('ENODATA'))), 'not sent — the name was not found');
     // The name's own servers failing it, or never answering, is the endpoint's — counted; only our resolver's is ours (§0.345 review).
     for (const [a, b] of [['ESERVFAIL', 'ESERVFAIL'], ['ETIMEOUT', 'ETIMEOUT'], ['ENOTFOUND', 'ESERVFAIL'], ['ETIMEOUT', 'ENODATA']])
         assert.equal(await whyOf(R(no(a), no(b))), "not sent — the name's DNS servers did not answer", `${a}/${b}`);
+    // Neither family answered: c-ares says so when our own resolver is down too. Then it is ours — said, never counted (state §0.431).
+    assert.equal(await whyOf(R(no('ETIMEOUT'), no('ETIMEOUT')), false), 'not sent — the name could not be looked up', 'REGRESSION: our own time-out counted against the endpoint');
+    for (const [a, b] of [['ESERVFAIL', 'ESERVFAIL'], ['ETIMEOUT', 'ENODATA'], ['ETIMEOUT', 'ESERVFAIL']])
+        assert.equal(await whyOf(R(no(a), no(b)), false), "not sent — the name's DNS servers did not answer", `${a}/${b}: our resolver answered one of them`);
+    for (const [r, want] of [[async () => ['93.184.215.14'], true], [no('ENOTFOUND'), true], [no('ESERVFAIL'), true], [no('ETIMEOUT'), false], [no('ECONNREFUSED'), false], [no(undefined), false]])
+        assert.equal(await resolverAnswers(null, { resolve4: r, cancel() {} }), want);
+    const ask = [], hung = { cancelled: 0, resolve4: (n) => { ask.push(n); return new Promise((_, stop) => { hung.stop = stop; }); }, cancel() { this.cancelled++; this.stop(Object.assign(new Error('x'), { code: 'ECANCELLED' })); } };
+    const up = new AbortController(), asked = resolverAnswers(up.signal, hung);
+    up.abort();
+    assert.deepEqual([await within(asked), hung.cancelled, ask], [false, 1, ['example.com']], 'the post\'s deadline ends it');
+    assert.ok(DNS_TRY_MS + DNS_ALIVE_MS < DELIVERY_TIMEOUT_MS, 'both waits end inside the post\'s own');
     for (const [a, b] of [['EREFUSED', 'EREFUSED'], ['ECONNREFUSED', 'ECONNREFUSED'], ['EBADRESP', 'ENOTFOUND'], ['ESERVFAIL', 'EREFUSED'], [undefined, undefined]])
         assert.equal(await whyOf(R(no(a), no(b))), 'not sent — the name could not be looked up', `${a}/${b}`);
     assert.equal(await whyOf(R(() => { throw new Error(SECRET_TEXT); }, async () => [])), 'not sent — the name could not be looked up', 'a resolver that throws');
     assert.equal(await whyOf(R(async () => [], async () => [])), 'not sent — the name was not found');
     const ac = new AbortController();
-    const r = R(() => new Promise(() => {}), () => new Promise(() => {}));
-    resolveName('h', ac.signal, r);
+    const stops = [], waits = () => new Promise((_, stop) => stops.push(() => stop(Object.assign(new Error('x'), { code: 'ECANCELLED' }))));
+    const r = { cancelled: 0, resolve4: waits, resolve6: waits, cancel() { this.cancelled++; stops.splice(0).forEach((s) => s()); } };
+    const ended = within(resolveName('h', ac.signal, r));
+    await turns(1);
     ac.abort();
     assert.equal(r.cancelled, 1, 'REGRESSION: a post\'s deadline leaves its lookup running');
-    assert.equal(DNS_TRY_MS, 2000);
-    assert.ok(code(read('netlify/functions/_outbound.mjs')).includes('new Resolver({ timeout: DNS_TRY_MS, tries: 1 })'), 'a resolver of its own per post, one try');
+    assert.deepEqual(await ended, { threw: 'outbound' });
+});
+
+// The sender as it stands — its own resolvers, its own second look — with Node's Resolver answering nothing until it is cancelled, as two
+// silent name servers do for longer than a whole post: c-ares gives each of them the wait in turn (state §0.431, its review).
+test('OUT10 the clock: a name nobody answers ends at 2 s by our own clock, then our resolver is asked for 1 s; every lookup ended', async () => {
+    const proto = Resolver.prototype, was = { resolve4: proto.resolve4, resolve6: proto.resolve6, cancel: proto.cancel };
+    const cancelled = () => Object.assign(new Error('x'), { code: 'ECANCELLED' });
+    const run = async (alive) => {
+        const asked = [], out = new Map();
+        const hold = function (name) { asked.push(name); return alive && name === 'example.com' ? Promise.resolve(['93.184.215.14']) : new Promise((_, stop) => out.set(this, [...(out.get(this) || []), stop])); };
+        Object.assign(proto, { resolve4: hold, resolve6: hold, cancel() { const held = out.get(this) || []; out.delete(this); held.forEach((stop) => stop(cancelled())); } });
+        mock.timers.enable({ apis: ['setTimeout'] });
+        try {
+            let end = null;
+            resolveName('hooks.example.com', new AbortController().signal).then(() => { end = 'found'; }, (e) => { end = outboundSaid({ outcome: 'unreached', why: Object.getOwnPropertySymbols(e).map((k) => e[k])[0] }); });
+            await turns(); mock.timers.tick(DNS_TRY_MS - 1); await turns();
+            assert.deepEqual(asked, ['hooks.example.com', 'hooks.example.com'], 'both families, and the second look not yet');
+            mock.timers.tick(1); await turns();
+            assert.deepEqual(asked.slice(2), ['example.com'], 'REGRESSION: our own resolver never asked');
+            if (!alive) { mock.timers.tick(DNS_ALIVE_MS - 1); await turns(); assert.equal(end, null); mock.timers.tick(1); await turns(); }
+            assert.equal(out.size, 0, 'no lookup left running');
+            return end;
+        } finally { mock.timers.reset(); Object.assign(proto, was); }
+    };
+    assert.equal(await run(false), 'not sent — the name could not be looked up', 'REGRESSION: our own outage counted against the endpoint');
+    assert.equal(await run(true), "not sent — the name's DNS servers did not answer");
+    assert.deepEqual([DNS_TRY_MS, DNS_ALIVE_MS], [2000, 1000]);
+    // Half the wait to a name server, so a second one is asked inside it.
+    assert.ok(code(read('netlify/functions/_outbound.mjs')).includes('new Resolver({ timeout: ms / 2, tries: 2 })'));
 });
 
 // ── OUT11 a held address is checked again at the send ────────────────────────
@@ -428,5 +470,4 @@ test('OUT14: outside a test run the sender\'s pieces are Node\'s own; the deadli
         mock.timers.tick(DELIVERY_TIMEOUT_MS * 2);
         assert.equal(fired, 1, 'a settled post stops its deadline');
     } finally { mock.timers.reset(); }
-    assert.ok(code(read('netlify/functions/_outbound.mjs')).includes('new Resolver({ timeout: DNS_TRY_MS, tries: 1 })'));
 });

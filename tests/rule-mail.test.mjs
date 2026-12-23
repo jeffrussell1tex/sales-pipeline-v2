@@ -173,14 +173,14 @@ test('WEBFORM W5 WIRING §0.343: the engine hands its one recipient rule the dis
     assert.ok(s.includes('const executeAction = async (action, orgId, triggerEvent, data, rule = {}, outside = false) => {'));   // moved pin (§0.358): every run has a time
     assert.equal(count(s, 'executeAction(action, orgId, triggerEvent, payload, rule, outside)'), 1);
     // Review #3 (amendment #24): every read of the name in executeAction's body, its parameter and object keys aside — the
-    // Slack template's shorthand value and mailRecipient's fourth argument. A third reader changes what an event from outside
+    // Slack template's shorthand value, mailRecipient's fourth argument and the webhook payload's mark (§0.431). A fourth reader changes what an event from outside
     // does; it fails here until named.
     const reads = outsideReads(s);
-    assert.deepEqual(reads.map((r) => r.at), ['mailRecipient', 'automation'], JSON.stringify(reads));
-    // The counter's own check: a made-up third reader is counted.
+    assert.deepEqual(reads.map((r) => r.at), ['mailRecipient', 'stringify', 'automation'], JSON.stringify(reads));
+    // The counter's own check: a made-up reader is counted.
     const planted = s.replace("        case 'send_email': {\n", "        case 'send_email': {\n            if (outside) return null;\n");
     assert.notEqual(planted, s);
-    assert.equal(outsideReads(planted).length, 3, 'a planted reader is counted');
+    assert.equal(outsideReads(planted).length, 4, 'a planted reader is counted');
 });
 
 test('WEBFORM W6 §0.343: the lead triggers are two, and every dispatch of one says whether it came from outside', () => {

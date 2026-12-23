@@ -141,7 +141,7 @@ test('AW3 THE GUARD §0.358: every rule dispatch and every webhook dispatch is a
         calls[n.name]++;
     });
     assert.ok(calls.dispatchAutomations >= 12, `rule dispatches: ${calls.dispatchAutomations}`);   // six on an event, six in the hourly job
-    assert.ok(calls.dispatchWebhook >= 8, `webhook dispatches: ${calls.dispatchWebhook}`);
+    assert.ok(calls.dispatchWebhook >= 9, `webhook dispatches: ${calls.dispatchWebhook}`);
 });
 
 // ── RUN ──────────────────────────────────────────────────────────────────────────────────────────────────────────────

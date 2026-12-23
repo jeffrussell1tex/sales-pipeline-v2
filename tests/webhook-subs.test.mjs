@@ -348,13 +348,13 @@ test('WB4: the endpoint — the one sender, every save through the one rule, the
     assert.ok(put.includes("if (!isRecordId(data?.id))") && put.includes('if (data.rotateSecret !== undefined && data.rotateSecret !== true)'));
     assert.ok(put.includes('if (v.value.active === true) {') && put.includes('updates.failures  = sql`case when ${W.active} then ${W.failures} else 0 end`;'));
     assert.ok(put.includes("if ('targetUrl' in v.value) {") && put.includes('Object.assign(updates, { failures: 0, lastError: null, lastStatus: null, lastFiredAt: null, pausedAt: null });'));
-    assert.ok(put.indexOf("if (v.value.active === true) {") >= 0 && put.indexOf("if (v.value.active === true) {") < put.indexOf("if ('targetUrl' in v.value) {"), 'a new address wins over a resume');
+    assert.ok(put.includes('if (v.value.active === true) {') && put.indexOf('if (v.value.active === true) {') < put.indexOf('Object.assign(updates, { failures: 0,'), 'a new address wins over a resume');
     assert.ok(put.includes('webhook: subscriptionView(row),'), 'the PUT answers the row as stored');
     const record = between(fn, 'async function recordPost(orgId, sub, sent) {', '\n}\n');
     assert.ok(record.includes('.where(and(eq(W.id, sub.id), eq(W.orgId, orgId), eq(W.targetUrl, sub.targetUrl)))'), 'held to the row, its org and the address it was sent to');
     assert.ok(record.includes(".returning({ justPaused: sql`(not ${W.active} and ${W.pausedAt} = now())` });"));
     assert.ok(record.includes("action: 'webhook.paused'") && record.includes('detail: `${hostOf(sub.targetUrl)} · ${pausedWords(outboundSentence(sent))}`'), 'its audit row names the host alone');
-    assert.ok(fn.includes("import { WEBHOOK_EVENTS, subscriptionWriteOf, bodyRefusal } from '../../src/utils/webhookSubs.js';"));
+    assert.ok(/import \{[^}]*\bWEBHOOK_EVENTS\b[^}]*\} from '\.\.\/\.\.\/src\/utils\/webhookSubs\.js';/.test(fn));
     assert.ok(!fn.includes("'spiff.claimed'"), 'the event list is not copied here');
     // Every audit row names the address by its host alone (a path or query can carry a key).
     assert.ok(!/detail: `\$\{(data|row|existing)\.targetUrl\}/.test(fn));
@@ -363,12 +363,13 @@ test('WB4: the endpoint — the one sender, every save through the one rule, the
 test('WB4: one event list — the screen groups it, no other file lists the events; the screen and the card read the one status rule', () => {
     const files = [...readdirSync(new URL('src/', ROOT), { recursive: true }).map((f) => 'src/' + String(f).replace(/\\/g, '/')),
         ...readdirSync(new URL('netlify/functions/', ROOT)).map((f) => 'netlify/functions/' + f)].filter((f) => /\.(m?js|jsx)$/.test(f));
+    // Read by the one event only the list and its sender name (spiff-claims.mjs; state §0.431).
     const listers = files.filter((f) => code(read(f)).includes("'spiff.claimed'"));
-    assert.deepEqual(listers, ['src/utils/webhookSubs.js'], 'REGRESSION: a second copy of the event list');
-    assert.deepEqual([...WEBHOOK_EVENTS], ['opportunity.created', 'opportunity.stage_changed', 'opportunity.won', 'opportunity.lost', 'lead.created', 'lead.converted', 'task.overdue', 'task.completed', 'spiff.claimed']);
+    assert.deepEqual(listers, ['src/utils/webhookSubs.js', 'netlify/functions/spiff-claims.mjs'], 'REGRESSION: a second copy of the event list');
+    assert.deepEqual([...WEBHOOK_EVENTS], ['opportunity.created', 'opportunity.stage_changed', 'opportunity.won', 'opportunity.lost', 'lead.created', 'lead.converted', 'task.completed', 'spiff.claimed']);
     const ui = code(read('src/Tabs/settings/integrations/WebhooksDetail.jsx'));
     assert.ok(!ui.includes('Send test event'), 'REGRESSION: a menu row that does nothing');
-    assert.ok(ui.includes('const EVENT_GROUPS = WEBHOOK_EVENTS.reduce(') && ui.includes('const eventGroups = EVENT_GROUPS;'));
+    assert.ok(ui.includes('const EVENT_GROUPS = WEBHOOK_EVENTS.reduce('));
     assert.ok(ui.includes('const failingCount = webhooks.filter(subscriptionFailing).length;') && ui.includes('const status = subscriptionStatusOf(wh);'));
     assert.ok(ui.includes('const dest = checkDestination(url);') && ui.includes('if (!dest.ok) { setError(dest.error); return; }') && ui.includes('{DESTINATION_HELP} {DELIVERY_TERMS}'));
     // The terms are the sender's own numbers (review): no copy of 4 s or 10.

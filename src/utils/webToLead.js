@@ -24,6 +24,8 @@ export const WEB_LEAD_SOURCE = 'Web Form';
 // types or imports is the org's own, whatever stranger's words it holds. No member's create, single or import, may name an id
 // like this one (state §0.430; Jeff, 15 Dec, Q78: "A"); a backup's restore lands a real one by its own path.
 export const WEB_LEAD_ID = 'lead_web_';
+/** What a webhook's payload carries beside such a lead's event (state §0.431): its fields are a visitor's words, not a member's. */
+export const WEB_FORM_MARK = Object.freeze({ from_web_form: true });
 export const fromWebForm = (lead) => typeof lead?.id === 'string' && lead.id.startsWith(WEB_LEAD_ID);
 export const webLeadIdRefused = (id) => (fromWebForm({ id }) ? { error: 'That lead id is kept for leads from the web form.', field: 'id' } : null);
 

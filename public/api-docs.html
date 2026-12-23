@@ -942,9 +942,8 @@
       <tr><td><span class="tag tag-event">opportunity.lost</span></td><td>Stage is set to "Closed Lost".</td></tr>
       <tr><td><span class="tag tag-event">lead.created</span></td><td>A new lead is created.</td></tr>
       <tr><td><span class="tag tag-event">lead.converted</span></td><td>A lead's status is first set to "Converted" (once per lead).</td></tr>
-      <tr><td><span class="tag tag-event">task.overdue</span></td><td>A task passes its due date without being completed.</td></tr>
       <tr><td><span class="tag tag-event">task.completed</span></td><td>A task is marked complete.</td></tr>
-      <tr><td><span class="tag tag-event">spiff.claimed</span></td><td>A SPIFF incentive is claimed by a rep.</td></tr>
+      <tr><td><span class="tag tag-event">spiff.claimed</span></td><td>A SPIFF claim is filed. <code>sales_rep</code> is the member it is for; <code>amount</code> is <code>0</code> beside a <code>multiplier</code>, and <code>null</code> when it cannot be worked out.</td></tr>
     </tbody>
   </table>
 
@@ -957,6 +956,8 @@
     <span class="comment">// resource-specific fields — see each event type</span>
   }
 }</pre>
+
+  <p>A <code>lead.created</code> or <code>lead.converted</code> payload for a lead that came in by the web form also carries <code>"from_web_form": true</code> beside <code>data</code>: a visitor typed its fields, so treat them as untrusted text — escape them, and do not follow their links or act on their mentions.</p>
 
   <h3 id="wh-verify">Verifying signatures</h3>
   <p>Every request includes an <code>X-SPT-Signature</code> header and an <code>X-SPT-Event</code> header. Always verify the signature before processing the payload.</p>
@@ -1022,7 +1023,7 @@ app.post(<span class="str">'/webhooks/accelerep'</span>, express.raw({ type: <sp
       <span class="endpoint-desc">Create a subscription</span>
     </div>
     <div class="endpoint-body">
-      <p>Creates a webhook subscription. A signing secret (<code>whsec_...</code>) is auto-generated and returned once — store it immediately as it cannot be retrieved again.</p>
+      <p>Creates a webhook subscription. An organization can have up to 25, one for each address: a repeated address (<code>code: "taken"</code>) or a 26th subscription (<code>code: "limit"</code>) is refused with a <code>409</code>. A signing secret (<code>whsec_...</code>) is auto-generated and returned once — store it immediately as it cannot be retrieved again.</p>
       <table>
         <thead><tr><th>Field</th><th>Required</th><th>Description</th></tr></thead>
         <tbody>
@@ -1051,7 +1052,7 @@ app.post(<span class="str">'/webhooks/accelerep'</span>, express.raw({ type: <sp
       <span class="endpoint-desc">Update a subscription</span>
     </div>
     <div class="endpoint-body">
-      <p>Update <code>name</code>, <code>targetUrl</code>, <code>eventTypes</code>, or toggle <code>active</code> to pause/resume delivery. Only the fields the body names are changed. Resuming a paused subscription (<code>active: true</code>) starts its failure count again; a new <code>targetUrl</code> starts its delivery record fresh. Send <code>rotateSecret: true</code> to replace the signing secret: the new one is returned once, as <code>newSecret</code>. A body that is not a JSON object, or a field the rules refuse, is a <code>400</code> that says why, and nothing is written.</p>
+      <p>Update <code>name</code>, <code>targetUrl</code>, <code>eventTypes</code>, or toggle <code>active</code> to pause/resume delivery. Only the fields the body names are changed. Add <code>from</code>, an object holding those fields as you last read them, to be refused with a <code>409</code> (<code>code: "stale"</code>, the subscription in <code>webhook</code>) when one was changed since. A <code>targetUrl</code> another of your subscriptions already has is refused with a <code>409</code> (<code>code: "taken"</code>). A <code>409</code> with no <code>code</code>, here or on a create, means another subscription was being saved at the same moment: send it again. Resuming a paused subscription (<code>active: true</code>) starts its failure count again; a new <code>targetUrl</code> starts its delivery record fresh. Send <code>rotateSecret: true</code> to replace the signing secret: the new one is returned once, as <code>newSecret</code>. A body that is not a JSON object, or a field the rules refuse, is a <code>400</code> that says why, and nothing is written.</p>
       <pre>-d <span class="str">'{
   "id": "wh_abc",
   "active": false

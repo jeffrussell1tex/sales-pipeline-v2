@@ -100,7 +100,7 @@ test('FL3 — the names typed outside a record\'s form, and each shared text box
         ['src/Tabs/settings/data/ExportDetail.jsx', 'NewDsrModal', 'subject', 'dsr_queue.subject'],
         ['src/Tabs/settings/integrations/ApiKeysDetail.jsx', 'NewApiKeyModal', 'name', 'api_keys.name'],
         ['src/Tabs/settings/integrations/AutomationsDetail.jsx', 'AutomationModal', 'name', 'automations.name'],
-        ['src/Tabs/settings/integrations/WebhooksDetail.jsx', 'NewWebhookModal', 'name', 'webhook_subscriptions.name'],
+        ['src/Tabs/settings/integrations/WebhooksDetail.jsx', 'EndpointFields', 'name', 'webhook_subscriptions.name'],
     ]) assert.deepEqual(boxesOf(file, component).filter((b) => b.value === value).map((b) => b.max), [`COLUMN_MAX['${column}']`], `${component}: ${value}`);
     for (const [file, component] of [['src/components/rails/AccountRail.jsx', 'TextInput'], ['src/components/rails/ContactRail.jsx', 'TextInput'], ['src/components/rails/TaskRail.jsx', 'TextInput'], ['src/components/modals/LeadModal.jsx', 'AlmInput']]) {
         assert.deepEqual(boxesOf(file, component).map((b) => b.max), ['maxLength'], `${file}: ${component}`);

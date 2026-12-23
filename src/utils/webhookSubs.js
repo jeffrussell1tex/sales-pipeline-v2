@@ -6,7 +6,8 @@ import { checkDestination, sameDestination } from './outboundUrl.js';
 import { outboundSentence, pausedWords, deliveredStatus, DELIVERY_TIMEOUT_MS, MAX_CONSECUTIVE_FAILURES } from './outboundOutcome.js';
 import { charCount, COLUMN_MAX } from './columnFit.js';
 
-/** Every event a subscription may name — the endpoint's check, the screen's boxes and the API page read this list. */
+/** Every event a subscription may name, each one the app sends (tests/webhook-subs.test.mjs) — the endpoint's check, the
+ *  screen's boxes and the API page read this list. */
 export const WEBHOOK_EVENTS = Object.freeze([
     'opportunity.created',
     'opportunity.stage_changed',
@@ -14,14 +15,17 @@ export const WEBHOOK_EVENTS = Object.freeze([
     'opportunity.lost',
     'lead.created',
     'lead.converted',
-    'task.overdue',
     'task.completed',
     'spiff.claimed',
 ]);
 
+/** The most an organization can have (state §0.431; Jeff, 15 Dec, Q80: "A"). */
+export const MAX_SUBSCRIPTIONS = 25;
+
 const NAME_MAX = COLUMN_MAX['webhook_subscriptions.name'];
 const refused = (error) => ({ ok: false, status: 400, error });
 const named = (body, key) => body[key] !== undefined;
+const eventsOf = (row) => (Array.isArray(row?.eventTypes) ? row.eventTypes.filter((e) => typeof e === 'string') : []);
 
 /** A request body as a save reads it: a plain object, else the words that refuse it. */
 export function bodyRefusal(body) {
@@ -33,7 +37,8 @@ export function bodyRefusal(body) {
  * What a create (stored null) or an edit may write: { ok: true, value } — `value` holding only the fields the body names,
  * each as it is stored — or { ok: false, status: 400, error }. A field is named when it is not undefined; a null is named
  * and refused. A create names its name, address and events. An address named anew is the one rule's (checkDestination),
- * stored as it checked it; one the stored row holds (sameDestination) is never asked again and not written.
+ * stored as it checked it; one the stored row holds (sameDestination) is never asked again and not written. An event the
+ * list no longer has is taken only of a row that holds it.
  */
 export function subscriptionWriteOf(body, stored) {
     const shape = bodyRefusal(body);
@@ -57,7 +62,8 @@ export function subscriptionWriteOf(body, stored) {
     if (create || named(body, 'eventTypes')) {
         const list = body.eventTypes;
         if (!Array.isArray(list) || list.length === 0) return refused('Select at least one event.');
-        const unknown = list.filter((e) => typeof e !== 'string' || !WEBHOOK_EVENTS.includes(e));
+        const known = [...WEBHOOK_EVENTS, ...eventsOf(stored)];
+        const unknown = list.filter((e) => typeof e !== 'string' || !known.includes(e));
         if (unknown.length) return refused(`Unknown event type(s): ${unknown.map((e) => (typeof e === 'string' ? e : JSON.stringify(e))).join(', ')}`);
         if (new Set(list).size !== list.length) return refused('An event is named twice.');
         value.eventTypes = [...list];
@@ -69,9 +75,34 @@ export function subscriptionWriteOf(body, stored) {
     return { ok: true, value };
 }
 
+// ── One address each, 25 in all, and an edit of one ──
+/**
+ * Why the org may not add an endpoint at this address, or move one (`selfId`) to it, over its rows as read — or null
+ * (state §0.431; Jeff, 15 Dec, Q80: "A").
+ */
+export function subscriptionTaken(rows, targetUrl, selfId = null) {
+    const twin = rows.find((r) => r.id !== selfId && sameDestination(targetUrl, r.targetUrl));
+    if (twin) return { status: 409, code: 'taken', field: 'targetUrl', error: `“${twin.name}” already sends to this address. Edit that endpoint to change its events.` };
+    if (selfId === null && rows.length >= MAX_SUBSCRIPTIONS) return { status: 409, code: 'limit', error: `Your organization already has ${rows.length} webhook endpoints, and ${MAX_SUBSCRIPTIONS} is the most it can have. Delete one you no longer use first.` };
+    return null;
+}
+
+const EDITS = Object.freeze(['name', 'targetUrl', 'eventTypes']);
+const sameEdit = { name: (a, b) => String(a ?? '').trim() === String(b ?? '').trim(), targetUrl: (a, b) => sameDestination(a, b), eventTypes: (a, b) => eventsOf({ eventTypes: a }).sort().join() === eventsOf({ eventTypes: b }).sort().join() };
+/** What an edit sends: the fields that differ from the endpoint as the window opened, each beside what it was there (`from`). None: null. */
+export function subscriptionEditBody(opened, now) {
+    const changed = EDITS.filter((k) => !sameEdit[k](now[k], opened[k]));
+    const of = (row) => Object.fromEntries(changed.map((k) => [k, row[k]]));
+    return changed.length ? { id: opened.id, ...of(now), from: of(opened) } : null;
+}
+/** Whether a field the edit names was changed since its window opened: the stored one is neither what it was there nor what the edit asks. */
+export const subscriptionMoved = (body, stored) => EDITS.some((k) => named(body, k) && Object.hasOwn(body.from, k)
+    && !sameEdit[k](stored[k], body.from[k]) && !sameEdit[k](stored[k], body[k]));
+export const SUBSCRIPTION_CHANGED = 'This endpoint was changed after you opened it, so nothing was saved. Close this window and open it again to see it as it is now.';
+
 // ── How a subscription stands ────────────────────────────────────────────────
 export const FAILING_KINDS = Object.freeze(['refused', 'failing', 'paused-failing']);
-export const REFUSED_REMEDY = 'Delete this endpoint and add it again with a public https address.';
+export const REFUSED_REMEDY = 'Edit this endpoint and give it a public https address.';
 
 export const RESUMED_WORDS = 'Resumed — it sends again with the next event.';
 // The delivery terms the New endpoint window says, built from the sender's own numbers — no copy.

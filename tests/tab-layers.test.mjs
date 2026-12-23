@@ -395,6 +395,8 @@ test('the secrets shown once close only by "I\'ve stored it" (Q2, §0.232): Esca
     const hook = decl(read(S + 'integrations/WebhooksDetail.jsx'), 'NewWebhookModal');
     assert.ok(hook.includes("busy: saving || step !== 'form' });"), 'the webhook\'s signing secret: held while it is made and once it shows');
     assert.equal(count(hook, ' onClose={requestClose}'), 2, 'its backdrop and ×');
+    const editHook = decl(read(S + 'integrations/WebhooksDetail.jsx'), 'EditWebhookModal');
+    assert.ok(editHook.includes('useLocalLayer(true, { onClose, dirty: !!body, busy: saving });') && count(editHook, ' onClose={requestClose}') === 2, 'an edit of one asks before it drops what changed');
     // Moved pin (§0.247, Jeff 12 Nov: "Fix in this batch (Recommended)"): the button reads "I've saved it" only when a
     // secret was shown — a made endpoint whose secret could not be read closes by "Close"; still the one way out.
     assert.ok(hook.includes('<IntBtn label={secret ? "I\'ve saved it — close" : \'Close\'} primary onClick={onClose}/>'));
