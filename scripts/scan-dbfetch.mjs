@@ -258,10 +258,9 @@ const underlyingDbFetch = (node) => {
 //     // dbfetch-ignore: <reason>
 //     dbFetch(...)
 //
-// Three sites qualify and no more should without discussion: addAudit (matches the
+// One site qualifies and no more should without discussion: addAudit (matches the
 // server's writeAudit, which is best-effort by design so an audit failure cannot
-// roll back the operation being audited) and the two fireMentionSms calls (an SMS
-// notification must never block or fail a save). Everything else must check.
+// roll back the operation being audited). Everything else must check.
 const IGNORE_RE = /dbfetch-ignore/;
 const ignoredLines = (src) => {
   const out = new Set();

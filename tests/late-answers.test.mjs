@@ -70,7 +70,7 @@ const CALLBACK = /^on(?!(Close|Cancel|Back|Progress|Error)$)[A-Z]\w*$/;
 // each would carry the new org's token. The calendar-event POSTs (fireActivityCalendarEvent,
 // fireCalendarEvent) are gone since §0.246 (docs/design/refusal-sweep 7c) — their names
 // retired here, named in the state section.
-const WRITING_HELPERS = /^(addAudit|fireMentionSms|putSettings|writeSettings|addToSettingsList)$/;
+const WRITING_HELPERS = /^(addAudit|putSettings|writeSettings|addToSettingsList)$/;
 
 const writeRequest = (call, helpers = new Set()) => {
     const c = call.callee;

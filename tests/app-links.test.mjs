@@ -175,8 +175,8 @@ test('WIRING: every sender hands its record\'s org — the deal emails\' helper,
     const dg = code(read('netlify/functions/digest.mjs'));
     assert.equal((dg.match(/orgId: user\.orgId/g) || []).length >= 4, true, 'the task emails and texts name the org');
     assert.ok(dg.includes("{ kind: 'notifications', org: mgr.orgId }"), 'the weekly digest\'s preferences link');
-    const ms = code(read('netlify/functions/mention-sms.mjs'));
-    assert.ok(ms.includes("{ kind: 'task', id: record.id, org: orgId }") && ms.includes('opportunityId: record.id, orgId });'), 'the mention texts open their record');
+    const ms = code(read('netlify/functions/_memberTexts.mjs'));
+    assert.equal((ms.match(/orgId: ctx\.orgId/g) || []).length, 3, 'the owners\' texts open their record, in its org (§0.423)');
     assert.ok(code(read('netlify/functions/task-reminders.mjs')).includes('taskId:    task.id,'), 'the reminder opens its task');
     const sl = read('netlify/functions/send-slack.mjs');
     assert.ok(sl.includes('        ctx.opportunityId = after?.id; ctx.orgId = orgId;'), 'Slack\'s deal posts');

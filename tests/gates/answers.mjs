@@ -695,15 +695,6 @@ export const ANSWERS = {
             "DELETE no query": ". . . disp tech ro unk out",
         },
     },
-    'netlify/functions/mention-sms.mjs': {
-        plain: { GET: "x x x x x x x x", POST: ". . . disp tech ro unk out", PUT: "x x x x x x x x", PATCH: "x x x x x x x x", DELETE: "x x x x x x x x", HEAD: "x x x x x x x x" },
-        aimed: [
-            ["a text about another rep's deal", "200 200 own disp tech ro unk out"],
-            ["a text about the caller's own deal (skipped, a 200)", "200 200 200 disp tech ro unk out"],
-            ["a text about another rep's task", "200 200 own disp tech ro unk out"],
-            ["a text about the caller's own task (skipped, a 200)", "200 200 200 disp tech ro unk out"],
-        ],
-    },
     'netlify/functions/merge.mjs': {
         plain: { GET: ". . mrg mrg mrg mrg mrg out", POST: ". . mrg mrg mrg mrg mrg out", PUT: "x x mrg mrg mrg mrg mrg out", PATCH: "x x mrg mrg mrg mrg mrg out", DELETE: "x x mrg mrg mrg mrg mrg out", HEAD: "x x mrg mrg mrg mrg mrg out" },
         aimed: [
@@ -728,6 +719,7 @@ export const ANSWERS = {
             ["a save onto a stage the org has not", "400 400 400 disp tech ro unk out"],
             ["a team note on a deal reassigned since the check", "409 409 own disp tech ro unk out"],
             ["a save of an owned deal by a caller on no roster", "200 200 own disp tech ro unk out"],
+            ["another rep's deal moved: its owner's text (§0.423)", "200 200 own disp tech ro unk out"],
             ["the org-wide wipe is an Admin's", "200 role role disp tech ro unk out"],
             ["a delete of another rep's deal (the owner words)", "200 role own disp tech ro unk out"],
             ["a delete of the caller's own deal is still an Admin's (the role words)", "200 role role disp tech ro unk out"],

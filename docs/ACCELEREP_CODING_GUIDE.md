@@ -1,6 +1,6 @@
 # Accelerep — Claude Coding Guide
 
-**Updated:** December 21, 2026 · rules current through **§18b236** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
+**Updated:** December 21, 2026 · rules current through **§18b237** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
 A missing date line here is why a reader once judged this file stale from its
 header while the body was current — check the highest §18b number, not the date.
 
@@ -1602,13 +1602,13 @@ Deliberate fire-and-forget opts out at the call site, so exceptions are explicit
 and reviewable rather than permanent noise in the report:
 
 ```js
-// dbfetch-ignore: an SMS notification must never block or fail the save
-dbFetch('/.netlify/functions/mention-sms', { … });
+// dbfetch-ignore: mirrors the server's writeAudit, which is best-effort
+dbFetch('/.netlify/functions/audit-log', { … });
 ```
 
-Three sites qualify and no more should without discussion: `addAudit` (mirrors the
+One site qualifies and no more should without discussion: `addAudit` (mirrors the
 server's `writeAudit`, best-effort by design so an audit failure cannot roll back
-the operation it records) and the two `fireMentionSms` calls.
+the operation it records). The two text calls went in §0.423 (§18b237).
 
 The scanner also reports a second class now — **a Response read as if it were
 JSON** (18b3). That found `ReportsTab`'s saved-reports list, which called
@@ -3993,6 +3993,8 @@ through `dbFetch`.
 
 **Origin (§0.172, 5 Oct 2026 — Jeff: "go with your recommendation", finishing the 2 Oct audit's list).** mention-sms.mjs took the recipient's NAME and every word of the text from the browser and checked no role: any member, a read-only one included, could have the org's number text any colleague anything under any name; a name two members shared reached whichever row came back first; and the answer carried the recipient's phone number. The public API answered seven fields its tables do not have — undefined every time, so JSON dropped them without a sound — and filtered on an eighth, which failed the request. And this batch's own first cut read a job's `equipmentIds` as unit ids; the schema line says it holds the KINDS a job needs.
 
+**Since §0.423 rules 1-3 are §18b237's: the save sends the text, and no request asks for one.**
+
 1. **A message the server sends on a member's behalf is built by the server.** The browser sends the event and the record's id, nothing else. The server refuses a role that changes no record (`requireWrite`), loads the record in the caller's org, refuses a caller who could not have saved it (`assertOwnership` over the loaded row), finds the recipient by the record's owner id — never by a name — words the message from the stored record and signs it with the caller's roster name (`getCallerName`).
 2. **The event must be one the record bears out.** A win is a deal in Closed Won; a stage change is the deal's own last recorded move into the stage it is in. A record that does not bear it out sends nothing and says why (`skipped`).
 3. **The answer says nothing about the recipient** — no phone, no address: `{ success, type }`, or the reason nothing was sent.
@@ -4940,6 +4942,17 @@ THE GUARD: tests/gate-matrix.test.mjs.
 6. **A dedupe is the one read whose failure is an answer, by Jeff's choice** (§0.293, 23 Nov: "Send alert again"): an alert or a reminder not known to have gone goes again, the org's rules with it (pipeline-alerts.mjs `wasRecentlyAlerted`, task-reminders.mjs `wasReminderSent`; held by tests/own-key.test.mjs) — never skipped on a failed read, and no other read takes this shape without his word.
 
 THE GUARD: tests/failed-reads.test.mjs (every function as every role, the caller's read rejected; each other read rejected alone); tests/integration/failed-reads.itest.mjs.
+
+## 18b237. The Save Sends The Text (hard rule)
+
+**Origin (§0.423, 22 Dec 2026; the batch plan's step 78; Jeff, 15 Dec, Q69 A).** The browser asked for a text in a second request, so each screen had to remember to, and the server had to judge afresh whether the asker could have made the change — which the change itself had just taken from them.
+
+1. **What a save tells a member is sent by that save**, after it landed, from the row as stored — never by a request the browser makes about it. A new screen that saves a deal or a task sends the text without knowing it (netlify/functions/_memberTexts.mjs).
+2. **Only this save's own act is told**: the owner it wrote, the move it made. What another save did between this one's read and its write is that save's to tell. One text a save: a deal handed over and moved in one save tells its new owner the hand-off.
+3. **A text follows the save and never undoes it**: awaited (§18b182), bounded, its failure logged, the answer unchanged.
+4. **An import and a delete's Undo tell nobody.**
+
+THE GUARD: tests/member-texts.test.mjs (MT1-MT7); tests/integration/audit-close.itest.mjs.
 
 ## 18b236. A Request To Claude Leaves One Row, And A Long Job Stops Itself (hard rule)
 
@@ -6154,8 +6167,8 @@ THE GUARD: tests/five-findings.test.mjs, tests/automation-events.test.mjs, tests
 **Origin (§0.303, 26 Nov 2026 — OPEN_ITEMS §4.5; Jeff: "Keep working").** The momentum alert named two of the app's own stages; the mention text told an owner of their own act, and of another's move as the caller's.
 
 1. **The hourly alert job reads each org's stage list** — through the deals endpoint's reader (`funnelInOrg`), once per org, when it first needs it (since §0.348 in that org's own turn, only with room for the read — §18b178 rule 4). A read that fails is never the app's default in its place: that org's momentum is not said, the rest goes on, and the run answers 500 counting the orgs (§18b138 rule 4). The quote reminders settle each org likewise since §0.309; the other jobs read an org's settings their own way (OPEN_ITEMS §4.5, left by §0.303 (f)).
-2. **A member is not told of their own act** — the record's owner is the caller, by app id, both known (`ownAct`, netlify/functions/_mentions.mjs) — in a text as in an email (§18b123 rule 5), every event, a win too. The caller is read once and decided on: a failed read is a 500, nothing sent.
-3. **A move is told as the caller's only where it is theirs**: the deal's last move into its stage names its author (`movedByAnother`); a save that moved nothing reports none where that move names its author — one stored with no author id (before §0.239, or by a caller with no member row) is not asked (OPEN_ITEMS §4.5, left by §0.303 (g)).
+2. **A member is not told of their own act** — the record's owner is the caller, by app id, both known (`ownAct`, netlify/functions/_dealMail.mjs) — in a text as in an email (§18b123 rule 5), every event, a win too. The caller is read once and decided on: a failed read is a 500, nothing sent.
+3. **A move is told as the caller's only where it is theirs**: since §0.423 the save that made the move tells it, and a save that moved nothing tells none (§18b237).
 
 THE GUARD: tests/audit-close.test.mjs, tests/slack-alerts.test.mjs; tests/integration/scheduled-job-orgs.itest.mjs, tests/integration/audit-close.itest.mjs. Left by it: OPEN_ITEMS §4.5.
 

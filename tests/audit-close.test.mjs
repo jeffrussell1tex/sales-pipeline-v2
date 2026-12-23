@@ -21,14 +21,14 @@
 //   8. A Technician read every vehicle, piece of equipment, service plan and
 //      plan visit.
 //
-// Run here: the REAL pure rules (_mentions.mjs, _techJobs.mjs). Scanned: the
+// Run here: the REAL pure rules (_dealMail.mjs ownAct, _techJobs.mjs). Scanned: the
 // endpoints and hooks, for what tests/integration/audit-close.itest.mjs proves
 // against the database — the mutation harness runs unit suites only, so each
 // rule is pinned here as well.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { MENTION_EVENTS, lastMoveOf, ownAct, movedByAnother } from '../netlify/functions/_mentions.mjs';
+import { ownAct } from '../netlify/functions/_dealMail.mjs';
 import { techJobRefs } from '../netlify/functions/_techJobs.mjs';
 
 const ROOT = new URL('../', import.meta.url);
@@ -49,98 +49,12 @@ const before = (s, first, second, why) => {
     assert.ok(a < b, why);
 };
 
-// ── 1. The mention text — the real rules ─────────────────────────────────────
-
-test('MENTION_EVENTS: four events, each about a deal or a task — any other is refused', () => {
-    assert.deepEqual({ ...MENTION_EVENTS }, {
-        dealAssigned: 'opportunity', stageChanged: 'opportunity', dealClosedWon: 'opportunity', taskAssigned: 'task',
-    });
-    assert.ok(Object.isFrozen(MENTION_EVENTS));
-});
+// ── 1. The mention text ──────────────────────────────────────────────────────
+// Sent by the save itself since §0.423, by no request: tests/member-texts.test.mjs.
 
 test('ownAct: the record\'s owner is the caller, by app id, both known (state §0.303)', () => {
     assert.equal(ownAct('usr_a', 'usr_a'), true);
     for (const [o, c] of [['usr_a', 'usr_b'], [null, null], [undefined, undefined], ['', ''], ['usr_a', null], [null, 'usr_a'], [0, 0]]) assert.equal(ownAct(o, c), false, `${o} ${c}`);
-    // A move another made (its author's id), not this caller's.
-    const by = (authorId, stage = 'Proposal', more = {}) => ({ stage: 'Proposal', stageHistory: [{ stage: 'Lead', prevStage: 'x', authorId: 'usr_z' }, { stage, prevStage: 'Lead', authorId, ...more }] });
-    assert.deepEqual([movedByAnother(by('usr_b'), 'usr_a'), movedByAnother(by('usr_a'), 'usr_a'), movedByAnother(by(null), 'usr_a'), movedByAnother(by(undefined), 'usr_a'), movedByAnother(by(''), 'usr_a'), movedByAnother(by('usr_b', 'Lead'), 'usr_a'), movedByAnother(by('usr_b'), null)], [true, false, false, false, false, false, true]);
-    for (const odd of [null, {}, { stage: 'P' }, { stage: 'P', stageHistory: 'x' }, { stage: 'P', stageHistory: [null] }, { stage: 'P', stageHistory: ['P'] }, { stageHistory: [{ stage: undefined, authorId: 'u' }] }]) assert.equal(movedByAnother(odd, 'usr_a'), false, JSON.stringify(odd));
-});
-
-test('lastMoveOf: the deal’s own last move into the stage it is in — else no text', () => {
-    const history = [{ stage: 'Discovery', prevStage: 'Lead' }, { stage: 'Proposal', prevStage: 'Discovery' }];
-    assert.deepEqual(lastMoveOf({ stage: 'Proposal', stageHistory: history }), { fromStage: 'Discovery', toStage: 'Proposal' });
-    assert.equal(lastMoveOf({ stage: 'Negotiation', stageHistory: history }), null, 'the last move is not into the stage it is in: no change on record');
-    assert.deepEqual(lastMoveOf({ stage: 'Proposal', stageHistory: [{ stage: 'Proposal' }] }), { fromStage: '—', toStage: 'Proposal' }, 'no stage left on record');
-    assert.equal(lastMoveOf({ stage: 'Proposal', stageHistory: [] }), null);
-    assert.equal(lastMoveOf({ stage: 'Proposal' }), null);
-    assert.equal(lastMoveOf({ stageHistory: [{ prevStage: 'Lead' }] }), null, 'no stage on either side is no move — undefined === undefined');
-    assert.equal(lastMoveOf(null), null);
-});
-
-// ── 1. The mention text — the endpoint ───────────────────────────────────────
-
-test('mention-sms: the body names the event and the record — nothing else is read from it', () => {
-    const s = code(read('netlify/functions/mention-sms.mjs'));
-    assert.ok(s.includes("import { MENTION_EVENTS, lastMoveOf, ownAct, movedByAnother } from './_mentions.mjs';"));
-    assert.ok(!/const MENTION_EVENTS|function lastMoveOf/.test(s), 'one definition');
-    assert.equal(count(s, 'event.body'), 1);
-    assert.ok(s.includes("const { type, recordId } = JSON.parse(event.body || '{}');"));
-    assert.ok(s.includes('const entity = MENTION_EVENTS[type];'));
-    assert.ok(!s.includes('assigneeName'), 'REGRESSION: the recipient named by the browser, by name');
-});
-
-test('mention-sms: a writer, on a record of this org they could have saved — refused before anything is sent', () => {
-    const s = code(read('netlify/functions/mention-sms.mjs'));
-    const forbidden = 'const forbidden = requireWrite(auth, event, headers);';
-    assert.ok(s.includes(forbidden));
-    before(s, forbidden, "JSON.parse(event.body || '{}')", 'a read-only member is refused before the body is read');
-    assert.ok(s.includes('.where(and(eq(table.id, String(recordId)), eq(table.orgId, orgId)));'), 'the record, in this org');
-    assert.ok(s.includes('const denied = await assertOwnership({ table, entity, id: record.id, orgId, userId, userRole, headers, row: record });'),
-        'only a caller who could have saved it');
-    before(s, 'if (denied) return denied;', 'await sendSms(', 'refused before the text');
-});
-
-test('mention-sms: to the record’s owner by id, borne out by the record, signed with the caller’s roster name; no number in the answer', () => {
-    const s = code(read('netlify/functions/mention-sms.mjs'));
-    const unassigned = "if (!record.ownerId) return { statusCode: 200, headers, body: JSON.stringify({ skipped: 'unassigned' }) };";
-    assert.ok(s.includes(unassigned), 'an unassigned record texts no one');
-    assert.ok(s.includes('.where(and(eq(users.id, record.ownerId), eq(users.orgId, orgId)));'), 'the owner, by id, in this org');
-    before(s, unassigned, 'eq(users.id, record.ownerId)', 'no owner is never looked up — null would match nothing, but say so first');
-    assert.ok(!s.includes('users.name'), 'REGRESSION: the recipient found by name');
-    assert.ok(s.includes("if (type === 'dealClosedWon' && record.stage !== 'Closed Won') {"), 'a win is a won deal');
-    assert.ok(s.includes('move = lastMoveOf(record);'), 'a stage change is the deal’s own last move');
-    assert.ok(s.includes("const by       = me.name || 'Someone';") && !s.includes('getCallerName'), 'signed by the server, from the one read of the caller');
-    // Never of their own act (state §0.303): the caller read and decided on after the owner is known, before the owner's row and the text.
-    const mine = "        const me = await resolveCaller(userId, orgId);\n        if (ownAct(record.ownerId, me.id)) return { statusCode: 200, headers, body: JSON.stringify({ skipped: 'own_act' }) };\n";
-    assert.equal(count(s, mine), 1, 'REGRESSION: a member texted about their own act');
-    before(s, unassigned, 'const me = await resolveCaller(userId, orgId);', 'an unassigned record is said as unassigned');
-    before(s, "skipped: 'own_act'", 'eq(users.id, record.ownerId)', 'decided before the owner is read');
-    before(s, "skipped: 'own_act'", 'await sendSms(', 'before the text');
-    const theirs = "        if ((type === 'stageChanged' || type === 'dealClosedWon') && movedByAnother(record, me.id)) return { statusCode: 200, headers, body: JSON.stringify({ skipped: 'not_their_move' }) };\n";
-    assert.equal(count(s, theirs), 1, 'REGRESSION: a move another made told as this caller\'s');
-    before(s, "skipped: 'own_act'", "skipped: 'not_their_move'", 'one of their own first');
-    before(s, "skipped: 'not_their_move'", 'eq(users.id, record.ownerId)', 'before the owner is read');
-    assert.ok(s.includes("import { serverErrorBody, resolveCaller, assertOwnership } from './_lib.mjs';"));
-    assert.ok(s.includes('return { statusCode: 200, headers, body: JSON.stringify({ success: true, type }) };'));
-    assert.ok(!s.includes('to: normalizedPhone })'), 'REGRESSION: the answer carried the recipient’s phone number');
-    assert.equal(count(s, 'normalizedPhone'), 3, 'normalised, checked, sent — never answered');
-});
-
-test('the hooks send the event and the record’s id — nothing the server could take as the message', () => {
-    for (const [file, calls, events] of [
-        ['src/hooks/useOpportunities.js', 4, ['dealAssigned', 'stageChanged', 'dealClosedWon']],
-        ['src/hooks/useTasks.js',         2, ['taskAssigned']],
-    ]) {
-        const s = code(read(file));
-        const shaped = [...s.matchAll(/fireMentionSms\(\{ type: '(\w+)', recordId: (editingOpp\.id|editingTask\.id|newId) \}\);/g)];
-        assert.equal(shaped.length, calls, `${file}: every call`);
-        assert.equal(count(s, 'fireMentionSms('), calls + 1, `${file}: no other call, no other shape`);
-        for (const m of shaped) {
-            assert.ok(events.includes(m[1]), `${file}: ${m[1]}`);
-            assert.ok(m[1] in MENTION_EVENTS, `${file}: ${m[1]} is an event the server knows`);
-        }
-    }
 });
 
 // ── 3. The public API ────────────────────────────────────────────────────────

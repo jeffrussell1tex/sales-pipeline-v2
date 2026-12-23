@@ -4,12 +4,15 @@
 // Until §0.304 the deal emails (created, a note, a stage move, a close, an edit) went to whoever bore the NAME the deal
 // carries (`salesRep`): after a member's rename, to nobody — or to the member who took the old name, with the deal's
 // figures and the note's words; with two members of one name, to either; and a note was "the rep's own" by comparing names.
-// The deal's owner is its app id (`ownerId`), as the texts, the alert job and the digests find their recipient (mention-sms.mjs,
+// The deal's owner is its app id (`ownerId`), as the texts, the alert job and the digests find their recipient (_memberTexts.mjs,
 // pipeline-alerts.mjs, digest.mjs).
-import { ownAct } from './_mentions.mjs';
 import { reachable } from '../../src/utils/approvalNotices.js';
 
-// Whether a deal's act is told at all: it has an owner, and the act is not theirs (by app id — guide §18b123 rule 5).
+// A member is not told of their own act (guide §18b123 rule 5; state §0.303): the record's owner is the caller, by app id —
+// both known, an unassigned record and a caller with no member row never one.
+export const ownAct = (ownerId, callerId) => !!ownerId && !!callerId && ownerId === callerId;
+
+// Whether a deal's act — or a task's, for its text — is told at all: it has an owner, and the act is not theirs.
 export const mailsOwner = (deal, actorId) => !!deal?.ownerId && !ownAct(deal.ownerId, actorId);
 
 // The row to mail: the deal's owner, of this org, active, with an address that is no placeholder — else none.

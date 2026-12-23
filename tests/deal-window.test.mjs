@@ -618,7 +618,7 @@ const handleSaveOf = (w) => {
     const a = HOOK.indexOf('    const handleSave = (formData, editingOpp, activePipeline, currentUser,'), b = HOOK.indexOf('\n    };\n\n    ', a);
     assert.ok(a >= 0 && b > a);
     const all = { opportunities: [DEAL], setOpportunities() {}, setOppModalError: (v) => w.errors.push(v), setOppModalSaving: (v) => w.saving.push(v), requestOrg: () => 'org_a', stillOrg: () => true, dealBody, sentBody, shownRow, leaveOut, LEFT_OUT, failureWords, maybeSaid, landedBefore, writeRefusal, heardRefusal,
-        currentOwnerOf: () => null, addAudit() {}, fireMentionSms() {}, deps: {}, console: { error: (...x) => w.logged.push(x[0]) }, loadOpportunities() {}, ...w.over };
+        currentOwnerOf: () => null, addAudit() {}, deps: {}, console: { error: (...x) => w.logged.push(x[0]) }, loadOpportunities() {}, ...w.over };
     return new Function(...Object.keys(all), HOOK.slice(a, b) + '\n    };\nreturn handleSave;')(...Object.values(all));
 };
 const save = async (form, editing, answer, over = {}) => {

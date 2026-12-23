@@ -51,6 +51,7 @@ import { rescoreDeals, withDealScore } from './_dealScore.mjs';
 // Who a deal's email goes to: its owner, by app id (state §0.304).
 import { mailsOwner, ownerToMail, ownerLabel } from './_dealMail.mjs';
 import { asItStands } from './_afterRules.mjs';   // the deal as its rules left it (state §0.358)
+import { handedOn, textDealAssigned, textDealMoved } from './_memberTexts.mjs';   // the owner's texts, sent by the save (state §0.423)
 import { handler as leadsHandler } from './leads.mjs';   // a convert's lead, by the leads endpoint's own rules (state §0.373)
 import { MAIL_TIMEOUT_MS } from '../../src/utils/jobTime.js';
 import { fitColumn } from '../../src/utils/columnFit.js';
@@ -531,6 +532,7 @@ export const handler = async (event) => {
             // an id -- so it is fixed in the same pass. (creatorName is read before the insert since state §0.250.)
             // By owner id since state §0.292: by name, a name that could not be read was someone else's, and the rep was
             // told of their own deal. To its owner, by app id, since §0.304.
+            const texted = textDealAssigned(inserted, { orgId, userId });   // beside the email, awaited after it: it never throws (state §0.423)
             await maybeEmail(inserted, creatorId, 'opportunityCreated', {
                     dealName:      inserted.opportunityName || 'New Deal',
                     account:       inserted.account,
@@ -539,6 +541,7 @@ export const handler = async (event) => {
                     createdBy:     creatorName || 'Someone',   // a member's name, never the Clerk id (state §0.240, finding 3)
                     opportunityId: inserted.id,
                 }, orgId);
+            await texted;
 
             // Webhook: opportunity.created
             await dispatchWebhook(orgId, 'opportunity.created', {
@@ -1020,6 +1023,12 @@ export const handler = async (event) => {
             // never of their own move (Jeff, 10 Nov: "Skip own moves") — maybeEmail's `mailsOwner` (state §0.304).
             const actedBy = me.name || 'Someone';
 
+            // The owner's text, started beside the email and awaited after it (state §0.423): the deal handed to them by this
+            // save, else its move — whichever screen made it, a drag and the Closed Lost dialog too, as the emails. One text a
+            // save: a deal handed over and moved at once is told as handed over, never "Great work" on another's win.
+            const texted = owner.write && handedOn(existing, upserted) ? textDealAssigned(upserted, { orgId, userId })
+                : stageChanged && textDealMoved(upserted, previousStage, { orgId, userId });
+
             // Email: stage changed (or deal closed)
             if (stageChanged) {
                 const isClosedWon  = upserted.stage === 'Closed Won';
@@ -1059,6 +1068,8 @@ export const handler = async (event) => {
                     opportunityId: upserted.id,
                 }, orgId);
             }
+
+            await texted;
 
             // Webhooks: fire based on what changed
             const webhookBase = {

@@ -955,8 +955,7 @@ test('(iii) self-test (§0.249): a name marked `outer` reads its check from the 
 // anything else "Its answer could not be read." A catch param's raw `.message` said "Failed to fetch", "Unexpected token
 // '<'" or a runtime error's own words. Since §0.411 over every source under src/ (SWEPT; until then an explicit list of
 // the files each Part cleaned, outside which 27 catches of 24 Settings panels said e.message) and in every shape below,
-// unless NAMED — but an argument of a console.* call is exempt: a line no member sees (useOpportunities.js's mention-sms
-// warning).
+// unless NAMED — but an argument of a console.* call is exempt: a line no member sees.
 // A caught failure's raw words said by design: { file, text (the trimmed line), why } — none today.
 const CAUGHT_MESSAGES = [];
 // The helpers that hand a caught error, their first argument, on to a callback: the callback's param is the error too — the
@@ -1098,7 +1097,7 @@ test('(iv) self-test: the scan catches each shape a catch said its raw words in,
     assert.equal(at(`async function a() { try { await f(); } catch (e) { list.forEach(() => say(e.message)); } }`).length, 1, 'inside a nested function that does not bind the name');
     // Passes: plain words, the console, another name, a name bound again.
     assert.deepEqual(at(`async function a() { try { await f(); } catch (e) { setError(failureWords(e)); } }`), [], 'failureWords');
-    assert.deepEqual(at(`async function a() { try { await f(); } catch (err) { console.warn('mention-sms (non-blocking):', err.message); } }`), [], 'REGRESSION: a console line (useOpportunities.js) flagged — no member sees it');
+    assert.deepEqual(at(`async function a() { try { await f(); } catch (err) { console.warn('a follow-up (non-blocking):', err.message); } }`), [], 'REGRESSION: a console line flagged — no member sees it');
     assert.deepEqual(at(`async function a() { try { await f(); } catch (e) { console.error(\`load: \${e?.message}\`); } }`), [], 'a console template');
     assert.deepEqual(at(`async function a() { try { await f(); } catch (e) { setError(data.message); } }`), [], 'another name\'s message');
     assert.deepEqual(at(`async function a() { try { await f(); } catch (e) { list.forEach((e) => say(e.message)); } }`), [], 'a param that binds the name again');

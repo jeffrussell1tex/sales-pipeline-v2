@@ -1,28 +1,12 @@
 import { useState, useRef } from 'react';
 import { readList } from '../utils/listLoads.js';
 import { dbFetch, dbWrite, requestOrg, stillOrg, currentOwnerOf } from '../utils/storage';
-import { sentBody, shownRow } from '../utils/leaveOut.js';
+import { sentBody } from '../utils/leaveOut.js';
 import { taskWriteAnswer } from '../utils/taskWrite.js';
 import { failureWords, heardRefusal, landedBefore, maybeSaid, writeRefusal } from '../utils/refusalWords.js';
 import { isRestoring, undoWhileOut, stillRestoringWords } from '../utils/restoring.js';
 import { restoreBody } from '../utils/restoredCreated.js';
 import { statusMove } from '../utils/taskStatus.js';
-
-// Fire-and-forget SMS for task assignments. The task's id only: mention-sms.mjs
-// texts its owner and words the text from the saved task (state §0.172).
-async function fireMentionSms(payload) {
-    try {
-        // dbfetch-ignore: an SMS notification must never block or fail the save
-        // it accompanies. Deliberate fire-and-forget.
-        await dbFetch('/.netlify/functions/mention-sms', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload),
-        });
-    } catch (err) {
-        console.warn('mention-sms (non-blocking):', err.message);
-    }
-}
 
 export function useTasks(deps) {
     const { showConfirm, softDelete, setUndoToast } = deps;
@@ -121,12 +105,6 @@ export function useTasks(deps) {
                 if (!stillOrg(askedOrg)) return;
                 // A landed edit that cannot be read: the row as listed, what was sent over it — never the rail's whole copy (state §0.397).
                 setTasks(prev => prev.map(t => t.id === editingTask.id ? (data.task || { ...t, ...sentBody(payload) }) : t));
-                const landed = data.task || shownRow(payload);   // the task as stored: whose it is now (§0.366)
-                // SMS: task reassigned to a different person — by id (state §0.366, CRITIQUE G8): a save that sent the owner,
-                // landing on another member than the copy held.
-                if ('ownerId' in sentBody(payload) && landed.ownerId && landed.ownerId !== (editingTask.ownerId ?? null)) {
-                    fireMentionSms({ type: 'taskAssigned', recordId: editingTask.id });
-                }
                 setShowTaskModal(false); setTaskModalError(null);
             } catch (err) {
                 if (!stillOrg(askedOrg)) return;
@@ -156,10 +134,6 @@ export function useTasks(deps) {
                 // Stored by an earlier press: the copy sent stands until the list is read again (state §0.397) — the rail said the task
                 // just made was deleted.
                 else setTasks(prev => (prev.some(t => t.id === newId) ? prev : [...prev, { ...newTask, orgId: askedOrg }]));
-                // SMS: task assigned to someone on creation — the owner it landed with, by id (§0.366)
-                if ((data?.task || newTask).ownerId) {
-                    fireMentionSms({ type: 'taskAssigned', recordId: newId });
-                }
                 setShowTaskModal(false); setTaskModalError(null);
             } catch (err) {
                 if (!stillOrg(askedOrg)) return;

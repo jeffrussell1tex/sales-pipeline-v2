@@ -7,23 +7,6 @@ import { dealBody } from '../utils/dealNotes.js';
 import { lostMovedWords } from '../utils/ownerPicks.js';   // the Closed Lost dialog's own stale words (the review of §0.366)
 import { failureWords, heardRefusal, landedBefore, maybeSaid, writeRefusal } from '../utils/refusalWords.js';
 
-// Fire-and-forget SMS for deal assignments and stage changes. The event and
-// the deal's id only: mention-sms.mjs texts the deal's owner, words the text
-// from the saved deal and signs it with the caller's name (state §0.172).
-async function fireMentionSms(payload) {
-    try {
-        // dbfetch-ignore: an SMS notification must never block or fail the save
-        // it accompanies. Deliberate fire-and-forget.
-        await dbFetch('/.netlify/functions/mention-sms', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload),
-        });
-    } catch (err) {
-        console.warn('mention-sms (non-blocking):', err.message);
-    }
-}
-
 export function useOpportunities(deps) {
     const { showConfirm, softDelete, setUndoToast } = deps;
 
@@ -175,24 +158,11 @@ export function useOpportunities(deps) {
                         setOpportunities(prev => prev.map(opp => opp.id === editingOpp.id ? (data.opportunity || shownRow(updatedOpp)) : opp));
                         if ('pipelineId' in sentBody(updatedOpp)) deps.onDealElsewhere?.(data.opportunity || shownRow(updatedOpp));   // a pipeline picked in this save (state §0.297)
                         const landed = data.opportunity || shownRow(updatedOpp);   // the deal as stored: its stage, not this window's copy (state §0.300)
-                        // SMS: rep reassigned — by id (state §0.366, CRITIQUE G8): a save that sent the owner, landing on another
-                        // member than the copy held.
-                        if ('ownerId' in sentBody(updatedOpp) && landed.ownerId && landed.ownerId !== (prevOpp?.ownerId ?? null)) {
-                            fireMentionSms({ type: 'dealAssigned', recordId: editingOpp.id });
-                        }
                         // SPIFF: offer a claim on any Closed Won save that still has
                         // an unclaimed active SPIFF. deps.onDealWon no-ops when there
                         // is nothing to claim.
                         if (landed.stage === 'Closed Won') {
                             deps.onDealWon?.({ ...landed, id: editingOpp.id });
-                        }
-                        // SMS: stage changed
-                        if (stageChanged && landed.ownerId) {   // a deal with an owner, by id (§0.366)
-                            if (enrichedData.stage === 'Closed Won') {
-                                fireMentionSms({ type: 'dealClosedWon', recordId: editingOpp.id });
-                            } else {
-                                fireMentionSms({ type: 'stageChanged', recordId: editingOpp.id });
-                            }
                         }
                     });
                     setShowModal(false); setOppModalError(null);
@@ -228,10 +198,6 @@ export function useOpportunities(deps) {
                         // Made in a pipeline that is not on screen: said (state §0.297). One an earlier press made, by where it is
                         // stored (state §0.376) — this press's pill may have moved since.
                         if (data || stored) deps.onDealElsewhere?.(stored || data.opportunity || keptNew);
-                        // SMS: deal assigned to rep on creation — the owner it landed with, by id (§0.366)
-                        if ((data?.opportunity || keptNew).ownerId) {
-                            fireMentionSms({ type: 'dealAssigned', recordId: newId });
-                        }
                         // A new deal saved as Closed Won is offered the SPIFF claim too, as an edit's is (state §0.386; Jeff, 21 Dec:
                         // "Ask and offer SPIFF") — the deal as stored, one an earlier press made included.
                         const made = stored || data?.opportunity || keptNew;

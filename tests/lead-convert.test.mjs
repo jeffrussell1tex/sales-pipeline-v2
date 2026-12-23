@@ -31,7 +31,7 @@ const SEEDED = Object.freeze({ opportunityName: 'Ada Lane — Lane Co', account:
 // ── RUN: the deal window's create ───────────────────────────────────────────
 
 const handleSaveOf = () => new Function('opportunities', 'setOpportunities', 'setOppModalError', 'setOppModalSaving', 'requestOrg', 'stillOrg', 'dbFetch',
-    'dealBody', 'sentBody', 'shownRow', 'readRefusal', 'failureWords', 'addAudit', 'fireMentionSms', 'deps', 'console',
+    'dealBody', 'sentBody', 'shownRow', 'readRefusal', 'failureWords', 'addAudit', 'deps', 'console',
     'maybeSaid', 'landedBefore', 'writeRefusal', 'loadOpportunities',   // §0.261
     `${between(HOOK, '    const handleSave = (formData, editingOpp, activePipeline, currentUser,', '\n    };\n\n    const completeLostSave')}\n    };\nreturn handleSave;`);
 
@@ -41,7 +41,7 @@ const create = async ({ answer, switchOrg = false, formData = SEEDED }) => {
     let org = 'org_a';
     const handleSave = handleSaveOf()([], opps.set, () => {}, () => {}, () => 'org_a', (o) => o === org,
         async (url, opts) => { did.bodies.push(JSON.parse(opts.body)); if (switchOrg) org = 'org_b'; return answer; },
-        dealBody, sentBody, shownRow, readRefusal, failureWords, () => {}, () => {},
+        dealBody, sentBody, shownRow, readRefusal, failureWords, () => {},
         { onLeadConverted: (id, marked) => { did.order.push('converted'); did.converted.push(id); did.marked = marked; }, onDealWon: (d) => did.won.push(d) }, quiet, maybeSaid, landedBefore, writeRefusal, () => did.order.push('reread'));
     handleSave({ ...formData }, null, { id: 'pl_1' }, 'Karen Rep', (v) => { if (v === false) did.order.push('closed'); }, () => {});
     await settle();

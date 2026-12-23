@@ -422,7 +422,7 @@ const dealSave = () => builtSave || (builtSave = (() => {
     const hook = code(read('src/hooks/useOpportunities.js'));
     const fn = between(hook, '    const handleSave = (formData, editingOpp, activePipeline, currentUser,', '\n    };\n\n    const completeLostSave') + '\n    };';
     return new Function('opportunities', 'setOpportunities', 'setOppModalError', 'setOppModalSaving', 'requestOrg', 'stillOrg', 'dbFetch',
-        'dealBody', 'sentBody', 'shownRow', 'readRefusal', 'failureWords', 'addAudit', 'fireMentionSms', 'deps', 'console',
+        'dealBody', 'sentBody', 'shownRow', 'readRefusal', 'failureWords', 'addAudit', 'deps', 'console',
         'maybeSaid', 'landedBefore', 'writeRefusal', 'loadOpportunities',   // §0.261
         'currentOwnerOf',   // §0.366
         `${fn}\nreturn handleSave;`);
@@ -435,7 +435,7 @@ const save = async ({ answer, create = false, switchOrg = false }) => {
     let org = 'org_a';
     const handleSave = dealSave()([STORED], opps.set, (v) => did.errors.push(v), (v) => did.saving.push(v), () => 'org_a', (o) => o === org,
         async (url, opts) => { did.sent.push(opts.method); if (switchOrg) org = 'org_b'; if (answer instanceof Error) throw answer; return answer; },
-        dealBody, sentBody, shownRow, readRefusal, failureWords, (...a) => did.audits.push(a), () => {}, { onStaleStages: () => { did.again++; } }, quiet,
+        dealBody, sentBody, shownRow, readRefusal, failureWords, (...a) => did.audits.push(a), { onStaleStages: () => { did.again++; } }, quiet,
         maybeSaid, landedBefore, writeRefusal, () => {}, currentOwnerOf);
     const formData = { opportunityName: 'Acme renewal', account: 'Acme', stage: 'Proposal', salesRep: '' };
     handleSave(formData, create ? null : { id: 'd1' }, { id: 'pl_1' }, 'Karen Rep', (v) => did.closed.push(v), () => {});
@@ -4507,7 +4507,7 @@ const P10_HOOKS = {
     },
 };
 const P10_HOOK_PARAMS = ['setRows', 'setContactModalError', 'setContactModalSaving', 'setTaskModalError', 'setTaskModalSaving', 'requestOrg', 'stillOrg', 'dbFetch',
-    'sentBody', 'shownRow', 'readRefusal', 'refusalWords', 'failureWords', 'addAudit', 'console', 'fireMentionSms',
+    'sentBody', 'shownRow', 'readRefusal', 'refusalWords', 'failureWords', 'addAudit', 'console',
     // The activity save hands its answer's deal scores to the app's deals (AI scoring batch 2A) — the hook's own helper.
     'adoptScores',
     // §0.261 (the unknown-save rule): the words of an answer that proves nothing, and the list read again after a create an
@@ -4528,7 +4528,7 @@ const saveRecord = async (kind, { answer, create = false, switchOrg = false }) =
     const setter = { contact: 'setContacts', task: 'setTasks', activity: 'setActivities' }[kind];
     const params = P10_HOOK_PARAMS.map((p) => (p === 'setRows' ? setter : p));
     const h = p10Fn(k.file, k.start, '\n    };\n', params, k.name, '\n    };')(rows.set, setError, setSaving, setError, setSaving, () => 'org_a', (o) => o === org.now,
-        p10Fetch(did, answer, org, switchOrg), sentBody, shownRow, readRefusal, refusalWords, failureWords, (...a) => did.audits.push(a), quiet, () => {}, () => {},
+        p10Fetch(did, answer, org, switchOrg), sentBody, shownRow, readRefusal, refusalWords, failureWords, (...a) => did.audits.push(a), quiet, () => {},
         heardRefusal, landedBefore, maybeSaid, writeRefusal, ...[0, 0, 0].map(() => () => did.reloads.push(kind)), currentOwnerOf, {});
     const answered = await k.call(h, did, create, { setActivityModalError: setError, setActivityModalSaving: setSaving });
     return { ...did, answered, list: rows.value, same: rows.value === list, said: did.errors[did.errors.length - 1] };

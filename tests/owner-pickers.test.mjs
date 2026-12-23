@@ -29,7 +29,7 @@ const BOB = { ownerId: 'usr_bob', name: 'Bob Rep' };
 
 const HOOK = code('src/hooks/useOpportunities.js');
 const saveOf = new Function('opportunities', 'setOpportunities', 'setOppModalError', 'setOppModalSaving', 'requestOrg', 'stillOrg', 'dbFetch', 'dealBody', 'sentBody', 'shownRow', 'leaveOut', 'LEFT_OUT',
-    'readRefusal', 'failureWords', 'addAudit', 'fireMentionSms', 'deps', 'console', 'maybeSaid', 'landedBefore', 'writeRefusal', 'loadOpportunities', 'currentOwnerOf',
+    'readRefusal', 'failureWords', 'addAudit', 'deps', 'console', 'maybeSaid', 'landedBefore', 'writeRefusal', 'loadOpportunities', 'currentOwnerOf',
     between(HOOK, '    const handleSave = (formData, editingOpp, activePipeline, currentUser,', '\n    };\n\n    const completeLostSave') + '\n    };\nreturn handleSave;');
 const lostSaveOf = new Function('opportunities', 'setOpportunities', 'requestOrg', 'stillOrg', 'dbWrite', 'dealBody', 'sentBody', 'shownRow', 'addAudit', 'maybeSaid', 'deps', 'lostMovedWords', 'leaveOut', 'LEFT_OUT',
     between(HOOK, '    const completeLostSave = async (', '\n    };\n') + '\n    };\nreturn completeLostSave;');
@@ -43,10 +43,10 @@ const windowBody = (form, picked, opened) => {
     return leaveOut({ ...form, ...own.set }, own.leave);
 };
 const dealPress = async (form, answer) => {
-    const did = { bodies: [], errors: [], lost: [], sms: [] };
+    const did = { bodies: [], errors: [], lost: [] };
     const handleSave = saveOf([HELD], none, (v) => did.errors.push(v), none, () => 'org_a', () => true,
         async (u, o) => { did.bodies.push(JSON.parse(o.body)); return answer; },
-        dealBody, sentBody, shownRow, leaveOut, LEFT_OUT, readRefusal, failureWords, none, (m) => did.sms.push(m.type), {}, console, maybeSaid, landedBefore, writeRefusal, none, currentOwnerOf);
+        dealBody, sentBody, shownRow, leaveOut, LEFT_OUT, readRefusal, failureWords, none, {}, console, maybeSaid, landedBefore, writeRefusal, none, currentOwnerOf);
     const answered = await handleSave(form, { id: HELD.id }, { id: 'pl' }, 'Ada Admin', none, (m) => did.lost.push(m));
     await turns();
     return { ...did, answered };
@@ -63,13 +63,12 @@ test('DRIVEN G1: the deal window\'s pick refused stale keeps every edit, takes w
     opened = adoptedOwnerOf(first.answered.current);
     const second = await dealPress(windowBody(form, 'usr_link', opened), answerOf(200, { opportunity: { ...HELD, ownerId: 'usr_link', salesRep: 'Lin Linked' } }));
     assert.deepEqual([second.bodies[0].ownerId, second.bodies[0].fromOwnerId, second.bodies[0].notes, second.bodies[0].arr], ['usr_link', 'usr_bob', 'typed', 5000], 'REGRESSION (G1): the second Save named the old from and was refused again');
-    assert.deepEqual(second.sms, ['dealAssigned'], 'reassigned, by id (G8)');
     // A refusal that is no stale names no one: nothing adopted.
     const other = await dealPress(windowBody(form, 'usr_link', 'usr_ann'), answerOf(403, { error: 'Forbidden', code: 'own' }));
     assert.equal(other.answered, undefined);
-    // An owner left as opened sends neither key; nobody is texted.
+    // An owner left as opened sends neither key.
     const kept = await dealPress(windowBody(form, 'usr_ann', 'usr_ann'), answerOf(200, { opportunity: HELD }));
-    assert.deepEqual(['ownerId' in kept.bodies[0], 'fromOwnerId' in kept.bodies[0], 'salesRep' in kept.bodies[0], kept.sms], [false, false, false, []]);
+    assert.deepEqual(['ownerId' in kept.bodies[0], 'fromOwnerId' in kept.bodies[0], 'salesRep' in kept.bodies[0]], [false, false, false]);
 });
 
 test('DRIVEN: the Closed Lost dialog\'s pending deal carries the owner as the window left it — both keys left out when untouched, the pick and its from when picked', async () => {
@@ -113,16 +112,16 @@ test('DRIVEN G1: the Closed Lost dialog refused stale takes who has the deal now
 // ── the task and contact rails ───────────────────────────────────────────────────────────────────────────────────────
 
 const hookSave = (file, start, setters) => new Function(...setters, 'requestOrg', 'stillOrg', 'dbFetch', 'sentBody', 'shownRow', 'readRefusal', 'refusalWords', 'failureWords', 'addAudit', 'console',
-    'fireMentionSms', 'heardRefusal', 'landedBefore', 'maybeSaid', 'writeRefusal', 'loadContacts', 'loadTasks', 'currentOwnerOf',
+    'heardRefusal', 'landedBefore', 'maybeSaid', 'writeRefusal', 'loadContacts', 'loadTasks', 'currentOwnerOf',
     between(code(file), start, '\n    };\n') + '\n    };\nreturn ' + start.trim().split(' ')[1] + ';');
 const railPress = async (kind, body, editing, answer) => {
-    const did = { bodies: [], errors: [], sms: [], closed: [] };
+    const did = { bodies: [], errors: [], closed: [] };
     const quiet = { error: none, warn: none, log: none };
     const run = kind === 'task'
         ? hookSave('src/hooks/useTasks.js', '    const handleSaveTask = async (', ['setTasks', 'setTaskModalError', 'setTaskModalSaving'])
         : hookSave('src/hooks/useContacts.js', '    const handleSaveContact = async (', ['setContacts', 'setContactModalError', 'setContactModalSaving']);
     const h = run(none, (v) => did.errors.push(v), none, () => 'org_a', () => true, async (u, o) => { did.bodies.push([o.method, JSON.parse(o.body)]); return answer; },
-        sentBody, shownRow, readRefusal, refusalWords, failureWords, none, quiet, (m) => did.sms.push(m.type), heardRefusal, landedBefore, maybeSaid, writeRefusal, none, none, currentOwnerOf);
+        sentBody, shownRow, readRefusal, refusalWords, failureWords, none, quiet, heardRefusal, landedBefore, maybeSaid, writeRefusal, none, none, currentOwnerOf);
     const ctx = kind === 'task' ? { editingTask: editing, setShowTaskModal: (v) => did.closed.push(v) } : { editingContact: editing, setShowContactModal: (v) => did.closed.push(v) };
     const answered = await h(body, ctx);
     return { ...did, answered };
@@ -185,22 +184,12 @@ test('DRIVEN G1: a task\'s and a contact\'s pick refused stale answers who has i
         const second = await railPress(kind, body(), editing, answerOf(200, landedRow));
         assert.deepEqual([second.bodies[0][1].ownerId, second.bodies[0][1].fromOwnerId], ['usr_link', 'usr_bob'], `${kind}: REGRESSION (G1)`);
         assert.equal(second.answered, undefined);
-        if (kind === 'task') assert.deepEqual(second.sms, ['taskAssigned'], 'reassigned, by id (G8)');
         // A 409 that is no stale (an id in use, a merge) names no one.
         const other = await railPress(kind, body(), editing, answerOf(409, { error: 'Already', code: 'already' }));
         assert.equal(other.answered, undefined, kind);
     }
 });
 
-test('DRIVEN (G8): a task\'s reassignment text goes by the id sent and the id landed — never a typed name, never when the owner was not sent', async () => {
-    const editing = { id: 't1', ownerId: 'usr_ann', assignedTo: 'Ann Rep' };
-    const untouched = await railPress('task', leaveOut({ title: 'x', assignedTo: 'Someone Else' }, ['ownerId']), editing, answerOf(200, { task: { id: 't1', ownerId: 'usr_ann' } }));
-    assert.deepEqual(untouched.sms, [], 'the owner not sent: no text');
-    const same = await railPress('task', { title: 'x', ownerId: 'usr_ann', fromOwnerId: 'usr_ann' }, editing, answerOf(200, { task: { id: 't1', ownerId: 'usr_ann' } }));
-    assert.deepEqual(same.sms, [], 'landed on the same member: no text');
-    const cleared = await railPress('task', { title: 'x', ownerId: null, fromOwnerId: 'usr_ann' }, editing, answerOf(200, { task: { id: 't1', ownerId: null } }));
-    assert.deepEqual(cleared.sms, [], 'taken off: nobody to text');
-});
 
 // ── the account rail (§0.368, A2) ────────────────────────────────────────────────────────────────────────────────────
 

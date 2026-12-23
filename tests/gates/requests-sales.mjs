@@ -1,4 +1,4 @@
-// Leads, lead requests, deals, saved reports, the recommendation log, mention texts and the duplicate look — the requests tests/gate-matrix.test.mjs asks beside the plain ones (state §0.288): the refusals
+// Leads, lead requests, deals, saved reports, the recommendation log and the duplicate look — the requests tests/gate-matrix.test.mjs asks beside the plain ones (state §0.288): the refusals
 // the plain requests do not reach, each with the caller it lets through where there is one. rows: what each table answers (by its SQL name), or a function
 // of the operation; env: process.env for that request alone.
 const REP = 'user_crm2';                  // the caller's Clerk id; usr_crm2 on the roster
@@ -106,6 +106,8 @@ export const REQUESTS = {
         { what: 'a save onto a stage the org has not', method: 'PUT', userId: REP, body: { id: 'x1', stage: 'Proposal' }, rows: { ...deal(MINE), settings: ownStages } },
         { what: "a team note on a deal reassigned since the check", method: 'PUT', userId: REP, body: { id: 'x1', note: { op: 'add', text: 'Hello' } }, rows: handedOn, afterWrite: 'its write names the owner, so it touches no row; the deal is read again and refused' },
         { what: 'a save of an owned deal by a caller on no roster', method: 'PUT', userId: GONE, body: { id: 'x1', nextSteps: 'Call' }, rows: { opportunities: deal(OTHERS).opportunities } },
+        { what: "another rep's deal moved: its owner's text (§0.423)", method: 'PUT', userId: REP, body: { id: 'x1', stage: 'Proposal' },
+            rows: (op) => (op.table === 'opportunities' && op.kind === 'update' ? [{ ...deal(OTHERS).opportunities[0], stage: 'Proposal' }] : deal(OTHERS)[op.table] || []) },
         { what: "the org-wide wipe is an Admin's", method: 'DELETE', userId: REP, qs: { clear: 'true' }, rows: deal(MINE) },
         { what: "a delete of another rep's deal (the owner words)", method: 'DELETE', userId: REP, rows: deal(OTHERS) },
         { what: "a delete of the caller's own deal is still an Admin's (the role words)", method: 'DELETE', userId: REP, rows: deal(MINE) },
@@ -166,12 +168,6 @@ export const REQUESTS = {
         { what: "a save of the caller's own report", method: 'PUT', userId: REP, body: { id: 'x1', name: 'Lost deals' }, rows: report(REP) },
         { what: "a delete of another member's report", method: 'DELETE', userId: REP, rows: report('user_crm2_other') },
         { what: "a delete of the caller's own report", method: 'DELETE', userId: REP, rows: report(REP) },
-    ],
-    'mention-sms': [
-        { what: "a text about another rep's deal", method: 'POST', userId: REP, body: { type: 'dealAssigned', recordId: 'x1' }, rows: deal(OTHERS) },
-        { what: "a text about the caller's own deal (skipped, a 200)", method: 'POST', userId: REP, body: { type: 'dealAssigned', recordId: 'x1' }, rows: deal(MINE) },
-        { what: "a text about another rep's task", method: 'POST', userId: REP, body: { type: 'taskAssigned', recordId: 'x1' }, rows: task(OTHERS) },
-        { what: "a text about the caller's own task (skipped, a 200)", method: 'POST', userId: REP, body: { type: 'taskAssigned', recordId: 'x1' }, rows: task(MINE) },
     ],
     duplicates: [
         { what: 'the on-create look is for those who may read the CRM (a Technician, none)', method: 'GET', userId: REP, qs: { mode: 'create', entityType: 'account', name: 'Acme' }, rows: { users, accounts: [{ id: 'a1', orgId: 'org_a', name: 'Acme', ownerId: OTHERS }] } },

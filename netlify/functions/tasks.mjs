@@ -19,6 +19,7 @@ import {
 import { deletionAudit, updateAudit, createAudit } from './_audit.mjs';
 import { checkLinks } from './_links.mjs';
 import { asItStands } from './_afterRules.mjs';   // the task as it stands once its rules ran (state §0.358)
+import { handedOn, textTaskAssigned } from './_memberTexts.mjs';   // whom a task was handed to is texted, by the save (state §0.423)
 
 // The links a task stores, each a live row of this org when a write names it anew (state §0.199): its
 // account, deal and contacts — the chips and the Primary one, contactId, one link between them.
@@ -143,6 +144,7 @@ export const handler = async (event) => {
             if (!inserted && await ownIdTaken(tasks, newRow.id, orgId)) return { statusCode: 409, headers, body: JSON.stringify({ error: 'That task id is already in use.', code: 'idInUse' }) };
             if (!inserted) return { statusCode: 409, headers, body: JSON.stringify({ error: 'That task id is already in use.' }) };
             await writeAudit(orgId, createAudit('task', inserted, { restored: data.restore === true, role: userRole, userId }));   // before the rules (state §0.416)
+            if (data.restore !== true) await textTaskAssigned(inserted, { orgId, userId });   // never for an Undo: it was theirs before the delete
             // A task made already done is done for the first time (state §0.339): logged after the work, it runs what a
             // tick of Complete runs. Never a delete's Undo (`restore`: it ran when the task was done) nor a press that
             // landed before (answered above, nothing inserted); a task a rule makes is dispatch-automations', not here.
@@ -219,6 +221,8 @@ export const handler = async (event) => {
 
             // What it changed (state §0.416), before the rules.
             await writeAudits(orgId, userId, [updateAudit('task', existing, upserted, { keys: Object.keys(fields), role: userRole, userId })]);
+            // Handed to another member by this save — a Sales Rep's hand-off too (Jeff, 15 Dec, Q69: "Yes, text them") — once.
+            if (owner.write && handedOn(existing, upserted)) await textTaskAssigned(upserted, { orgId, userId });
             // Webhook: task.completed — only fires the first time completed flips to true
             if (firstDone) await taskCompleted(orgId, upserted);
 

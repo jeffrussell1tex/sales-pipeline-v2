@@ -165,6 +165,14 @@ export const smsTemplates = {
     },
 
     /**
+     * Task assigned to a member.
+     * @param {{ taskTitle, assignedBy }} data
+     */
+    taskAssigned({ taskTitle, assignedBy, taskId, orgId }) {
+        return `Accelerep: ${assignedBy} assigned you a task — "${taskTitle || 'Untitled'}"\nView: ${appLink(appUrl, { kind: 'task', id: taskId, org: orgId })}`;
+    },
+
+    /**
      * Deal assigned to rep.
      * @param {{ repName, dealName, account, assignedBy }} data
      */

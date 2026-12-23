@@ -1,10 +1,8 @@
 // tests/integration/audit-close.itest.mjs
 // Finishing the cross-org audit's list (state §0.172 — Jeff: "go with your
 // recommendation"), against the real test database:
-//   - the mention text is the server's: sent to the record's OWNER by id (a
-//     namesake gets nothing), signed with the caller's roster name, worded from
-//     the stored record, refused to a read-only member and to a member who could
-//     not have saved the record, never answering with a phone number;
+//   - a deal's or a task's text is the save's own (state §0.423): sent to the record's OWNER by id (a namesake gets
+//     nothing), signed with the caller's roster name, worded from the stored record, never of their own act;
 //   - the public API's activities and tasks carry their own columns, and the
 //     activities `rep` filter works;
 //   - the duplicate scan is an Admin's or a Manager's; the on-create probe looks
@@ -57,6 +55,7 @@ mock.module(new URL('../../netlify/functions/send-sms.mjs', import.meta.url).hre
             dealAssigned:  (d) => `ASSIGNED ${JSON.stringify(d)}`,
             stageChanged:  (d) => `MOVED ${JSON.stringify(d)}`,
             dealClosedWon: (d) => `WON ${JSON.stringify(d)}`,
+            taskAssigned:  (d) => `TASK ${JSON.stringify(d)}`,
             taskReminder:  () => 'REMINDER',
         },
     },
@@ -73,7 +72,7 @@ mock.module(new URL('../../netlify/functions/send-slack.mjs', import.meta.url).h
 });
 
 const FN = {};
-for (const name of ['mention-sms', 'public-api', 'duplicates', 'dispatch-equipment', 'dispatch-vehicles', 'dispatch-service-plans',
+for (const name of ['opportunities', 'tasks', 'public-api', 'duplicates', 'dispatch-equipment', 'dispatch-vehicles', 'dispatch-service-plans',
                     'dispatch-plan-visits', 'dispatch-status', 'dispatch-jobs']) {
     FN[name] = (await import(`../../netlify/functions/${name}.mjs`)).handler;
 }
@@ -235,68 +234,39 @@ after(cleanup);
 
 // ── the mention text ─────────────────────────────────────────────────────────
 
-test('the mention text goes to the record\'s OWNER by id — not their namesake — worded from the record, signed by the caller', async () => {
+const textOf = (t) => JSON.parse(t.body.replace(/^[A-Z]+ /, ''));
+
+test('a deal moved by someone else texts its OWNER by id — not their namesake — worded from the record, signed by the caller; a second save that moves nothing texts nobody', async () => {
     texts.length = 0;
-    const r = await call('mention-sms', WHO.admin, 'POST', { type: 'dealAssigned', recordId: 'opp_itest_aclose_pat' });
-    assert.equal(r.status, 200, JSON.stringify(r.body));
-    assert.equal(r.body.success, true);
-    assert.ok(!('to' in r.body) && !r.raw.includes('+1555'), 'the answer carries no phone number');
-    assert.equal(texts.length, 1);
-    assert.equal(texts[0].to, '+15550000001', 'the deal\'s owner, by id — not the member who bears the name the deal carries');
-    const sent = JSON.parse(texts[0].body.replace(/^ASSIGNED /, ''));
-    assert.deepEqual(sent, { repName: 'Patricia Close', dealName: 'Pat Renewal', account: 'Close Co', assignedBy: 'Ada Close', opportunityId: 'opp_itest_aclose_pat', orgId: 'itest_aclose_A' }, 'every word the server\'s — the owner\'s roster name; the deal and its org for the text\'s link (§0.237)');
+    const r = await call('opportunities', WHO.admin, 'PUT', { id: 'opp_itest_aclose_pat', stage: 'Negotiation/Review' });
+    assert.equal(r.status, 200, r.raw);
+    assert.deepEqual(texts.map((t) => t.to), ['+15550000001'], 'the deal\'s owner, by id — not the member who bears the name the deal carries');
+    assert.deepEqual(textOf(texts[0]), { dealName: 'Pat Renewal', fromStage: 'Proposal', toStage: 'Negotiation/Review', changedBy: 'Ada Close', opportunityId: 'opp_itest_aclose_pat', orgId: A });
+    assert.equal((await call('opportunities', WHO.admin, 'PUT', { id: 'opp_itest_aclose_pat', stage: 'Negotiation/Review', nextSteps: 'x' })).status, 200);
+    assert.equal(texts.length, 1, 'nothing moved');
+    // Pat's own move, and one signed by a caller with no member row.
+    assert.equal((await call('opportunities', WHO.pat, 'PUT', { id: 'opp_itest_aclose_pat', stage: 'Qualification' })).status, 200);
+    assert.equal(texts.length, 1, 'REGRESSION: a member texted about their own act');
+    assert.equal((await call('opportunities', WHO.ghost, 'PUT', { id: 'opp_itest_aclose_pat', stage: 'Proposal' })).status, 200);
+    assert.equal(textOf(texts[1]).changedBy, 'Someone');
+    assert.equal((await call('opportunities', WHO.reader, 'PUT', { id: 'opp_itest_aclose_pat', stage: 'Closed Won' })).status, 403);
+    assert.equal((await call('opportunities', WHO.admin, 'PUT', { id: 'opp_itest_aclose_b', stage: 'Closed Won' })).status, 404, 'org B\'s deal');
+    assert.equal(texts.length, 2, 'a refused save tells nobody');
 });
 
-test('the mention text: a stage change is the deal\'s own last move; a win must be a won deal; a task goes to its owner', async () => {
+test('a deal and a task handed to a member text them, by the stored row; a Sales Rep\'s own hand-off of a task too (Q69)', async () => {
     texts.length = 0;
-    const moved = await call('mention-sms', WHO.admin, 'POST', { type: 'stageChanged', recordId: 'opp_itest_aclose_pat' });
-    assert.equal(moved.status, 200);
-    assert.deepEqual(JSON.parse(texts[0].body.replace(/^MOVED /, '')), { dealName: 'Pat Renewal', fromStage: 'Discovery', toStage: 'Proposal', changedBy: 'Ada Close', opportunityId: 'opp_itest_aclose_pat', orgId: 'itest_aclose_A' });
-    const notWon = await call('mention-sms', WHO.admin, 'POST', { type: 'dealClosedWon', recordId: 'opp_itest_aclose_pat' });
-    assert.equal(notWon.body.skipped, 'not_won', 'a deal in Proposal is no win to announce');
-    const stale = await call('mention-sms', WHO.admin, 'POST', { type: 'stageChanged', recordId: 'opp_itest_aclose_stale' });
-    assert.equal(stale.body.skipped, 'no_stage_change', 'its last recorded move is not into the stage it is in');
-    const task = await call('mention-sms', WHO.admin, 'POST', { type: 'taskAssigned', recordId: 'task_itest_aclose_pat' });
-    assert.equal(task.status, 200);
-    assert.equal(texts.at(-1).to, '+15550000001');
-    assert.ok(texts.at(-1).body.includes('Ada Close assigned you a task — "Call the buyer"'), 'signed with the caller\'s roster name, the stored title');
-    assert.ok(texts.at(-1).body.includes('/?open=task&id=task_itest_aclose_pat&org=itest_aclose_A'), 'its link opens the task, in its org (§0.237)');
-    assert.equal(texts.length, 2);
-});
-
-test('the mention text never tells a member of their own act — by app id, every event; nor of a move another made; one with no member row is not the owner (§0.303)', async () => {
-    texts.length = 0;
-    for (const [who, type, recordId] of [[WHO.pat, 'taskAssigned', 'task_itest_aclose_pat'], [WHO.pat, 'dealAssigned', 'opp_itest_aclose_pat'], [WHO.pat, 'stageChanged', 'opp_itest_aclose_pat'], [WHO.twin, 'dealClosedWon', 'opp_itest_aclose_twin']]) {
-        const own = await call('mention-sms', who, 'POST', { type, recordId });
-        assert.deepEqual([own.status, own.body.skipped], [200, 'own_act'], `REGRESSION: Pat was texted about her own ${type}`);
-    }
-    assert.equal(texts.length, 0, 'nothing sent');
-    const ghost = await call('mention-sms', WHO.ghost, 'POST', { type: 'dealAssigned', recordId: 'opp_itest_aclose_pat' });
-    assert.equal(ghost.status, 200, JSON.stringify(ghost.body));
-    assert.equal(JSON.parse(texts[0].body.replace(/^ASSIGNED /, '')).assignedBy, 'Someone', 'a caller with no member row is nobody\'s own act; signed as the emails sign it');
-    // Pat's own move, which an Admin's save that moved nothing would report as the Admin's.
-    const [held] = await db.select().from(opportunities).where(eq(opportunities.id, 'opp_itest_aclose_pat'));
-    const authored = (authorId) => db.update(opportunities).set({ stageHistory: held.stageHistory.map((h, i, all) => (i === all.length - 1 ? { ...h, authorId } : h)) }).where(eq(opportunities.id, held.id));
-    await authored('usr_itest_aclose_pat');
-    const theirs = await call('mention-sms', WHO.admin, 'POST', { type: 'stageChanged', recordId: held.id });
-    assert.deepEqual([theirs.status, theirs.body.skipped, texts.length], [200, 'not_their_move', 1], 'REGRESSION: Pat texted that the Admin moved her deal, which she moved');
-    await authored('usr_itest_aclose_admin');
-    assert.equal((await call('mention-sms', WHO.admin, 'POST', { type: 'stageChanged', recordId: held.id })).status, 200);
-    assert.equal(texts.length, 2, 'the Admin\'s own move is told');
-    await db.update(opportunities).set({ stageHistory: held.stageHistory }).where(eq(opportunities.id, held.id));
-});
-
-test('the mention text is refused to a read-only member, to one who could not have saved the record, and for another org\'s record', async () => {
-    texts.length = 0;
-    assert.equal((await call('mention-sms', WHO.reader, 'POST', { type: 'dealAssigned', recordId: 'opp_itest_aclose_pat' })).status, 403);
-    assert.equal((await call('mention-sms', WHO.reader, 'POST', { type: 'dealAssigned', recordId: 'opp_itest_aclose_free' })).status, 403,
-        'refused by role — an unassigned deal is one ownership lets anyone save');
-    const free = await call('mention-sms', WHO.admin, 'POST', { type: 'dealAssigned', recordId: 'opp_itest_aclose_free' });
-    assert.equal(free.body.skipped, 'unassigned', 'an unassigned deal texts no one');
-    assert.equal((await call('mention-sms', WHO.twin, 'POST', { type: 'dealAssigned', recordId: 'opp_itest_aclose_pat' })).status, 403, 'not their deal');
-    assert.equal((await call('mention-sms', WHO.admin, 'POST', { type: 'dealAssigned', recordId: 'opp_itest_aclose_b' })).status, 404, 'org B\'s deal');
-    assert.equal((await call('mention-sms', WHO.admin, 'POST', { type: 'nonsense', recordId: 'opp_itest_aclose_pat' })).status, 400);
-    assert.equal(texts.length, 0, 'nothing sent');
+    const deal = await call('opportunities', WHO.admin, 'PUT', { id: 'opp_itest_aclose_free', ownerId: 'usr_itest_aclose_pat', fromOwnerId: null });
+    assert.equal(deal.status, 200, deal.raw);
+    assert.deepEqual([texts.length, texts[0]?.to, textOf(texts[0])], [1, '+15550000001', { repName: 'Patricia Close', dealName: 'Open Deal', account: '', assignedBy: 'Ada Close', opportunityId: 'opp_itest_aclose_free', orgId: A }]);
+    const id = 'task_itest_aclose_hand';
+    assert.equal((await call('tasks', WHO.twin, 'POST', { id, title: 'Hand over' })).status, 201);
+    assert.equal(texts.length, 1, 'their own task');
+    const handed = await call('tasks', WHO.twin, 'PUT', { id, ownerId: 'usr_itest_aclose_pat', fromOwnerId: 'usr_itest_aclose_twin' });
+    assert.equal(handed.status, 200, handed.raw);
+    assert.deepEqual([texts.length, texts[1]?.to, textOf(texts[1])], [2, '+15550000001', { taskTitle: 'Hand over', assignedBy: 'Pat Close', taskId: id, orgId: A }], 'REGRESSION: the hand-off was refused its text');
+    await db.delete(tasks).where(eq(tasks.id, id));
+    await db.update(opportunities).set({ ownerId: null, salesRep: null }).where(eq(opportunities.id, 'opp_itest_aclose_free'));
 });
 
 // ── the public API ───────────────────────────────────────────────────────────

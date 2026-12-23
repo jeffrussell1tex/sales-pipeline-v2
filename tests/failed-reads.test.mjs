@@ -154,7 +154,7 @@ const methodsOf = (list) => list.flatMap((x) => x.split(' ').slice(1).map((m) =>
 const EXPECT_THREW = [
     'accounts DELETE GET POST PUT', 'activities DELETE GET POST PUT', 'ai-score POST', 'contacts DELETE GET POST PUT',
     'dispatch-plan-visits POST', 'documents DELETE GET PATCH POST PUT', 'duplicates GET',
-    'lead-requests DELETE GET POST PUT', 'leads DELETE GET POST PUT', 'mention-sms POST', 'opportunities DELETE GET POST PUT',
+    'lead-requests DELETE GET POST PUT', 'leads DELETE GET POST PUT', 'opportunities DELETE GET POST PUT',
     'quote-email POST', 'quote-pdf POST', 'quote-to-job GET POST', 'quotes GET POST PUT', 'recommendation-log GET',
     'spiff-claims GET POST PUT', 'tasks DELETE GET POST PUT', 'users PUT',
 ];

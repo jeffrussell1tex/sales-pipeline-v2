@@ -183,12 +183,12 @@ test('THE GUARD: the deal window, the app\'s copy and the screens read it by the
 const HOOK = code('src/hooks/useOpportunities.js');
 const at = HOOK.indexOf('    const handleSave = (formData, editingOpp, activePipeline, currentUser,'), end = HOOK.indexOf('\n    };\n\n    const completeLostSave');
 const saveOf = new Function('opportunities', 'setOpportunities', 'setOppModalError', 'setOppModalSaving', 'requestOrg', 'stillOrg', 'dbFetch', 'dealBody', 'sentBody', 'shownRow', 'leaveOut', 'LEFT_OUT',
-    'readRefusal', 'failureWords', 'addAudit', 'fireMentionSms', 'deps', 'console', 'maybeSaid', 'landedBefore', 'writeRefusal', 'loadOpportunities', HOOK.slice(at, end) + '\n    };\nreturn handleSave;');
+    'readRefusal', 'failureWords', 'addAudit', 'deps', 'console', 'maybeSaid', 'landedBefore', 'writeRefusal', 'loadOpportunities', HOOK.slice(at, end) + '\n    };\nreturn handleSave;');
 const save = async (held, form, stored) => {
-    const did = { bodies: [], sms: [], won: [], lost: [] };
+    const did = { bodies: [], won: [], lost: [] };
     const none = () => {};
     const handleSave = saveOf([held], none, none, none, () => 'org_a', () => true, async (u, o) => { did.bodies.push(JSON.parse(o.body)); return { ok: true, json: async () => ({ opportunity: stored }) }; },
-        dealBody, sentBody, shownRow, leaveOut, LEFT_OUT, none, none, none, (m) => did.sms.push(m.type), { onDealWon: (d) => did.won.push(d.stage) }, console, none, none, none, none);
+        dealBody, sentBody, shownRow, leaveOut, LEFT_OUT, none, none, none, { onDealWon: (d) => did.won.push(d.stage) }, console, none, none, none, none);
     handleSave(form, { id: held.id }, { id: 'pl' }, 'Karen Rep', none, (m) => did.lost.push(m));
     for (let i = 0; i < 8; i++) await new Promise((r) => setImmediate(r));
     return did;
@@ -207,14 +207,14 @@ test("an edit that leaves the stage out sends nothing that follows one, and acts
     const half = await save(was, leaveOut({ ...was, lostReason: 'Price' }, ['stage', 'probability', 'lostCategory']), was);
     assert.deepEqual([half.bodies[0].lostReason, 'lostCategory' in half.bodies[0]], ['Price', false], 'the one untouched stays out');
     assert.equal(won.bodies[0].notes, 'x');
-    assert.deepEqual([won.sms, won.won], [[], ['Closed Won']], 'the SPIFF offered is the stored deal\'s');
+    assert.deepEqual(won.won, ['Closed Won'], 'the SPIFF offered is the stored deal\'s');
     const held = { ...HELD, stage: 'Closed Won', wonDate: '2026-02-02' };
     const reopened = await save(held, leaveOut({ ...held, notes: 'y' }, ['stage']), { ...HELD, stage: 'Proposal' });
     assert.deepEqual([reopened.won, 'wonDate' in reopened.bodies[0]], [[], false], 'reopened elsewhere: no SPIFF, no won date');
     const copy = await save(HELD, leaveOut({ ...HELD, stage: 'Closed Lost' }, ['stage']), HELD);
-    assert.deepEqual([copy.lost, copy.bodies.length, copy.sms], [[], 1, []], 'no Lost dialog for a close nobody pressed, no text');
+    assert.deepEqual([copy.lost, copy.bodies.length], [[], 1], 'no Lost dialog for a close nobody pressed');
     // One pressed is sent, with what follows it.
     const pressed = await save(HELD, leaveOut({ ...HELD, stage: 'Closed Won' }, ['account']), { ...HELD, stage: 'Closed Won' });
-    assert.deepEqual([pressed.bodies[0].stage, !!pressed.bodies[0].wonDate, 'lostReason' in pressed.bodies[0], pressed.sms, pressed.won], ['Closed Won', true, true, ['dealClosedWon'], ['Closed Won']]);
+    assert.deepEqual([pressed.bodies[0].stage, !!pressed.bodies[0].wonDate, 'lostReason' in pressed.bodies[0], pressed.won], ['Closed Won', true, true, ['Closed Won']]);
     assert.equal((await save(HELD, { ...HELD, stage: 'Closed Lost' }, HELD)).lost.length, 1);
 });

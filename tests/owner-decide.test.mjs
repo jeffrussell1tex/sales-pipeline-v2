@@ -525,12 +525,12 @@ test('THE GUARD (graft 3): every stored maker or rep name is read past the calle
     const CACHED = {
         '_lib.mjs': [4, 'auditAs, recordAuditAs and auditName (writeAudit, writeAudits — §0.416): the audit row\'s userName, a label beside its userId; getCallerId: an id'],
         'audit-log.mjs': [2, 'the audit rows\' userName, a label beside the userId'],
+        '_memberTexts.mjs': [1, 'the text\'s sender line, sent, not stored'],
         'audit-stream.mjs': [3, 'the audit rows\' userName'],
         'backup.mjs': [2, 'the audit row\'s userName; the answer\'s "by", shown once'],
         'dispatch-jobs.mjs': [3, 'the customer notice\'s actorName, sent, not stored on the job'],
         'email-inbound.mjs': [1, 'the caller\'s id alone, for their own inbound address'],
         'export-schedules.mjs': [1, 'a Run now\'s byName, a label the run\'s audit row carries beside the Clerk id'],
-        'mention-sms.mjs': [1, 'the text\'s sender line, sent, not stored'],
         'merge.mjs': [1, 'the merge log\'s names, read to show'],
         'opportunities.mjs': [3, 'the Slack movers (posted, not stored) and the people op\'s caller (ids, an email label)'],
         'quotes.mjs': [1, 'the approval notice\'s actor, sent, not stored'],
