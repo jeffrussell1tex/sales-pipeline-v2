@@ -41,7 +41,7 @@ mock.module(new URL('../../netlify/functions/send-slack.mjs', import.meta.url).h
 
 const { dispatchAutomations } = await import('../../netlify/functions/dispatch-automations.mjs');
 const { dealEventData } = await import('../../src/utils/automationEvents.js');
-const { isoLocal } = await import('../../src/utils/dateLocal.js');
+const { dayInZone } = await import('../../src/utils/dateLocal.js');
 const { db } = await import('../../db/index.js');
 const { automations, automationRuns, tasks, users, opportunities } = await import('../../db/schema.js');
 const { eq, and } = await import('drizzle-orm');
@@ -73,7 +73,7 @@ before(async () => {
     // The same display name in both orgs: the assignee must resolve in THE
     // EVENT'S org, never across.
     await db.insert(users).values([
-        { id: KAREN_A, clerkUserId: 'clerk_' + KAREN_A, name: 'Karen Rep', email: 'karen-a@itest.local', role: 'User', orgId: A },
+        { id: KAREN_A, clerkUserId: 'clerk_' + KAREN_A, name: 'Karen Rep', email: 'karen-a@itest.local', role: 'User', timezone: 'Asia/Tokyo', orgId: A },
         { id: KAREN_B, clerkUserId: 'clerk_' + KAREN_B, name: 'Karen Rep', email: 'karen-b@itest.local', role: 'User', orgId: B },
     ]);
     invalidateRoster(A); invalidateRoster(B);
@@ -125,7 +125,7 @@ test('a stage move into Proposal in A creates ONE task in A — rendered, linked
     assert.equal(t.ownerId, KAREN_A, 'owned by A\'s Karen — resolved in A\'s roster');
     assert.notEqual(t.ownerId, KAREN_B);
     assert.equal(t.priority, 'High'); assert.equal(t.status, 'Open'); assert.equal(t.completed, false);
-    assert.equal(t.dueDate, isoLocal(new Date(Date.now() + 2 * 86400000)));
+    assert.equal(t.dueDate, dayInZone(Date.now() + 2 * 86400000, 'Asia/Tokyo'), 'two days from Karen\'s own day, not this machine\'s (state §0.425)');
     assert.equal(t.orgId, A);
 
     assert.equal((await tasksIn(B)).length, 0, 'B has no task');
@@ -200,7 +200,7 @@ test('an assignee with no roster row in this org leaves the task unowned and say
     assert.ok(t, 'the task exists');
     assert.equal(t.assignedTo, 'Nobody Here'); assert.equal(t.ownerId, null, 'unowned — never guessed');
     assert.equal(t.opportunityId, null, 'a lead is not a deal');
-    assert.equal(t.dueDate, isoLocal(new Date()));
+    assert.equal(t.dueDate, dayInZone(new Date(), 'UTC'), 'nobody\'s: UTC\'s day');
     const [run] = await runsFor(A, 'auto_itest_A_ghost');
     assert.match(run.error, /no user named "Nobody Here"/);
     await dispatchAutomations(B, 'lead.created', { id: 'lead_itest_auto_2', first_name: 'Bee' });

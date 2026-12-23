@@ -31,6 +31,7 @@ import { productIdsOf } from '../../src/utils/linkIds.js';
 import { quoteTotals, cleanTaxRate, cleanTaxExempt, defaultTaxRateOf, cleanDealDiscount, percentRefused, lineDiscountRefusal, lineQuantityRefusal, heldDealDiscount } from '../../src/utils/quoteTotals.js';
 // A new quote's "Tax exempt" is its deal's dispatch customer's — the customer found by Dispatch's one rule.
 import { customerForDeal } from '../../src/utils/dispatchCustomer.js';
+import { requestYear } from './_screenDay.mjs';   // a quote number's year (state §0.425)
 
 // The product each quote line names is one of this org's — any, an inactive one too — when a write names it
 // anew; one the stored lines hold is never asked again (state §0.204 — Jeff: "Any of this org's, refuse").
@@ -97,8 +98,7 @@ function sanitize(data) {
 // See nextCustomerNumber. Quote numbers pad to only THREE digits, so the
 // lexicographic-MAX bug would appear at just 1000 quotes in a year rather than
 // 10000 — the shortest fuse of the three.
-async function nextQuoteNumber(orgId) {
-    const year   = new Date().getFullYear();
+async function nextQuoteNumber(orgId, year) {
     const prefix = `Q-${year}-`;
     const [row] = await db
         .select({ max: sql`MAX(CAST(SUBSTRING(TRIM(${quotes.quoteNumber}) FROM ${'^' + prefix + '([0-9]+)$'}) AS INTEGER))` })
@@ -116,7 +116,7 @@ async function nextQuoteNumber(orgId) {
 // treated as a REFERENCE to be verified, never as a value to store: the row must
 // already exist in this org on the same opportunity. Anything else gets a fresh
 // server-issued number.
-async function resolveQuoteNumber(orgId, data) {
+async function resolveQuoteNumber(orgId, data, year) {
     const claimed = String(data.quoteNumber || '').trim();
     const version = Number(data.version) || 1;
     if (version > 1 && claimed && data.opportunityId) {
@@ -129,7 +129,7 @@ async function resolveQuoteNumber(orgId, data) {
             .limit(1);
         if (sibling?.n) return sibling.n;
     }
-    return nextQuoteNumber(orgId);
+    return nextQuoteNumber(orgId, year);
 }
 
 // Recalculate totals server-side from line items to prevent client tampering — through the one copy
@@ -430,7 +430,7 @@ export const handler = async (event) => {
             let inserted;
             try {
                 [inserted] = await withNumberRetry(async () => {
-                    const quoteNumber = await resolveQuoteNumber(orgId, data);
+                    const quoteNumber = await resolveQuoteNumber(orgId, data, requestYear(event));
                     // A taken id — another org's or this org's — writes nothing and is answered 409 (state §0.204 —
                     // Jeff: "Fix these 3"); it was retried as a number collision, then a 500. The arbiter is the id
                     // alone: a number taken is still a unique violation on (org, number, version), retried as before.

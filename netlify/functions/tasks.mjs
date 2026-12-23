@@ -18,6 +18,7 @@ import {
 } from './_lib.mjs';
 import { deletionAudit, updateAudit, createAudit } from './_audit.mjs';
 import { checkLinks } from './_links.mjs';
+import { requestDay } from './_screenDay.mjs';   // the day a task was done (state §0.425)
 import { asItStands } from './_afterRules.mjs';   // the task as it stands once its rules ran (state §0.358)
 import { handedOn, textTaskAssigned } from './_memberTexts.mjs';   // whom a task was handed to is texted, by the save (state §0.423)
 
@@ -29,9 +30,6 @@ const TASK_LINKS = [
     { key: 'contacts', kind: 'contact', shape: 'chips', heldFrom: ['contacts', 'contactId'] },
     { key: 'contactId', kind: 'contact', heldFrom: ['contactId', 'contacts'] },
 ];
-
-// The day a task is dated where a request makes it done and names none — every screen names its member's own (state §0.396).
-const dayNow = () => new Date().toISOString().slice(0, 10);
 
 // A task done for the first time: its webhook and the org's rules (state §0.124), once — an edit's first flip of the
 // completed flag (claimed in its write, state §0.396), or a task made already done (state §0.339; Jeff, 7 Dec: "Add it to 4c").
@@ -54,6 +52,8 @@ export const handler = async (event) => {
     const auth = await verifyAuth(event);
     if (auth.error) return { statusCode: auth.status || 401, headers, body: JSON.stringify({ error: auth.error, ...(auth.code ? { code: auth.code } : {}) }) };
     const { userId, orgId, userRole, managedReps } = auth;
+    // The day a task is dated where a request makes it done and names none — every screen names its member's own (state §0.396).
+    const dayNow = () => requestDay(event);
     // What the GET below shows this caller, of one task: asked of a task read again once its rules ran (state §0.358).
     const mayReadTask = async (t) => { const scope = crmReadScope(userRole); return scope === 'all' || (scope === 'own' && (!t.ownerId || t.ownerId === await getCallerId(userId, orgId))); };
 

@@ -21,6 +21,7 @@ import { JOB_STATUSES, pressLanded, seenIn, movedWords } from '../../src/utils/j
 import { checkLinks } from './_links.mjs';
 import { licenseLevelsOf, levelRefused } from '../../src/utils/licenseRank.js';   // a minimum named anew is one of the org's levels (state §0.325)
 import { listLinksDecided } from '../../src/utils/listLinks.js';   // a category, type or skill named anew is one of the org's (state §0.410)
+import { requestYear } from './_screenDay.mjs';   // a job number's year (state §0.425)
 import { jobDealRefusal } from './_jobDeal.mjs';   // a job for a deal two customers stand for names one of them (state §0.319)
 
 // A job's customer, service location, CRM account and deal: live rows of this org when a write names
@@ -164,8 +165,7 @@ async function recordStatusChange(orgId, jobId, fromStatus, toStatus, changedBy,
 // See nextCustomerNumber for why the numeric part is extracted rather than taking
 // MAX() of the text. Here the year prefix also narrows the scan to the current
 // year's rows instead of the whole table.
-export async function nextJobNumber(orgId) {
-    const year   = new Date().getFullYear();
+export async function nextJobNumber(orgId, year) {
     const prefix = `JOB-${year}-`;
     const [row] = await db
         .select({ max: sql`MAX(CAST(SUBSTRING(TRIM(${dispatchJobs.jobNumber}) FROM ${'^' + prefix + '([0-9]+)$'}) AS INTEGER))` })
@@ -519,7 +519,7 @@ export const handler = async (event) => {
             const misfit = fitRefusal(dispatchJobs, buildRow(''), headers);
             if (misfit) return misfit;
             const { row, written } = await withNumberRetry(async () => {
-                const r = buildRow(await nextJobNumber(orgId));
+                const r = buildRow(await nextJobNumber(orgId, requestYear(event)));
                 // On its id alone: a number taken meanwhile is the retry's, never a create that wrote nothing.
                 const [w] = await db.insert(dispatchJobs).values(r).onConflictDoNothing({ target: dispatchJobs.id }).returning();
                 return { row: r, written: w };

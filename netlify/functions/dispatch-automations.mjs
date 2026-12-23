@@ -51,7 +51,7 @@ import { liveIdsInOrg } from './_links.mjs';
 // Who an automation's email with no To reaches: the record's owner, by app id (state §0.305; the deal emails' rule, §0.304).
 import { ownerToMail } from './_dealMail.mjs';
 import {
-    isAutomationTrigger, mergedOr, taskFromAction, updateFieldPatch, conditionText, eventSubject, triggerOf, dealIdOfEvent, mailRecipient,
+    isAutomationTrigger, mergedOr, ruleDueDay, taskFromAction, updateFieldPatch, conditionText, eventSubject, triggerOf, dealIdOfEvent, mailRecipient,
     mailAddressCheck, mailRunWords, runPart, runStatusOf, slackRunWords, TIME_RAN_OUT_WORDS, EVENT_TIME_RAN_OUT_WORDS,
 } from '../../src/utils/automationEvents.js';
 // A run's deadline — the hourly alert job's (state §0.348), or an event's own (state §0.358): each action's worst case, priced
@@ -60,6 +60,7 @@ import { actionMs, EVENT_RULES_MS } from '../../src/utils/alertShare.js';
 import { DB_STEP_MS, MAIL_TIMEOUT_MS } from '../../src/utils/jobTime.js';
 import { outcomeOfSend } from '../../src/utils/sendOutcome.js';   // a send known not sent, or that may have gone (state §0.342) — said on the run (§0.343)
 import { escapeHtmlLines } from '../../src/utils/escapeMarkup.js';   // the one escape (state §0.329)
+import { dayInZone } from '../../src/utils/dateLocal.js';
 import { fitColumn } from '../../src/utils/columnFit.js';   // text the app builds, cut to its column (state §0.335)
 // A rule's webhook (state §0.346): posted by the one sender, which checks the address again and dials only what it checked;
 // how it ended said in fixed words — never the address, never the network's own text.
@@ -96,7 +97,7 @@ const evalConditions = (conditions, data) => {
 // throws: the action is an error on the run, nothing sent or made in its place. Until §0.305 a blank To
 // went to the member bearing the record's rep NAME: after a rename, to nobody or to whoever took the old name.
 async function ownerRowOf(ownerId, orgId) {
-    const [row] = await db.select({ id: users.id, orgId: users.orgId, name: users.name, email: users.email, active: users.active })
+    const [row] = await db.select({ id: users.id, orgId: users.orgId, name: users.name, email: users.email, active: users.active, timezone: sql`${users.profile}->>'timezone'` })
         .from(users).where(and(eq(users.id, ownerId), eq(users.orgId, orgId)));
     return row || null;
 }
@@ -113,7 +114,7 @@ const executeAction = async (action, orgId, triggerEvent, data, rule = {}, outsi
             // The task's account, as it stands in THIS org now (state §0.339): one merged away since is the one it was
             // merged into; one deleted or not of this org, none — never an id the org does not hold.
             if (row.accountId) row.accountId = (await liveIdsInOrg('account', [row.accountId], orgId)).get(row.accountId) || null;
-            let ownerId = null;
+            let ownerId = null, zone = null;   // whose task it is, and their zone
             let note = null;
             // The picker's id first (state §0.126): owned by that member when the id
             // is a member of THIS org — rename-proof, never ambiguous; an id from
@@ -123,14 +124,14 @@ const executeAction = async (action, orgId, triggerEvent, data, rule = {}, outsi
             const pickedId = String(action.params?.assignedToId ?? '').trim();
             const byId = pickedId ? await ownerRowOf(pickedId, orgId) : null;
             let gone = null;   // why the assignee the rule names cannot take it
-            if (byId && byId.active !== false) { ownerId = byId.id; row.assignedTo = byId.name; }
+            if (byId && byId.active !== false) { ownerId = byId.id; zone = byId.timezone; row.assignedTo = byId.name; }
             else if (byId) gone = 'the rule\'s assignee is not an active member here';
             else if (row.assignedTo) {
                 try {
                     const named = await resolveOwnerId(row.assignedTo, orgId);
                     const member = named ? await ownerRowOf(named, orgId) : null;
                     if (named === null) note = `no user named "${row.assignedTo}" — task left unassigned`;
-                    else if (member && member.active !== false) ownerId = member.id;
+                    else if (member && member.active !== false) { ownerId = member.id; zone = member.timezone; }
                     else gone = `"${row.assignedTo}" is not an active member here`;
                 } catch (e) {
                     if (!e?.ambiguous) throw e;
@@ -143,12 +144,14 @@ const executeAction = async (action, orgId, triggerEvent, data, rule = {}, outsi
                 row.assignedTo = null;
                 const member = data.owner_id ? await ownerRowOf(data.owner_id, orgId) : null;
                 if (member && member.active !== false) {
-                    ownerId = member.id; row.assignedTo = member.name;
+                    ownerId = member.id; zone = member.timezone; row.assignedTo = member.name;
                     if (gone) note = `${gone} — task given to the record's owner`;
                 }
                 else if (!data.owner_id) note = gone ? `${gone}, and the record has no owner — task left unassigned` : 'the record has no owner — task left unassigned';
                 else note = gone ? `${gone}, nor is the record's owner — task left unassigned` : 'the record\'s owner is not an active member here — task left unassigned';
             }
+            // Due so many days from today where the member it is for is — UTC's day for a task nobody owns (state §0.425).
+            row.dueDate = ruleDueDay(action, dayInZone(new Date(), zone));
             // The title the rule built — its default with the record's own words, or the author's merged — cut to its
             // column (state §0.335): a longer one failed the insert whole, the run an error.
             await db.insert(tasks).values({ ...row, title: fitColumn(tasks.title, row.title), assignedTo: fitColumn(tasks.assignedTo, row.assignedTo), ownerId, orgId, createdAt: new Date(), updatedAt: new Date() });

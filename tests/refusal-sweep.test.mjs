@@ -13914,7 +13914,7 @@ test('§0.266 / §0.290 / §0.291 Dispatch: a create sent again writes nothing, 
     // The job: held look, links (asked of no row), the insert alone, nothing written — held again, then the words — and only
     // then the history (once, 'Job created'), the notice (from no job) and the audit.
     order(jobPost, "return { statusCode: 400, headers, body: JSON.stringify({ error: 'id, customerId, title required' }) };", '\n            const landed = await heldJob(orgId, data.id);\n            if (landed) return landed;',
-        'const linked = await checkLinks(JOB_LINKS, data, null, orgId);', 'if (linked.error) return', 'await withNumberRetry(async () => {', 'const r = buildRow(await nextJobNumber(orgId));',
+        'const linked = await checkLinks(JOB_LINKS, data, null, orgId);', 'if (linked.error) return', 'await withNumberRetry(async () => {', 'const r = buildRow(await nextJobNumber(orgId, requestYear(event)));',
         'const [w] = await db.insert(dispatchJobs).values(r).onConflictDoNothing({ target: dispatchJobs.id }).returning();', 'return { row: r, written: w };',
         '\n            if (!written) {\n                const beside = await heldJob(orgId, data.id);\n                if (beside) return beside;\n            }', `if (!written) ${inUse('job')}`,
         "\n            await recordStatusChange(orgId, data.id, null, row.status, userId, 'Job created');", 'await notifyCustomer({ orgId, before: null, after: written,', "await auditAs(orgId, userId, { action: 'dispatch_job.created'");
@@ -14130,7 +14130,7 @@ test('§0.269 quote → job: the customer it makes, the job, its lines and its h
     // Both numbers are taken inside the retry, so a collision runs the whole batch again on fresh numbers.
     // Moved in §0.318: `written` is declared before a try — the index's refusal of the customer it makes said (JOB_CUSTOMER_RACE).
     const retry = between(post, 'written = await withNumberRetry(async () => {', "}, { label: 'job or customer number' });");
-    order(retry, 'const customerNumber = customerCreated ? await nextCustomerNumber(orgId) : null;', 'const jobNumber = await nextJobNumber(orgId);', 'const made = await db.batch([');
+    order(retry, 'const customerNumber = customerCreated ? await nextCustomerNumber(orgId) : null;', 'const jobNumber = await nextJobNumber(orgId, requestYear(event));', 'const made = await db.batch([');
     // The audits only after it all landed.
     order(post, "}, { label: 'job or customer number' });", "if (customerCreated) await auditAs(orgId, userId, { action: 'dispatch_customer.created'", "action: 'dispatch_job.created_from_quote'");
 });

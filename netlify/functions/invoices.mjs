@@ -28,10 +28,11 @@ import { verifyAuth, isTechnician, requireRole } from './auth.mjs';
 import { isRecordId, fitRefusal } from './_inputs.mjs';   // an id that is an id, values their columns hold (state §0.419)
 import { dispatchGate } from './_dispatchGate.mjs';
 import { serverErrorBody, withNumberRetry, auditAs } from './_lib.mjs';
+import { requestDay, requestYear } from './_screenDay.mjs';   // the day an invoice is issued or paid, and its number's year (state §0.425)
 import { normaliseJob } from './dispatch-jobs.mjs';
 import {
     canTransition, isInvoiceEditable, isLiveInvoice, cleanInvoicePatch, linesFromJobItems,
-    invoiceTotals, dueDateFromTerms, isYmd, todayYmd, mirrorForJob, DEFAULT_PAYMENT_TERMS, invoiceTaxRateOfQuote,
+    invoiceTotals, dueDateFromTerms, isYmd, mirrorForJob, DEFAULT_PAYMENT_TERMS, invoiceTaxRateOfQuote,
 } from '../../src/utils/invoices.js';
 
 const headers = {
@@ -46,8 +47,7 @@ const reply = (statusCode, body) => ({ statusCode, headers, body: JSON.stringify
 // shape and the same SQL as nextJobNumber (the numeric part MAX'd as an
 // integer, TRIM'd, the year prefix narrowing the scan). A collision on the
 // unique (org, number) index is retried by withNumberRetry.
-async function nextInvoiceNumber(orgId) {
-    const year   = new Date().getFullYear();
+async function nextInvoiceNumber(orgId, year) {
     const prefix = `INV-${year}-`;
     const [row] = await db
         .select({ max: sql`MAX(CAST(SUBSTRING(TRIM(${invoices.invoiceNumber}) FROM ${'^' + prefix + '([0-9]+)$'}) AS INTEGER))` })
@@ -166,7 +166,7 @@ export const handler = async (event) => {
                 if (paymentTerms === undefined) paymentTerms = q?.paymentTerms || DEFAULT_PAYMENT_TERMS;
                 if (taxRate === undefined) taxRate = invoiceTaxRateOfQuote(q);
             }
-            const issueDate = patch.issueDate === undefined ? todayYmd() : patch.issueDate;
+            const issueDate = patch.issueDate === undefined ? requestDay(event) : patch.issueDate;
             const dueDate   = patch.dueDate   === undefined ? dueDateFromTerms(issueDate, paymentTerms) : patch.dueDate;
             const id = 'inv_' + randomUUID();
             const now = new Date();
@@ -176,7 +176,7 @@ export const handler = async (event) => {
             // The invoice and the job's mirror of it, one batch (state §0.267); a number another press took fails the batch
             // whole and is tried again.
             const [[inserted], mirrored] = await withNumberRetry(async () => {
-                const invoiceNumber = await nextInvoiceNumber(orgId);
+                const invoiceNumber = await nextInvoiceNumber(orgId, requestYear(event));
                 return withMirror(orgId, jobId, db.insert(invoices).values({
                     id, orgId, invoiceNumber,
                     jobId, quoteId: job.quoteId ?? null, customerId: job.customerId ?? null,
@@ -226,10 +226,10 @@ export const handler = async (event) => {
                 updates.status = to;
                 if (to === 'issued') {
                     updates.issuedAt = new Date();
-                    if (!current.issueDate && !updates.issueDate) updates.issueDate = todayYmd();
+                    if (!current.issueDate && !updates.issueDate) updates.issueDate = requestDay(event);
                     action = 'invoice.issued';
                 } else if (to === 'paid') {
-                    const paidAt = patch.paidAt ?? todayYmd();
+                    const paidAt = patch.paidAt ?? requestDay(event);
                     if (!isYmd(paidAt)) return reply(400, { error: 'paidAt must be YYYY-MM-DD' });
                     const amt = data.amountPaid == null || data.amountPaid === '' ? Number(current.total || 0) : Number(data.amountPaid);
                     if (!Number.isFinite(amt) || amt < 0) return reply(400, { error: 'amountPaid must be a number' });

@@ -1,4 +1,5 @@
 import { heardRefusal, landedBefore } from './refusalWords.js';
+import { SCREEN_DAY_HEADER, todayLocal } from './dateLocal.js';
 
 // Safe localStorage wrapper
 export const safeStorage = {
@@ -48,7 +49,8 @@ export const stillOrg = (askedOrgId) => !!askedOrgId && askedOrgId === requestOr
 // longer on screen, and whoever asked was remounted by the switch.
 export const stopped = () => new Promise(() => {});
 
-// Authenticated fetch — injects Clerk JWT
+// Authenticated fetch — injects Clerk JWT, and the day it is here: what the server dates by "today" is this day, not UTC's
+// (state §0.425).
 // window.__getClerkToken is set by App.jsx after useAuth() initializes
 export const dbFetch = async (url, options) => {
     let token = '';
@@ -63,7 +65,7 @@ export const dbFetch = async (url, options) => {
     const authHeaders = token ? { 'Authorization': 'Bearer ' + token } : {};
     const mergedOptions = {
         ...options,
-        headers: { 'Content-Type': 'application/json', ...(options?.headers || {}), ...authHeaders }
+        headers: { 'Content-Type': 'application/json', ...(options?.headers || {}), [SCREEN_DAY_HEADER]: todayLocal(), ...authHeaders }
     };
     return fetch(url, mergedOptions)
         .then(r => {

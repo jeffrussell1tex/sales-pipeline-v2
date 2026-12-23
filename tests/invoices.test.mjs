@@ -280,7 +280,7 @@ test('schema: dispatch_jobs.quote_id and the invoices table with its unique (org
 test('dispatch-jobs.mjs: quoteId is read, never accepted on PUT; the three invoice columns are off the PUT allowlist and untouched by a POST sent again (§18b44)', () => {
     const f = code(read('netlify/functions/dispatch-jobs.mjs'));
     assert.ok(f.includes('export function normaliseJob(row) {'), 'shared with the two new functions');
-    assert.ok(f.includes('export async function nextJobNumber(orgId) {'));
+    assert.ok(f.includes('export async function nextJobNumber(orgId, year) {'));
     assert.ok(f.includes("        quoteId:          row.quoteId           ?? row.quote_id           ?? null,"));
     const scalar = f.slice(f.indexOf('const scalarFields = ['), f.indexOf('];', f.indexOf('const scalarFields = [')));
     for (const k of ['quoteId', 'invoiceAmount', 'invoiceStatus', 'invoicePaidAt', 'jobNumber']) assert.ok(!scalar.includes(`'${k}'`), `${k} is not client-writable`);

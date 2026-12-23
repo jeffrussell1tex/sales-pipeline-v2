@@ -710,7 +710,7 @@ const BLOCKS = sourceOf('dispatch-schedule-blocks.mjs'), PLANS = sourceOf('dispa
 // own — the file's own helpers the block reads, taken from the source; after — what its held answer reads besides the row.
 const CREATES = [
     { what: 'job', src: JOBS, ast: JOBS_AST, held: 'heldJob', table: 'dispatchJobs', key: 'job', normalise: 'normaliseJob', made: 'written', links: 'const linked = await checkLinks(JOB_LINKS, data, null, orgId);',
-        asks: 'if (!isRecordId(data?.id) ||', list: 'JOB_LINKS', number: 'await nextJobNumber(orgId)', words: 'That job id is already in use.', first: "await recordStatusChange(orgId, data.id, null, row.status, userId, 'Job created');" },
+        asks: 'if (!isRecordId(data?.id) ||', list: 'JOB_LINKS', number: 'await nextJobNumber(orgId, requestYear(event))', words: 'That job id is already in use.', first: "await recordStatusChange(orgId, data.id, null, row.status, userId, 'Job created');" },
     { what: 'customer', src: CUSTOMERS, ast: CUSTOMERS_AST, held: 'heldCustomer', table: 'dispatchCustomers', key: 'customer', normalise: 'normaliseCust', made: 'inserted', links: 'const linked = await checkLinks(CUSTOMER_LINKS, data, null, orgId);',
         asks: 'if (!isRecordId(data?.id) ||', list: 'CUSTOMER_LINKS', number: 'await nextCustomerNumber(orgId)', words: 'That customer id is already in use.', first: "await auditAs(orgId, auth.userId, { action: 'dispatch_customer.created'" },
     { what: 'location', src: CUSTOMERS, ast: CUSTOMERS_AST, held: 'heldLocation', table: 'dispatchServiceLocations', key: 'location', normalise: 'normaliseLoc', made: 'inserted',
@@ -909,7 +909,7 @@ const runPost = async (c, { body, heldReads = [], madeRows, linksAnswer = { set:
         accountTaken: async (org, acc) => { log.push(['account', acc]); return null; }, takenReply: () => ({ statusCode: 409, taken: true }),
         accountLinkOf, accountTakenAfter: async (err) => { throw err; },   // since §0.318: a blank account is none; the index's refusal (not met here)
         withNumberRetry: async (attempt) => { for (;;) try { return await attempt(); } catch (e) { if (e.code !== '23505') throw e; } },
-        nextJobNumber: async () => `JOB-${++n}`, nextCustomerNumber: async () => `CUST-${++n}`,
+        requestYear: () => '2026', nextJobNumber: async () => `JOB-${++n}`, nextCustomerNumber: async () => `CUST-${++n}`,
         recordStatusChange: async (...a) => { log.push(['history', ...a]); }, notifyCustomer: async (a) => { log.push(['notice', a.before, a.after.id]); },
         getCallerName: async () => 'Jeff', jobAfterNotice: async (org, id, w) => w, auditAs: async (org, by, a) => { log.push(['audit', org, a.action]); },
     };

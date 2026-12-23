@@ -1,10 +1,11 @@
 import crypto from 'crypto';
 import { db } from '../../db/index.js';
 import { activities, contacts, users } from '../../db/schema.js';
-import { eq, and } from 'drizzle-orm';
+import { eq, and, sql } from 'drizzle-orm';
 import { verifyAuth } from './auth.mjs';
 import { serverErrorBody, resolveCaller } from './_lib.mjs';
 import { normaliseBodyText, htmlToText, attachmentNamesOf, notesOf, envelopeOf } from './_inboundText.mjs';
+import { dayInZone } from '../../src/utils/dateLocal.js';
 import { fitColumn, withoutNul } from '../../src/utils/columnFit.js';   // text the app builds, cut to its column (state §0.335)
 
 // ── BCC email dropbox ────────────────────────────────────────────────────────
@@ -67,6 +68,9 @@ const sigMatches = (expected, given) => {
 
 // Parse "me-<users.id>-<sig>@domain" out of any recipient; verify sig; return the
 // ACTIVE roster row it names, or null. The row carries the org and the owner.
+// A member's own zone, as they stored it: an email is logged on the day it came to them (state §0.425).
+const ZONE = sql`${users.profile}->>'timezone'`;
+
 async function userFromRecipients(addresses) {
     for (const raw of addresses) {
         const m = String(raw || '').match(/(?:^|<|\s)me-(usr_[0-9a-fA-F-]{36})-([a-fA-F0-9]{16})@/);
@@ -74,7 +78,7 @@ async function userFromRecipients(addresses) {
         const [, userId, sig] = m;
         if (!sigMatches(userSig(userId), sig)) continue;
         const [row] = await db
-            .select({ id: users.id, orgId: users.orgId, name: users.name, active: users.active })
+            .select({ id: users.id, orgId: users.orgId, name: users.name, active: users.active, timezone: ZONE })
             .from(users)
             .where(eq(users.id, userId));
         if (row && row.active !== false) return row;
@@ -87,11 +91,11 @@ async function userFromRecipients(addresses) {
 async function ownerFromSender(orgId, fromEmail) {
     if (!fromEmail) return null;
     const rows = await db
-        .select({ id: users.id, name: users.name, email: users.email, active: users.active })
+        .select({ id: users.id, name: users.name, email: users.email, active: users.active, timezone: ZONE })
         .from(users)
         .where(eq(users.orgId, orgId));
     const hit = rows.find(u => u.active !== false && String(u.email || '').trim().toLowerCase() === fromEmail);
-    return hit ? { id: hit.id, name: hit.name } : null;
+    return hit ? { id: hit.id, name: hit.name, timezone: hit.timezone } : null;
 }
 
 // Parse "log-<orgId>-<sig>@domain" out of any recipient; verify sig; return orgId.
@@ -379,7 +383,7 @@ export const handler = async (event) => {
         // activity. With a Message-ID we get exact-once logging; without one (rare,
         // non-conformant senders) we fall back to a random id and accept the small
         // duplicate risk rather than dropping the activity.
-        const owner = viaUser ? { id: viaUser.id, name: viaUser.name } : await ownerFromSender(orgId, fromEmail);
+        const owner = viaUser ? { id: viaUser.id, name: viaUser.name, timezone: viaUser.timezone } : await ownerFromSender(orgId, fromEmail);
         const messageId = String((full && full.message_id) || mail.message_id || '').trim();
         // The envelope for the record (item 27, state §0.105): From as the provider
         // gave it, the header To and Cc as address lists, the Message-ID — the
@@ -389,7 +393,7 @@ export const handler = async (event) => {
             ? 'id_' + crypto.createHash('sha256').update(orgId + '|' + messageId).digest('hex').slice(0, 36)
             : 'id_' + crypto.randomUUID();
 
-        const today = new Date().toISOString().slice(0, 10);
+        const today = dayInZone(new Date(), owner?.timezone);
         const activity = {
             id: activityId,
             type: 'Email',

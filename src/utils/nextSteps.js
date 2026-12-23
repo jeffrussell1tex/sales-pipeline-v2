@@ -2,6 +2,8 @@
 // Jeff, 17 Nov, Q2: a next step is acted on when an activity is logged on the deal, or its stage moves, within 14 days).
 // Pure, so recommendation-log.mjs and the suite read one rule.
 
+import { dayInZone } from './dateLocal.js';
+
 // How long a next step has to be acted on.
 export const NEXT_STEP_DAYS = 14;
 // An alert waits this long before it is judged, as it always has.
@@ -12,16 +14,11 @@ export const ALERT_WAIT_DAYS = 3;
 // renewal ledger's rows ('renewal…') the same.
 export const NOT_RECOMMENDED = Object.freeze(['taskOverdue', 'taskReminder']);
 
-// An instant's day as the server reads it — the UTC day, from its parts (the server's day counts are UTC's; OPEN_ITEMS §4.2).
-const serverDayOf = (t) => {
-    const d = new Date(t);
-    const pad = (n) => String(n).padStart(2, '0');
-    return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
-};
-
-// Whether a deal's stage day falls within a window — a stored day (yyyy-mm-dd) against two instants, by the day.
-export function stageMovedWithin(stageDay, since, until) {
+// Whether a deal's stage day falls within a window — a stored day (yyyy-mm-dd) against two instants, by the day; one with no end
+// is open. The stage day is that of the screen that moved it, so each instant's is its day in the deal owner's zone (state
+// §0.425): by UTC's, a move made the evening its next step was given read as made the day before. UTC's with no zone.
+export function stageMovedWithin(stageDay, since, until, timezone) {
     if (typeof stageDay !== 'string' || !/^\d{4}-\d{2}-\d{2}/.test(stageDay)) return false;
     const day = stageDay.slice(0, 10);
-    return day >= serverDayOf(since) && day <= serverDayOf(until);
+    return day >= dayInZone(since, timezone) && (!until || day <= dayInZone(until, timezone));
 }

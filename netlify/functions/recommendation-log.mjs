@@ -1,6 +1,6 @@
 import { db } from '../../db/index.js';
-import { recommendationLog, opportunities, activities, tasks } from '../../db/schema.js';
-import { eq, and, desc, gte, lte, notInArray, notLike } from 'drizzle-orm';
+import { recommendationLog, opportunities, activities, tasks, users } from '../../db/schema.js';
+import { eq, and, desc, gte, lte, notInArray, notLike, sql } from 'drizzle-orm';
 import { verifyAuth, canSeeAll } from './auth.mjs';
 import { serverErrorBody, resolveCaller } from './_lib.mjs';
 // A next step's window, an alert's wait, a stage day within a window (AI scoring batch 3 — src/utils/nextSteps.js).
@@ -28,6 +28,19 @@ async function repScopeOf(auth, requested) {
     return own ? { repName: own } : { none: true };
 }
 
+// Whether the deal's stage moved from `since` on, up to `until` where there is one, read on its owner's days (stageMovedWithin):
+// a move the same day as the recommendation is one made on it — read at noon, one made that afternoon was not (state §0.425).
+async function stageMoved(oppId, orgId, since, until) {
+    if (!oppId) return false;
+    const [opp] = await db.select({ stageChangedDate: opportunities.stageChangedDate, ownerId: opportunities.ownerId })
+        .from(opportunities)
+        .where(and(eq(opportunities.id, oppId), eq(opportunities.orgId, orgId)));
+    if (!opp?.stageChangedDate) return false;
+    const [owner] = opp.ownerId ? await db.select({ timezone: sql`${users.profile}->>'timezone'` }).from(users)
+        .where(and(eq(users.orgId, orgId), eq(users.id, opp.ownerId))) : [];
+    return stageMovedWithin(opp.stageChangedDate, since, until, owner?.timezone);
+}
+
 // ── Resolution check per action type ─────────────────────────────────────────
 // Returns true if the underlying signal has been resolved since dismissedAt. A read that failed throws (state §0.292):
 // its row stays pending, to be judged by the next pass (judgePending settles each row on its own) — false there kept
@@ -49,12 +62,7 @@ async function checkResolved(log, orgId) {
             }
             case 'stuck': {
                 // Resolved if stage changed since dismissal
-                if (!oppId) return false;
-                const [opp] = await db.select({ stageChangedDate: opportunities.stageChangedDate })
-                    .from(opportunities)
-                    .where(and(eq(opportunities.id, oppId), eq(opportunities.orgId, orgId)));
-                if (!opp?.stageChangedDate) return false;
-                return new Date(opp.stageChangedDate + 'T12:00:00') >= new Date(since);
+                return stageMoved(oppId, orgId, since);
             }
             case 'lapsed': {
                 // Resolved if close date updated since dismissal, or deal closed
@@ -76,12 +84,8 @@ async function checkResolved(log, orgId) {
                 return acts.length > 0;
             }
             case 'velocity': {
-                // Resolved if a task was created or stage advanced since dismissal
-                if (!oppId) return false;
-                const [opp] = await db.select({ stageChangedDate: opportunities.stageChangedDate })
-                    .from(opportunities)
-                    .where(and(eq(opportunities.id, oppId), eq(opportunities.orgId, orgId)));
-                return opp?.stageChangedDate && new Date(opp.stageChangedDate + 'T12:00:00') >= new Date(since);
+                // Resolved if the stage changed since dismissal
+                return stageMoved(oppId, orgId, since);
             }
             case 'next_step': {
                 // Claude's next action (AI scoring batch 3 — Jeff, 17 Nov, Q2): acted on when an activity is logged on the
@@ -92,11 +96,7 @@ async function checkResolved(log, orgId) {
                     .from(activities)
                     .where(and(eq(activities.opportunityId, oppId), eq(activities.orgId, orgId), gte(activities.createdAt, since), lte(activities.createdAt, until)))
                     .limit(1);
-                if (acts.length) return true;
-                const [opp] = await db.select({ stageChangedDate: opportunities.stageChangedDate })
-                    .from(opportunities)
-                    .where(and(eq(opportunities.id, oppId), eq(opportunities.orgId, orgId)));
-                return stageMovedWithin(opp?.stageChangedDate, since, until);
+                return acts.length > 0 || stageMoved(oppId, orgId, since, until);
             }
             case 'scoreDrop': {
                 // The win chance's fall into Critical (AI scoring batch 2C): resolved once the deal is out of Critical or closed.

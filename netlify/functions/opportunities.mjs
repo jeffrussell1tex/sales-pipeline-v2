@@ -23,6 +23,7 @@ import { ownerColumnOf, mayMutate } from './_ownership.mjs';
 import { rowsWithOwners } from '../../src/utils/ownerDecide.js';
 import { deletionAudit, updateAudit, createAudit, bulkAudit } from './_audit.mjs';
 import { partialRows } from './_sanitize.mjs';
+import { requestDay } from './_screenDay.mjs';   // the day a deal is created, imported or moved: the screen's (state §0.425)
 import { applyStageChanges, moveDayOf, stageMoveOf, resolveStageChange } from './_stage.mjs';
 // A deal's team notes, one operation at a time (state §0.236): the rules, shared with the deal window.
 import { noteOpOf, applyNoteOp, notesOf, NOTE_WORDS } from '../../src/utils/dealNotes.js';
@@ -97,8 +98,6 @@ const peopleStill = (deal) => and(
 const historyWith = (entry) => sql`(CASE WHEN jsonb_typeof(${opportunities.stageHistory}) = 'array' THEN ${opportunities.stageHistory} ELSE '[]'::jsonb END) || ${JSON.stringify([entry])}::jsonb`;
 // A list column as stored — anything not a list (a deal from before the column, none yet) read as an empty one.
 const listOf = (col) => sql`(CASE WHEN jsonb_typeof(${col}) = 'array' THEN ${col} ELSE '[]'::jsonb END)`;
-// The day a new deal was created: the day it names when that is a real day, else the server's (state §0.240).
-const createdDayOf = (d) => (isDay(d?.createdDate) ? d.createdDate : new Date().toISOString().slice(0, 10));
 // A close-date move, decided IN the write (state §0.239; docs/design/close-date-history R3, Jeff's Q1): where the date as
 // stored at that moment is not the one written — a date set where there was none and a date cleared included — its
 // entry is appended to the history as stored; else the history stays. In ON CONFLICT DO UPDATE a column names the row
@@ -371,6 +370,8 @@ export const handler = async (event) => {
     if (event.httpMethod === 'OPTIONS') {
         return { statusCode: 204, headers, body: '' };
     }
+    // The day a new deal was created: the day it names when that is a real day (state §0.240), else the screen's (§0.425).
+    const createdDayOf = (d) => (isDay(d?.createdDate) ? d.createdDate : requestDay(event));
 
     const auth = await verifyAuth(event);
     if (auth.error) {
@@ -605,7 +606,7 @@ export const handler = async (event) => {
                 // and "0 days in Proposal" was measured from the deal's creation.
                 // Stamping the date unconditionally would be worse -- see _stage.mjs
                 // for why a same-file re-import must not reset every clock.
-                const importDate = new Date().toISOString().slice(0, 10);
+                const importDate = requestDay(event);
                 // The stored rows WHOLE (state §0.216): stageChangedDate, stage and stageHistory —
                 // applyStageChanges backfills the derived columns of untouched rows
                 // from the STORED values when any row in the batch moves; drop one
@@ -915,7 +916,7 @@ export const handler = async (event) => {
             if (likely.rows[0].probability !== undefined) data.probability = likely.rows[0].probability; else delete data.probability;
             const me = await resolveCaller(userId, orgId, { fresh: true });   // the mover stored in the histories (§0.365)
             const now = new Date().toISOString();
-            const serverDay = now.slice(0, 10);
+            const serverDay = requestDay(event);
             const move = stageMoveOf(existing, data, {
                 day: moveDayOf(sentDay, serverDay),
                 author: me.name || '', authorId: me.id ?? null,

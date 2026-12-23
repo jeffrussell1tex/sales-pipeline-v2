@@ -921,7 +921,7 @@ export const UNREACHED = {
     'quote-reminders.mjs': 5,
     'quote-to-job.mjs': 2,
     'quotes.mjs': 5,
-    'recommendation-log.mjs': 11,   // §0.419: its PUT, which ran the nightly pass, went — the pass is run in tests/failed-reads.test.mjs and next-steps.itest.mjs
+    'recommendation-log.mjs': 10,   // §0.419: its PUT, which ran the nightly pass, went — the pass is run in tests/failed-reads.test.mjs and next-steps.itest.mjs
     'report-deliveries.mjs': 2,
     'report-prompt.mjs': 1,
     'saved-reports.mjs': 1,

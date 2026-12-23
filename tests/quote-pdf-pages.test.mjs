@@ -29,9 +29,8 @@ const ROOT = new URL('../', import.meta.url);
 const read = (p) => readFileSync(new URL(p, ROOT), 'utf8').replace(/\r\n/g, '\n');
 
 const ORG = { name: 'Alpha Co', addressLines: ['1 Alpha Way', 'Austin, TX 78701'], phone: '512-555-0101', email: 'help@alpha.test' };
-const dayOf = (t) => new Date(t).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
-// The footer's left text: the org (when named) and the render's date — today's, or yesterday's across midnight.
-const dated = (text, org = 'Alpha Co') => [Date.now(), Date.now() - 864e5].some((t) => text === (org ? org + ' · ' : '') + dayOf(t));
+// The footer's left text: the org (when named) and the day the PDF was asked for (state §0.425).
+const dated = (text, org = 'Alpha Co') => text === (org ? org + ' · ' : '') + 'November 9, 2026';
 const BODY_FLOOR = PAGE_H - CONTENT_BOTTOM;   // 48: a body text's baseline, from the page's foot, is never below this
 
 // n line items, one-time and recurring by turns (rows 22 and 28 points tall), each named "Line k".
@@ -69,7 +68,7 @@ const pagesOf = (buf) => {
         return texts;
     });
 };
-const render = async (quote, identity = ORG, opportunity = null) => pagesOf(await buildPDF(quote, opportunity, null, identity));
+const render = async (quote, identity = ORG, opportunity = null) => pagesOf(await buildPDF(quote, opportunity, null, identity, null, '2026-11-09'));
 // Every page within its bands: no body text below the floor; every box ends above it, or is the footer band itself;
 // a continued page's body starts at its top (not lower, not over the edge).
 const floorChecks = (pages, label) => pages.forEach((p, i) => {

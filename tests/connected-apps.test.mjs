@@ -257,7 +257,7 @@ test('email-inbound: a personal address names an ACTIVE roster row and owns the 
     assert.ok(s.includes("match(/(?:^|<|\\s)me-(usr_[0-9a-fA-F-]{36})-([a-fA-F0-9]{16})@/)"), 'the personal address is parsed on the app user id');
     assert.ok(s.includes('if (row && row.active !== false) return row;'), 'a deactivated user\'s address stops working');
     assert.ok(s.includes('const orgId = viaUser ? viaUser.orgId : orgFromRecipients(toList);'), 'the personal address names the org');
-    assert.ok(s.includes('const owner = viaUser ? { id: viaUser.id, name: viaUser.name } : await ownerFromSender(orgId, fromEmail);'));
+    assert.ok(s.includes('const owner = viaUser ? { id: viaUser.id, name: viaUser.name, timezone: viaUser.timezone } : await ownerFromSender(orgId, fromEmail);'));
     assert.ok(s.includes('.where(eq(users.orgId, orgId));'), 'sender attribution is org-scoped');
     assert.ok(s.includes('ownerId: owner?.id || null,'), 'the activity carries the owner');
     assert.ok(s.includes('author: fitColumn(activities.author, owner?.name || fromEmail || null),'));   // cut to its column since §0.335

@@ -118,7 +118,7 @@ test('RULE (5): a deal\'s save sends no created date', () => {
 
 test('WIRING (5): the created date is the server\'s once the deal exists; a create keeps a real day, else the server\'s; a won date by the move', () => {
     const s = code(read('netlify/functions/opportunities.mjs'));
-    assert.ok(s.includes('const createdDayOf = (d) => (isDay(d?.createdDate) ? d.createdDate : new Date().toISOString().slice(0, 10));'));
+    assert.ok(s.includes('const createdDayOf = (d) => (isDay(d?.createdDate) ? d.createdDate : requestDay(event));'));
     assert.ok(s.includes("people.rows.map(d => ({ ...sanitize({ ...d, createdDate: createdDayOf(d) }),"), 'the import\'s new rows');   // repointed §0.369: the owner decided beside it
     assert.ok(s.includes('const dated = { ...named, createdDate: createdDayOf(named) };'), 'a single create');
     assert.ok(s.includes("for (const d of data) if (d && typeof d === 'object') delete d.createdDate;"), 'an import row\'s left out — its stored one kept');

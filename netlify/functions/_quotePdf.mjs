@@ -22,6 +22,7 @@
 
 import PDFDocument from 'pdfkit';
 import { contactLineOf } from '../../src/utils/orgIdentity.js';
+import { dayInZone, parseLocalDate } from '../../src/utils/dateLocal.js';
 import { quoteTotals } from '../../src/utils/quoteTotals.js';
 import { quoteMoneyRows } from '../../src/utils/quoteMoneyRows.js';
 
@@ -119,7 +120,8 @@ export const repOf = (quote, opportunity, owner = null) => {
 // read back by tests/quote-pdf-pages.test.mjs (the pages) and tests/integration/quote-branding.itest.mjs (the org).
 // `quote` is the STORED quote (quote-pdf.mjs reads it by id in the caller's org, state §0.241); `inputLines` lines to
 // print in place of its own — the handler passes none.
-export function buildPDF(quote, opportunity, inputLines, identity, owner = null) {
+// `day` (yyyy-mm-dd): the day the footer prints — the day of the rep who asked for it (state §0.425).
+export function buildPDF(quote, opportunity, inputLines, identity, owner = null, day = dayInZone(new Date())) {
     return new Promise((resolve, reject) => {
         const org = identity || { name: '', addressLines: [], phone: '', email: '' };
         const doc = new PDFDocument({
@@ -398,7 +400,7 @@ export function buildPDF(quote, opportunity, inputLines, identity, owner = null)
 
         // ── FOOTER — on every page ─────────────────────────────────────────
         const footerY = PH - FOOTER_H;
-        const date = new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
+        const date = parseLocalDate(day).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
         const qNum = quote.quoteNumber || '';
         const ver  = 'v' + (quote.version || 1);
         const { start, count } = doc.bufferedPageRange();

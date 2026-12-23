@@ -19,6 +19,7 @@ import {
 } from './_lib.mjs';
 import { deletionAudit, updateAudit, createAudit, bulkAudit } from './_audit.mjs';
 import { settings as settingsTable, activities as activitiesTable } from '../../db/schema.js';
+import { requestDay } from './_screenDay.mjs';   // the day a lead was converted or first touched (state §0.425)
 import { scoreLead, DEFAULT_LEAD_SCORING } from './score-lead.mjs';
 import { getUnassignedLeadsVisible } from './_leadAccess.mjs';   // the org's switch, shared with the claim requests (state §0.373)
 
@@ -276,7 +277,7 @@ export const handler = async (event) => {
             const scorePut = leadScoreRefused(data, existing);   // the score it holds never asked again (state §0.409)
             if (scorePut) return { statusCode: 400, headers, body: JSON.stringify(scorePut) };
             if (owner.write) Object.assign(clean, owner.write);
-            const today = new Date().toISOString().slice(0, 10);
+            const today = requestDay(event);
 
             // A lead's first conversion (state §0.343): the stored row not Converted and holding no converted date, this one
             // Converted. Only then is the date stamped. The merge carries the stored date otherwise (a body may name only that

@@ -687,17 +687,10 @@ test('the count scan sees a day rounded against now (the 0.240 review, gap 2)', 
 // (dayInZone), the day a screen sent (moveDayOf), or a stored day read at local noon (parseLocalDate) — or a line
 // named here with why, and its count: one gone is dropped, one more is a new site.
 const fnDir = fileURLToPath(new URL('../netlify/functions/', import.meta.url));
-const SERVER_4_2 = "OPEN_ITEMS §4.2, the server's day counts are UTC's";
 const SCREEN_DAY = "the bound a screen's day is held to (moveDayOf: within one day of the server's)";
 const SERVER_UTC_DAY = [
-    { file: /[\\/]email-inbound\.mjs$/,   line: /^\s*const today = new Date\(\)\.toISOString\(\)\.slice\(0, 10\);$/, count: 1, why: SERVER_4_2 },
     { file: /[\\/]export-runs\.mjs$/,     line: /moveDayOf\(data\.today, new Date\(\)\.toISOString\(\)\.slice\(0, 10\)\)/, count: 1, why: SCREEN_DAY },
     { file: /[\\/]export-dsr\.mjs$/,      line: /moveDayOf\(data\.today, new Date\(\)\.toISOString\(\)\.slice\(0, 10\)\)/, count: 1, why: SCREEN_DAY },
-    { file: /[\\/]leads\.mjs$/,           line: /^\s*const today = new Date\(\)\.toISOString\(\)\.slice\(0, 10\);$/, count: 1, why: SERVER_4_2 },
-    { file: /[\\/]opportunities\.mjs$/,   line: /const createdDayOf = \(d\) => \(isDay\(d\?\.createdDate\) \? d\.createdDate : new Date\(\)\.toISOString\(\)\.slice\(0, 10\)\);/, count: 1, why: SERVER_4_2 + ' (pinned as it stands by tests/five-findings.test.mjs)' },
-    { file: /[\\/]opportunities\.mjs$/,   line: /const importDate = new Date\(\)\.toISOString\(\)\.slice\(0, 10\);/, count: 1, why: SERVER_4_2 },
-    { file: /[\\/]opportunities\.mjs$/,   line: /^\s*const serverDay = now\.slice\(0, 10\);$/, count: 1, why: SCREEN_DAY + ' (a stage move\'s and a close-date move\'s; `now` is the instant\'s text, bound the line before)' },
-    { file: /[\\/]tasks\.mjs$/,           line: /^const dayNow = \(\) => new Date\(\)\.toISOString\(\)\.slice\(0, 10\);$/, count: 1, why: SERVER_4_2 + ' (a completion that names no day; every screen names one)' },
     { file: /[\\/]report-prompt\.mjs$/,   line: /const today = DAY_RE\.test\(body\.today \|\| ''\) \? body\.today : new Date\(\)\.toISOString\(\)\.slice\(0, 10\);/, count: 1, why: 'a request that sends no day of its own' },
     { file: /[\\/]_stage\.mjs$/,          line: /new Date\(a\)\.toISOString\(\)\.slice\(0, 10\) !== s\) return serverDay;/, count: 1, why: 'a day parsed as UTC midnight, checked by its own round trip' },
 ];
@@ -759,14 +752,9 @@ const SERVER_CLOCK = [
     { file: /[\\/]calendar-events\.mjs$/, line: /defaultEnd\.setDate\(defaultStart\.getDate\(\) \+ 7\);/, count: 1, why: "the calendar read's default window of instants, a week from the function's midnight — no day shown" },
     { file: /[\\/]calendar-events\.mjs$/, line: /const defaultStart = new Date\(now\); defaultStart\.setHours\(0, 0, 0, 0\);/, count: 1, why: "that window's start, the function's midnight — no day shown" },
     { file: /[\\/]digest\.mjs$/,          line: /const isMonday = \(day\) => day !== null && parseLocalDate\(day\)\.getDay\(\) === 1;/, count: 1, why: "a member's own day read at local noon, its weekday read back on the same clock (§0.424)" },
-    { file: /[\\/]dispatch-jobs\.mjs$/,   line: /^\s*const year\s+= new Date\(\)\.getFullYear\(\);$/, count: 1, why: SERVER_4_2 + " (a record number's year)" },
-    { file: /[\\/]invoices\.mjs$/,        line: /^\s*const year\s+= new Date\(\)\.getFullYear\(\);$/, count: 1, why: SERVER_4_2 + " (a record number's year)" },
-    { file: /[\\/]quotes\.mjs$/,          line: /^\s*const year\s+= new Date\(\)\.getFullYear\(\);$/, count: 1, why: SERVER_4_2 + " (a record number's year)" },
     { file: /[\\/]holidays\.mjs$/,        line: /const year = parseInt\(event\.queryStringParameters\?\.year\) \|\| new Date\(\)\.getFullYear\(\);/, count: 1, why: 'a request that names no year (the Company calendar sends its own)' },
     { file: /[\\/]holidays\.mjs$/,        line: /^\s*const (?:mon|day)\s+= (?:MONTHS_SHORT\[)?d\.get(?:Month|Date)\(\)/, count: 2, why: "a holiday's day read at local noon, read back on the same clock" },
     { file: /[\\/]recommendation-log\.mjs$/, line: /const since\s+= new Date\(\); since\.setDate\(since\.getDate\(\) - days\);/, count: 1, why: 'a window of instants N days back — no day shown' },
-    { file: /[\\/]_coaching\.mjs$/,       line: /^const isoLocal = \(d\) => `\$\{d\.getFullYear\(\)\}/, count: 1, why: SERVER_4_2 + ' (the day `_coaching` stamps)' },
-    { file: /[\\/]_quotePdf\.mjs$/,       line: /const date = new Date\(\)\.toLocaleDateString\('en-US'/, count: 1, why: SERVER_4_2 + " (the quote PDF's date line)" },
 ];
 const SERVER_COUNT = [
     { file: /[\\/]recommendation-log\.mjs$/, line: /const daysToResolve = resolved \? Math\.floor\(\(now\.getTime\(\) - new Date\(log\.dismissedAt\)\.getTime\(\)\) \/ 86400000\) : null;/, count: 1, why: "an instant's age in 24-hour spans (dismissedAt is an instant)" },
@@ -784,14 +772,9 @@ const SERVER_DAY_COMPARED = [
 // A helper of src/utils that reads the process's clock when handed no day: right in the browser, the function's
 // clock on the server (§0.338's review). Each call naming no day is named here.
 const HELPER_CLOCK = (line) => /\btodayYmd\(\s*\)/.test(line)
-    || (/\btaskFromAction\(/.test(line) && !/\bnow\s*[:,}]/.test(line))
     || /\bcurrentFiscalYear\(\s*(?:[^,()]|\([^()]*\))*\)/.test(line)
     || /\btodayLocal\(\s*\)|\bisoLocal\(\s*(?:new Date\(\s*\))?\s*\)/.test(line);
-const SERVER_HELPER_CLOCK = [
-    { file: /[\\/]invoices\.mjs$/,        line: /\btodayYmd\(\)/, count: 3, why: SERVER_4_2 + " (an invoice's issue day and paid day, stored)" },
-    { file: /[\\/]dispatch-automations\.mjs$/, line: /const row = taskFromAction\(action, triggerEvent, data\);/, count: 1, why: SERVER_4_2 + " (a rule-made task's due day, stored — automationEvents.js isoDate)" },
-    { file: /[\\/]users\.mjs$/,           line: /const thisYear = currentFiscalYear\(fiscalStartOf\(quotaSettings\?\.fiscalYearStart\)\);/, count: 1, why: SERVER_4_2 + " (the fiscal year a quota, and since §0.371 a forecast call, is held to)" },
-];
+const SERVER_HELPER_CLOCK = [];   // none since §0.425: a day is the request's (requestDay) or a member's own (dayInZone)
 const COMMENT_LINE = /^\s*(?:\/\/|\*|\/\*)/;
 // Every line of the functions tree a scan takes, with the exception that names it (or none). `rest` is the line and
 // the eleven after it, for a call whose options run on; `names` the names the file binds to `new Date(`.
@@ -895,7 +878,7 @@ test('the server scans still see the shapes they guard', () => {
     assert.ok(isCountShape('    const days = Math.round(', '        (new Date(deadline) - now) / 86400000);'), 'a rounding opened the line before');
     assert.ok(DAY_COMPARED.test('const n = acts.filter(a => new Date(a.date) >= since7d).length;'), 'a stored day compared as UTC midnight');
     assert.ok(DAY_COMPARED.test('if (cutoff > new Date(t.dueDate)) n++;'));
-    assert.ok(HELPER_CLOCK('const issueDate = todayYmd();') && HELPER_CLOCK('const y = currentFiscalYear(fiscalStartOf(s));') && HELPER_CLOCK('const row = taskFromAction(a, e, d);'));
+    assert.ok(HELPER_CLOCK('const issueDate = todayYmd();') && HELPER_CLOCK('const y = currentFiscalYear(fiscalStartOf(s));'));
     // §0.338's second review: every call on a line, a Date's own strings, a literal UTC zone, the cuts and bindings.
     assert.ok(isServerClock("const range = `${a.toLocaleDateString('en-US', { timeZone: tz })} to ${b.toLocaleDateString('en-US')}`;"), 'the second call, beside a zoned one');
     assert.ok(isServerClock("const l = `Valid until ${parseLocalDate(q.validUntil).toLocaleDateString('en-US')} (sent ${new Date().toLocaleDateString('en-US')})`;"), 'a clock label beside a noon one');
@@ -937,7 +920,7 @@ test('the server scans still see the shapes they guard', () => {
     assert.ok(!isCountShape('const daysBetween = (fromStr, toStr) => Math.round(', '    (parseLocalDate(toStr) - parseLocalDate(fromStr)) / 86400000);'), 'day to day, opened the line before, is exact');
     assert.ok(!DAY_COMPARED.test('const late = (a) => new Date(a.dueDate);'), 'an arrow is no comparison');
     assert.ok(!DAY_COMPARED.test('if (new Date(a.createdAt) >= since) n++;'), 'an instant compared is not a day');
-    assert.ok(!HELPER_CLOCK('const paidAt = todayYmd(now);') && !HELPER_CLOCK('const y = currentFiscalYear(fs, today);') && !HELPER_CLOCK('taskFromAction(a, e, d, { now })'), 'a day handed in');
+    assert.ok(!HELPER_CLOCK('const paidAt = todayYmd(now);') && !HELPER_CLOCK('const y = currentFiscalYear(fs, today);'), 'a day handed in');
     assert.ok(!isServerClock("return '$' + n.toLocaleString();"), 'a number');
     assert.ok(!isServerClock("const validUntil = parseLocalDate(quote.validUntil)?.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }) || null;"), 'a stored day read at local noon and printed on the same clock');
     assert.ok(!isServerClock('createdAt: new Date().toISOString(),'));

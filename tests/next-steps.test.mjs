@@ -21,6 +21,10 @@ test('a next step\'s window: 14 days; a stage day inside it counts, by the day',
     assert.equal(stageMovedWithin('2026-11-16', since, until), false, 'after the window');
     assert.equal(stageMovedWithin(null, since, until), false);
     assert.equal(stageMovedWithin('junk', since, until), false);
+    // The day is the owner's (state §0.425): given at 7 pm in Chicago, and its window ended there at 7 pm, 14 days on.
+    const at = new Date('2026-12-23T01:00:00Z'), end = new Date('2027-01-06T01:00:00Z'), zone = 'America/Chicago';
+    assert.deepEqual(['2026-12-21', '2026-12-22', '2027-01-05', '2027-01-06'].map((d) => stageMovedWithin(d, at, end, zone)), [false, true, true, false]);
+    assert.deepEqual([stageMovedWithin('2027-06-01', at, undefined, zone), stageMovedWithin('2026-12-21', at, undefined, zone)], [true, false], 'no end');
 });
 
 test('the outcome pass: exported, run each night after the scores, org by org — the renewal ledger left as it is', () => {

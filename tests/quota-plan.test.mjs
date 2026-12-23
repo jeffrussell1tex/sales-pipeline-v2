@@ -351,7 +351,7 @@ test('users.mjs: PUT ?quotas=true — above the generic PUT, its checks in order
         "                return { statusCode: 400, headers, body: JSON.stringify({ error: 'Send each member\\'s id and quota, once.' }) };",
         '            if (!Number.isInteger(fy)) {',
         '            if (!QUOTA_PERIODS.includes(body.breakdown)) {',
-        '            const { quotaSettings, thisYear } = await fiscalYearOf(orgId);',   // the org's own row (moved in §0.371: one reader, the forecast call's too)
+        '            const { quotaSettings, thisYear } = await fiscalYearOf(orgId, requestDay(event));',   // the org's own row (moved in §0.371: one reader, the forecast call's too)
         '            const breakdown = cleanQuotaPeriods(quotaSettings?.extra?.quotaPeriods);',
         '            if (body.breakdown !== breakdown) {',
         '            if (!quotaYearAllowed(fy, thisYear)) {',

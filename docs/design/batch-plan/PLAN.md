@@ -1534,7 +1534,7 @@ From Jeff: Decisions: automations, mail and Slack first if possible. Decided 15 
 
 ### 79. Days the server prints and stamps
 
-*days · L · low*
+*days · L · low* · **BUILT 22 Dec (§0.425; harness deferred; not pushed)**
 
 Every printed day; takes quote-pdf-server-day (critic 22).
 

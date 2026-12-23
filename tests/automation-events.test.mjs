@@ -13,7 +13,7 @@ import { readFileSync } from 'node:fs';
 import {
     AUTOMATION_TRIGGERS, TRIGGER_GROUPS, TRIGGER_VALUES, HOURLY_TRIGGERS, triggerOf, isAutomationTrigger,
     EVENT_FIELDS, conditionFields, dealEventData, leadEventData, taskEventData, renderMerge, eventSubject,
-    taskFromAction, TASK_PRIORITIES, UPDATABLE_OPPORTUNITY_FIELDS, UPDATABLE_FIELD_OPTIONS, updateFieldPatch,
+    taskFromAction, ruleDueDay, TASK_PRIORITIES, UPDATABLE_OPPORTUNITY_FIELDS, UPDATABLE_FIELD_OPTIONS, updateFieldPatch,
     dealIdOfEvent, conditionText,
 } from '../src/utils/automationEvents.js';
 import { assigneeOptions, assigneeParams, automationSlackMessage, mailRecipient } from '../src/utils/automationEvents.js';
@@ -25,7 +25,6 @@ test('mailRecipient (§0.305): a typed To; a lead\'s own address; else the recor
     for (const none of [null, undefined, {}, { sales_rep: 'Karen Rep' }, { assigned_to: 'Karen' }]) assert.deepEqual(mailRecipient('opportunity.won', {}, none), { skip: 'the record has no owner' }, JSON.stringify(none));
     assert.deepEqual(mailRecipient('opportunity.won', null, deal), { ownerId: 'usr_k', kind: 'owner' });   // each names its kind (§0.343)
 });
-import { isoLocal } from '../src/utils/dateLocal.js';
 
 const read = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
 const code = (src) => src.split(/\r?\n/).filter(l => !l.trim().startsWith('//')).join('\n');
@@ -111,14 +110,13 @@ test('renderMerge: {{key}} reads the payload; an unknown or empty key STAYS VISI
 
 // ── the create_task action ───────────────────────────────────────────────────
 
-test('taskFromAction: a rendered, deal-linked, rep-assigned task with a due date counted in whole days from now', () => {
-    const now = new Date('2026-09-13T15:00:00Z');
+test('taskFromAction: a rendered, deal-linked, rep-assigned task; its due date is the engine\'s, once whose task it is is known (§0.425)', () => {
     const data = dealEventData({ id: 'o1', opportunityName: 'Acme — HVAC', account: 'Acme', salesRep: 'Karen Rep', stage: 'Proposal' });
-    const row = taskFromAction({ type: 'create_task', params: { title: 'Send proposal to {{account}}', notes: 'Deal {{opportunity_name}} moved to {{stage}}', dueOffsetDays: 2, priority: 'High' } }, 'opportunity.stage_changed', data, { now, id: 'task_x' });
+    const row = taskFromAction({ type: 'create_task', params: { title: 'Send proposal to {{account}}', notes: 'Deal {{opportunity_name}} moved to {{stage}}', dueOffsetDays: 2, priority: 'High' } }, 'opportunity.stage_changed', data, { id: 'task_x' });
     assert.equal(row.id, 'task_x');
     assert.equal(row.title, 'Send proposal to Acme');
     assert.equal(row.description, 'Deal Acme — HVAC moved to Proposal');
-    assert.equal(row.dueDate, isoLocal(new Date(now.getTime() + 2 * 86400000)));
+    assert.equal(row.dueDate, null);
     assert.equal(row.priority, 'High');
     assert.equal(row.assignedTo, null, 'blank assignee → none here: the engine gives it to the record\'s owner, by app id (§0.305; reversed by design — it was the rep\'s NAME)');
     assert.equal(row.opportunityId, 'o1', 'LINKED to the deal');
@@ -128,26 +126,26 @@ test('taskFromAction: a rendered, deal-linked, rep-assigned task with a due date
 });
 
 test('taskFromAction: defaults and guards — title from the deal, today for 0, no date for blank or negative, the rule\'s assignee wins, a bad priority is Medium, a task event links its own deal', () => {
-    const now = new Date('2026-09-13T15:00:00Z');
+    const today = '2026-09-13';
     const deal = dealEventData({ id: 'o1', account: 'Acme', salesRep: 'Karen Rep' });
-    assert.equal(taskFromAction({ params: {} }, 'opportunity.silent', deal, { now }).title, 'Follow up — Acme');
-    assert.equal(taskFromAction({ params: { dueOffsetDays: 0 } }, 'opportunity.silent', deal, { now }).dueDate, isoLocal(now));
-    assert.equal(taskFromAction({ params: { dueOffsetDays: '' } }, 'opportunity.silent', deal, { now }).dueDate, null);
-    assert.equal(taskFromAction({ params: { dueOffsetDays: -3 } }, 'opportunity.silent', deal, { now }).dueDate, null, 'never a due date in the past');
-    assert.equal(taskFromAction({ params: { dueOffsetDays: 'abc' } }, 'opportunity.silent', deal, { now }).dueDate, null);
-    assert.equal(taskFromAction({ params: { assignedTo: ' Manager Mike ' } }, 'opportunity.silent', deal, { now }).assignedTo, 'Manager Mike');
-    assert.equal(taskFromAction({ params: { priority: 'Urgent' } }, 'opportunity.silent', deal, { now }).priority, 'Medium');
+    assert.equal(taskFromAction({ params: {} }, 'opportunity.silent', deal).title, 'Follow up — Acme');
+    assert.equal(ruleDueDay({ params: { dueOffsetDays: 0 } }, today), today);
+    assert.equal(ruleDueDay({ params: { dueOffsetDays: '' } }, today), null);
+    assert.equal(ruleDueDay({ params: { dueOffsetDays: -3 } }, today), null, 'never a due date in the past');
+    assert.equal(ruleDueDay({ params: { dueOffsetDays: 'abc' } }, today), null);
+    assert.equal(taskFromAction({ params: { assignedTo: ' Manager Mike ' } }, 'opportunity.silent', deal).assignedTo, 'Manager Mike');
+    assert.equal(taskFromAction({ params: { priority: 'Urgent' } }, 'opportunity.silent', deal).priority, 'Medium');
     assert.deepEqual(TASK_PRIORITIES, ['Low', 'Medium', 'High']);
     const lead = leadEventData({ id: 'l1', firstName: 'Ada', lastName: 'L', assignedTo: 'Karen Rep', ownerId: 'usr_l' });
     assert.equal(lead.owner_id, 'usr_l', 'a lead carries its owner to the engine (§0.305: the default recipient and assignee)');
     assert.equal(taskEventData({ id: 't9', ownerId: 'usr_t' }).owner_id, 'usr_t', 'and a task its');
-    const fromLead = taskFromAction({ params: {} }, 'lead.created', lead, { now });
+    const fromLead = taskFromAction({ params: {} }, 'lead.created', lead);
     assert.equal(fromLead.opportunityId, null, 'a lead is not a deal');
     assert.equal(fromLead.assignedTo, null, 'never the lead\'s assignee name (§0.305)'); assert.equal(fromLead.title, 'Follow up — Ada L');
-    const fromTask = taskFromAction({ params: {} }, 'task.completed', taskEventData({ id: 't1', title: 'Call', opportunityId: 'o9' }), { now });
+    const fromTask = taskFromAction({ params: {} }, 'task.completed', taskEventData({ id: 't1', title: 'Call', opportunityId: 'o9' }));
     assert.equal(fromTask.opportunityId, 'o9', 'the completed task\'s deal carries over');
-    assert.equal(taskFromAction(null, 'opportunity.silent', null, { now }).status, 'Open', 'garbage in, a task out');
-    assert.match(taskFromAction({ params: {} }, 'opportunity.silent', deal, { now }).id, /^task_auto_/);
+    assert.equal(taskFromAction(null, 'opportunity.silent', null).status, 'Open', 'garbage in, a task out');
+    assert.match(taskFromAction({ params: {} }, 'opportunity.silent', deal).id, /^task_auto_/);
 });
 
 // ── the update_field action ──────────────────────────────────────────────────
@@ -189,9 +187,9 @@ test('the engine refuses an unknown trigger, builds the task from the shared mod
     assert.ok(s.includes('            const row = taskFromAction(action, triggerEvent, data);'));
     assert.ok(s.includes('                    const named = await resolveOwnerId(row.assignedTo, orgId);'), 'the assignee\'s id from the org roster');
     // The member a typed name finds owns the task only while active here, read again by id (state §0.308).
-    assert.ok(s.includes("                    const member = named ? await ownerRowOf(named, orgId) : null;\n                    if (named === null) note = `no user named \"${row.assignedTo}\" — task left unassigned`;\n                    else if (member && member.active !== false) ownerId = member.id;\n                    else gone = `\"${row.assignedTo}\" is not an active member here`;"), 'REGRESSION: a deactivated member given the task by name');
+    assert.ok(s.includes("                    const member = named ? await ownerRowOf(named, orgId) : null;\n                    if (named === null) note = `no user named \"${row.assignedTo}\" — task left unassigned`;\n                    else if (member && member.active !== false) { ownerId = member.id; zone = member.timezone; }\n                    else gone = `\"${row.assignedTo}\" is not an active member here`;"), 'REGRESSION: a deactivated member given the task by name');
     // One the rule names who is not active hands it to the record's owner while active, else none — said either way (Jeff, 26 Nov: "B").
-    assert.ok(s.includes("            if (gone || (!byId && !row.assignedTo)) {\n                row.assignedTo = null;\n                const member = data.owner_id ? await ownerRowOf(data.owner_id, orgId) : null;\n                if (member && member.active !== false) {\n                    ownerId = member.id; row.assignedTo = member.name;\n                    if (gone) note = `${gone} — task given to the record's owner`;\n                }"), 'the record\'s owner, by the §0.305 rule');
+    assert.ok(s.includes("            if (gone || (!byId && !row.assignedTo)) {\n                row.assignedTo = null;\n                const member = data.owner_id ? await ownerRowOf(data.owner_id, orgId) : null;\n                if (member && member.active !== false) {\n                    ownerId = member.id; zone = member.timezone; row.assignedTo = member.name;\n                    if (gone) note = `${gone} — task given to the record's owner`;\n                }"), 'the record\'s owner, by the §0.305 rule');
     assert.ok(s.includes("                else if (!data.owner_id) note = gone ? `${gone}, and the record has no owner — task left unassigned` : 'the record has no owner — task left unassigned';\n                else note = gone ? `${gone}, nor is the record's owner — task left unassigned` : 'the record\\'s owner is not an active member here — task left unassigned';"), 'said on the run');
     assert.ok(s.includes("                    if (!e?.ambiguous) throw e;"), 'an ambiguous name is reported, not guessed');
     // Moved in §0.335: the title and assignee cut to their columns at the insert (tests/column-fit.test.mjs).
@@ -203,7 +201,7 @@ test('the engine refuses an unknown trigger, builds the task from the shared mod
     // as §0.305 held it.
     assert.equal(s.split('                const member = data.owner_id ? await ownerRowOf(data.owner_id, orgId) : null;\n').length - 1, 1, 'one hand-on block');
     for (const x of ['            const who = mailRecipient(triggerEvent, p, data, outside);\n            if (who.skip) return { type: \'send_email\', status: \'skipped\', reason: who.skip };\n            const member = who.to ? null : await ownerRowOf(who.ownerId, orgId);\n            const to = who.to || ownerToMail({ ownerId: who.ownerId }, member, orgId)?.email;\n            if (!to) return { type: \'send_email\', status: \'skipped\', reason: !member ? \'the record\\\'s owner is not a member here\' : member.active === false ? \'the record\\\'s owner is not an active member here\' : \'the record\\\'s owner has no address to send to\' };',
-        "async function ownerRowOf(ownerId, orgId) {\n    const [row] = await db.select({ id: users.id, orgId: users.orgId, name: users.name, email: users.email, active: users.active })\n        .from(users).where(and(eq(users.id, ownerId), eq(users.orgId, orgId)));\n    return row || null;"]) assert.equal(s.split(x).length - 1, 1, x);
+        "async function ownerRowOf(ownerId, orgId) {\n    const [row] = await db.select({ id: users.id, orgId: users.orgId, name: users.name, email: users.email, active: users.active, timezone: sql`${users.profile}->>'timezone'` })\n        .from(users).where(and(eq(users.id, ownerId), eq(users.orgId, orgId)));\n    return row || null;"]) assert.equal(s.split(x).length - 1, 1, x);
     assert.ok(!/repEmail|data\.sales_rep|eq\(users\.name/.test(s), 'REGRESSION: a recipient by name');
     // Moved pin (§0.329): the one escape, then the lines (src/utils/escapeMarkup.js escapeHtmlLines).
     assert.ok(s.includes("                html: `<p>${escapeHtmlLines(body)}</p>`,"), 'the body is escaped');
@@ -370,7 +368,7 @@ test('the panel picks the assignee from the roster and stores both keys; the eng
     assert.ok(e.includes("import { resolveOwnerId } from './_lib.mjs';"));
     // Read again by id in the EVENT'S org, fresh (ownerRowOf), and owned only while active (state §0.308).
     assert.ok(e.includes("            const pickedId = String(action.params?.assignedToId ?? '').trim();\n            const byId = pickedId ? await ownerRowOf(pickedId, orgId) : null;\n            let gone = null;   // why the assignee the rule names cannot take it"), 'the id is looked up in the EVENT\'S org; none gone until one is');
-    assert.ok(e.includes('            if (byId && byId.active !== false) { ownerId = byId.id; row.assignedTo = byId.name; }'), 'owned by id, the name refreshed from the row');
+    assert.ok(e.includes('            if (byId && byId.active !== false) { ownerId = byId.id; zone = byId.timezone; row.assignedTo = byId.name; }'), 'owned by id, the name refreshed from the row');
     assert.ok(e.includes("            else if (byId) gone = 'the rule\\'s assignee is not an active member here';"), 'REGRESSION: a deactivated member given the task the rule picked them for');
     assert.ok(e.includes('            else if (row.assignedTo) {'), 'the name path is the fallback');
     const l = code(read('netlify/functions/_lib.mjs'));
@@ -474,7 +472,7 @@ test('task.overdue: the payload carries the due date, the priority and the day c
     assert.equal(t.due_date, '2026-09-10'); assert.equal(t.priority, 'High'); assert.equal(t.days_overdue, 4);
     for (const f of conditionFields('task.overdue')) assert.ok(f.key in t, f.key);
     assert.equal(renderMerge('{{title}} is {{days_overdue}}d overdue (due {{due_date}})', t), 'Call is 4d overdue (due 2026-09-10)');
-    const follow = taskFromAction({ params: { title: 'Chase {{title}}' } }, 'task.overdue', t, { now: new Date('2026-09-14T15:00:00Z') });
+    const follow = taskFromAction({ params: { title: 'Chase {{title}}' } }, 'task.overdue', t);
     assert.equal(follow.opportunityId, 'o1', 'a task created from an overdue task links the same deal');
     assert.equal(follow.assignedTo, null, 'and goes to the overdue task\'s owner by default, by app id — the engine\'s (§0.305)');
 });

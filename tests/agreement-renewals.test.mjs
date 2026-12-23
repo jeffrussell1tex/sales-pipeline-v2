@@ -57,7 +57,7 @@ test('templates: the email and the Slack post exist and say when', () => {
 
 test('recommendation-log: the report never lists the renewal dedupe rows', () => {
     const s = code(read('netlify/functions/recommendation-log.mjs'));
-    assert.ok(s.includes("import { eq, and, desc, gte, lte, notInArray, notLike } from 'drizzle-orm';"));   // lte since AI scoring batch 3 (a next step's window)
+    assert.ok(s.includes("import { eq, and, desc, gte, lte, notInArray, notLike, sql } from 'drizzle-orm';"));   // lte since AI scoring batch 3 (a next step's window)
     // The GET's own filter, read in its block: since AI scoring batch 3 the outcome pass (judgePending) writes the same
     // line, and a whole-file match passed with the GET's taken away (the full harness, 17 Nov).
     const getAt = s.indexOf("if (event.httpMethod === 'GET') {"), baseAt = s.indexOf('const base = [', getAt);

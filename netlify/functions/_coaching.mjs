@@ -17,26 +17,19 @@
 //
 // Identity space: every id here is users.id (usr_<uuid>), server-stamped —
 // never a display name and never a Clerk id (CLAUDE.md, guide §17).
+import { dayInZone } from '../../src/utils/dateLocal.js';
+
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
-// The same shape as src/utils/dateLocal.js isoLocal — a wall-calendar day from
-// the process's local clock: on the server, the function's zone, not the member's
-// (OPEN_ITEMS §4.2; named in tests/date-local.test.mjs's server scan, §0.338).
-// Kept as a copy; the functions tree does import src/utils (export-runs.mjs,
-// report-deliveries.mjs), so it could be imported instead.
-const isoLocal = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-
-/** yyyy-mm-dd of an instant, or '' when there is none. */
-const dayOfInstant = (v) => {
-    if (!v) return '';
-    const d = v instanceof Date ? v : new Date(v);
-    return Number.isNaN(d.getTime()) ? '' : isoLocal(d);
-};
+// A note is dated its author's own day, so a member's first day is their own too (state §0.425): by UTC's, one who joined at
+// 7 pm in Chicago was hidden from the note their manager wrote that same evening. The author's day can also be behind the
+// member's (a manager in Chicago, a rep in Tokyo): a note saved after they joined is theirs whatever the two calendars say.
+const instantOf = (v) => { const d = v ? new Date(v) : null; return d && !Number.isNaN(d.getTime()) ? d : null; };
+const joinedAt = (user) => instantOf(user?.teamJoinedAt) || instantOf(user?.createdAt);
 
 /** The first day a user counts as a team member: team_joined_at, else created_at. '' when neither is known (then no floor applies). */
 export function firstDayOf(user) {
-    if (!user) return '';
-    return dayOfInstant(user.teamJoinedAt) || dayOfInstant(user.createdAt);
+    return dayInZone(joinedAt(user), user?.timezone || user?.profile?.timezone) || '';
 }
 
 /** The team id a roster row belongs to: the profile blob's teamId (TeamsDetail writes it there). */
@@ -63,6 +56,10 @@ export function noteVisibleTo(note, viewer, teams = []) {
             const day = DAY_RE.test(String(note.date || '')) ? note.date : '';
             // No floor known, or the note is on/after the member's first day.
             if (!first || !day || first <= day) return true;
+            // Saved once they were on the team, and dated the day it was where its author was: the earliest day anywhere then
+            // (Etc/GMT+12), or later. One dated back is about its date, before they joined: its date stands.
+            const saved = instantOf(note.createdAt);
+            if (saved && saved >= joinedAt(viewer) && day >= dayInZone(saved, 'Etc/GMT+12')) return true;
         }
     }
     return false;

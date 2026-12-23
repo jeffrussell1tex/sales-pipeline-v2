@@ -73,10 +73,25 @@ test('a member with no team_joined_at falls back to created_at; no dates at all 
     assert.equal(noteVisibleTo(teamNote('2020-01-01'), { id: 'usr_x', role: 'User', profile: { teamId: 't1' } }, TEAMS), true, 'nothing known: no floor applied');
 });
 
-test('the team floor uses the LOCAL day of the join instant (18b26), not a UTC slice', () => {
-    const late = { id: 'usr_late', role: 'User', profile: { teamId: 't1' }, teamJoinedAt: new Date(2026, 8, 9, 23, 30) }; // 9 Sep 23:30 local
+test('the team floor is the day the member joined where they are (18b26; state §0.425), not UTC\'s', () => {
+    const late = { id: 'usr_late', role: 'User', profile: { teamId: 't1', timezone: 'America/Chicago' }, teamJoinedAt: new Date('2026-09-10T04:30:00Z') }; // 9 Sep 23:30 in Chicago
     assert.equal(firstDayOf(late), '2026-09-09');
-    assert.equal(noteVisibleTo(teamNote('2026-09-09'), late, TEAMS), true);
+    assert.equal(noteVisibleTo(teamNote('2026-09-09'), late, TEAMS), true, 'REGRESSION: hidden from the note written the evening they joined');
+    assert.equal(noteVisibleTo(teamNote('2026-09-08'), late, TEAMS), false);
+    const { teamJoinedAt: at, ...rest } = late;
+    assert.deepEqual([firstDayOf({ ...rest, createdAt: at }), firstDayOf({ ...late, timezone: 'UTC' }), firstDayOf({ teamJoinedAt: at }), firstDayOf({ teamJoinedAt: 'never', createdAt: null }), firstDayOf({ teamJoinedAt: 'never', createdAt: at })], ['2026-09-09', '2026-09-10', '2026-09-10', '', '2026-09-10']);
+});
+
+test("a team note saved after a member joined is theirs though its author's day is behind their own; one dated back goes by its date (state §0.425)", () => {
+    const tokyo = { id: 'usr_tokyo', role: 'User', timezone: 'Asia/Tokyo', profile: { teamId: 't1' }, teamJoinedAt: new Date('2026-12-01T17:00:00Z') };   // 2 Dec in Tokyo, 1 Dec in Chicago
+    const saved = (createdAt) => ({ ...teamNote('2026-12-01'), createdAt });
+    assert.equal(firstDayOf(tokyo), '2026-12-02');
+    assert.equal(noteVisibleTo(saved(new Date('2026-12-01T18:00:00Z')), tokyo, TEAMS), true, 'REGRESSION: hidden for good from the note written an hour after they joined');
+    assert.equal(noteVisibleTo(saved('2026-12-01T18:00:00.000Z'), tokyo, TEAMS), true, 'the time as text');
+    assert.equal(noteVisibleTo(saved(new Date('2026-12-01T16:00:00Z')), tokyo, TEAMS), false, 'written before they joined');
+    assert.equal(noteVisibleTo(saved(new Date('2026-12-02T02:00:00Z')), tokyo, TEAMS), true, '8 that evening in Chicago, past midnight in UTC');
+    assert.equal(noteVisibleTo(saved(new Date('2026-12-05T18:00:00Z')), tokyo, TEAMS), false, 'REGRESSION: one written on 5 Dec about 1 Dec, before they joined, shown to them');
+    assert.equal(noteVisibleTo(saved('no day'), tokyo, TEAMS), false);
 });
 
 // ── delete, read, audience ────────────────────────────────────────────────────

@@ -34,7 +34,7 @@
 //     column name the rule named, so an Admin's own rule could set orgId and
 //     move a deal into another tenant's workspace.
 
-import { isoLocal } from './dateLocal.js';
+import { addDaysYmd, isYmd } from './invoices.js';
 import { probabilityOf, probabilityOfCell } from './dealProbability.js';
 import { categoryOf, categoryToStore } from './stages.js';
 import { escapeMrkdwn, cutMrkdwn } from './escapeMarkup.js';
@@ -287,9 +287,12 @@ export const eventSubject = (data) => {
 
 // ── The create_task action ────────────────────────────────────────────────────
 export const TASK_PRIORITIES = Object.freeze(['Low', 'Medium', 'High']);
-// A due date is a day on a wall calendar (the dateLocal rule) — formatted
-// locally, which on the server that runs the engine is UTC.
-const isoDate = (d) => isoLocal(new Date(d));
+/** The day a rule's task is due: so many whole days from `today`, its assignee's own (yyyy-mm-dd) — or null (state §0.425). */
+export function ruleDueDay(action, today) {
+    const offset = num(action?.params?.dueOffsetDays);
+    const day = offset !== null && offset >= 0 ? addDaysYmd(today, Math.floor(offset)) : null;
+    return isYmd(day) ? day : null;
+}
 
 /**
  * The task row a create_task action produces for this event — everything but
@@ -298,7 +301,7 @@ const isoDate = (d) => isoLocal(new Date(d));
  * the record's owner by app id while active, else none, said on the run (state
  * §0.305, §0.308). The engine then sets assignedTo to whoever it stamps.
  *   - title / notes are rendered with the event's merge fields
- *   - dueOffsetDays: whole days from now (0 = today); blank or negative → no due date
+ *   - dueOffsetDays: whole days from its assignee's own today (0 = today); blank or negative → no due date (ruleDueDay)
  *   - assignedTo: the rule's name, or none — the engine then gives the task to the record's owner, by app id (state §0.305)
  *   - a deal event links the task to the deal (opportunityId AND relatedTo —
  *     the rail reads both); a task event carries the deal id it already had
@@ -407,13 +410,11 @@ export function slackRunWords({ outcome, why = null, status = null } = {}) {
     return 'may have been posted — Slack did not confirm it';
 }
 
-export function taskFromAction(action, triggerEvent, data, { now = new Date(), id } = {}) {
+export function taskFromAction(action, triggerEvent, data, { id } = {}) {
     const p = (action && action.params && typeof action.params === 'object') ? action.params : {};
     const d = data && typeof data === 'object' ? data : {};
     const subject = eventSubject(d);
     const title = mergedOr(str(p.title, 500), `Follow up — ${subject || triggerEvent}`, d);   // the default never merged (state §0.331)
-    const offset = num(p.dueOffsetDays);
-    const dueDate = offset !== null && offset >= 0 ? isoDate(now.getTime() + Math.floor(offset) * 86400000) : null;
     const assignedTo = str(p.assignedTo, 255) || null;
     const priority = TASK_PRIORITIES.includes(p.priority) ? p.priority : 'Medium';
     const dealId = dealIdOfEvent(triggerEvent, d);
@@ -428,7 +429,7 @@ export function taskFromAction(action, triggerEvent, data, { now = new Date(), i
         completed:     false,
         priority,
         assignedTo,
-        dueDate,
+        dueDate:       null,   // ruleDueDay, once whose task it is is known (the engine)
         opportunityId: dealId,
         relatedTo:     dealId,
         accountId:     triggerOf(triggerEvent)?.entity === 'task' ? (d.account_id || null) : null,

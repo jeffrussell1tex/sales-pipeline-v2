@@ -39,6 +39,7 @@ import { dispatchGate } from './_dispatchGate.mjs';
 import { dealAccess } from './_dealAccess.mjs';
 import { serverErrorBody, withNumberRetry, auditAs, CUSTOMER_ACCOUNT_INDEX, violatesIndex } from './_lib.mjs';
 import { nextJobNumber, normaliseJob } from './dispatch-jobs.mjs';
+import { requestYear } from './_screenDay.mjs';   // a job number's year (state §0.425)
 import { nextCustomerNumber } from './dispatch-customers.mjs';
 import { misfitOf } from '../../src/utils/columnFit.js';
 import { quoteCanBecomeJob, jobFromQuote, quoteLineToJobItem, quoteDiscountJobItems, cleanProductTypes } from '../../src/utils/invoices.js';
@@ -194,7 +195,7 @@ export const handler = async (event) => {
         try {
         written = await withNumberRetry(async () => {
             const customerNumber = customerCreated ? await nextCustomerNumber(orgId) : null;
-            const jobNumber = await nextJobNumber(orgId);
+            const jobNumber = await nextJobNumber(orgId, requestYear(event));
             const made = await db.batch([
                 ...(customerCreated ? [db.insert(dispatchCustomers).values({
                     id: customer.id, orgId, customerNumber, name: customer.name,

@@ -41,6 +41,9 @@ export function isoLocal(d) {
 
 // Today, locally. The `new Date()` + isoLocal pair is the dominant shape at the
 // call sites, so it gets a name -- one place to be right rather than a dozen.
+// The day on the member's own screen, sent with every request (dbFetch, storage.js) and read by netlify/functions/_screenDay.mjs.
+export const SCREEN_DAY_HEADER = 'X-Screen-Day';
+
 export function todayLocal() {
     return isoLocal(new Date());
 }
