@@ -24,7 +24,6 @@ const storedRowOf = async (url, key, id) => {
  *   products[]          — all active products
  *   loadProducts()      — fetch from /products
  *   handleSaveProduct() — POST or PUT
- *   handleDeleteProduct()
  */
 export function useQuotes(deps = {}) {
     const [quotes, setQuotes]   = useState([]);
@@ -68,11 +67,13 @@ export function useQuotes(deps = {}) {
     // Since §0.280 an edit names what it changes and the stamp its quote was loaded with (`ifStamp`); a quote changed
     // since is refused 409 `stale` with the quote as stored, which takes the list's place — the screen shows it.
     // `editingQuote` is the quote the press was made on: its id, and the row an answer that cannot be read is laid over.
+    // Since §0.441 the words are said once: an `onFailure` answering true drew them itself, and only then the tab's banner
+    // (quoteModalError) stays empty. A landed answer that holds no quote is read again before anything is laid over.
     const handleSaveQuote = useCallback(async (formData, editingQuote = null, { onFailure } = {}) => {
         const askedOrg = requestOrg();   // after an org switch its answer changes nothing (state §0.175)
         setQuoteModalError(null);
         setQuoteModalSaving(true);
-        const fail = (words, unknown) => { setQuoteModalError(words); if (onFailure) onFailure({ words, unknown }); return null; };
+        const fail = (words, unknown) => { if (!onFailure || onFailure({ words, unknown }) !== true) setQuoteModalError(words); return null; };
         try {
             const isEdit = !!editingQuote;
             const payload = isEdit
@@ -101,24 +102,31 @@ export function useQuotes(deps = {}) {
                 const stale = isEdit && res.status === 409 && refused?.code === 'stale' && refused.quote?.id === payload.id;
                 if (stale) setQuotes(prev => prev.map(q => (q.id === refused.quote.id ? refused.quote : q)));
                 if (stale && refused.quote.status === 'Accepted') deps.reloadDeals?.();
+                if (refused?.code === 'priceBook') loadProducts();   // the price changed since this screen read it (state §0.441)
                 const words = heard ? refusalWords(res, refused) : maybeSaid('The quote', 'saved', refusalWords(res, refused));
-                setQuoteModalError(words);
-                if (onFailure) onFailure({ words, unknown: !heard, stale, quote: stale ? refused.quote : null });
+                const drawn = onFailure
+                    && onFailure({ words, unknown: !heard, stale, quote: stale ? refused.quote : null });
+                if (drawn !== true) setQuoteModalError(words);
                 return null;
             }
-            // A landed answer that cannot be read: saved — a create shows the copy sent; an edit lays what it sent over the
-            // quote it was made on; the stamp of either not known (null), so its next press is refused as stale with the quote
-            // as stored — never sent with no stamp, which is not checked (the review).
+            // A landed answer that cannot be read: saved — read again by its id (state §0.441), else a create shows the copy
+            // sent and an edit lays what it sent over the quote it was made on; the stamp of either not known (null), so its next
+            // press is refused as stale with the quote as stored — never sent with no stamp, which is not checked (the review).
             const data = await res.json().catch(() => ({}));
             if (!stillOrg(askedOrg)) return null;
-            const { ifStamp: _sent, ...sent } = payload;
-            const saved = data.quote || (isEdit ? { ...editingQuote, ...sent, stamp: null } : { ...payload, stamp: null });
+            const stored = data.quote ? null : await storedRowOf('/.netlify/functions/quotes', 'quotes', payload.id);
+            if (!stillOrg(askedOrg)) return null;
+            // A new version's body names only the quote it copies: listed, it was a version with no number and no lines.
+            if (!isEdit && !data.quote && !stored && payload.versionOf) return fail(maybeSaid('The new version', 'saved', 'Its answer could not be read.'), true);
+            const { ifStamp: _sent, sendBack: _back, sendBackNote: _note, ...sent } = payload;
+            const saved = data.quote || stored || (isEdit ? { ...editingQuote, ...sent, stamp: null } : { ...payload, stamp: null });
             setQuotes(prev =>
                 isEdit
                     ? prev.map(q => q.id === saved.id ? saved : q)
                     : [...prev, saved]
             );
             if (data.deal) deps.adoptDeal?.(data.deal);   // an accept wrote the deal's revenue (state §0.376): its row takes it
+            else if (saved.status === 'Accepted') deps.reloadDeals?.();   // it may have, and the answer did not say
             setQuoteModalError(null);
             return saved;
         } catch (err) {
@@ -165,9 +173,12 @@ export function useQuotes(deps = {}) {
                 const heard = heardRefusal(res.status, refused);
                 return { ok: false, error: heard ? refusalWords(res, refused) : maybeSaid('The product', 'saved', refusalWords(res, refused)), unknown: !heard };
             }
+            // An answer that cannot be read: the product read again (one not active only an Admin's read answers), else what was
+            // sent over the product it was made on — the changed fields alone took the row's place (state §0.441).
             const data = await res.json().catch(() => ({}));
+            const stored = data.product ? null : await storedRowOf('/.netlify/functions/products?includeInactive=true', 'products', payload.id);
             if (!stillOrg(askedOrg)) return { ok: false, quiet: true };
-            const saved = data.product || payload;
+            const saved = data.product || stored || { ...editingProduct, ...payload };
             setProducts(prev =>
                 isEdit
                     ? prev.map(p => p.id === saved.id ? saved : p)
@@ -179,47 +190,6 @@ export function useQuotes(deps = {}) {
             return { ok: false, error: maybeSaid('The product', 'saved', failureWords(err)), unknown: true };
         }
     }, []);
-
-    // A product's Delete answers what happened (state §0.261, the unknown-save rule, Part 3): { ok: true } once deleted;
-    // { ok: false, error, unknown } when it was not — the server's own refusal in its words (`unknown` false), any other
-    // answer or none may have deleted it; { ok: false, quiet: true } after an org switch. It said nothing when refused
-    // (census-A row 38): the Price Book's row stayed, with no word why.
-    const handleDeleteProduct = useCallback(async (productId, showConfirm) => {
-        const doDelete = async () => {
-            const askedOrg = requestOrg();   // after an org switch its answer changes nothing (state §0.175)
-            let res;
-            try {
-                res = await dbFetch('/.netlify/functions/products?id=' + productId, { method: 'DELETE' });
-            } catch (err) {
-                if (!stillOrg(askedOrg)) return { ok: false, quiet: true };
-                return { ok: false, error: failureWords(err), unknown: true };
-            }
-            if (!stillOrg(askedOrg)) return { ok: false, quiet: true };
-            if (!res.ok) {
-                const refused = await res.json().catch(() => null);
-                return { ok: false, error: refusalWords(res, refused), unknown: !heardRefusal(res.status, refused) };
-            }
-            // Soft-delete: mark inactive in local state
-            setProducts(prev => prev.map(p => p.id === productId ? { ...p, active: false } : p));
-            return { ok: true };
-        };
-        if (showConfirm) {
-            showConfirm('Deactivate this product? It will no longer appear in the catalog for new quotes.', doDelete, true, { confirm: 'Deactivate' });   // never "Delete" over a soft delete (state §0.272)
-            return null;
-        }
-        return doDelete();
-    }, []);
-
-    // ── Helper: get all versions for a given opportunity ──────────────────────
-    const getQuotesForOpp = useCallback((opportunityId) => {
-        return quotes
-            .filter(q => q.opportunityId === opportunityId)
-            .sort((a, b) => {
-                if (a.quoteNumber < b.quoteNumber) return -1;
-                if (a.quoteNumber > b.quoteNumber) return 1;
-                return (a.version || 1) - (b.version || 1);
-            });
-    }, [quotes]);
 
     // Quote numbers are issued SERVER-SIDE (quotes.mjs → nextQuoteNumber) and come
     // back on the POST response. The former client-side generator was removed: it
@@ -239,9 +209,6 @@ export function useQuotes(deps = {}) {
         handleSaveQuote,
         // Product ops — a save answers { ok, error | quiet }, drawn by the Price Book's own form (state §0.242)
         handleSaveProduct,
-        handleDeleteProduct,
-        // Helpers
-        getQuotesForOpp,
 
         // Deep link
         quotesDeepLinkOppId, setQuotesDeepLinkOppId,

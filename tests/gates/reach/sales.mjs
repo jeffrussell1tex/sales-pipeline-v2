@@ -66,6 +66,9 @@ export const REACH = {
     ],
     quotes: [
         { what: "a new version of the deal's quote", method: 'POST', ...REP, body: { id: 'q2', opportunityId: 'opp1', quoteNumber: 'Q-2026-001', version: 2, name: 'Chiller v2', lineItems: QUOTE.lineItems, taxRate: null, taxExempt: false }, rows: quoted() },
+        { what: 'a new version named by the quote it copies: the highest of its number, as stored', method: 'POST', ...REP, body: { id: 'q2', opportunityId: 'opp1', versionOf: 'q1' }, rows: quoted() },
+        { what: 'a line on a product of the price book, at its price', method: 'PUT', ...REP, body: { id: 'q1', lineItems: [{ id: 'l1', productId: 'p1', name: 'Pump', quantity: 1, listPrice: 50 }] },
+            rows: { ...quoted({ status: 'Draft' }), products: [{ id: 'p1', ...o, name: 'Pump', listPrice: '50.00', unit: null, productType: null, customPrice: false }] } },
         { what: 'a submission sent again after its first landed', method: 'PUT', ...REP, body: { id: 'q1', status: 'Pending Approval', ifStamp: '2026-11-20 09:00:00' }, rows: { ...quoted({ status: 'Pending Approval' }), audit_log: [{ id: 'al1', ...o, userId: 'user_rae', entityType: 'quote', entityId: 'q1', action: 'quote.submitted' }] } },
         { what: "an accept: the quote's value to its deal", method: 'PUT', ...REP, body: { id: 'q1', status: 'Accepted' }, rows: quoted({ status: 'Sent to Customer' }) },
         { what: 'a save of a quote another save changed meanwhile', method: 'PUT', ...REP, body: { id: 'q1', notes: 'Two weeks' }, rows: quoted({ status: 'Draft' }), execute: claimAborts },

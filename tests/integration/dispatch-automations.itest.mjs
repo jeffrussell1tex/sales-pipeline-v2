@@ -73,7 +73,7 @@ before(async () => {
     // The same display name in both orgs: the assignee must resolve in THE
     // EVENT'S org, never across.
     await db.insert(users).values([
-        { id: KAREN_A, clerkUserId: 'clerk_' + KAREN_A, name: 'Karen Rep', email: 'karen-a@itest.local', role: 'User', timezone: 'Asia/Tokyo', orgId: A },
+        { id: KAREN_A, clerkUserId: 'clerk_' + KAREN_A, name: 'Karen Rep', email: 'karen-a@itest.local', role: 'User', profile: { timezone: 'Asia/Tokyo' }, orgId: A },
         { id: KAREN_B, clerkUserId: 'clerk_' + KAREN_B, name: 'Karen Rep', email: 'karen-b@itest.local', role: 'User', orgId: B },
     ]);
     invalidateRoster(A); invalidateRoster(B);

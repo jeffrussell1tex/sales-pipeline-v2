@@ -50,14 +50,14 @@ export function usableQuoteTemplates(templates, products) {
  * configurator's "add product" builds, one per resolved product, quantity 1,
  * no discount. A catalog product's price is its listPrice (else price), or a
  * custom price the rep fills in; its Taxable is the product's (none: taxable).
+ * No `_key`: that is the editor's own row name, and a clock in the body made a second press another quote (state §0.441).
  */
-export function templateLineItems(template, products, now = Date.now()) {
+export function templateLineItems(template, products) {
     const byId = new Map(arr(products).filter(p => p && p.id).map(p => [p.id, p]));
-    return arr(template?.productIds).map(str).filter(pid => byId.has(pid)).map((pid, i) => {
+    return arr(template?.productIds).map(str).filter(pid => byId.has(pid)).map((pid) => {
         const prod = byId.get(pid);
         const normType = String(prod.productType || prod.type || '').replace('_', '-');
         return {
-            _key:        now + i,
             productId:   prod.id,
             productName: prod.name,
             productType: normType,

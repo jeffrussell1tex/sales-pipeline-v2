@@ -1483,3 +1483,10 @@ Each option is quoted as Jeff picked it.
 On the browser check Jeff could not find Lead routing among Features & AI's flags (the tenth row, under five "Coming soon"). Offered a card of its own near the top of that page, Jeff chose instead: "I would suggest we make a new section called lead routing and pout it under sales process with the other lead nadling settings group".
 
 - **A page of its own, Settings → Sales process → Lead routing**, beside Lead scoring and Lead & deal visibility; off Features & AI. The three choices, who may change it and what it does stay as §0.388 has them. Built with plan step 65 (settings panel saves), for it takes that step's save and leave rules. This replaces the 21 Dec answer "Features → Lead routing".
+
+## Step 98, asked 23 Dec 2026
+
+- **What the customer's copy of a quote shows of its discounts**: Jeff's own answer — "allow a rep to choose to show the discount or not. THe default setting is A", where A was the clean copy: every copy shows the price after discount and ends at the Total; the line discount %, the Avg Discount box and the summary boxes come off; the preview's signature lines go. Switched on, "Line by line (Recommended)": list price, discount % and final price on each line, on the PDF, preview, email and print copy.
+- **A quote that would go out at $0** (a custom-priced line with no price; no products at all): "Stop both (Recommended)" at Submit and Send; a $0 typed on purpose is taken.
+- **The discount that decides who approves**: "By money given away (Recommended)" — credits and the discount on the whole quote count.
+- **The margin figures**: "Take them off (Recommended)".

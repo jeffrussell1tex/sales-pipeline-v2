@@ -38,7 +38,8 @@ let mailFails = false;
 let mailHook = null;   // another session's move while the email is out — once, when armed
 mock.module(new URL('../../netlify/functions/send-email.mjs', import.meta.url).href, {
     namedExports: {
-        sendEmail: async (o) => { const h = mailHook; mailHook = null; if (h) await h(); if (mailFails) throw new Error('TEST made-up send failure'); mails.push(o); return { success: true }; },
+        // Refused, as send-email.mjs says one it never handed over; or, told 'unknown', an answer that never came (§0.441).
+        sendEmail: async (o) => { const h = mailHook; mailHook = null; if (h) await h(); if (mailFails) throw Object.assign(new Error('TEST made-up send failure'), mailFails === 'unknown' ? {} : { notSent: true }); mails.push(o); return { success: true }; },
         emailTemplates: new Proxy({}, { get: () => () => ({ subject: '', html: '' }) }),
     },
 });
@@ -60,7 +61,7 @@ const { handler: quotesFn } = await import('../../netlify/functions/quotes.mjs')
 const { handler: emailFn } = await import('../../netlify/functions/quote-email.mjs');
 const { db } = await import('../../db/index.js');
 const schema = await import('../../db/schema.js');
-const { users, quotes, opportunities } = schema;
+const { users, quotes, opportunities, products } = schema;
 const { eq, and } = await import('drizzle-orm');
 const lib = await import('../../netlify/functions/_lib.mjs');
 
@@ -68,7 +69,8 @@ const lib = await import('../../netlify/functions/_lib.mjs');
 const A = 'itest_quote_race_A';
 const CLERK = { rep: 'clerk_itest_quote_race_rep', admin: 'clerk_itest_quote_race_admin' };
 const USR = { rep: 'usr_itest-quote-race-rep', other: 'usr_itest-quote-race-other', admin: 'usr_itest-quote-race-admin' };
-const LINES = [{ id: 'l1', name: 'Custom work', listPrice: 1000, quantity: 2 }];
+const PROD = 'p_itest_quote_race';
+const LINES = [{ id: 'l1', productId: PROD, productName: 'Custom work', productType: 'one_time', unit: 'flat', listPrice: 1000, quantity: 2 }];   // at its product's price (§0.441)
 
 const ev = (role, user, method, body) => ({
     httpMethod: method,
@@ -91,6 +93,7 @@ const said = (res) => JSON.parse(res.body).error;
 
 const cleanup = async () => {
     await db.delete(quotes).where(eq(quotes.orgId, A));
+    await db.delete(products).where(eq(products.orgId, A));
     await db.delete(opportunities).where(eq(opportunities.orgId, A));
     await db.delete(users).where(eq(users.orgId, A));
     await db.delete(schema.auditLog).where(eq(schema.auditLog.orgId, A));
@@ -102,6 +105,7 @@ before(async () => {
         { id: USR.other, clerkUserId: 'clerk_itest_quote_race_other', orgId: A, name: 'Itest Quote Other', email: 'quote-race-other@itest.local', role: 'User' },
         { id: USR.admin, clerkUserId: CLERK.admin, orgId: A, name: 'Itest Quote Admin', email: 'quote-race-admin@itest.local', role: 'Admin' },
     ]);
+    await db.insert(products).values({ id: PROD, orgId: A, name: 'Custom work', productType: 'one_time', unit: 'flat', listPrice: '1000.00' });
     lib.invalidateRoster();
 });
 after(async () => { armed = null; mailFails = false; await cleanup(); });
@@ -165,7 +169,8 @@ test('§0.277 the quote email: a send that fails puts the quote back as it was �
     mailFails = true;
     try {
         const res = await emailFn(ev('User', CLERK.rep, 'POST', { quoteId: quote }));
-        assert.equal(res.statusCode, 500, res.body);
+        assert.equal(res.statusCode, 424, res.body);   // moved in §0.441: refused, said in words
+        assert.equal(said(res), 'The email was not sent. The app could not hand it to the mail service.');
     } finally { mailFails = false; }
     const back = await quoteOf(quote);
     assert.equal(back.status, 'Approved');
@@ -217,7 +222,7 @@ test("§0.277 the review: a failed send's put-back holds its mark — an Accept 
     mailHook = touch(quote, { status: 'Accepted' });
     try {
         const res = await emailFn(ev('User', CLERK.rep, 'POST', { quoteId: quote }));
-        assert.equal(res.statusCode, 500, res.body);
+        assert.equal(res.statusCode, 424, res.body);
     } finally { mailFails = false; mailHook = null; }
     assert.equal((await quoteOf(quote)).status, 'Accepted', 'never put back over a move that landed since');
 });
@@ -231,6 +236,79 @@ test('§0.277 the review: the same Accept in flight twice — the one that lands
     assert.equal(res.statusCode, 409, res.body);
     assert.equal(JSON.parse(res.body).code, 'already');
     assert.equal((await dealOf(deal)).arr, '2000.00');
+});
+
+test('§0.441 a send the mail service did not confirm: the quote stays sent, one row on the record, 504; sent again it goes; an Accept that landed meanwhile stands', async () => {
+    const { quote } = await seed('mail8', 'Approved');
+    const rows = (action) => db.select().from(schema.auditLog).where(and(eq(schema.auditLog.orgId, A), eq(schema.auditLog.entityId, quote), eq(schema.auditLog.action, action)));
+    mailFails = 'unknown';
+    try {
+        const res = await emailFn(ev('User', CLERK.rep, 'POST', { quoteId: quote }));
+        assert.equal(res.statusCode, 504, res.body);
+        const now = await quoteOf(quote);
+        assert.equal(now.status, 'Sent to Customer', 'the customer may have it');
+        assert.ok(now.sentAt);
+        assert.equal((await rows('quote.sent')).length, 1);
+        assert.match((await rows('quote.sent'))[0].detail, /may have gone$/);
+        assert.equal((await rows('quote.emailed')).length, 0);
+        const { quote: met } = await seed('mail9', 'Approved');
+        mailHook = touch(met, { status: 'Accepted' });
+        assert.equal((await emailFn(ev('User', CLERK.rep, 'POST', { quoteId: met }))).statusCode, 504);
+        assert.equal((await quoteOf(met)).status, 'Accepted');
+    } finally { mailFails = false; mailHook = null; }
+    const before = mails.length;
+    assert.equal((await emailFn(ev('User', CLERK.rep, 'POST', { quoteId: quote }))).statusCode, 200);
+    assert.equal(mails.length, before + 1);
+});
+
+// ── A new version is the server's (state §0.441) ──────────────────────────────
+const version = (deal, versionOf, id, extra = {}) => quotesFn(ev('User', CLERK.rep, 'POST', { id, opportunityId: deal, versionOf, ...extra }));
+const made = (res) => JSON.parse(res.body).quote;
+
+test("§0.441 a new version copies the highest as stored — another tab's last save with it, never the body's lines; two at once are two versions; a version named and taken is said", async () => {
+    const { deal, quote } = await seed('ver', 'Draft');
+    const v2 = await version(deal, quote, 'itest_quote_race_v2');
+    assert.equal(v2.statusCode, 201, v2.body);
+    assert.deepEqual([made(v2).version, made(v2).quoteNumber, made(v2).name, made(v2).taxRate], [2, 'Q-RACE-ver', 'Quote ver v2', null], 'an untaxed source stays untaxed');
+    // Another tab's save since the screen read v2.
+    const kept = [{ ...LINES[0], quantity: 7, discountPct: 5 }];
+    assert.equal((await quotesFn(ev('User', CLERK.rep, 'PUT', { id: 'itest_quote_race_v2', lineItems: kept, notes: 'as agreed', taxRate: 8.25 }))).statusCode, 200);
+    const both = await Promise.all(['a', 'b'].map((x) => version(deal, quote, 'itest_quote_race_v_' + x, { lineItems: [{ ...LINES[0], listPrice: 1 }], notes: 'old tab' })));
+    assert.deepEqual(both.map((r) => r.statusCode), [201, 201], both.map((r) => r.body).join('\n'));
+    assert.deepEqual(both.map((r) => made(r).version).sort(), [3, 4]);
+    for (const r of both) assert.deepEqual([made(r).lineItems[0].quantity, made(r).lineItems[0].listPrice, made(r).notes, made(r).taxRate], [7, 1000, 'as agreed', '8.25']);
+    const taken = await quotesFn(ev('User', CLERK.rep, 'POST', { id: 'itest_quote_race_v_taken', opportunityId: deal, quoteNumber: 'Q-RACE-ver', version: 3, lineItems: LINES }));
+    assert.equal(taken.statusCode, 409, taken.body);
+    assert.equal(JSON.parse(taken.body).code, 'versionTaken');
+    assert.equal(await quoteOf('itest_quote_race_v_taken'), undefined);
+});
+
+test('§0.441 a version of a quote on another deal is a 404, nothing written', async () => {
+    const one = await seed('verdeal', 'Draft'), other = await seed('verother', 'Draft');
+    const res = await version(one.deal, other.quote, 'itest_quote_race_v_cross');
+    assert.equal(res.statusCode, 404, res.body);
+    assert.equal(await quoteOf('itest_quote_race_v_cross'), undefined);
+});
+
+test("§0.441 a price the Admin changed since the screen read it: refused in words, nothing written; at the book's price it lands, and the old price stands on the quote that holds it", async () => {
+    const { deal, quote } = await seed('price', 'Draft');
+    const post = (id, listPrice, lines = [{ ...LINES[0], listPrice }]) => quotesFn(ev('User', CLERK.rep, 'POST', { id, opportunityId: deal, name: 'P', lineItems: lines }));
+    await db.update(products).set({ listPrice: '1200.00' }).where(and(eq(products.id, PROD), eq(products.orgId, A)));
+    try {
+        const res = await post('itest_quote_race_p1', 1000);
+        assert.equal(res.statusCode, 400, res.body);
+        assert.deepEqual(JSON.parse(res.body), { error: 'Line 1: "Custom work" is $1,200.00 in the price book now. For a lower price, use the discount.', field: 'lineItems', code: 'priceBook' });
+        assert.equal(await quoteOf('itest_quote_race_p1'), undefined);
+        assert.equal((await post('itest_quote_race_p1', 1200)).statusCode, 201);
+        const held = await quotesFn(ev('User', CLERK.rep, 'PUT', { id: quote, lineItems: [{ ...LINES[0], quantity: 3 }] }));
+        assert.equal(held.statusCode, 200, held.body);
+        // One product, two lines: a create and a save.
+        const two = [{ ...LINES[0], listPrice: 1200 }, { ...LINES[0], id: 'l2', listPrice: 1200 }];
+        const again = [await post('itest_quote_race_p2', 0, two), await quotesFn(ev('User', CLERK.rep, 'PUT', { id: 'itest_quote_race_p1', lineItems: two }))];
+        for (const r of again) assert.equal(said(r), 'Line 2: "Custom work" is on this quote already — change that line instead.');
+        assert.equal(await quoteOf('itest_quote_race_p2'), undefined);
+        assert.equal((await quoteOf('itest_quote_race_p1')).lineItems.length, 1);
+    } finally { await db.update(products).set({ listPrice: '1000.00' }).where(and(eq(products.id, PROD), eq(products.orgId, A))); }
 });
 
 test("§0.277 an Admin is not held to the deal's owner — the same move does not stop their Accept", async () => {

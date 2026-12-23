@@ -70,7 +70,7 @@ const ACTIONS = {
     'quotes.mjs':                   ['quote.created', 'quote.updated', 'quote.submitted', 'quote.approved', 'quote.rejected', 'quote.sent', 'quote.accepted', 'quote.deleted',
                                      // §0.156 — the approver's send-back, the rep's withdrawal
                                      'quote.sentback', 'quote.withdrawn'],
-    'quote-email.mjs':              ['quote.emailed'],
+    'quote-email.mjs':              ['quote.emailed', 'quote.sent'],   // §0.441: a send the mail service did not confirm
     'quote-reminders.mjs':          ['quote.reminded'],   // §0.158 — the SLA reminder's record
     'products.mjs':                 ['product.created', 'product.updated', 'product.deactivated'],
     'automations.mjs':              ['automation.created', 'automation.updated', 'automation.deleted'],

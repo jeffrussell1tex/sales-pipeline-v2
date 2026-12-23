@@ -44,6 +44,9 @@ import { quoteTotals } from '../../src/utils/quoteTotals.js';
 import { quoteMoneyRows } from '../../src/utils/quoteMoneyRows.js';
 import { fmtMoney } from '../../src/utils/invoices.js';
 import { parseLocalDate } from '../../src/utils/dateLocal.js';
+// Whether the mail went, by the one rule (state §0.441): refused — known not sent; unknown — it may have gone.
+import { outcomeOfSend } from '../../src/utils/sendOutcome.js';
+import { MAIL_TIMEOUT_MS } from '../../src/utils/jobTime.js';
 
 const responseHeaders = {
     'Content-Type': 'application/json',
@@ -290,13 +293,16 @@ export const handler = async (event) => {
             const nowAccess = now ? await dealAccess(auth, quote.opportunityId) : null;
             if (!now || !nowAccess.canRead) return { statusCode: 404, headers: responseHeaders, body: JSON.stringify({ error: 'Quote not found' }) };
             if (!nowAccess.canWrite) return { statusCode: 403, headers: responseHeaders, body: JSON.stringify({ error: 'Forbidden: you can only send quotes on your own or unassigned deals' }) };
-            // Sent by a press in flight with this one (the review): it went — code 'already', read as done.
-            if (now.status === 'Sent to Customer') return { statusCode: 409, headers: responseHeaders, body: JSON.stringify({ error: 'This quote was just sent — it went once.', code: 'already' }) };
+            // Marked sent by a press in flight with this one (the review): code 'already'. No email is claimed (state §0.441): the
+            // Quotes tab's Send marks a quote and mails nothing, and another send may still be refused.
+            if (now.status === 'Sent to Customer') return { statusCode: 409, headers: responseHeaders, body: JSON.stringify({ error: 'This quote was marked sent while this press was under way, so this press sent no email. Its activity shows what went.', code: 'already' }) };
             return { statusCode: 409, headers: responseHeaders, body: JSON.stringify({ error: `This quote is ${now.status || 'Draft'} now — it changed since it was opened. Nothing was sent.` }) };
         }
 
         // ── 6. Send email ─────────────────────────────────────────────────────
-        // A send that fails puts the quote back as it was (state §0.277) — only while it still holds this send's mark.
+        // What became of it is outcomeOfSend's (state §0.441). Refused, nothing went: the quote goes back as it was (state §0.277)
+        // — only while it still holds this send's mark. Anything else may be in the customer's inbox: it stays sent, its lines
+        // locked, and the record says the service did not confirm it — it was put back, and the rep changed what they had read.
         try {
             await sendEmail({
                 to: customerEmail,
@@ -304,13 +310,22 @@ export const handler = async (event) => {
                 html: emailHtml,
                 fromName: org.name,
                 replyTo,
+                signal: AbortSignal.timeout(MAIL_TIMEOUT_MS),
             });
         } catch (e) {
-            await db.update(quotes)
+            console.error('quote-email: the send was not confirmed:', e.message);
+            if (outcomeOfSend(e) !== 'refused') {
+                await auditAs(orgId, userId, { action: 'quote.sent', entityType: 'quote', entityId: quoteId, entityName: quoteNum, detail: `To ${customerEmail} · ${accountName} · the mail service did not confirm the email, so it may have gone` });
+                return { statusCode: 504, headers: responseHeaders, body: JSON.stringify({ error: 'The email may have been sent — the mail service did not confirm it. The quote is marked sent; check with the customer before sending it again.' }) };
+            }
+            const back = await db.update(quotes)
                 .set({ status: quote.status, sentAt: quote.sentAt ?? null, updatedAt: new Date() })
                 .where(and(eq(quotes.id, quoteId), eq(quotes.orgId, orgId), eq(quotes.status, 'Sent to Customer'), eq(quotes.sentAt, sentAt)))
-                .catch((undo) => console.error('quote-email: the send failed and the quote could not be put back —', undo.message));
-            throw e;
+                .returning({ id: quotes.id })
+                .catch((undo) => { console.error('quote-email: the send failed and the quote could not be put back —', undo.message); return []; });
+            const why = e.notSent ? 'The app could not hand it to the mail service.' : e.status === 429 ? 'The mail service is taking no more messages for the moment; try again in a minute.' 
+                : e.status === 400 || e.status === 422 ? 'The mail service refused it; check the customer’s email address.' : 'The mail service refused it.';
+            return { statusCode: 424, headers: responseHeaders, body: JSON.stringify({ error: `The email was not sent. ${why}${back.length ? '' : ' The quote may still show as sent.'}` }) };
         }
         // A quote left the app for a customer's inbox (§0.143).
         await auditAs(orgId, userId, { action: 'quote.emailed', entityType: 'quote', entityId: quoteId, entityName: quoteNum, detail: `To ${customerEmail} · ${accountName}` });

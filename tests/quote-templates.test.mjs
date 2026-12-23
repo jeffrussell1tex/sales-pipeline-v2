@@ -45,11 +45,11 @@ test('usableQuoteTemplates: only a saved template with product ids that resolve 
 });
 
 test('templateLineItems: the configurator’s own line-item shape, one per resolved product, quantity 1, no discount, a custom price left blank, the product’s Taxable copied (none: taxable — state §0.241)', () => {
-    const items = templateLineItems({ productIds: ['p1', 'p3', 'gone', 'p2'] }, products, 1000);
+    const items = templateLineItems({ productIds: ['p1', 'p3', 'gone', 'p2'] }, products);   // no _key since §0.441: the editor's own
     assert.deepEqual(items, [
-        { _key: 1000, productId: 'p1', productName: 'SchedulePro Enterprise Edition', productType: 'recurring', unit: 'year', listPrice: 12000, quantity: 1, discountPct: 0, customPrice: false, taxable: true },
-        { _key: 1001, productId: 'p3', productName: 'Onboarding', productType: '', unit: 'flat', listPrice: '', quantity: 1, discountPct: 0, customPrice: true, taxable: true },
-        { _key: 1002, productId: 'p2', productName: 'Shiftboard Enterprise', productType: 'one-time', unit: 'flat', listPrice: 300, quantity: 1, discountPct: 0, customPrice: false, taxable: false },
+        { productId: 'p1', productName: 'SchedulePro Enterprise Edition', productType: 'recurring', unit: 'year', listPrice: 12000, quantity: 1, discountPct: 0, customPrice: false, taxable: true },
+        { productId: 'p3', productName: 'Onboarding', productType: '', unit: 'flat', listPrice: '', quantity: 1, discountPct: 0, customPrice: true, taxable: true },
+        { productId: 'p2', productName: 'Shiftboard Enterprise', productType: 'one-time', unit: 'flat', listPrice: 300, quantity: 1, discountPct: 0, customPrice: false, taxable: false },
     ]);
     assert.deepEqual(templateLineItems(null, products), []);
     assert.deepEqual(templateLineItems({ productIds: ['p1'] }, undefined), []);
@@ -61,13 +61,13 @@ test('QuotesTab: money is set in the app’s face — no dollar amount in monosp
     // A line renders money when it prints a formatted amount or a totals row's
     // value. Its style is on that line or the one above it (the Catalog's list
     // price is a two-line element) — the harness proved a one-line read blind.
-    const money = lines.map((l, i) => [i + 1, (lines[i - 1] || '') + '\n' + l]).filter(([, ctx]) => /\{fmtFull\(|\{fmt\(|\{r\.v\}|\{r\.value\}|toLocaleString\(\)\}/.test(ctx.split('\n')[1]));
-    assert.ok(money.length >= 19, `expected the seven money sites, found ${money.length}`);
+    const money = lines.map((l, i) => [i + 1, (lines[i - 1] || '') + '\n' + l]).filter(([, ctx]) => /\{fmtFull\(|\{fmtMoney\(|\{fmt\(|\{r\.v\}|\{r\.value\}|toLocaleString\(\)\}/.test(ctx.split('\n')[1]));
+    assert.ok(money.length >= 21, `expected the seven money sites, found ${money.length}`);
     for (const [n, ctx] of money) assert.ok(!/monospace/.test(ctx), `QuotesTab.jsx:${n} sets money in monospace: ${ctx.trim().slice(0, 160)}`);
-    // Nineteen lines print money (stat-card literals and the print template
+    // Twenty-one lines print money (stat-card literals and the print template
     // among them, which carry no style of their own); the six the batch moved
     // off monospace name the face explicitly.
-    assert.ok(money.filter(([, ctx]) => ctx.includes('fontFamily: T.sans')).length >= 17, 'the six moved money sites name the app face explicitly');
+    assert.ok(money.filter(([, ctx]) => ctx.includes('fontFamily: T.sans')).length >= 18, 'the six moved money sites name the app face explicitly');
     assert.ok(lines.some(l => l.includes('{quote.quoteNumber}') && l.includes('monospace')), 'an identifier (the quote number) keeps the monospace face');
 });
 
@@ -92,6 +92,7 @@ test('QuotesTab: the picker lists the org’s usable templates or ONE placeholde
     assert.ok(s.includes('const TemplatePickerModal = ({ opp, templates, onPick, onClose }) => {'), 'the picker is handed the usable templates — it invents none');
     assert.ok(s.includes('{templates.length === 0 && (') && s.includes('{NO_TEMPLATES_NOTE}'), 'no usable template: the one placeholder, in words');
     assert.ok(s.includes("templates={usableQuoteTemplates(settings?.quoteTemplates, products)}"), 'the org’s saved library, filtered to what can start a quote');
-    assert.ok(s.includes("onPick={(pick) => { setTplOpp(null); handleNewQuoteForOpp(tplOpp.id, pick === 'blank' ? null : pick); }}"), 'the pick is honoured');
+    assert.ok(s.includes("onPick={(pick) => { setTplOpp(null); askNewQuote(tplOpp.id, pick === 'blank' ? null : pick); }}"), 'the pick is honoured');   // askNewQuote since §0.441: asked first over typed lines
+    assert.ok(s.includes('const askNewQuote = (oppId, template = null) => leavingEditor(() => handleNewQuoteForOpp(oppId, template));'));
     assert.ok(s.includes('const handleNewQuoteForOpp = async (oppId, template = null) => {') && s.includes('lineItems: template ? templateLineItems(template, products) : [],'), 'a picked template seeds the line items; scratch is blank');
 });

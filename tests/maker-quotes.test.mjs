@@ -127,10 +127,12 @@ test('the Quotes tab sends no maker: New quote and New version leave it to the s
     const tab = code(read('src/Tabs/QuotesTab.jsx'));
     // Moved in §0.262 (the unknown-save rule, Part 6): each create sends its payload through createQuote, which adds only the id.
     const newQuote = between(tab, 'const handleNewQuoteForOpp = async (oppId, template = null) => {', 'const made = await createQuote(payload);');
-    const newVersion = between(tab, 'const handleNewVersion = async () => {', 'const made = await createQuote(payload);');
+    // Moved in §0.441: a new version is the server's copy — its body names the deal and the version it copies, no more.
+    const newVersion = between(tab, 'const handleNewVersion = async () => {', '\n    };');
+    assert.ok(newVersion.includes('const made = await createQuote({ opportunityId: source.opportunityId, versionOf: source.id });') && !newVersion.includes('payload'), 'New version: its body');
     assert.ok(between(tab, 'const createQuote = async (body) => {', '\n    };').includes('const saved = await handleSaveQuote({ ...body, id }, null, { onFailure: (f) => { failure = f; } });'), 'createQuote adds the id alone');
     for (const [name, block] of [['New quote', newQuote], ['New version', newVersion]]) {
-        assert.ok(block.includes('const payload = {') && block.includes("status: 'Draft',"), `${name}: its payload`);
+        if (name === 'New quote') assert.ok(block.includes('const payload = {') && block.includes("status: 'Draft',"), `${name}: its payload`);
         assert.ok(!/createdBy/.test(block), `REGRESSION: ${name} sends a maker`);
         // The two creates only: the viewer's name was read here only to send it as the maker (elsewhere in the tab a
         // read of it is no maker's business).
@@ -140,6 +142,5 @@ test('the Quotes tab sends no maker: New quote and New version leave it to the s
     assert.ok(tab.includes("{q.createdBy || '—'}"), 'the Approvals card shows the stored maker, never the viewer');
     const raw = read('src/Tabs/QuotesTab.jsx');
     assert.ok(raw.includes("                // No createdBy: who made it is the server's (guide §18b125 rule 2)."));
-    assert.ok(raw.includes('                // No createdBy: the server stamps whoever makes this version (guide §18b125 rule 2).'));
 });
 

@@ -47,6 +47,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { assigneeOptions } from '../src/utils/automationEvents.js';
 import { propertyTypesOf } from '../src/utils/propertyTypes.js';
+import { jobStatusLabel } from '../src/utils/jobChanges.js';
 
 const ROOT = new URL('../', import.meta.url);
 const read = (p) => readFileSync(new URL(p, ROOT), 'utf8').replace(/\r\n/g, '\n');
@@ -200,7 +201,8 @@ test('§0.320 the customer type: a type removed from settings, still on this cus
         assert.ok(i >= 0, start);
         return d.slice(i, d.indexOf(end, i) + end.length - 1);   // the closing brace, not its ';'
     };
-    const labelise = new Function(`return (${body('const labelise = (v) => {', '\n};').slice('const labelise = '.length)});`)();
+    assert.ok(d.includes('const labelise = jobStatusLabel;'));   // moved in §0.441: the one rule, jobChanges.js's
+    const labelise = jobStatusLabel;
     const propertyTypesFor = new Function('propertyTypesOf', 'labelise',
         `return (${body('const propertyTypesFor = (settings, customers) => {', '\n};').slice('const propertyTypesFor = '.length)});`)(propertyTypesOf, labelise);
     const cond = d.match(/\{([^{}]*?)\s*&&\s*\(\s*<option value=\{draft\.customerType\}/);

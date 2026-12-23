@@ -321,7 +321,7 @@ test('quote-to-job.mjs: technician 403, the one Dispatch gate (the switch and th
     assert.ok(f.includes('.from(products).where(eq(products.orgId, orgId))'), 'SKUs from THIS org’s catalog');
     assert.ok(f.includes('.where(and(eq(dispatchJobs.orgId, orgId), eq(dispatchJobs.quoteId, quoteId)))'), 'the link is read by org');
     assert.ok(f.includes('const types = cleanProductTypes(extra.productTypes);'), 'the Admin’s kinds, from THIS org’s settings');
-    assert.ok(f.includes('...quoteLineToJobItem(li, i, byId.get(li?.productId) || null, types),'), 'and handed to every line');
+    assert.ok(f.includes('...jobItemToTheCent(quoteLineToJobItem(li, i, byId.get(li?.productId) || null, types)),'), 'and handed to every line');
 });
 
 test('product & service types: settings.mjs carries productTypes in BOTH halves (18b12); the Settings card, its panel and the Catalog’s Type select read the org’s list', () => {
@@ -403,7 +403,7 @@ test('QuotesTab: Customer accepted for an acceptable quote (editors only); the j
     assert.ok(s.includes('onCreateJob={canCreateJob ? handleCreateJob : null} />}'), 'only whoever runs Dispatch is offered the button (§0.152)');
     assert.ok(s.includes("const canCreateJob = dispatchAccessOf(userRole, settings) === 'full';"));
     // The accept names only the status since §0.156 — the server merges over the stored quote.
-    assert.ok(s.includes("const handleAccept          = () => moveQuote(activeQuote, 'Accepted');"));
+    assert.ok(s.includes("const handleAccept          = () => leavingEditor(() => moveQuote(activeQuote, 'Accepted'));"));
     // Moved in §0.280: with the stamp its screen's copy holds — still no copy of the lines.
     assert.ok(s.includes('try { return await handleSaveQuote({ id: q.id, status, ...extra, ifStamp: q.stamp }, q); }'), 'a move carries no copy of the lines');
     // Moved in §0.249 (the refusal sweep, Part 12): the ok check first, the refusal read once — RUN in tests/refusal-sweep.test.mjs Part 12b.

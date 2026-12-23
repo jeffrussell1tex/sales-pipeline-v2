@@ -17,7 +17,7 @@ import { heardRefusal, landedBefore, maybeSaid, alreadySaid, writeRefusal, failu
     writeRefusalOf, refusalError, unknownOf, saidError, thrownSaid } from '../src/utils/refusalWords.js';
 import { maybeFreedWords, notFreedWords } from '../src/utils/dispatchUnassign.js';
 import { quoteTermsEditable, quoteIsHeld } from '../src/utils/quoteRules.js';
-import { pressNoticeOf } from '../src/utils/pressNotice.js';
+import { templateLineItems } from '../src/utils/quoteTemplates.js';
 import { emptyReceipt, receiptFromInsert, receiptFromUpdate, isClean, describeReceipt, mergeReceipts } from '../src/utils/importReceipt.js';
 import { makeBulkClient } from '../src/utils/bulkClient.js';
 
@@ -235,7 +235,8 @@ const srcFiles = (dir = 'src') => readdirSync(new URL(`${dir}/`, ROOT)).flatMap(
     const p = `${dir}/${n}`;
     return statSync(new URL(p, ROOT)).isDirectory() ? srcFiles(p) : (/\.(jsx?|mjs)$/.test(n) ? [p] : []);
 });
-const WRITES = /dbWrite\(|method: ?['"](POST|PUT|PATCH|DELETE)['"]/;
+// Since §0.441 a method picked between two is read too: useQuotes.js names its writes that way alone.
+const WRITES = /dbWrite\(|method: ?(?:isEdit \? ?)?['"](POST|PUT|PATCH|DELETE)['"]/;
 const RULE = /\.unknown\b|heardRefusal|writeRefusal|maybeSaid|recordRefusal|ownRefusal|destRefusedOwn/;
 // Swept: each write's failure path reads whether its answer proved nothing (§0.261 Part 2, and the four places that had
 // the maybe rule before it).
@@ -496,36 +497,6 @@ test('RUN (Part 3): a lead Delete — the server\'s own refusal "Lead not delete
 
 const QUOTES_HOOK = 'src/hooks/useQuotes.js';
 const QUOTES_TAB = 'src/Tabs/QuotesTab.jsx';
-test('RUN (Part 3): a product Delete answers what happened, and the Price Book says it — the server\'s own refusal "Not deleted", any other answer or none that it may have been; it said nothing', async () => {
-    const hook = new Function('useCallback', 'setProducts', 'requestOrg', 'stillOrg', 'dbFetch', 'failureWords', 'refusalWords', 'heardRefusal',
-        `${between(read(QUOTES_HOOK), '    const handleDeleteProduct = useCallback(', '\n    }, []);')}\n    }, []);\nreturn handleDeleteProduct;`);
-    const run = async (answer, { switchOrg = false } = {}) => {
-        const products = stateOf([{ id: 'p1', name: 'Widget', active: true }]);
-        const org = { now: 'org_a' };
-        const fetch = async () => { if (switchOrg) org.now = 'org_b'; if (answer instanceof Error) throw answer; return answer; };
-        const r = await hook((fn) => fn, products.set, () => 'org_a', (o) => o === org.now, fetch, failureWords, refusalWords, heardRefusal)('p1');
-        return { r, products: products.value };
-    };
-    assert.deepEqual((await run(answerOf(403, { error: 'Only an Admin can change the Price Book.' }))).r, { ok: false, error: 'Only an Admin can change the Price Book.', unknown: false });
-    assert.deepEqual((await run(answerOf(502, new SyntaxError('x')))).r, { ok: false, error: 'The server returned 502.', unknown: true });
-    assert.deepEqual((await run(new TypeError('Failed to fetch'))).r, { ok: false, error: 'The server could not be reached.', unknown: true });
-    const done = await run(answerOf(200, {}));
-    assert.deepEqual([done.r, done.products[0].active], [{ ok: true }, false]);
-    assert.deepEqual((await run(answerOf(403, { error: 'x' }), { switchOrg: true })).r, { ok: false, quiet: true });
-    // The Price Book's press notice, titled by the product.
-    const local = new Function('handleDeleteProduct', 'products', 'setPressNotices', 'pressNoticeOf', 'maybeSaid',
-        `${between(read(QUOTES_TAB), '    const handleDeleteProductLocal = async (id) => {', '\n    };')}\n    };\nreturn handleDeleteProductLocal;`);
-    for (const [answer, words] of [
-        [{ ok: false, error: 'Only an Admin can change the Price Book.', unknown: false }, 'Not deleted: Only an Admin can change the Price Book.'],
-        [{ ok: false, error: 'The server returned 502.', unknown: true }, 'It may have been deleted — reload the page to see whether it was: The server returned 502.'],
-        [{ ok: true }, null], [{ ok: false, quiet: true }, null],
-    ]) {
-        const notices = stateOf([]);
-        await local(async () => answer, [{ id: 'p1', name: 'Widget' }], notices.set, pressNoticeOf, maybeSaid)('p1');
-        assert.deepEqual(notices.value.map((n) => [n.title, n.words]), words ? [['Widget', words]] : [], words || 'nothing said');
-    }
-});
-
 test('RUN (Part 6): a new quote or version keeps its id after an answer that proved nothing — the same body pressed again sends it; saved or refused in the server\'s own words, the id goes', async () => {
     const make = new Function('heldQuoteIds', 'genQuoteId', 'handleSaveQuote',
         `${between(read(QUOTES_TAB), '    const createQuote = async (body) => {', '\n    };')}\n    };\nreturn createQuote;`);
@@ -551,11 +522,20 @@ test('RUN (Part 6): a new quote or version keeps its id after an answer that pro
     await create(BODY);
     await create({ ...BODY, name: 'Acme v2' });
     assert.deepEqual(sent.slice(2), ['q_1', 'q_2', 'q_3'], 'after the server\'s own refusal a fresh id; another body its own');
+    // Since §0.441 a template's lines are the same body at every press: a clock in each row's name made every press another quote.
+    const products = [{ id: 'p1', name: 'Seat', productType: 'recurring', listPrice: '100', unit: 'user' }];
+    const fromTemplate = () => ({ ...BODY, lineItems: templateLineItems({ productIds: ['p1'] }, products) });
+    answers.push({ words: 'x', unknown: true }, { saved: { id: 'q_4' } });
+    await create(fromTemplate());
+    await new Promise((r) => setImmediate(r));
+    await create(fromTemplate());
+    assert.deepEqual(sent.slice(5), ['q_4', 'q_4'], 'REGRESSION: a template\'s quote pressed again is a second quote');
     // The line editor's words: the hook's — the server's own refusal "Not saved", any other its may-have sentence.
     // Moved in §0.280: the save is made on the quote as the editor opened it; a stale refusal holds the editor open.
     const editorHeld = [];
     const lines = (a, b, c) => linesOf(a, b, c, quoteTermsEditable, quoteIsHeld);   // the review: its next step by the quote's status
-    const linesOf = new Function('setSaving', 'handleSaveQuote', 'setEditorHeld', 'quoteTermsEditable', 'quoteIsHeld',
+    const linesOf = (saving, ...rest) => linesFn(saving, () => {}, { current: true }, () => {}, ...rest);   // §0.441: tests/quote-editor.test.mjs runs what these say
+    const linesFn = new Function('setSaving', 'setError', 'editorSeen', 'noteToGuard', 'handleSaveQuote', 'setEditorHeld', 'quoteTermsEditable', 'quoteIsHeld',
         `${between(read(QUOTES_TAB), '    const handleSaveLineItems   = async (payload, opened) => {', '\n    };')}\n    };\nreturn handleSaveLineItems;`);
     for (const [failure, words] of [[{ words: 'Approved quotes are locked.', unknown: false }, 'Not saved — Approved quotes are locked.'],
         [{ words: 'The quote may have been saved — reload the page to see whether it was: x', unknown: true }, 'The quote may have been saved — reload the page to see whether it was: x']]) {
@@ -592,7 +572,7 @@ test('WIRING (Part 3): the Sales Manager\'s three throws say may-have; the quote
     assert.ok(sm.includes("w.unknown ? maybeSaid(`The ${label}`, 'saved', w.error.trim(), true)"), 'the tiers and SPIFFs that never answered');
     assert.ok(sm.includes('const noteNotDeleted = (r) => (!r.unknown'), 'a coaching note Delete that never answered');
     const tab = read(QUOTES_TAB);
-    assert.ok(tab.includes("const openNew  = () => { newProductId.current = 'prod_' + crypto.randomUUID(); setForm(EMPTY); setEditing('new'); setError(null); };"));
+    assert.ok(tab.includes("const openNew  = () => { newProductId.current = 'prod_' + crypto.randomUUID(); setForm(EMPTY); setOpenedForm(EMPTY); setEditing('new'); setError(null); };"));
     assert.ok(tab.includes('await onSave(stored ? { ...changes, id: stored.id } : { ...changes, id: newProductId.current }, stored);'));
     const hook = read(QUOTES_HOOK);
     assert.ok(hook.includes(": { ...formData, id: formData.id || ('qt_' + crypto.randomUUID()) };") && hook.includes(": { ...formData, id: formData.id || ('prod_' + crypto.randomUUID()) };"), 'a create keeps its caller\'s id');

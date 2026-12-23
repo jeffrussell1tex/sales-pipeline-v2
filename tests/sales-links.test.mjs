@@ -823,17 +823,16 @@ test("D3: a claim with no amount reads a dash — it threw there and took the wh
     assert.equal(shown({ spiffType: 'multiplier' }), '—', "nor 'undefined×'");
 });
 
-test("New version: a refusal says the server's words (the banner reads quoteModalError) — none of its own, and the last error cleared first; the copied lines are sent as they are, so a product that names nothing here refuses the version, never drops the line", () => {
+test("New version: a refusal says the server's words (the banner reads quoteModalError) — none of its own, and the last error cleared first; no line of this screen's is sent (the server copies the version's own, §0.441), so none can be dropped here", () => {
     const q = code(read('src/Tabs/QuotesTab.jsx'));
     const nv = between(q, '    const handleNewVersion = async () => {', '\n    };');
     order(nv,
         ind(8, 'setSaving(true); setError(null);'),
-        ind(16, 'lineItems: (source.lineItems || []).map(li => ({ ...li })),'),
-        // Moved in §0.262 (Part 6): the create goes through createQuote.
-        ind(12, 'const made = await createQuote(payload);'),
+        // Moved in §0.262 (Part 6): the create goes through createQuote; §0.441: it names the version to copy.
+        ind(12, 'const made = await createQuote({ opportunityId: source.opportunityId, versionOf: source.id });'),
         ind(12, 'if (!made) return;'));
     assert.ok(!nv.includes('Could not create the new version'), "REGRESSION: a line of its own over the server's words");
-    assert.ok(!nv.includes('saveDroppingRefused'), 'a copied line is never left off');
+    assert.ok(!nv.includes('saveDroppingRefused') && !nv.includes('lineItems'), 'a copied line is never left off');
 });
 
 test('the suites: this file is graded by the harness', () => {

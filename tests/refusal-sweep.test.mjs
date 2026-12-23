@@ -2136,8 +2136,9 @@ test('Part 6a/6b: WIRING — the banner above every view, kept until its Close; 
     // Moved in §0.286's review: and sentOf (a landed press whose answer cannot be read, kept as sent).
     // Moved in §0.289: and seenOf (the week drag names where the board saw the job), listOf (whose crew a stale job has),
     // appointmentDropped (the editor's refused appointment) and the statuses the app knows.
+    // Moved in §0.441: and jobStatusLabel — a status as drawn, the quote card's too.
     // Moved in §0.290: and jobHolds — whether the job an earlier press made stands as this press sent it.
-    assert.ok(d.includes("import { jobChanges, scheduleFields, heldCrewFields, unassignFields, editorFields, rebaseDraft, appointmentDropped, jobHolds, jobAnswerOf, sentOf, seenOf, listOf, JOB_STATUSES as KNOWN_STATUSES } from '../utils/jobChanges.js';"));
+    assert.ok(d.includes("import { jobChanges, scheduleFields, heldCrewFields, unassignFields, editorFields, rebaseDraft, appointmentDropped, jobHolds, jobAnswerOf, sentOf, seenOf, listOf, jobStatusLabel, JOB_STATUSES as KNOWN_STATUSES } from '../utils/jobChanges.js';"));
     const save = between(d, '    const saveBlock = async (blk, unassignJobIds = []) => {', '\n    };');
     // Moved in §0.263 (the unknown-save rule, Part 4): a refusal carries whether it was the server's own (refusalError);
     // an unreadable landed block is said in full (saidError); an unassign refused in the server's words is notFreed, any
@@ -8427,10 +8428,11 @@ test('Part 12b: Quotes\' approval record and a quote\'s history — a refusal in
 const p12bCreateJob = async ({ answer, switchOrg = false }) => {
     const did = { sent: [], job: [], errors: [], unread: [], busy: [] };
     const org = { now: 'org_a' };
+    let busy = null;   // the quote whose Create is out (§0.441: tests/quote-editor.test.mjs runs another picked meanwhile)
     const h = p12aFn(P12B_QUOTES, '    const handleCreateJob = async () => {', '\n    };', '\n    };',
-        ['activeQuote', 'requestOrg', 'stillOrg', 'setJobBusy', 'setJobError', 'dbFetch', 'setLinkedJob', 'setJobUnread', 'refusalWords', 'failureWords', 'heardRefusal', 'maybeSaid'], 'handleCreateJob')(
-        { id: 'q_1' }, () => 'org_a', (o) => o === org.now, (v) => did.busy.push(v), (v) => did.errors.push(v), p10Fetch(did, answer, org, switchOrg),
-        (v) => did.job.push(v), (v) => did.unread.push(v), refusalWords, failureWords, heardRefusal, maybeSaid);
+        ['activeQuote', 'requestOrg', 'stillOrg', 'setJobBusy', 'setJobError', 'dbFetch', 'setLinkedJob', 'setJobUnread', 'refusalWords', 'failureWords', 'heardRefusal', 'maybeSaid', 'quoteShown'], 'handleCreateJob')(
+        { id: 'q_1' }, () => 'org_a', (o) => o === org.now, (v) => { busy = typeof v === 'function' ? v(busy) : v; did.busy.push(busy); }, (v) => did.errors.push(v), p10Fetch(did, answer, org, switchOrg),
+        (v) => did.job.push(v), (v) => did.unread.push(v), refusalWords, failureWords, heardRefusal, maybeSaid, { current: 'q_1' });
     await h();
     return { ...did, said: did.errors.filter(Boolean) };
 };
@@ -8441,7 +8443,7 @@ test('Part 12b: Quotes\' Create dispatch job — a refusal read once, in the hou
     for (const [answer, words, i] of p12bRefused().map((p, n) => [...p, n])) {
         const r = await p12bCreateJob({ answer });
         const said = i === 0 ? `The job was not created — ${words}` : `The job may have been created — reload the page to see whether it was: ${words}`;
-        assert.deepEqual([r.said, r.job, r.unread, r.busy, r.sent], [[said], [], [], [true, false], ['POST']], `REGRESSION: ${words}`);
+        assert.deepEqual([r.said, r.job, r.unread, r.busy, r.sent], [[said], [], [], ['q_1', null], ['POST']], `REGRESSION: ${words}`);
     }
     const twoCustomers = await p12bCreateJob({ answer: onceOf(409, { error: 'Two customers stand for this deal: Acme and Acme Co.', requestId: 'r9' }) });
     assert.deepEqual(twoCustomers.said, ['The job was not created — Two customers stand for this deal: Acme and Acme Co. (ref r9)']);
@@ -8456,7 +8458,7 @@ test('Part 12b: Quotes\' Create dispatch job — a refusal read once, in the hou
     }
     for (const answer of [onceOf(500, { error: 'x' }), UNSENT(), onceOf(201, { job: P12B_JOB }), onceOf(409, { error: 'exists', job: P12B_JOB }), P11_UNREADABLE()]) {
         const r = await p12bCreateJob({ answer, switchOrg: true });
-        assert.deepEqual([r.said, r.job, r.unread, r.busy], [[], [], [], [true, false]], 'REGRESSION: the last org\'s answer said or adopted after a switch');
+        assert.deepEqual([r.said, r.job, r.unread, r.busy], [[], [], [], ['q_1', null]], 'REGRESSION: the last org\'s answer said or adopted after a switch');
     }
 });
 
@@ -8466,7 +8468,7 @@ test('Part 12b: WIRING — Quotes: the job card draws neither "No job yet" nor C
     const card = between(s, '{quoteCanBecomeJob(quote) && (', '{jobError && <div role="alert"');
     order(card, ') : jobLoading ? (', ') : job ? (', ') : jobUnread ? null : onCreateJob ? (', 'No job yet — whoever runs Dispatch creates it from here.');
     assert.ok(s.includes('jobError={jobError} jobUnread={jobUnread} onCreateJob={canCreateJob ? handleCreateJob : null} />}'), 'REGRESSION: the card never told the lookup failed');
-    assert.ok(s.includes('onAccept, dispatchEnabled, job, jobLoading, jobBusy, jobError, jobUnread, onCreateJob,'));
+    assert.ok(s.includes('onAccept, dispatchEnabled, job, jobLoading, jobBusy, jobError, jobUnread, onCreateJob, onOpenJob,'));
     assert.ok(s.includes("setLinkedJob(null); setJobError(''); setJobUnread(false);"), 'cleared with the job, on any other quote');
     for (const w of ["} catch (err) { setError(`The quote was not created — ${failureWords(err)}`); }", "} catch (err) { setError(`The version was not created — ${failureWords(err)}`); }",
         'catch (err) { setError(failureWords(err)); return null; }']) assert.ok(s.includes(w), w);
@@ -13785,8 +13787,8 @@ const P12FXG5_FLOORS = [
     ['tests/open-states.test.mjs', 'assert.ok(files.length > ', [241, 241], 'the 242 sources under src/, both walks'],
     ['tests/org-roles.test.mjs', 'assert.ok(files.length > ', [347], 'the 348 sources under netlify/functions/ and src/'],
     ['tests/quota-plan.test.mjs', 'assert.ok(seen >= ', [14, 10], 'the 14 quota reads, then the 10 members writes'],
-    ['tests/quote-templates.test.mjs', 'assert.ok(money.length >= ', [19], 'the Quotes tab\'s 19 money lines'],
-    ['tests/quote-templates.test.mjs', 'assert.ok(money.filter(([, ctx]) => ctx.includes(\'fontFamily: T.sans\')).length >= ', [17], 'the 17 that name the app face'],
+    ['tests/quote-templates.test.mjs', 'assert.ok(money.length >= ', [21], 'the Quotes tab\'s 21 money lines'],
+    ['tests/quote-templates.test.mjs', 'assert.ok(money.filter(([, ctx]) => ctx.includes(\'fontFamily: T.sans\')).length >= ', [18], 'the 18 that name the app face'],
     ['tests/resize-targets.test.mjs', 'assert.ok(files.length > ', [241], 'the 242 sources under src/'],
     ['tests/resize-targets.test.mjs', 'assert.ok(all.length >= ', [8], 'the 8 window listeners'],   // AnchoredMenu's one took the place of five menus' own; 12 since AI scoring batch 2B took the bulkScore listener out
     ['tests/rounded-scrollers.test.mjs', 'assert.ok(files.length > ', [241], 'the 242 sources under src/'],
@@ -14129,9 +14131,10 @@ test('§0.269 quote → job: the customer it makes, the job, its lines and its h
     assert.ok(!/db\.select\(\)\.from\(dispatchJobs\)/.test(post.slice(firstWrite)), 'REGRESSION: the job read again after the batch — a read that fails answers 500 over a job that was made');
     assert.ok(!post.includes('.catch(() => {})'), 'REGRESSION: a write in the batch whose failure is swallowed');
     const batch = between(post, 'const made = await db.batch([', '            ]);');
-    order(batch, "...(customerCreated ? [db.insert(dispatchCustomers).values({", 'db.insert(dispatchJobs).values({', '}).returning(),',
+    // Since §0.441 the batch opens with the quote locked and no job of it (oneJobOf, run in tests/quote-server.test.mjs).
+    order(batch, '...oneJobOf(orgId, quote.id),', "...(customerCreated ? [db.insert(dispatchCustomers).values({", 'db.insert(dispatchJobs).values({', '}).returning(),',
         '...(rows.length ? [db.insert(dispatchJobLineItems).values(rows)] : []),', 'db.insert(dispatchJobStatusHistory).values({');
-    assert.ok(post.includes('return made[customerCreated ? 1 : 0][0];'), 'the job, from its own insert — after the customer when one is made');
+    assert.ok(post.includes('return made[customerCreated ? 3 : 2][0];'), 'the job, from its own insert — after the customer when one is made');
     // Both numbers are taken inside the retry, so a collision runs the whole batch again on fresh numbers.
     // Moved in §0.318: `written` is declared before a try — the index's refusal of the customer it makes said (JOB_CUSTOMER_RACE).
     const retry = between(post, 'written = await withNumberRetry(async () => {', "}, { label: 'job or customer number' });");
@@ -14218,8 +14221,8 @@ test('§0.271 THE CLASS — each delete-like server says "gone already" with a c
         "if (accepted) return { statusCode: 409, headers, body: JSON.stringify({ error: 'They have already joined. Deactivate them instead.' }) };");
     assert.ok(rv.includes("return { statusCode: 424, headers, body: JSON.stringify({ error: 'Clerk could not be reached, so nothing was revoked. Try again in a moment.' }) };"), 'Clerk unread: nothing said as revoked');
     const sendBack = between(fnSrc('quotes'), 'const sendBack = data.sendBack === true;', 'if (sendBack) {\n');
-    assert.ok(sendBack.includes("if (sendBack && from === 'Draft' && !!existing.approvalNote && existing.approvalNote === String(data.sendBackNote ?? '').trim()) {"),
-        'only a Draft holding this very note is a send back that landed');
+    assert.ok(sendBack.includes("if (sendBack && from === 'Draft' && await pressLanded(auth, existing, data)) {"),
+        'only a Draft holding this very note, the caller\'s send back the last thing done to it, is a send back that landed (§0.441)');
     assert.ok(read('src/utils/dealNotes.js').includes("if (at < 0) return { error: NOTE_WORDS.gone, status: 409, ...(op.op === 'delete' ? { code: 'already' } : {}) };"),
         'a delete of a note gone already, never an edit of one');
     // The screens.

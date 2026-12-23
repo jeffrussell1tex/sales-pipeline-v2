@@ -210,14 +210,15 @@ test("§0.277 THE GUARD: a quote's save is one batch — the quote as read, its 
     const order = ['rowAsRead(quotes, existing.id, orgId, stamp),', '...dealClaim,', '...(accepting ? [syncToOpportunity(orgId, existing.opportunityId, totals.totalValue)] : []),', 'db.update(quotes).set(payload).where(and(eq(quotes.id, existing.id), eq(quotes.orgId, orgId))).returning(STAMPED()),'];   // moved in §0.280: answered with its stamp
     order.forEach((line, i) => { assert.ok(batch.includes(line), line); if (i) assert.ok(batch.indexOf(line) > batch.indexOf(order[i - 1]), `in order: ${line}`); });
     assert.ok(!put.includes('await syncToOpportunity('), 'the deal\'s value never written apart from the quote');
-    assert.ok(put.includes("if (!claimRefused(e)) throw e;\n                return await missedQuote(auth, existing.id, 'Forbidden: you can only change quotes on your own or unassigned deals', moved ? to : null, data);"));   // moved in §0.280: the body, for a save sent again
+    assert.ok(put.includes("if (!claimRefused(e)) throw e;\n                return await missedQuote(auth, existing.id, 'Forbidden: you can only change quotes on your own or unassigned deals', data);"));   // moved in §0.280: the body, for a save sent again; §0.441: no status of its own
     // The review: the claim's own lines whole — an empty claim (its filter dropped) passes every other pin.
     assert.ok(put.includes('const dealClaim = ownerClaim(opportunities, existing.opportunityId, orgId, dealMine);'));
-    const missed = between(src, 'async function missedQuote(auth, id, forbidden, moveTo = null, body = null) {', '\n}\n');   // moved in §0.280: the body, for a save sent again
+    const missed = between(src, 'async function missedQuote(auth, id, forbidden, body) {', '\n}\n');   // moved in §0.280: the body, for a save sent again
     assert.ok(missed.includes('if (!now) return refuse(404, NOT_FOUND);') && missed.includes('if (!access.canRead) return refuse(404, NOT_FOUND);') && missed.includes('if (!access.canWrite) return refuse(403, forbidden);'));
-    assert.ok(missed.includes("if (moveTo && now.status === moveTo) return { statusCode: 409, headers, body: JSON.stringify({ error: `This quote is ${moveTo} already.`, code: 'already' }) };"), 'the move it asked for made by a press in flight with it: done (the review)');
+    // Moved in §0.441: 'already' is pressLanded's alone — a status the same by another member's hand, or a withdrawal's, was said as this press's.
+    assert.ok(missed.includes('if (await pressLanded(auth, now, body)) return heldAlready(now);') && !missed.includes('.status ==='), 'REGRESSION: "already" on the status alone');
     // Moved in §0.280: changed since read is the stale answer, the quote as it stands with it (changedSince).
-    assert.ok(missed.includes('const [now] = await db.select(STAMPED()).from(quotes)') && missed.includes('if (moveTo && now.status === moveTo)') && missed.indexOf('return changedSince(now);') > missed.indexOf('if (moveTo && now.status === moveTo)'), 'changed since read: 409 stale with the quote, last');
+    assert.ok(missed.includes('const [now] = await db.select(STAMPED()).from(quotes)') && missed.includes('return heldAlready(now);') && missed.indexOf('return changedSince(now);') > missed.indexOf('return heldAlready(now);'), 'changed since read: 409 stale with the quote, last');
     const post = between(src, "if (event.httpMethod === 'POST') {", "if (event.httpMethod === 'PUT') {");
     assert.ok(post.includes('const claim = ownerClaim(opportunities, access.deal.id, orgId, dealMine);') && post.includes('const done = await db.batch([...claim, db.insert(quotes)'), 'a create behind the deal\'s claim');
     assert.ok(post.includes("return now.canRead ? refuse(403, 'Forbidden: you can only quote your own or unassigned deals') : refuse(404, 'Deal not found');"));
@@ -236,10 +237,10 @@ test('§0.277 THE GUARD: the quote email is claimed before it is sent — the qu
     // and the quote locked before the deal, as the save locks them (opposite orders deadlocked).
     assert.ok(src.includes('const [read] = await db.select({ ...getTableColumns(quotes), stamp: sql`${quotes.updatedAt}::text` }).from(quotes)'), 'read with its last edit as text');
     assert.ok(src.includes('[claimed] = done[done.length - 1];'));
-    assert.ok(src.includes("if (now.status === 'Sent to Customer') return { statusCode: 409, headers: responseHeaders, body: JSON.stringify({ error: 'This quote was just sent — it went once.', code: 'already' }) };"), 'a press in flight with one that sent it: done');
+    assert.ok(src.includes("if (now.status === 'Sent to Customer') return { statusCode: 409, headers: responseHeaders, body: JSON.stringify({ error: 'This quote was marked sent while this press was under way, so this press sent no email. Its activity shows what went.', code: 'already' }) };"), 'a press in flight with one that sent it: done');   // moved in §0.441: no email is claimed
     assert.ok(src.includes('        if (!claimed) {') && src.indexOf('        if (!claimed) {') < sendAt, 'no claim, no email');
     assert.ok(src.includes('return { statusCode: 409, headers: responseHeaders, body: JSON.stringify({ error: `This quote is ${now.status || \'Draft\'} now — it changed since it was opened. Nothing was sent.` }) };'));
-    const undo = between(src, '        } catch (e) {\n            await db.update(quotes)', 'throw e;');
+    const undo = between(src, "if (outcomeOfSend(e) !== 'refused') {", 'statusCode: 424');   // moved in §0.441: put back only when the mail is known not to have gone
     assert.ok(undo.includes('.set({ status: quote.status, sentAt: quote.sentAt ?? null, updatedAt: new Date() })') && undo.includes("eq(quotes.status, 'Sent to Customer'), eq(quotes.sentAt, sentAt)"), 'put back as it was — only while it still holds this send\'s mark');
     assert.ok(!/await db\.update\(quotes\)\s*\.set\(\{ status: 'Sent to Customer', sentAt: new Date\(\)/.test(src), 'REGRESSION: the status written after the email');
 });

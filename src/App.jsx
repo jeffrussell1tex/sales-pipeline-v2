@@ -203,6 +203,7 @@ function App() {
         profileForm, setProfileForm,
         viewingRep, setViewingRep,
         accountsDeepFilter, setAccountsDeepFilter,
+        dispatchDeepJob, setDispatchDeepJob,
         contactShowAllDeals, setContactShowAllDeals,
         accShowAllClosed, setAccShowAllClosed, accShowAllContacts, setAccShowAllContacts,
         expandedAccounts, setExpandedAccounts, expandedIndustry, setExpandedIndustry,
@@ -585,6 +586,7 @@ function App() {
         setLeads([]); documentsHook.setDocuments([]); setQuotes([]); setProducts([]); setSpiffClaims([]);   // another org's rows never survive a switch
         resetLoads(organization.id);   // an emptied list was not read (state §0.294)
         setQuotesDeepLinkOppId(null);  // a quote's link the Quotes tab has not taken yet is the last org's
+        setQuoteModalError(null);      // …and so are a refused quote save's words, which name its members (state §0.441)
     }
     listsOrgRef.current = organization.id;
     const loadData = async () => {
@@ -996,8 +998,7 @@ loadMyProfile(organization?.id || null);
         quoteModalError, setQuoteModalError,
         quoteModalSaving, setQuoteModalSaving,
         handleSaveQuote,
-        handleSaveProduct, handleDeleteProduct,
-        getQuotesForOpp,
+        handleSaveProduct,
         quotesDeepLinkOppId, setQuotesDeepLinkOppId,
     } = useQuotes(_deps);
 
@@ -1678,7 +1679,7 @@ loadMyProfile(organization?.id || null);
     // Every way the user leaves a tab goes through here (state §0.170): the top
     // nav, the header's tabs, the keyboard shortcuts and in-app links — the
     // context's setActiveTab IS this. On a page with unsaved edits (a Settings
-    // panel, the Sales Manager's incentives) it asks first. This guard and its
+    // panel, the Sales Manager's incentives, a quote's lines — state §0.441) it asks first. This guard and its
     // dialog were here before, but nothing called them: leaving Settings by the
     // nav dropped an unsaved edit without a word. Moves made on load (an org
     // switch, a deep link, a Dispatcher's landing) use the raw setter — nothing
@@ -1693,13 +1694,14 @@ loadMyProfile(organization?.id || null);
         if (arrival.setsSlice) setViewingRep(arrival.viewing);
         if (arrival.pipeline) setActivePipelineId(arrival.pipeline);   // a notice's Show (state §0.387), as the move is taken
         setAccountsDeepFilter(arrival.accounts || null);   // on every move taken: a group whose tab never drew is not kept for a later visit (state §0.414)
+        setDispatchDeepJob(arrival.job || null);   // …nor a job (state §0.441)
         setActiveTab(arrival.tab);
-    }, [setActiveTab, setViewingRep, setActivePipelineId, setAccountsDeepFilter]);
+    }, [setActiveTab, setViewingRep, setActivePipelineId, setAccountsDeepFilter, setDispatchDeepJob]);
     const navigateTo = React.useCallback((tab, opts) => {
         const closed = tabClosedRef.current(tab);
         if (closed) { setPressNotices(list => (list.some(n => n.words === closed) ? list : [...list, pressNoticeOf('Not opened', closed)])); return false; }
         const move = pendingMoveOf(tab, opts, requestOrg());
-        if ((activeTab === 'settings' || activeTab === 'salesManager') && leavesWork(settingsDirtyRef, settingsTypedRef) && tab !== activeTab) {
+        if ((activeTab === 'settings' || activeTab === 'salesManager' || activeTab === 'quotes') && leavesWork(settingsDirtyRef, settingsTypedRef) && tab !== activeTab) {
             setPendingNavTab(move);
             setNavGuardFailed(false);
             setGuardNote(null);
@@ -1982,6 +1984,7 @@ loadMyProfile(organization?.id || null);
         accShowAllContacts, setAccShowAllContacts,
         // Viewing/filtering (managers)
         accountsDeepFilter, setAccountsDeepFilter,   // the accounts a Settings segment or industry names, for the Accounts tab's next opening (state §0.414)
+        dispatchDeepJob, setDispatchDeepJob,   // the job a quote's card names, for Dispatch's next opening (state §0.441)
         viewingRep, setViewingRep,   // a rep's app id: the Pipeline board and the Tasks tab narrow to their records (state §0.354)
         // UI state
         exportingCSV, setExportingCSV,
@@ -2011,10 +2014,9 @@ loadMyProfile(organization?.id || null);
         // Quotes & Price Book
         loadQuotes, loadProducts,
         handleSaveQuote,
-        handleSaveProduct, handleDeleteProduct,
+        handleSaveProduct,
         quoteModalError, setQuoteModalError,
         quoteModalSaving,
-        getQuotesForOpp,
         quotesDeepLinkOppId, setQuotesDeepLinkOppId,
         // SPIFF
         spiffClaims, setSpiffClaims,

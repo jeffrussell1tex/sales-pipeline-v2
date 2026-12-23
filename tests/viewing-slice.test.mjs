@@ -207,7 +207,7 @@ const callbackOf = (start, end) => {
     assert.ok(j > i, `App: ${end}`);
     return APP.slice(APP.indexOf('React.useCallback(', i), j + end.length - 1);
 };
-const ARRIVE = callbackOf('    const arrive = React.useCallback((move) => {', '}, [setActiveTab, setViewingRep, setActivePipelineId, setAccountsDeepFilter]);');
+const ARRIVE = callbackOf('    const arrive = React.useCallback((move) => {', '}, [setActiveTab, setViewingRep, setActivePipelineId, setAccountsDeepFilter, setDispatchDeepJob]);');
 const NAV = callbackOf('    const navigateTo = React.useCallback((tab, opts) => {', '}, [activeTab, arrive]);');
 const SAVE = callbackOf('    const navGuardSave = React.useCallback(async () => {', '}, [pendingNavTab, arrive]);');
 const DISCARD = callbackOf('    const navGuardDiscard = React.useCallback(() => {', '}, [pendingNavTab, arrive]);');
@@ -219,7 +219,7 @@ const guardOf = (start) => {
     const handlers = () => {
         const scope = {
             React: { useCallback: (fn) => fn }, arrivalOf, pendingMoveOf, requestOrg: () => S.org, stillOrg: (o) => o === S.org,
-            setViewingRep: (v) => { S.rep = v; }, setActiveTab: (t) => { S.tab = t; }, setActivePipelineId: (p) => { S.pipeline = p; }, setAccountsDeepFilter: (g) => { S.group = g; },
+            setViewingRep: (v) => { S.rep = v; }, setActiveTab: (t) => { S.tab = t; }, setActivePipelineId: (p) => { S.pipeline = p; }, setAccountsDeepFilter: (g) => { S.group = g; }, setDispatchDeepJob: (j) => { S.job = j; },
             activeTab: S.tab, settingsDirtyRef: { get current() { return S.dirty; } }, settingsTypedRef: { current: false }, leavesWork, guardFailureOf, setGuardNote: () => {}, pendingNavTab: S.pending,
             setPendingNavTab: (v) => { S.pending = v; }, setNavGuardFailed: () => {}, setShowNavGuard: (v) => { S.guard = v; },
             setNavGuardSaving: () => {}, setSettingsDirty: (v) => { S.dirty = v; }, settingsSaveRef: { current: async () => {} },
@@ -247,6 +247,24 @@ test('VS10 the accounts a Settings segment names go with the move (§0.414): nev
     assert.deepEqual([discard, save, free].map((x) => [x.S.tab, x.S.group]), Array(3).fill(['accounts', group]));
     assert.deepEqual([left, shut].map((x) => [x.S.tab, x.S.group]), Array(2).fill(['settings', null]));
     free.h().navigateTo('tasks'); assert.equal(free.S.group, null, 'REGRESSION: a group whose tab never drew kept for a later visit');
+});
+
+test('VS11 the job a quote\'s card opens goes with the move (§0.441), and the Quotes tab asks over typed lines as Settings does: Stay here names none, nor an org since left; the next plain move keeps none — RUN as written', async () => {
+    assert.deepEqual(pendingMoveOf('dispatch', { job: 'j1' }, ORG), { tab: 'dispatch', orgId: ORG, job: 'j1' });
+    for (const none of ['', 7, null, { id: 'j1' }]) assert.deepEqual(pendingMoveOf('dispatch', { job: none }, ORG), { tab: 'dispatch', orgId: ORG });
+    assert.deepEqual(arrivalOf(pendingMoveOf('dispatch', { job: 'j1' }, ORG), ORG), { tab: 'dispatch', setsSlice: false, viewing: null, job: 'j1' });
+    const at = (o = {}) => guardOf({ tab: 'quotes', job: null, ...o }), go = { job: 'j1' };
+    const stay = at();
+    assert.equal(stay.h().navigateTo('dispatch', go), false, 'REGRESSION: typed lines dropped unasked');
+    assert.equal(stay.S.guard, true);
+    stay.h().cancel();
+    assert.deepEqual([stay.S.tab, stay.S.job, stay.S.pending], ['quotes', null, null]);
+    const discard = at(), left = at(), free = at({ dirty: false });
+    discard.h().navigateTo('dispatch', go); discard.h().discard();
+    left.h().navigateTo('dispatch', go); left.S.org = 'org_vs_b'; left.h().discard();
+    free.h().navigateTo('dispatch', go);
+    assert.deepEqual([discard, left, free].map((x) => [x.S.tab, x.S.job]), [['dispatch', 'j1'], ['quotes', null], ['dispatch', 'j1']]);
+    free.h().navigateTo('tasks'); assert.equal(free.S.job, null, 'REGRESSION: a job kept for a later visit');
 });
 
 test('VS7 the slice move as data (§0.368, A1): a press asking for the board with the slice sets it only as the move is taken — at once, by Save and continue or Discard and continue; never on Stay here, never in an org since left; a plain move leaves it — RUN as written', async () => {

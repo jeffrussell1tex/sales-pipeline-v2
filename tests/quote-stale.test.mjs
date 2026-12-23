@@ -72,7 +72,7 @@ test('THE GUARD: quotes.mjs hands out every quote with its stamp, and a PUT nami
     // The stale check reads nothing the body can bend: the stamp is the server's own read; the refusal hands back that read.
     assert.equal(count(put, "'ifStamp' in data"), 1);
     assert.ok(!put.includes('data.stamp'), 'REGRESSION: the stamp read from the body');
-    const missed = between(src, 'async function missedQuote(auth, id, forbidden, moveTo = null, body = null) {', '\n}\n');
+    const missed = between(src, 'async function missedQuote(auth, id, forbidden, body) {', '\n}\n');
     assert.ok(missed.includes('return changedSince(now);') && missed.includes('const [now] = await db.select(STAMPED()).from(quotes)'), "the save's own claim answers a change in its window the same");
     // The review: 'already' only for the caller's own earlier press — the quote holds what it asks AND its last recorded
     // change (reminders aside) is theirs; another member's same move is a change since. A save sent again inside the
@@ -80,9 +80,9 @@ test('THE GUARD: quotes.mjs hands out every quote with its stamp, and a PUT nami
     const landed = between(src, 'async function pressLanded(auth, quote, body) {', '\n}\n');
     order(landed, 'if (!quoteHoldsBody(quote, body) || !auth.userId) return false;',
         ".where(and(eq(auditLog.orgId, auth.orgId), eq(auditLog.entityType, 'quote'), eq(auditLog.entityId, quote.id), ne(auditLog.action, 'quote.reminded')))",
-        '.orderBy(desc(auditLog.timestamp)).limit(1);', 'return !!last && last.userId === auth.userId;');
-    order(missed, 'if (body && await pressLanded(auth, now, body)) return heldAlready(now);', 'return changedSince(now);');
-    assert.ok(put.includes("return await missedQuote(auth, existing.id, 'Forbidden: you can only change quotes on your own or unassigned deals', moved ? to : null, data);"));
+        '.orderBy(desc(auditLog.timestamp)).limit(1);', "return !!last && last.userId === auth.userId && (body.sendBack !== true || last.action === 'quote.sentback');");   // moved in §0.441: a send-back only as the last thing done
+    order(missed, 'if (await pressLanded(auth, now, body)) return heldAlready(now);', 'return changedSince(now);');
+    assert.ok(put.includes("return await missedQuote(auth, existing.id, 'Forbidden: you can only change quotes on your own or unassigned deals', data);"));
     assert.ok(!put.includes('quoteHoldsBody('), 'REGRESSION: "already" on the holds alone — another member\'s move said as the caller\'s');
 });
 
@@ -93,11 +93,11 @@ test('THE GUARD: no Quotes screen press sends its copy of a quote — a move nam
     assert.deepEqual(calls.map((c) => c.slice(0, 60)), [
         'handleSaveQuote({ ...body, id }, null, { onFailure: (f) => { failure = f; } });'.slice(0, 60),
         'handleSaveQuote({ id: q.id, status, ...extra, ifStamp: q.stamp }, q); }'.slice(0, 60),
-        'handleSaveQuote(payload, opened, { onFailure: (f) => { failure = f; } });'.slice(0, 60),
+        'handleSaveQuote(payload, opened, { onFailure: (f) => { failure = f; return editorSeen.current; } });'.slice(0, 60),
     ], 'the save is called from a create, a move and the line editor alone');
     assert.ok(!/handleSaveQuote\(\{ \.\.\.(activeQuote|quote|q)\b/.test(tab), "REGRESSION: a press sends the screen's copy of the quote");
     assert.ok(!tab.includes('handleSaveDraft') && !tab.includes('onSaveDraft') && !tab.includes('>Save draft<'), 'REGRESSION: Save draft is back');
-    const editor = between(tab, 'const LineItemEditor = ({ quote, products, onSave, onClose, saving }) => {', '\n};\n');
+    const editor = between(tab, 'const LineItemEditor = ({ quote, products, onSave, onClose, saving, onAskClose, onDirty }) => {', '\n};\n');
     assert.ok(editor.includes('const [opened] = useState(quote);'), 'the quote as it opened, held');
     // The review: measured against the form as it opened — the default terms shown over none are no change.
     assert.ok(editor.includes("const [openedForm] = useState(() => ({ lineItems: (quote.lineItems || []).map(({ _key, ...li }) => li), paymentTerms: quote.paymentTerms || 'Net 30 · Annual',"));
@@ -106,13 +106,13 @@ test('THE GUARD: no Quotes screen press sends its copy of a quote — a move nam
     assert.ok(tab.includes('<LineItemEditor\n                                                    key={editQ.id}\n                                                    quote={editQ}'));
     const save = between(editor, '    const handleSave = async () => {', '\n    };');
     order(save,
-        'if (typedRate.error) { setError(typedRate.error); return; }',
         'if (lineRefusal) { setError(lineRefusal); return; }',
-        'const form = { lineItems: lineItems.map(({ _key, ...li }) => li), paymentTerms, validUntil, notes, taxRate: typedRate.rate, taxExempt };',
-        'const changed = quoteTermChanges({ ...opened, ...openedForm }, { ...opened, ...form });',
+        'if (typedRate.error) { setError(typedRate.error); return; }',
         'if (!changed.length) { onClose(); return; }',
         'const payload = { id: opened.id, ...Object.fromEntries(changed.map(k => [k, form[k]])), ifStamp: opened.stamp };',
         'try { await onSave(payload, opened); onClose(); }');
+    // Moved in §0.441: the form and what changed of it are worked out above the save — the leave guard asks them too.
+    order(editor, 'const form = { lineItems: lineItems.map(({ _key, ...li }) => li), paymentTerms, validUntil, notes, taxRate: typedRate.rate, taxExempt };', 'const changed = quoteTermChanges({ ...opened, ...openedForm }, { ...opened, ...form });', '    const handleSave = async () => {');
     assert.ok(!/\.\.\.quote\b/.test(save), "REGRESSION: the editor sends its copy of the quote");
     assert.ok(!/\bstatus\b/.test(save.split('\n').filter((l) => !l.trim().startsWith('//')).join('\n')), 'the editor never names a status (its comments aside)');
     // A stale refusal keeps the editor open on what was typed until its Close.
@@ -122,7 +122,8 @@ test('THE GUARD: no Quotes screen press sends its copy of a quote — a move nam
     // The review: let go whenever the editor leaves its quote, by any path.
     assert.ok(tab.includes('useEffect(() => { setEditorHeld(null); }, [editingQuoteId]);'));
     // RUN: its words by where the quote stands now.
-    const run = new Function('setSaving', 'handleSaveQuote', 'setEditorHeld', 'quoteTermsEditable', 'quoteIsHeld', `${lines}\n    };\nreturn handleSaveLineItems;`);
+    const runOf = new Function('setSaving', 'setError', 'editorSeen', 'noteToGuard', 'handleSaveQuote', 'setEditorHeld', 'quoteTermsEditable', 'quoteIsHeld', `${lines}\n    };\nreturn handleSaveLineItems;`);
+    const run = (saving, ...rest) => runOf(saving, () => {}, { current: true }, () => {}, ...rest);   // §0.441: tests/quote-editor.test.mjs runs what these say
     const W = 'This quote changed since it was opened — it is X now. Nothing was saved.';
     for (const [status, next] of [['Draft', 'Close the editor and open it again to edit the quote as it stands.'], ['Approved', 'Close the editor and open it again to edit the quote as it stands.'],
         ['Pending Approval', 'Close the editor; withdraw the quote to change it.'], ['Sent to Customer', 'Close the editor; use “+ New version” to change it.'], ['Accepted', 'Close the editor; use “+ New version” to change it.']]) {
@@ -136,9 +137,9 @@ test('THE GUARD: no Quotes screen press sends its copy of a quote — a move nam
 // The hook, RUN from its source with stubs: what a stale refusal and an answer that cannot be read leave in the list.
 const hookSrc = between(read('src/hooks/useQuotes.js'), '    const handleSaveQuote = useCallback(', '\n    }, []);');
 const hookOf = (deps) => new Function('useCallback', 'setQuotes', 'setQuoteModalError', 'setQuoteModalSaving', 'requestOrg', 'stillOrg', 'dbFetch',
-    'failureWords', 'refusalWords', 'heardRefusal', 'landedBefore', 'maybeSaid', 'storedRowOf', `${hookSrc}\n    }, []);\nreturn handleSaveQuote;`)(
+    'failureWords', 'refusalWords', 'heardRefusal', 'landedBefore', 'maybeSaid', 'storedRowOf', 'loadProducts', `${hookSrc}\n    }, []);\nreturn handleSaveQuote;`)(
     (f) => f, deps.setQuotes, (w) => deps.errors.push(w), () => {}, () => 'org_a', () => true, deps.fetch,
-    failureWords, refusalWords, heardRefusal, landedBefore, maybeSaid, async () => null);
+    failureWords, refusalWords, heardRefusal, landedBefore, maybeSaid, deps.stored || (async () => null), deps.loadProducts || (() => {}));
 const answer = (status, body) => ({ ok: status < 300, status, json: async () => { if (body === undefined) throw new Error('unreadable'); return body; }, headers: { get: () => 'application/json' } });
 const runSave = async (res, { editing = { id: 'qt_1', status: 'Draft', notes: 'as loaded', stamp: 's1' }, body = { id: 'qt_1', status: 'Draft', ifStamp: 's1' } } = {}) => {
     let list = [{ id: 'qt_1', status: 'Draft', notes: 'as loaded', stamp: 's1' }, { id: 'qt_2', status: 'Draft', stamp: 'x' }];

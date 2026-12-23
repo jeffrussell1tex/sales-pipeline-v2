@@ -32,17 +32,18 @@ import {
     quotes, opportunities, products, invoices, accounts,
     dispatchJobs, dispatchJobLineItems, dispatchJobStatusHistory, dispatchCustomers,
 } from '../../db/schema.js';
-import { eq, and, desc } from 'drizzle-orm';
+import { eq, and, desc, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { verifyAuth, isTechnician } from './auth.mjs';
 import { dispatchGate } from './_dispatchGate.mjs';
 import { dealAccess } from './_dealAccess.mjs';
-import { serverErrorBody, withNumberRetry, auditAs, CUSTOMER_ACCOUNT_INDEX, violatesIndex } from './_lib.mjs';
+import { serverErrorBody, withNumberRetry, auditAs, CUSTOMER_ACCOUNT_INDEX, violatesIndex, claimRefused, rowLock } from './_lib.mjs';
 import { nextJobNumber, normaliseJob } from './dispatch-jobs.mjs';
 import { requestYear } from './_screenDay.mjs';   // a job number's year (state §0.425)
 import { nextCustomerNumber } from './dispatch-customers.mjs';
 import { misfitOf } from '../../src/utils/columnFit.js';
 import { quoteCanBecomeJob, jobFromQuote, quoteLineToJobItem, quoteDiscountJobItems, cleanProductTypes } from '../../src/utils/invoices.js';
+import { jobItemToTheCent } from '../../src/utils/invoices.js';   // a held quantity past two places, at the total accepted (state §0.441)
 import { customerForDeal, dealCustomerRefusal, JOB_CUSTOMER_RACE } from '../../src/utils/dispatchCustomer.js';
 import { defaultPropertyTypeOf } from '../../src/utils/propertyTypes.js';
 
@@ -54,6 +55,14 @@ const headers = {
 };
 const reply = (statusCode, body) => ({ statusCode, headers, body: JSON.stringify(body) });
 
+// One job for one quote (state §0.441): two presses at once each read no job, and made two, each with an invoice of its own. The
+// batch opens with the quote locked, then asks — a statement of its own, so it sees what the press it waited for made — that the
+// quote is still accepted and no job of the org names it; else it aborts (1 / 0: 22012, claimRefused) and nothing lands.
+const oneJobOf = (orgId, quoteId) => [
+    rowLock(quotes, quoteId, orgId),
+    db.execute(sql`select 1 / (case when exists (select 1 from ${quotes} where ${quotes.id} = ${quoteId} and ${quotes.orgId} = ${orgId} and ${quotes.status} = 'Accepted')
+        and not exists (select 1 from ${dispatchJobs} where ${dispatchJobs.orgId} = ${orgId} and ${dispatchJobs.quoteId} = ${quoteId}) then 1 else 0 end)`),
+];
 
 async function linkedJob(orgId, quoteId) {
     const [row] = await db.select().from(dispatchJobs)
@@ -170,7 +179,7 @@ export const handler = async (event) => {
             const types = cleanProductTypes(extra.productTypes);   // the Admin's kinds
             rows.push(...quoteLines.map((li, i) => ({
                 id: 'djli_' + randomUUID(), orgId, jobId,
-                ...quoteLineToJobItem(li, i, byId.get(li?.productId) || null, types),
+                ...jobItemToTheCent(quoteLineToJobItem(li, i, byId.get(li?.productId) || null, types)),
                 createdAt: now, updatedAt: now,
             })));
             // The deal discount the customer accepted, after the lines: one line on the taxable items and one on the rest,
@@ -197,6 +206,7 @@ export const handler = async (event) => {
             const customerNumber = customerCreated ? await nextCustomerNumber(orgId) : null;
             const jobNumber = await nextJobNumber(orgId, requestYear(event));
             const made = await db.batch([
+                ...oneJobOf(orgId, quote.id),
                 ...(customerCreated ? [db.insert(dispatchCustomers).values({
                     id: customer.id, orgId, customerNumber, name: customer.name,
                     accountId: linkTo,   // the account the deal stands on (state §0.214)
@@ -227,9 +237,12 @@ export const handler = async (event) => {
                     changedBy: userId ?? null, note: `Job created from quote ${quote.quoteNumber} v${quote.version || 1}`, createdAt: now,
                 }),
             ]);
-            return made[customerCreated ? 1 : 0][0];
+            return made[customerCreated ? 3 : 2][0];   // past the two that open the batch, and the customer when one is made
         }, { label: 'job or customer number' });
         } catch (raced) {
+            // The press it waited for made this quote's job, or the quote went or is no longer accepted: nothing was written, and it
+            // is asked again from the top, once — each said there as it is to any press.
+            if (claimRefused(raced) && !event.askedAgain) return await handler({ ...event, askedAgain: true });
             // The customer it made met the index — another press gave the deal's account one since this read (state §0.318):
             // the batch wrote nothing; said, never a 500. Pressed again, the account's customer is found and taken.
             if (customerCreated && violatesIndex(raced, CUSTOMER_ACCOUNT_INDEX)) return reply(409, { error: JOB_CUSTOMER_RACE, code: 'stale' });

@@ -224,6 +224,16 @@ test('the Price Book sends productChanges, closes only on success and draws a re
     assert.ok(cat.includes('onSave={handleSaveProductLocal}') || tab.includes('onSave={handleSaveProductLocal}'));
 });
 
+test('the Price Book has no Delete of its own (state §0.441): a product is made not active in its form; no screen sends one, and its bar is no component of the render', () => {
+    const files = (d) => readdirSync(new URL(`../${d}`, import.meta.url), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(`${d}${e.name}/`) : /\.(js|jsx)$/.test(e.name) ? [`${d}${e.name}`] : []));
+    const sends = files('src/').filter((f) => [...read(f).matchAll(/functions\/products/g)].some((m) => /DELETE/.test(read(f).slice(m.index, m.index + 160))));
+    assert.deepEqual(sends, [], 'a delete nothing asked about: the server keeps the row and marks it not active');
+    const tab = code(read('src/Tabs/QuotesTab.jsx'));
+    assert.ok(tab.includes('quotes, opportunities, onSave, onDirty }) {') && !/\bonDelete\b|\bshowConfirm\b|MiniBar/.test(tab), 'and no props for it');
+    assert.equal(tab.split('const BarCell = ').length - 1, 1);
+    assert.ok(tab.includes('\nconst BarCell = ({ value, max, color }) => {'), 'REGRESSION: a component made anew at every drawing');
+});
+
 // ── the quote builder's line discount (Q4) ───────────────────────────────────
 
 test('the builder refuses a line discount outside 0-100 in words naming the line; a line the quote holds is not asked again', () => {
@@ -241,21 +251,25 @@ test('the builder refuses a line discount outside 0-100 in words naming the line
     assert.equal(lineDiscountRefusal(lines, [{ productId: 'p2', discountPct: 120 }]), 'Line 2: discount must be a number from 0 to 100.', 'a new value is asked');
 });
 
-test('the builder checks the lines at Save, after the rate and before anything is sent — the typed value kept', () => {
+test('the builder checks the lines at Save, before the rate (the server\'s order, §0.441) and before anything is sent — the typed value kept', () => {
     const tab = code(read('src/Tabs/QuotesTab.jsx'));
     assert.ok(tab.includes("import { lineDiscountRefusal, lineQuantityRefusal } from '../utils/quoteTotals.js';"));   // moved (§0.334)
-    const editor = between(tab, 'const LineItemEditor = ({ quote, products, onSave, onClose, saving }) => {', '\n};\n');
+    const editor = between(tab, 'const LineItemEditor = ({ quote, products, onSave, onClose, saving, onAskClose, onDirty }) => {', '\n};\n');
     const save = between(editor, '    const handleSave = async () => {', '\n    };');
+    // Moved in §0.441: what changed is worked out beside the form, for the leave guard too; the lines' prices are asked after the quantity.
+    order(editor, 'const changed = quoteTermChanges({ ...opened, ...openedForm }, { ...opened, ...form });', '    const handleSave = async () => {');
     order(save,
         'setError(null);',
-        'if (typedRate.error) { setError(typedRate.error); return; }',
         'const lineRefusal = lineDiscountRefusal(lineItems, quote.lineItems);',
         'if (lineRefusal) { setError(lineRefusal); return; }',
         // Since §0.334 a line's quantity likewise (Jeff, 6 Dec: "Show priced qty + refuse").
         'const quantityRefusal = lineQuantityRefusal(lineItems, quote.lineItems);',
         'if (quantityRefusal) { setError(quantityRefusal); return; }',
+        'const priceRefusal = repeatedProductRefusal(lineItems, [opened.lineItems]) || linePriceRefusal(lineItems, products, opened.lineItems)',
+        'if (priceRefusal) { setError(priceRefusal); return; }',
+        'if (typedRate.error) { setError(typedRate.error); return; }',
+        'if (money) { setError(money.words); return; }',
         // Moved in §0.280: only what changed from the quote as the editor opened, with its stamp.
-        'const changed = quoteTermChanges({ ...opened, ...openedForm }, { ...opened, ...form });',   // the review: against the form as it opened
         'const payload = { id: opened.id, ...Object.fromEntries(changed.map(k => [k, form[k]])), ifStamp: opened.stamp };',
         'try { await onSave(payload, opened); onClose(); }');
     assert.ok(!/setLineItems/.test(save), 'the typed value is kept — never clamped at Save');

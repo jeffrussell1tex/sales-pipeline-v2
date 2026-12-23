@@ -121,11 +121,10 @@ test('§0.272 every danger confirm that is not a delete names its own button', a
     }
     assert.ok(calls.length >= 35, `the scan reads every confirm (found ${calls.length})`);
     assert.deepEqual(offenders, [], 'a danger confirm that is not a delete shows "Delete" on its button');
-    // The batch's own five, by their words.
+    // The batch's own, by their words (the product's Deactivate, which nothing called, is gone — §0.441).
     assert.ok(read('src/Tabs/DispatchTab.jsx').includes("a new invoice can be raised for this job.`, go, true, { confirm: 'Void invoice' });"));
     const audit = read('src/Tabs/settings/audit/AuditDetail.jsx');
     assert.ok(audit.includes("}, true, { confirm: 'Rotate secret' });"));
     assert.ok(audit.includes("}, true, { confirm: 'Remove' });"));
     assert.ok(read('src/Tabs/SalesManagerTab.jsx').includes("()=>removeSpiff(spiff),true,{ confirm: 'Remove' })"));
-    assert.ok(read('src/hooks/useQuotes.js').includes("doDelete, true, { confirm: 'Deactivate' });"));
 });

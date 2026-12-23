@@ -359,6 +359,20 @@ test('void then a fresh invoice on the same job; delete is Admin-only and draft-
     assert.equal((await auditRows(ORG_A, 'invoice.deleted')).length, 1);
 });
 
+test('§0.441 two presses at once on one accepted quote make one job: one 201, one 409 already with that job; a line held at 1.005 is on it at the total accepted', async () => {
+    const id = 'q_itest_inv_twice';
+    await db.insert(quotes).values({ id, orgId: ORG_A, opportunityId: OPP_A, quoteNumber: 'Q-2026-905', version: 1, name: 'Twice v1', status: 'Accepted',
+        lineItems: [{ productId: PROD, productName: 'Itest Platform', productType: 'recurring', unit: 'month', listPrice: 1000, quantity: 1.005 }] });
+    const both = (await Promise.all([1, 2].map(() => call(toJob, 'POST', ORG_A, { body: { quoteId: id } })))).map(parse).sort((a, b) => a.status - b.status);
+    assert.deepEqual(both.map((r) => r.status), [201, 409], JSON.stringify(both.map((r) => r.body)));
+    assert.equal(both[1].body.code, 'already');
+    assert.equal(both[1].body.job.id, both[0].body.job.id);
+    const made = await db.select().from(dispatchJobs).where(and(eq(dispatchJobs.orgId, ORG_A), eq(dispatchJobs.quoteId, id)));
+    assert.equal(made.length, 1, 'REGRESSION: two jobs, and an invoice each');
+    const [li] = await db.select().from(dispatchJobLineItems).where(eq(dispatchJobLineItems.jobId, made[0].id));
+    assert.deepEqual([li.quantity, li.unitPrice, li.totalPrice].map(Number), [1, 1005, 1005]);
+});
+
 test('org C lists nothing of org A’s and cannot read, edit or delete its rows; org B (Dispatch off) is refused outright; a Technician sees no invoice at all; a ReadOnly user reads and cannot write; a rep reads only where the org opens Dispatch to reps', async () => {
     assert.equal(parse(await call(invoicesFn, 'GET', ORG_B)).status, 403, 'a CRM-only org has no invoices — the gate refuses (§0.152)');
     const list = parse(await call(invoicesFn, 'GET', ORG_C));

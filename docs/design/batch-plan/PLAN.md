@@ -1835,7 +1835,7 @@ Plan-discount billing, Queue-panel job editing, whether a Technician sees job mo
 
 ### 97. Quotes server and Quotes tab
 
-*quotes · L · medium*
+*quotes · L · medium* · **BUILT 23 Dec (§0.441; harness deferred; not pushed)**
 
 quotes.mjs and QuotesTab in one pass. Of 4.8/churn-inline-components (notNow), it moves QuotesTab's BarCell to module scope and deletes the dead MiniBar.
 

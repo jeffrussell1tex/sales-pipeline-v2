@@ -1,12 +1,13 @@
 import { db } from '../../db/index.js';
-import { quotes, opportunities, auditLog, users, settings as settingsTable, accounts, dispatchCustomers } from '../../db/schema.js';
+import { quotes, opportunities, auditLog, users, settings as settingsTable, accounts, dispatchCustomers, products } from '../../db/schema.js';
 import { eq, ne, asc, and, desc, sql, inArray, gte, getTableColumns } from 'drizzle-orm';
 import { verifyAuth, requireWrite, requireRole } from './auth.mjs';
 import { isRecordId, fitRefusal } from './_inputs.mjs';   // an id that is an id, values their columns hold (state §0.419)
 import { serverErrorBody, withNumberRetry, auditAs, getCallerName, getCallerId, resolveCaller, ownerWriteFilter, ownerClaim, claimRefused, rowAsRead } from './_lib.mjs';
 import { rescoreDeals, withDealScore } from './_dealScore.mjs';
-import { ownIdTaken } from './_lib.mjs';   // a create's taken id, this org's (state §0.261)
+import { ownIdTaken, violatesIndex } from './_lib.mjs';   // a create's taken id, this org's (state §0.261); a version taken (§0.441)
 import { fitColumn } from '../../src/utils/columnFit.js';   // a quote's name cut to its column (state §0.335)
+import { fitWithTail } from '../../src/utils/columnFit.js';   // a version's name keeps its vN (state §0.441)
 // A quote belongs to its DEAL (state §0.155, guide §18b48): who may read or change a
 // quote is who may read or change the deal — the deals list's own rule, imported
 // directly so a suite that mocks auth.mjs still runs the real one. What may HAPPEN
@@ -24,11 +25,13 @@ import {
 // quote events, which this function writes as it moves a quote.
 // The action words stay literals here, as every writer's do (tests/audit-coverage);
 // tests/approval-stats.test.mjs pins them to approvalStats.js's.
-import { APPROVAL_FLOW_ACTIONS, SENT_BACK_MARK, approvalTierStats } from '../../src/utils/approvalStats.js';
+import { APPROVAL_FLOW_ACTIONS, SENT_BACK_MARK, CLEARED_MARK, approvalTierStats } from '../../src/utils/approvalStats.js';
 import { checkLinks } from './_links.mjs';
 import { productIdsOf } from '../../src/utils/linkIds.js';
 // A quote's money, one copy (state §0.241): the pre-tax totals as they were always stored, and the tax beside them.
 import { quoteTotals, cleanTaxRate, cleanTaxExempt, defaultTaxRateOf, cleanDealDiscount, percentRefused, lineDiscountRefusal, lineQuantityRefusal, heldDealDiscount } from '../../src/utils/quoteTotals.js';
+// A line's price is the price book's (state §0.441), by the rule the line editor asks too.
+import { productsAsked, linePriceRefusal, repeatedProductRefusal, lineMoneyRefusal } from '../../src/utils/quotePrices.js';
 // A new quote's "Tax exempt" is its deal's dispatch customer's — the customer found by Dispatch's one rule.
 import { customerForDeal } from '../../src/utils/dispatchCustomer.js';
 import { requestYear } from './_screenDay.mjs';   // a quote number's year (state §0.425)
@@ -159,6 +162,46 @@ const taxRateRefused = (data) => 'taxRate' in data && data.taxRate != null && da
 const DEAL_DISCOUNT_REFUSED = 'dealDiscount must be a number from 0 to 100';
 const dealDiscountRefused = (data, stored) => 'dealDiscount' in data && percentRefused(data.dealDiscount, stored);
 
+// What a write's lines are refused for beyond their own figures (state §0.441), as the 400's body, or null: a product twice, then
+// a price that is not the price book's. `heldLists`: the stored quote's lines, or each version's of the number, a list each.
+// The products a line names anew are read in the org, inactive ones too, and only where there are any; a read that fails throws.
+async function linesRefused(orgId, lines, heldLists) {
+    const repeated = repeatedProductRefusal(lines, heldLists);
+    if (repeated) return { error: repeated, field: 'lineItems' };
+    const held = heldLists.flatMap((list) => (Array.isArray(list) ? list : []));
+    const ids = productsAsked(lines, held);
+    const book = ids.length
+        ? await db.select({ id: products.id, name: products.name, listPrice: products.listPrice, unit: products.unit, productType: products.productType, customPrice: products.customPrice })
+            .from(products).where(and(eq(products.orgId, orgId), inArray(products.id, ids)))
+        : [];
+    const price = linePriceRefusal(lines, book, held);
+    if (price) return { error: price, field: 'lineItems', code: 'priceBook' };
+    // A line at a new price whose product no row of the org is: one an old quote holds (saved before §0.204), which the link
+    // check never asks again. No book price is known for it, so none may be typed; held as it stands, it stands.
+    const stray = ids.length ? lines.findIndex((li) => productsAsked([li], held).some((id) => !book.some((p) => p.id === id))) : -1;
+    return stray < 0 ? null : { error: `Line ${stray + 1}: pick a product from the price book.`, field: 'lineItems' };
+}
+
+// A new version is made here (state §0.441): the screen names a quote (`versionOf`) and the server copies the deal's highest
+// version of its number as stored — a tab that had not seen the last save made v3 of v2's old lines. null: no such quote on
+// this deal, in this org. `versions` are the number's, whose values the copy holds; `copy` what the create then reads as sent.
+async function versionCopy(orgId, dealId, id) {
+    const rows = await db.select({ id: quotes.id, quoteNumber: quotes.quoteNumber, version: quotes.version, name: quotes.name, lineItems: quotes.lineItems, dealDiscount: quotes.dealDiscount,
+        taxRate: quotes.taxRate, taxExempt: quotes.taxExempt, validUntil: quotes.validUntil, paymentTerms: quotes.paymentTerms, billingContact: quotes.billingContact, notes: quotes.notes })
+        .from(quotes).where(and(eq(quotes.orgId, orgId), eq(quotes.opportunityId, dealId)));
+    const named = rows.find((q) => q.id === id);
+    if (!named) return null;
+    const versions = rows.filter((q) => q.quoteNumber === named.quoteNumber);
+    const top = versions.reduce((best, q) => ((q.version || 1) > (best.version || 1) ? q : best));
+    const version = (top.version || 1) + 1;
+    const { lineItems, dealDiscount, taxExempt, validUntil, paymentTerms, billingContact, notes, quoteNumber } = top;
+    return { versions, copy: { lineItems, dealDiscount, taxExempt, validUntil, paymentTerms, billingContact, notes, quoteNumber, version,
+        taxRate: defaultTaxRateOf({ taxRate: top.taxRate }),   // the rate it is taxed at: none stays none, never the org's default
+        name: fitWithTail(String(top.name || '').replace(/\s+v\d+$/, ''), ` v${version}`, quotes.name.length) } };
+}
+const VERSION_INDEX = 'quotes_org_number_version_uq';
+const VERSION_TRIES = 5;   // how often a copy is made again when its version was taken meanwhile
+
 // The org's default tax rate (R3): Settings → Quotes keeps it in quoteDefaults, read through the one clamped reader
 // (defaultTaxRateOf — the blob is stored as sent). Only a NEW quote reads it; from then on the rate is the quote's.
 // A failed read throws to the 500 — a quote quietly made untaxed is worse than one not made.
@@ -236,10 +279,11 @@ const changedSince = (quote) => ({ statusCode: 409, headers, body: JSON.stringif
 // lines this approver never saw, a send-back over a rep's Withdraw) is a change since: stale, never 'already'.
 async function pressLanded(auth, quote, body) {
     if (!quoteHoldsBody(quote, body) || !auth.userId) return false;
-    const [last] = await db.select({ userId: auditLog.userId }).from(auditLog)
+    const [last] = await db.select({ userId: auditLog.userId, action: auditLog.action }).from(auditLog)
         .where(and(eq(auditLog.orgId, auth.orgId), eq(auditLog.entityType, 'quote'), eq(auditLog.entityId, quote.id), ne(auditLog.action, 'quote.reminded')))
         .orderBy(desc(auditLog.timestamp)).limit(1);
-    return !!last && last.userId === auth.userId;
+    // A send-back landed only as the last thing done (state §0.441): the rep's withdrawal since leaves the same Draft and note.
+    return !!last && last.userId === auth.userId && (body.sendBack !== true || last.action === 'quote.sentback');
 }
 const heldAlready = (quote) => ({ statusCode: 409, headers, body: JSON.stringify({ error: `This quote holds that already — it is ${quote.status || 'Draft'}.`, code: 'already' }) });
 
@@ -248,17 +292,16 @@ const syncToOpportunity = (orgId, opportunityId, totalValue) => db.update(opport
     .where(and(eq(opportunities.id, opportunityId), eq(opportunities.orgId, orgId)));
 
 // A quote write that missed its claims (state §0.277): what stands now decides — the quote gone: not found; its deal no
-// longer the caller's to change: the deal's refusal; else the quote changed since it was read: said, nothing written.
-async function missedQuote(auth, id, forbidden, moveTo = null, body = null) {
+// longer the caller's to change: the deal's refusal; else the quote changed since it was read: said, nothing written. Never
+// 'already' on its status alone (state §0.441): a rep's Withdraw inside a send-back was told as the send-back, its note lost.
+async function missedQuote(auth, id, forbidden, body) {
     const [now] = await db.select(STAMPED()).from(quotes).where(and(eq(quotes.id, id), eq(quotes.orgId, auth.orgId))).limit(1);
     if (!now) return refuse(404, NOT_FOUND);
     const access = await dealAccess(auth, now.opportunityId);
     if (!access.canRead) return refuse(404, NOT_FOUND);
     if (!access.canWrite) return refuse(403, forbidden);
-    // The move it asked for stands — a press in flight with this one made it (the review): done, code 'already'.
-    if (moveTo && now.status === moveTo) return { statusCode: 409, headers, body: JSON.stringify({ error: `This quote is ${moveTo} already.`, code: 'already' }) };
     // A save sent again whose first send landed in this one's window (state §0.280, the review): done, as the stamp check says it.
-    if (body && await pressLanded(auth, now, body)) return heldAlready(now);
+    if (await pressLanded(auth, now, body)) return heldAlready(now);
     return changedSince(now);
 }
 
@@ -325,8 +368,9 @@ export const handler = async (event) => {
                     if (!q || !visible.has(q.opportunityId)) return refuse(404, NOT_FOUND);
                     const rows = await db.select().from(auditLog)
                         .where(and(eq(auditLog.orgId, orgId), eq(auditLog.entityType, 'quote'), eq(auditLog.entityId, String(qs.quoteId))))
-                        .orderBy(desc(auditLog.timestamp)).limit(QUOTE_HISTORY_MAX);
-                    return { statusCode: 200, headers, body: JSON.stringify({ events: rows.reverse().map(eventOf) }) };
+                        .orderBy(desc(auditLog.timestamp)).limit(QUOTE_HISTORY_MAX + 1);
+                    // One more than is shown is read (state §0.441): `more` says an older step was left out.
+                    return { statusCode: 200, headers, body: JSON.stringify({ events: rows.slice(0, QUOTE_HISTORY_MAX).reverse().map(eventOf), ...(rows.length > QUOTE_HISTORY_MAX ? { more: true } : {}) }) };
                 }
                 const seen = new Set((await db.select({ id: quotes.id, opportunityId: quotes.opportunityId }).from(quotes).where(eq(quotes.orgId, orgId)))
                     .filter(q => visible.has(q.opportunityId)).map(q => q.id));
@@ -365,6 +409,11 @@ export const handler = async (event) => {
             if (!access.canRead) return refuse(404, 'Deal not found');
             if (!access.canWrite) return refuse(403, 'Forbidden: you can only quote your own or unassigned deals');
 
+            // A new version named by its quote (state §0.441): what it copies takes the place of anything the body says of it.
+            const copied = data.versionOf == null ? null : await versionCopy(orgId, access.deal.id, data.versionOf);
+            if (data.versionOf != null && !copied) return refuse(404, NOT_FOUND);
+            if (copied) Object.assign(data, copied.copy);
+
             // Its lines (state §0.204): a list of product lines, each product one of this org's — any, an inactive
             // one too; another org's, or an id that names none, is refused naming the field, and nothing is
             // written. A new quote holds nothing, so every product it names is asked — a new version's copied
@@ -376,7 +425,7 @@ export const handler = async (event) => {
             // number it names, in this org, as resolveQuoteNumber verifies it — is the source's, held, never asked
             // again (a restore could land a value out of range, and no screen edits a deal discount).
             const claimedNumber = String(data.quoteNumber || '').trim();
-            const versions = (Number(data.version) || 1) > 1 && claimedNumber
+            const versions = copied ? copied.versions : (Number(data.version) || 1) > 1 && claimedNumber
                 ? await db.select({ dealDiscount: quotes.dealDiscount, lineItems: quotes.lineItems }).from(quotes)
                     .where(and(eq(quotes.orgId, orgId), eq(quotes.opportunityId, access.deal.id), eq(quotes.quoteNumber, claimedNumber)))
                 : [];
@@ -388,10 +437,20 @@ export const handler = async (event) => {
             // copied lines held, never asked again.
             const lineQuantity = lineQuantityRefusal(data.lineItems, heldLines);
             if (lineQuantity) return { statusCode: 400, headers, body: JSON.stringify({ error: lineQuantity, field: 'lineItems' }) };
+            // Its products and prices (state §0.441), each version's lines a list of their own; then what its job could hold.
+            // Refused, but its id held in this org: an earlier press of this create landed and a price changed since (as products.mjs).
+            const refused = async (body) => (await ownIdTaken(quotes, data.id, orgId)
+                ? { statusCode: 409, headers, body: JSON.stringify({ error: 'That quote id is already in use.', code: 'idInUse' }) }
+                : { statusCode: 400, headers, body: JSON.stringify(body) });
+            const unpriced = await linesRefused(orgId, data.lineItems, versions.map((q) => q.lineItems));
+            if (unpriced) return await refused(unpriced);
+            const money = lineMoneyRefusal(data, versions);
+            if (money?.field === 'lineItems') return await refused({ error: money.words, field: money.field });
 
             const lineItems = Array.isArray(data.lineItems) ? data.lineItems : [];
             if (taxRateRefused(data)) return { statusCode: 400, headers, body: JSON.stringify({ error: TAX_RATE_REFUSED, field: 'taxRate' }) };
             if (dealDiscountRefused(data, heldDeal)) return { statusCode: 400, headers, body: JSON.stringify({ error: DEAL_DISCOUNT_REFUSED, field: 'dealDiscount' }) };
+            if (money) return await refused({ error: money.words, field: money.field });
             const dealDiscount = cleanDealDiscount(data.dealDiscount) ?? heldDeal;
             // Its tax (state §0.241): the rate the body names (a number 0-100, two places; anything else none — a new
             // version copies its source's, none included), else the org's default, stored on the quote from now on;
@@ -421,9 +480,9 @@ export const handler = async (event) => {
 
             const misfit = fitRefusal(quotes, basePayload, headers);
             if (misfit) return misfit;
-            // Resolved inside the retry so a collision re-reads the maximum. Note a
-            // NEW VERSION reuses its predecessor's number by design, and the unique
-            // index is on (org, number, version) — so versioning cannot trip it.
+            // Resolved inside the retry so a collision re-reads the maximum. A NEW VERSION
+            // reuses its predecessor's number by design, on the unique index (org, number,
+            // version): one already taken is the same on every retry, so it is tried once.
             // Only while the deal is still the caller's or nobody's (state §0.277): the insert rides behind the deal's claim —
             // a deal handed to another rep since the check gets no quote of this caller's. None for an Admin or Manager.
             const dealMine = await ownerWriteFilter({ table: opportunities, entity: 'opportunity', orgId, userId: auth.userId, userRole });
@@ -437,8 +496,15 @@ export const handler = async (event) => {
                     const claim = ownerClaim(opportunities, access.deal.id, orgId, dealMine);
                     const done = await db.batch([...claim, db.insert(quotes).values({ ...basePayload, quoteNumber }).onConflictDoNothing({ target: quotes.id }).returning(STAMPED())]);
                     return done[claim.length];
-                }, { label: 'quote number' });
+                }, { label: 'quote number', tries: versions.length ? 1 : 5 });
             } catch (e) {
+                // Another press made this version since the read (state §0.441). A copy is decided again whole, from the read, so it
+                // copies what that press made; a create that names its own version can only be told. It was five retries and a 500.
+                if (versions.length && [e, e.cause].some((x) => violatesIndex(x, VERSION_INDEX))) {
+                    const tries = event.versionTries || 0;
+                    if (copied && tries < VERSION_TRIES) return await handler({ ...event, versionTries: tries + 1 });
+                    return { statusCode: 409, headers, body: JSON.stringify({ error: `Version ${basePayload.version} of this quote already exists — reload to see it. Nothing was saved.`, code: 'versionTaken' }) };
+                }
                 if (!claimRefused(e)) throw e;
                 const now = await dealAccess(auth, data.opportunityId);
                 return now.canRead ? refuse(403, 'Forbidden: you can only quote your own or unassigned deals') : refuse(404, 'Deal not found');
@@ -496,8 +562,14 @@ export const handler = async (event) => {
             // A line's quantity (state §0.334): one the stored lines hold never asked again.
             const lineQuantity = 'lineItems' in data ? lineQuantityRefusal(data.lineItems, existing.lineItems) : null;
             if (lineQuantity) return { statusCode: 400, headers, body: JSON.stringify({ error: lineQuantity, field: 'lineItems' }) };
+            // Its products and prices, and what its job could hold (state §0.441), as on a create; a save that names neither asks nothing.
+            const unpriced = 'lineItems' in data ? await linesRefused(orgId, data.lineItems, [existing.lineItems]) : null;
+            if (unpriced) return { statusCode: 400, headers, body: JSON.stringify(unpriced) };
+            const money = 'lineItems' in data || 'dealDiscount' in data ? lineMoneyRefusal({ ...existing, ...data }, [existing]) : null;
+            if (money?.field === 'lineItems') return { statusCode: 400, headers, body: JSON.stringify({ error: money.words, field: money.field }) };
             if (taxRateRefused(data)) return { statusCode: 400, headers, body: JSON.stringify({ error: TAX_RATE_REFUSED, field: 'taxRate' }) };
             if (dealDiscountRefused(data, existing.dealDiscount)) return { statusCode: 400, headers, body: JSON.stringify({ error: DEAL_DISCOUNT_REFUSED, field: 'dealDiscount' }) };
+            if (money) return { statusCode: 400, headers, body: JSON.stringify({ error: money.words, field: money.field }) };
 
             // Merged over the stored row: a save names what it changes, and a field it
             // leaves out keeps its value — a PUT without lineItems used to write [] and
@@ -535,9 +607,10 @@ export const handler = async (event) => {
             // the same save was refused above (quoteEditOutcome). A non-approver is 403,
             // a quote not waiting 409, a missing or overlong note 400.
             const sendBack = data.sendBack === true;
-            // Sent back already (state §0.271): a Draft holding this very note is an earlier press that landed, its answer lost —
-            // code 'already', which the screen reads as done, the quote read again as stored.
-            if (sendBack && from === 'Draft' && !!existing.approvalNote && existing.approvalNote === String(data.sendBackNote ?? '').trim()) {
+            // Sent back already (state §0.271): a Draft holding this very note, the caller's send-back the last thing done to it
+            // (§0.441), is an earlier press that landed, its answer lost — code 'already', which the screen reads as done, the
+            // quote read again as stored. One submitted and withdrawn since is refused below, as any Draft.
+            if (sendBack && from === 'Draft' && await pressLanded(auth, existing, data)) {
                 return { statusCode: 409, headers, body: JSON.stringify({ error: 'This quote was already sent back with that note.', code: 'already' }) };
             }
             if (sendBack) {
@@ -577,7 +650,8 @@ export const handler = async (event) => {
             }
 
             const stamps = {};
-            if (edit.approvalCleared) { stamps.approvedBy = null; stamps.approvedAt = null; }
+            // Back to Draft from Approved, by an edit or by the move alone (state §0.441): the approval is gone, its stamps too.
+            if (edit.approvalCleared || (from === 'Approved' && to === 'Draft')) { stamps.approvedBy = null; stamps.approvedAt = null; }
             if (to === 'Pending Approval' && (moved || termsChanged)) {
                 Object.assign(stamps, approvalStamp({ lineItems, dealDiscount: merged.dealDiscount }, tiers));
             }
@@ -635,11 +709,9 @@ export const handler = async (event) => {
                 ]);
             } catch (e) {
                 if (!claimRefused(e)) throw e;
-                return await missedQuote(auth, existing.id, 'Forbidden: you can only change quotes on your own or unassigned deals', moved ? to : null, data);
+                return await missedQuote(auth, existing.id, 'Forbidden: you can only change quotes on your own or unassigned deals', data);
             }
             const [updated] = wrote[wrote.length - 1];
-            // An accepted value is one the deal's score reads (state §0.376): scored again, and the deal's two handed back.
-            const deal = accepting ? withDealScore({ id: existing.opportunityId, arr: String(totals.totalValue) }, await rescoreDeals(orgId, [existing.opportunityId])) : null;
             // Pending Approval → Draft is a send-back or a withdrawal — the record the
             // approval numbers read tells them apart (§0.156). A send-back's note ends
             // its detail, after SENT_BACK_MARK.
@@ -648,8 +720,11 @@ export const handler = async (event) => {
                 : (moved && QUOTE_STATUS_ACTIONS[to]) || 'quote.updated';
             await auditAs(orgId, auth.userId, {
                 action, entityType: 'quote', entityId: updated.id, entityName: updated.name || updated.quoteNumber,
-                detail: `${updated.quoteNumber} v${updated.version} · ${moved ? `${from} → ${to}` : (updated.status || 'Draft')}${edit.approvalCleared ? ' · an edit cleared the approval' : ''}${stamps.approvalTier ? ' · ' + stamps.approvalTier : ''}${sendBack ? SENT_BACK_MARK + stamps.approvalNote : ''}`,
+                detail: `${updated.quoteNumber} v${updated.version} · ${moved ? `${from} → ${to}` : (updated.status || 'Draft')}${edit.approvalCleared ? CLEARED_MARK : ''}${stamps.approvalTier ? ' · ' + stamps.approvalTier : ''}${sendBack ? SENT_BACK_MARK + stamps.approvalNote : ''}`,
             });
+            // An accepted value is one the deal's score reads (state §0.376): scored again, and the deal's two handed back. After the
+            // audit row (state §0.441): a scoring that fails leaves the accept on the record, and a press sent again reads it there.
+            const deal = accepting ? withDealScore({ id: existing.opportunityId, arr: String(totals.totalValue) }, await rescoreDeals(orgId, [existing.opportunityId])) : null;
             // After the save and its audit row: a failed send never undoes the change it reports.
             if (notice) {
                 try {

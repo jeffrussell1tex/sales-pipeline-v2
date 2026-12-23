@@ -54,7 +54,7 @@ mock.module(new URL('../../netlify/functions/send-sms.mjs', import.meta.url).hre
 
 const { handler: quotesFn } = await import('../../netlify/functions/quotes.mjs');
 const { handler: auditFn }  = await import('../../netlify/functions/audit-log.mjs');
-const { APPROVAL_FLOW_ACTIONS, SENT_BACK_MARK, sendBackNoteOf } = await import('../../src/utils/approvalStats.js');
+const { APPROVAL_FLOW_ACTIONS, SENT_BACK_MARK, CLEARED_MARK, sendBackNoteOf } = await import('../../src/utils/approvalStats.js');
 const { db } = await import('../../db/index.js');
 const { users, opportunities, quotes, auditLog, settings, products } = await import('../../db/schema.js');
 const { eq, and, asc } = await import('drizzle-orm');
@@ -261,6 +261,25 @@ test('RECORD: the approval flow of 90 days, and one quote\'s history, reach a ca
     assert.equal((await as.other('GET', undefined, { activity: 'true', quoteId: Q.back })).status, 404, 'another rep: as if it did not exist');
     assert.equal(parse(await quotesFn(ev(B, 'Admin', CLERK.mgrB, 'GET', undefined, { activity: 'true', quoteId: Q.back }))).status, 404, 'org B');
     assert.equal((await as.rep('GET', undefined, { activity: 'true', quoteId: 'q_itest_qappr_nope' })).status, 404);
+});
+
+test('RECORD (state §0.441): an edit that clears an approval leaves its mark and takes the approval\'s name and day; a history past 200 steps says there is more', async () => {
+    await db.update(quotes).set({ approvedBy: 'Itest Qappr mgr', approvedAt: new Date() }).where(eq(quotes.id, Q.statA));
+    assert.equal((await as.rep('PUT', { id: Q.statA, dealDiscount: 2 })).status, 200);
+    const cleared = await row(Q.statA);
+    assert.deepEqual([cleared.status, cleared.approvedBy, cleared.approvedAt], ['Draft', null, null]);
+    const marked = (await as.rep('GET', undefined, { activity: 'true', quoteId: Q.statA })).body.events.at(-1);
+    assert.ok(marked.detail.includes(CLEARED_MARK), marked.detail);
+    const held = (await db.select({ id: auditLog.id }).from(auditLog).where(and(eq(auditLog.orgId, A), eq(auditLog.entityId, Q.draft)))).length;
+    const step = (i) => ({ id: `audit_itest_qappr_step_${i}`, orgId: A, action: 'quote.updated', entityType: 'quote', entityId: Q.draft, entityName: Q.draft, userId: CLERK.rep, userName: 'Itest Qappr rep', detail: `step ${i}`, timestamp: new Date(Date.now() - (i + 1) * 1000) });
+    await db.insert(auditLog).values(Array.from({ length: 200 - held }, (_, i) => step(i)));
+    const read = async () => (await as.rep('GET', undefined, { activity: 'true', quoteId: Q.draft })).body;
+    const full = await read();
+    assert.deepEqual([full.events.length, full.more], [200, undefined]);
+    await db.insert(auditLog).values(step(400));
+    const over = await read();
+    assert.deepEqual([over.events.length, over.more], [200, true]);
+    assert.ok(!over.events.some((e) => e.detail === 'step 400'), 'the oldest is the one left out');
 });
 
 test('FORGERY: a member cannot post a quote event to the audit log — not even an Admin', async () => {

@@ -68,7 +68,7 @@ const OPP = {
     older:  'opp_itest_tax_older',    // the quote written before tax
     b:      'opp_itest_tax_b',
 };
-const P = { taxed: 'p_itest_tax_taxed', untaxed: 'p_itest_tax_untaxed', b: 'p_itest_tax_b' };
+const P = { taxed: 'p_itest_tax_taxed', untaxed: 'p_itest_tax_untaxed', six: 'p_itest_tax_six', four: 'p_itest_tax_four', b: 'p_itest_tax_b' };
 const Q = { older: 'q_itest_tax_older', olderApproved: 'q_itest_tax_older_appr', b: 'q_itest_tax_b' };
 
 const ev = (org, role, user, method = 'GET', body, qs) => ({
@@ -134,6 +134,8 @@ before(async () => {
     await db.insert(products).values([
         { id: P.taxed, orgId: A, name: 'Itest Tax taxed', productType: 'one_time', unit: 'flat', listPrice: '1000.00' },
         { id: P.untaxed, orgId: A, name: 'Itest Tax untaxed', productType: 'one_time', unit: 'flat', listPrice: '500.00', taxable: false },
+        { id: P.six, orgId: A, name: 'Itest Tax six', productType: 'one_time', unit: 'flat', listPrice: '600.00' },
+        { id: P.four, orgId: A, name: 'Itest Tax four', productType: 'one_time', unit: 'flat', listPrice: '400.00', taxable: false },
         { id: P.b, orgId: B, name: 'Itest Tax B', productType: 'one_time', unit: 'flat', listPrice: '10.00', taxable: false },
     ]);
     // Written before tax: no taxable flags, no rate, no amount, no switch — Sent, and an Approved one with its stamp.
@@ -207,7 +209,7 @@ test('DEFAULT: a rate the quote names is kept to two places; none or blank is no
 
 test('LINES: tax on the taxable lines only, after the deal discount spread pro rata; a save re-works it', async () => {
     const id = newId();
-    const lines = [line(P.taxed, 600), line(P.untaxed, 400, { taxable: false })];
+    const lines = [line(P.six, 600), line(P.four, 400, { taxable: false })];   // each at its product's price (§0.441)
     assert.equal((await rep('POST', { id, opportunityId: OPP.plain, lineItems: lines, dealDiscount: 10, taxRate: 5 })).status, 201);
     let r = await row(id);
     assert.equal(r.totalValue, '900.00');

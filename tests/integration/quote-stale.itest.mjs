@@ -55,7 +55,7 @@ mock.module(new URL('../../netlify/functions/_dealAccess.mjs', import.meta.url).
 const { handler: quotesFn } = await import('../../netlify/functions/quotes.mjs');
 const { db } = await import('../../db/index.js');
 const schema = await import('../../db/schema.js');
-const { users, quotes, opportunities, auditLog } = schema;
+const { users, quotes, opportunities, auditLog, products } = schema;
 const { eq, and, sql } = await import('drizzle-orm');
 const lib = await import('../../netlify/functions/_lib.mjs');
 
@@ -63,8 +63,9 @@ const lib = await import('../../netlify/functions/_lib.mjs');
 const A = 'itest_quote_stale_A';
 const CLERK = { rep: 'clerk_itest_quote_stale_rep', admin: 'clerk_itest_quote_stale_admin', admin2: 'clerk_itest_quote_stale_admin2' };
 const USR = { rep: 'usr_itest-quote-stale-rep', admin: 'usr_itest-quote-stale-admin', admin2: 'usr_itest-quote-stale-admin2' };
-const LINES = [{ productId: null, productName: 'Custom work', listPrice: 1000, quantity: 2, discountPct: 0 }];
-const THEIR_LINES = [{ productId: null, productName: 'Custom work', listPrice: 1000, quantity: 5, discountPct: 0 }];
+const PROD = 'p_itest_quote_stale';   // a line names a product, at its price (§0.441)
+const LINES = [{ productId: PROD, productName: 'Custom work', productType: 'one_time', unit: 'flat', listPrice: 1000, quantity: 2, discountPct: 0 }];
+const THEIR_LINES = [{ ...LINES[0], quantity: 5 }];
 
 const ev = (role, user, method, body, qs = {}) => ({
     httpMethod: method,
@@ -91,6 +92,7 @@ const audits = async (id, action) => (await db.select().from(auditLog).where(and
 
 const cleanup = async () => {
     await db.delete(quotes).where(eq(quotes.orgId, A));
+    await db.delete(products).where(eq(products.orgId, A));
     await db.delete(opportunities).where(eq(opportunities.orgId, A));
     await db.delete(users).where(eq(users.orgId, A));
     await db.delete(auditLog).where(eq(auditLog.orgId, A));
@@ -102,6 +104,7 @@ before(async () => {
         { id: USR.admin, clerkUserId: CLERK.admin, orgId: A, name: 'Itest Stale Admin', email: 'quote-stale-admin@itest.local', role: 'Admin' },
         { id: USR.admin2, clerkUserId: CLERK.admin2, orgId: A, name: 'Itest Stale Admin Two', email: 'quote-stale-admin2@itest.local', role: 'Admin' },
     ]);
+    await db.insert(products).values({ id: PROD, orgId: A, name: 'Custom work', productType: 'one_time', unit: 'flat', listPrice: '1000.00' });
     lib.invalidateRoster();
 });
 after(async () => { armed = null; await cleanup(); });
@@ -256,6 +259,48 @@ test("§0.280 review: a reminder is no change — the caller's own press sent ag
     await db.insert(auditLog).values({ id: 'audit_itest_quote_stale_reminded', orgId: A, action: 'quote.reminded', entityType: 'quote', entityId: quote, userId: null, userName: 'Approval reminders', timestamp: new Date(Date.now() + 1000) });
     const again = await admin('PUT', { id: quote, status: 'Approved', ifStamp: screen.stamp });
     assert.equal(body(again).code, 'already');
+});
+
+// ── A send-back and a withdrawal leave the same Draft (state §0.441) ──────────
+const back = (id, extra = {}) => ({ id, status: 'Draft', sendBack: true, sendBackNote: 'Lower the discount', ...extra });
+
+test("§0.441 a send-back pressed again is done only while it is the last thing done — submitted and withdrawn since, it is not", async () => {
+    const { quote } = await seed('backagain', 'Pending Approval');
+    const s = (await loaded(admin, quote)).stamp;
+    assert.equal((await admin('PUT', back(quote, { ifStamp: s }))).statusCode, 200);
+    for (const again of [back(quote), back(quote, { ifStamp: s })]) assert.equal(body(await admin('PUT', again)).code, 'already');
+    assert.equal(await audits(quote, 'quote.sentback'), 1);
+    assert.equal((await admin('PUT', { id: quote, status: 'Pending Approval' })).statusCode, 200);
+    assert.equal((await admin('PUT', { id: quote, status: 'Draft' })).statusCode, 200, 'withdrawn by the same member');
+    const plain = await admin('PUT', back(quote));
+    assert.equal(plain.statusCode, 409, plain.body);
+    assert.equal(body(plain).code, undefined, 'never said as sent back');
+    assert.equal(body(await admin('PUT', back(quote, { ifStamp: s }))).code, 'stale');
+    assert.equal(await audits(quote, 'quote.sentback'), 1);
+});
+
+test("§0.441 a rep's Withdraw inside an approver's Send back, and the other way round: 'stale' with the quote as stored, never 'already' — both end a Draft", async () => {
+    const { quote } = await seed('backrace', 'Pending Approval');
+    armed = async () => { assert.equal((await rep('PUT', { id: quote, status: 'Draft' })).statusCode, 200); };
+    const sent = await admin('PUT', back(quote));
+    assert.equal(body(sent).code, 'stale', sent.body);
+    assert.equal((await quoteOf(quote)).approvalNote, null, 'the note was not kept, and is not said to be');
+    assert.equal(await audits(quote, 'quote.sentback'), 0);
+    const { quote: other } = await seed('withdrawrace', 'Pending Approval');
+    armed = async () => { assert.equal((await admin('PUT', back(other))).statusCode, 200); };
+    const withdrew = await rep('PUT', { id: other, status: 'Draft' });
+    assert.equal(body(withdrew).code, 'stale', withdrew.body);
+    assert.equal(body(withdrew).quote.approvalNote, 'Lower the discount', 'the rep is shown the note');
+});
+
+test("§0.441 an Approve inside another's: a second Admin's is 'stale', the caller's own twin 'already' — approved once", async () => {
+    for (const [tag, second, code] of [['twin', admin, 'already'], ['twin2', admin2, 'stale']]) {
+        const { quote } = await seed(tag, 'Pending Approval');
+        armed = async () => { assert.equal((await admin('PUT', { id: quote, status: 'Approved' })).statusCode, 200); };
+        assert.equal(body(await second('PUT', { id: quote, status: 'Approved' })).code, code);
+        assert.equal((await quoteOf(quote)).approvedBy, 'Itest Stale Admin');
+        assert.equal(await audits(quote, 'quote.approved'), 1);
+    }
 });
 
 test("§0.280 review: the caller's own last change does not make every stale press done — only one that asks what the quote holds", async () => {

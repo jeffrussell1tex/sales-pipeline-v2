@@ -41,6 +41,10 @@ test('percentRefused: none or 0-100 stands; out of range or not a number is refu
     assert.equal(percentRefused(-50, '-40.00'), true, 'a different out-of-range value is asked');
     assert.equal(percentRefused(true, '1.00'), true, 'a boolean is never the stored number (Number(true) is 1)');
     assert.equal(percentRefused([], '0.00'), true, 'a list is never the stored 0 (Number([]) is 0)');
+    // One stored in a shape no write takes now (§0.441): the very same shape is held — a version of it was refused for good.
+    for (const v of [[50], [5], { a: 1 }]) assert.equal(percentRefused(v, structuredClone(v)), false, JSON.stringify(v));
+    for (const [v, stored] of [[[60], [50]], [[50], 50], [[5], null], [50.5, [50]]]) assert.equal(percentRefused(v, stored), typeof v === 'object', JSON.stringify([v, stored]));
+    assert.equal(samePercent(null, null), false);
     assert.equal(samePercent('12.50', 12.5), true);
     assert.equal(samePercent(null, null), false, 'none is not compared — it stands on its own');
     // A held value that is no number (stored before §0.242) re-sent as it stands is the row's own (the review, 10 Nov).

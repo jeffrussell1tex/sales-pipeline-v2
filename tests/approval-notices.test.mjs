@@ -154,7 +154,7 @@ test('the templates escape what a person typed; the header menu: instant, "Quote
     const a = code(read('src/App.jsx'));
     assert.ok(a.includes('if (appLinkRef.current === undefined) appLinkRef.current = takeAppLink(window.location.search);') && a.includes("setActiveTab('quotes');"), 'taken once, from the URL or the tab (§0.237: the message links\' reader)');
     assert.ok(a.includes('        appLinkRef.current = null;\n        dropAppLink();'), 'dropped once used');
-    const t = code(read('src/Tabs/QuotesTab.jsx'));
+    const t = code(read('src/utils/quoteHistory.js'));   // moved in §0.441, with the history's words
     assert.ok(t.includes("'quote.reminded':  ['reminded',  'sent a reminder'],"), 'a reminder in the quote\'s history');
     const p = code(read('src/Tabs/settings/quoting/ApprovalTiersDetail.jsx'));
     assert.ok(p.includes("'Reminder after'") && p.includes("if (field === 'sla') return { ...t, sla: slaHours(val) ? `${slaHours(val)}h` : null };"));

@@ -81,7 +81,6 @@ test('UK4 Settings\' own guard likewise: Back, another card and the Price book a
 
 const HELD = [
     ['src/Tabs/SalesManagerTab.jsx', 'Remove SPIFF '],     // a draft's row, off the page only until Save
-    ['src/Tabs/QuotesTab.jsx', 'Delete this product?'],   // nothing calls it: OPEN_ITEMS 4.8, the unused product delete — goes with it
 ];
 test('UK4b the edit reaches that guard: read with ?., a missing ref asks nothing', () => {
     assert.ok(read('src/Tabs/SettingsTab.jsx').includes(' settingsDirtyRef={settingsDirtyRef}'), 'Settings hands it on');

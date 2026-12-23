@@ -12,6 +12,11 @@
 
 // The job's statuses (db/schema.ts dispatch_job_status).
 export const JOB_STATUSES = Object.freeze(['unscheduled', 'scheduled', 'en_route', 'on_site', 'paused', 'completed', 'cancelled', 'requires_follow_up']);
+// A stored word as Dispatch draws it: 'en_route' → 'En route'. The quote card names its job's status by it too (state §0.441).
+export const jobStatusLabel = (v) => {
+    const t = String(v || '').replace(/_/g, ' ');
+    return t ? t.charAt(0).toUpperCase() + t.slice(1) : '';
+};
 
 // One rule per kind of column, so a value read back from the database and one a screen holds compare as the same value.
 const LISTS = new Set(['coTechIds', 'needSkills', 'equipmentIds', 'assignedEquipmentIds', 'tags']);

@@ -258,22 +258,18 @@ test('QuotesTab: the builder edits the rate and the "Tax exempt" switch, and eac
     assert.ok(between(editor, 'const addProduct = (prod) => {', '\n    };').includes('taxable:     productTaxable(prod),'));
     // The save: a refused rate stops it before the payload; the payload names the rate and the switch.
     const save = between(editor, 'const handleSave = async () => {', '\n    };');
+    // Moved in §0.280: the form names the rate and the switch; what changed of it is sent, with the stamp. §0.441: built above the save.
+    order(editor, 'const form = { lineItems: lineItems.map(({ _key, ...li }) => li), paymentTerms, validUntil, notes, taxRate: typedRate.rate, taxExempt };', 'const handleSave = async () => {');
     order(save,
         'if (typedRate.error) { setError(typedRate.error); return; }',
-        // Moved in §0.280: the form names the rate and the switch; what changed of it is sent, with the stamp.
-        'const form = { lineItems: lineItems.map(({ _key, ...li }) => li), paymentTerms, validUntil, notes, taxRate: typedRate.rate, taxExempt };',
         'const payload = { id: opened.id, ...Object.fromEntries(changed.map(k => [k, form[k]])), ifStamp: opened.stamp };',
         'await onSave(payload, opened);');
 });
 
-test('QuotesTab: a New version copies the rate and the switch as stored — none named as none — and the lines with their Taxable (R2)', () => {
+test('QuotesTab: a New version sends no tax and no line of its own — the server copies them as stored (R2; §0.441) — and a new quote no rate', () => {
     const nv = between(code(read(TAB)), '    const handleNewVersion = async () => {', '\n    };');
-    order(nv,
-        'lineItems: (source.lineItems || []).map(li => ({ ...li })),',
-        'dealDiscount: source.dealDiscount || 0,',
-        'taxRate: source.taxRate ?? null,',
-        'taxExempt: source.taxExempt ?? null,',
-        'const made = await createQuote(payload);');   // moved in §0.262 (Part 6): the id is createQuote's
+    assert.ok(nv.includes('const made = await createQuote({ opportunityId: source.opportunityId, versionOf: source.id });'));
+    assert.ok(!/taxRate|taxExempt|dealDiscount|lineItems/.test(nv), "REGRESSION: a version made from this screen's copy");
     // A new quote names no rate: the server fills the org's default (R3).
     const nq = between(code(read(TAB)), '    const handleNewQuoteForOpp = async (oppId, template = null) => {', '\n    };');
     assert.ok(!nq.includes('taxRate') && !nq.includes('taxExempt'), 'a new quote takes the org default and the customer prefill');
@@ -293,7 +289,7 @@ test('QuotesTab → Price Book: a Taxable switch per product — on for a new on
     const cat = between(code(read(TAB)), 'function CatalogTab(', '\n}\n');
     assert.ok(cat.includes("description: '', active: true, customPrice: false, taxable: true };"), 'a new product is taxable');
     // Moved in §0.242: the form an edit opens with is productForm (src/utils/productChanges.js), the body productChanges.
-    assert.ok(cat.includes('const openEdit = (p) => { setForm(productForm(p, formDefaults)); setEditing(p.id); setError(null); };'), 'an edit opens with the stored Taxable');
+    assert.ok(cat.includes('const openEdit = (p) => { const f = productForm(p, formDefaults); setForm(f); setOpenedForm(f); setEditing(p.id); setError(null); };'), 'an edit opens with the stored Taxable');
     assert.equal(productForm({ id: 'p1', name: 'A', taxable: false }).taxable, false);
     assert.equal(productForm({ id: 'p1', name: 'A', taxable: null }).taxable, true, 'none reads taxable');
     assert.ok(cat.includes('<input type="checkbox" id="prod-taxable" checked={form.taxable !== false} onChange={e => setForm(f => ({ ...f, taxable: e.target.checked }))} />'));

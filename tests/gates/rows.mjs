@@ -746,7 +746,7 @@ export const ROWS = {
             'Technician: quotes= ; from opportunities where org_id = \'org_a\'',
         ]],
         ['the history of the quote mine', [
-            'Admin Manager User Dispatcher ReadOnly Nonsense: {events} ; from opportunities where org_id = \'org_a\' ; from quotes where (id = \'quotes:mine\' and org_id = \'org_a\') limit 1 ; from audit_log where (org_id = \'org_a\' and entity_type = \'quote\' and entity_id = \'quotes:mine\') order by timestamp desc limit 200',
+            'Admin Manager User Dispatcher ReadOnly Nonsense: {events} ; from opportunities where org_id = \'org_a\' ; from quotes where (id = \'quotes:mine\' and org_id = \'org_a\') limit 1 ; from audit_log where (org_id = \'org_a\' and entity_type = \'quote\' and entity_id = \'quotes:mine\') order by timestamp desc limit 201',
             'Technician: 404',
         ], {
         }],
@@ -757,7 +757,7 @@ export const ROWS = {
             'quotes': 'acceptedAt approvalNote approvalReason approvalTier approvedAt approvedBy billingContact createdAt createdBy dealDiscount id lineItems name notes oneTimeValue opportunityId orgId paymentTerms quoteNumber recurringValue sentAt status subtotal syncedToOpp taxAmount taxExempt taxRate totalValue updatedAt validUntil version',
         }],
         ['the history of the quote theirs', [
-            'Admin Manager Dispatcher: {events} ; from opportunities where org_id = \'org_a\' ; from quotes where (id = \'quotes:theirs\' and org_id = \'org_a\') limit 1 ; from audit_log where (org_id = \'org_a\' and entity_type = \'quote\' and entity_id = \'quotes:theirs\') order by timestamp desc limit 200',
+            'Admin Manager Dispatcher: {events} ; from opportunities where org_id = \'org_a\' ; from quotes where (id = \'quotes:theirs\' and org_id = \'org_a\') limit 1 ; from audit_log where (org_id = \'org_a\' and entity_type = \'quote\' and entity_id = \'quotes:theirs\') order by timestamp desc limit 201',
             'User Technician ReadOnly Nonsense: 404',
         ], {
         }],

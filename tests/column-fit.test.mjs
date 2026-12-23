@@ -443,8 +443,8 @@ test('SITES: a rule\'s save refuses a long update_field value — the create ane
 test('SITES: a name a screen builds fits its column — a quote\'s version, a report\'s and a segment\'s copy, a lead\'s deal', () => {
     const q = code(read('src/Tabs/QuotesTab.jsx'));
     assert.ok(q.includes("name: fitWithTail(opp?.opportunityName || opp?.account || 'Quote', ' v1', COLUMN_MAX['quotes.name']),"));
-    assert.ok(q.includes("name: fitWithTail((source.name || '').replace(/\\s+v\\d+$/, ''), ' v' + (maxV + 1), COLUMN_MAX['quotes.name']),"));
-    assert.equal(count(q, "' v' +") + count(q, "' v1'"), 2, 'the two tails, each inside fitWithTail');
+    // Moved in §0.441: a new version's name is the server's (quotes.mjs, versionOf) — this screen builds one name, v1's.
+    assert.equal(count(q, "' v' +") + count(q, "' v1'"), 1, 'the one tail, inside fitWithTail');
     const r = code(read('src/Tabs/ReportsTab.jsx'));
     assert.ok(r.includes("handleSaveReport({ name: fitWithTail(r.src.name, ' (copy)', COLUMN_MAX['saved_reports.name']),"));
     assert.equal(count(r, "' (copy)'"), 1);

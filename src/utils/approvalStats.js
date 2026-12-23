@@ -26,6 +26,10 @@ export const sendBackNoteOf = (detail) => {
     return i >= 0 ? d.slice(i + SENT_BACK_MARK.length) : null;
 };
 
+// An edit of an approved quote that sent it back to Draft: what its 'quote.updated' detail says (state §0.155; exported since
+// §0.441, the history's own line reads it).
+export const CLEARED_MARK = ' · an edit cleared the approval';
+
 const ms = (at) => { const t = new Date(at).getTime(); return Number.isFinite(t) ? t : null; };
 
 // Every decision, oldest first: { quoteId, kind: 'approved' | 'sentBack', at, by,

@@ -81,13 +81,13 @@ export async function sendEmail({ to, subject, html, text, fromName = '', replyT
     });
 
     if (!res.ok) {
-        const body = await res.text();
+        const body = await res.text().catch(() => '');   // the status says it was refused, whether or not its words arrive
         console.error('send-email: Resend API error', res.status, body);
         // The status the service answered (state §0.342): a 4xx is a refusal — known not sent; anything else may have gone.
         throw Object.assign(new Error(`Resend API returned ${res.status}: ${body}`), { status: res.status });
     }
 
-    const result = await res.json();
+    const result = (await res.json().catch(() => null)) || {};   // accepted: an answer that cannot be read is no failed send (state §0.441)
     console.log('send-email: sent successfully', result.id, '→', payload.to.join(', '));
     return { success: true, id: result.id };
 }

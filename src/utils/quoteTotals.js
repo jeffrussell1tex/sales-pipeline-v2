@@ -45,6 +45,11 @@ export function cleanTaxRate(v) {
     return n >= 0 && n <= 100 ? roundCents(n) : null;
 }
 
+// A list or an object a row already holds, named again as it is stored (one written before the rules, or a restore's): a value
+// refused again blocked every save of its quote and every new version of it (state §0.334, §0.441). None is never the same.
+export const sameShape = (v, stored) => v !== null && typeof v === 'object' && stored !== null && typeof stored === 'object'
+    && JSON.stringify(v) === JSON.stringify(stored);
+
 // A percent a request names (state §0.242, guide §18b125 rule 3): none (null or blank) or a number 0-100 — anything
 // else is refused, naming the field, and nothing is written. The value the row already holds, named again (by meaning:
 // the stored "12.50" and a screen's 12.5), is never asked again (§0.204), whatever it is. `stored` is that value, or
@@ -52,7 +57,8 @@ export function cleanTaxRate(v) {
 // The same value by meaning when both are numbers; else the same text — a held value that is not a number (one stored
 // before §0.242, "8,25") re-sent as it stands is still the row's own (the review).
 export const samePercent = (v, stored) => (rateLike(v) && rateLike(stored) && Number(v) === Number(stored))
-    || (stored != null && stored !== '' && typeof v !== 'object' && typeof stored !== 'object' && String(v).trim() === String(stored).trim());
+    || (stored != null && stored !== '' && typeof v !== 'object' && typeof stored !== 'object' && String(v).trim() === String(stored).trim())
+    || sameShape(v, stored);
 export const percentRefused = (v, stored) => v != null && v !== '' && cleanTaxRate(v) == null && !samePercent(v, stored);
 
 // A quote's deal discount as a request names it (state §0.242): a number 0-100, kept to two places; none (null or
@@ -78,7 +84,7 @@ export function lineDiscountRefusal(lineItems, storedLines = []) {
 // Qty times its Unit Price is its Total; never the stored value, which a save before §0.334 could name as any text.
 export const pricedQuantity = (v) => {
     const q = Number(v);
-    return Number.isFinite(q) && q > 0 ? q : 1;
+    return Number.isFinite(q) && q > 0 ? Number(q.toPrecision(15)) : 1;   // a float's own noise off (0.1 + 0.2 is 0.3): what is shown is what is priced
 };
 
 // A quote line's quantity as a request names it (state §0.334; Jeff, 6 Dec: "Show priced qty + refuse"): none (null,
@@ -97,7 +103,7 @@ export const quantityRefused = (v) => v != null && v !== ''
 const plainQuantity = (v) => typeof v === 'number' || (typeof v === 'string' && PLAIN_DECIMAL.test(v));
 const sameQuantity = (v, stored) => (plainQuantity(v) && rateLike(stored) && Number(v) === Number(stored))
     || (stored != null && stored !== '' && typeof v !== 'object' && typeof stored !== 'object' && String(v).trim() === String(stored).trim())
-    || (v !== null && typeof v === 'object' && stored !== null && typeof stored === 'object' && JSON.stringify(v) === JSON.stringify(stored));
+    || sameShape(v, stored);
 
 // A quote's lines whose quantity a request names refused (state §0.334): as lineDiscountRefusal — a line the stored
 // lines hold, the same product at the same quantity, is never asked again (one stored before §0.334, a Draft re-sent

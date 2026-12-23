@@ -1,6 +1,6 @@
 # Accelerep — Claude Coding Guide
 
-**Updated:** December 21, 2026 · rules current through **§18b253** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
+**Updated:** December 21, 2026 · rules current through **§18b254** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
 A missing date line here is why a reader once judged this file stale from its
 header while the body was current — check the highest §18b number, not the date.
 
@@ -4942,6 +4942,22 @@ THE GUARD: tests/gate-matrix.test.mjs.
 6. **A dedupe is the one read whose failure is an answer, by Jeff's choice** (§0.293, 23 Nov: "Send alert again"): an alert or a reminder not known to have gone goes again, the org's rules with it (pipeline-alerts.mjs `wasRecentlyAlerted`, task-reminders.mjs `wasReminderSent`; held by tests/own-key.test.mjs) — never skipped on a failed read, and no other read takes this shape without his word.
 
 THE GUARD: tests/failed-reads.test.mjs (every function as every role, the caller's read rejected; each other read rejected alone); tests/integration/failed-reads.itest.mjs.
+
+## 18b254. A Quote's Price Is The Price Book's; What Is Typed Is Hidden, Never Unmounted; A Copy Is Made Where The Original Is Stored (hard rule)
+
+**Origin (§0.441, Dec 2026; the batch plan's step 97; Jeff, 15 Dec, Q87 A).** The Quotes server and the Quotes tab.
+
+1. **A line's price is the price book's** (src/utils/quotePrices.js, asked by the editor and the server alike): its price, unit and type. A lower price is a discount, which the approval tiers read. The rep types a price only where the book sets none. A line the quote holds is never asked again; a new version holds what its versions hold.
+2. **A figure is refused where it is typed by what the last table it reaches can hold**: a quote's money by the job's columns, worked out by the job's own rows.
+3. **A copy is made by the server from what is stored**, never by a screen from what it loaded; what else took its place is decided again, a bounded number of times.
+4. **"Already" needs the record's last act to be this press**, never its status alone.
+5. **A send that was refused puts back what it moved; one of unknown end puts back nothing** and says the service did not confirm it.
+6. **One of a kind is made under a lock on what it is made from** (`oneJobOf`): the source row locked and asked again in the batch.
+7. **A pane that holds typing is hidden, never unmounted**, and whatever takes its place asks first (`useCloseRequest`; leaving the tab, `useRecordGuard`).
+8. **No form opens under a press whose answer would shut it**: the button is held while that press is out.
+9. **A refusal is drawn by its form where the form is on screen, else by the tab's banner** — one of them, never both and never neither.
+
+THE GUARD: tests/quote-prices.test.mjs, tests/quote-server.test.mjs, tests/quote-editor.test.mjs, tests/quote-history.test.mjs, tests/dispatch-open-job.test.mjs.
 
 ## 18b253. A Role Is Told A List Of Fields, And A Rule Judged On A Read Is Asked Again In The Write (hard rule)
 

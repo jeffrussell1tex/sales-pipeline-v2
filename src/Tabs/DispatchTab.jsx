@@ -25,7 +25,7 @@ import { propertyTypesOf } from '../utils/propertyTypes.js';
 import { COLUMN_MAX } from '../utils/columnFit.js';   // the typed fields' lengths (state §0.420)
 import { techChanges } from '../utils/techChanges.js';   // a technician's edit sends only what was changed (state §0.325), a customer's too (§0.392)
 // An office save names only what it changed, a status move where it moved from (state §0.286).
-import { jobChanges, scheduleFields, heldCrewFields, unassignFields, editorFields, rebaseDraft, appointmentDropped, jobHolds, jobAnswerOf, sentOf, seenOf, listOf, JOB_STATUSES as KNOWN_STATUSES } from '../utils/jobChanges.js';
+import { jobChanges, scheduleFields, heldCrewFields, unassignFields, editorFields, rebaseDraft, appointmentDropped, jobHolds, jobAnswerOf, sentOf, seenOf, listOf, jobStatusLabel, JOB_STATUSES as KNOWN_STATUSES } from '../utils/jobChanges.js';
 // Quote → job → invoice (state §0.149): the vocabulary, the arithmetic and the transitions.
 import { INVOICE_STATUSES, invoiceStatusLabel, invoiceTotals, cleanInvoiceLines, isInvoiceEditable, isLiveInvoice,
     JOB_LINE_TYPES, todayYmd as invoiceToday, fmtMoney, sortInvoicesForList } from '../utils/invoices.js';
@@ -132,11 +132,8 @@ const PRIORITY_ALIASES = { urgent: 'emergency', standard: 'normal', medium: 'nor
 const PRIORITY_RANK = { low: 0, normal: 1, high: 2, emergency: 3 };
 
 // Display-only. Stored values remain lowercase snake_case; this only prettifies
-// the label ('en_route' -> 'En route').
-const labelise = (v) => {
-    const t = String(v || '').replace(/_/g, ' ');
-    return t ? t.charAt(0).toUpperCase() + t.slice(1) : '';
-};
+// the label ('en_route' -> 'En route') — one rule, a job's status's (jobChanges.js).
+const labelise = jobStatusLabel;
 const normalisePriority = (p) => PRIORITY_ALIASES[p] || p || 'normal';
 const URGENT_PRIORITIES = ['emergency'];
 const prioColor = (p) => ({ emergency: T.danger, high: T.warn, normal: T.inkMid, low: T.inkMuted }[normalisePriority(p)] || T.inkMuted);
@@ -4597,7 +4594,7 @@ const JobsView = ({ jobsRaw, customers, techs, skills, licenseLevels, categories
 
             <div style={{ flex: 1, overflowY: 'auto', padding: 20 }}>
                 {!draft ? (
-                    <div style={{ fontSize: 13, color: T.inkMuted, fontFamily: T.sans }}>Select a job to edit.</div>
+                    <div style={{ fontSize: 13, color: T.inkMuted, fontFamily: T.sans }}>{selectedId && !selected ? 'That job is no longer in Dispatch.' : 'Select a job to edit.'}</div>
                 ) : (
                     <div style={{ maxWidth: 640 }}>
                         <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, marginBottom: 16 }}>
@@ -5813,7 +5810,7 @@ const boardJobOf = (j, customers) => {
 };
 
 export default function DispatchTab() {
-    const { settings, opportunities, accounts, addAudit, userRole, showConfirm } = useApp();
+    const { settings, opportunities, accounts, addAudit, userRole, showConfirm, dispatchDeepJob, setDispatchDeepJob } = useApp();
 
     // Reuses the app-wide confirm modal rather than introducing a second dialog
     // style. Falls through to the action if the modal is unavailable — a missing
@@ -5844,11 +5841,13 @@ export default function DispatchTab() {
 
     // Sub-tab state persists to localStorage so navigating away and back restores
     // the last view, matching every other tab in the app (style guide §10).
-    const [view, setViewRaw] = useState(() => localStorage.getItem('tab:dispatch:subView') || 'board');
+    // Opened on a job (a quote card's Open job, state §0.441): its record, the member's own view kept as stored.
+    const [view, setViewRaw] = useState(() => (dispatchDeepJob ? 'jobs' : localStorage.getItem('tab:dispatch:subView') || 'board'));
     const setView = (v) => { setViewRaw(v); localStorage.setItem('tab:dispatch:subView', v); };
     const [selectedJobId, setSelectedJobId] = useState(null);
     // Open one job's record in the Jobs view, from the queue's cards or its header.
-    const [openJobRequest, setOpenJobRequest] = useState(null);
+    const [openJobRequest, setOpenJobRequest] = useState(() => (dispatchDeepJob ? { id: dispatchDeepJob, at: Date.now() } : null));
+    useEffect(() => { if (dispatchDeepJob) setDispatchDeepJob(null); }, []);   // taken once   // eslint-disable-line react-hooks/exhaustive-deps
     const openJobRecord = (id) => { setOpenJobRequest({ id, at: Date.now() }); setView('jobs'); };
     // The board's range is a preference (Jeff, 14 Sep: it reset to Today on every return) —
     // persisted like the sub-view, validated on read. The anchor date is NOT: a stored

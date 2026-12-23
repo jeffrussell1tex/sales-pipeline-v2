@@ -47,6 +47,8 @@ export const pendingMoveOf = (tab, opts, orgId) => ({
     ...(opts && typeof opts.pipeline === 'string' && opts.pipeline ? { pipeline: opts.pipeline } : {}),
     // The accounts the Accounts tab opens on (state §0.414: a Settings segment's or industry's; accountGroups.js), likewise.
     ...(opts && opts.accounts ? { accounts: opts.accounts } : {}),
+    // The job Dispatch opens on (state §0.441: a quote card's Open job), likewise.
+    ...(opts && typeof opts.job === 'string' && opts.job ? { job: opts.job } : {}),
 });
 // What a taken move does in the org on screen: null — nothing (none held, or pressed in another org); else its tab, and
 // whether it sets the slice and to whom — a move naming `viewing` sets it, to the member's app id; one that is no app id
@@ -54,7 +56,7 @@ export const pendingMoveOf = (tab, opts, orgId) => ({
 export function arrivalOf(pending, orgId) {
     if (!pending || pending.orgId !== (orgId ?? null)) return null;
     return { tab: pending.tab, setsSlice: Object.hasOwn(pending, 'viewing'), viewing: pending.viewing ?? null, ...(pending.accounts ? { accounts: pending.accounts } : {}),
-        ...(pending.pipeline ? { pipeline: pending.pipeline } : {}) };
+        ...(pending.pipeline ? { pipeline: pending.pipeline } : {}), ...(pending.job ? { job: pending.job } : {}) };
 }
 
 // Under a slice a new deal made on the board, and a new task made on the Tasks tab, open on the viewed rep by app id

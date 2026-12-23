@@ -160,7 +160,7 @@ const CASES = [
     ['documents', 'PUT', 'documents', { id: 'x1', name: 'Plan' }, DOC],
     ['products', 'POST', 'products', { id: 'x1', name: 'Pump', listPrice: 5 }],
     ['products', 'PUT', 'products', { id: 'x1', name: 'Pump' }, { id: 'x1', orgId: 'org_a', name: 'Pump', listPrice: '5', productType: 'one_time', active: true }],
-    ['quotes', 'POST', 'quotes', { id: 'x1', opportunityId: 'd1', name: 'Q', lineItems: [{ id: 'l1', name: 'Work', listPrice: 100, quantity: 1 }] }],
+    ['quotes', 'POST', 'quotes', { id: 'x1', opportunityId: 'd1', name: 'Q', lineItems: [{ id: 'l1', productId: 'pr1', name: 'Work', listPrice: 100, quantity: 1 }] }],
     ['quotes', 'PUT', 'quotes', { id: 'x1', name: 'Q2' }, QUOTE],
     ['invoices', 'POST', 'invoices', { jobId: 'j1', lineItems: [{ name: 'Work', description: 'Work', quantity: 1, unitPrice: 5 }] }],
     ['invoices', 'PUT', 'invoices', { id: 'x1', notes: 'Thanks' }, INVOICE],
@@ -199,6 +199,7 @@ const rowsOf = (tbl, stored) => (op) => {
     if (op.table === own && stored) return [stored];
     return { settings: [SETTINGS], users: [ME, REP], accounts: own === 'accounts' ? [] : [ACCOUNT], dispatch_customers: own === 'dispatch_customers' ? [] : [CUSTOMER], opportunities: own === 'opportunities' ? [] : [DEAL],
         dispatch_technicians: own === 'dispatch_technicians' ? [] : [{ id: 't1', orgId: 'org_a', firstName: 'Tess', lastName: 'Ng', userId: 'user_tess', status: 'active' }], dispatch_service_plans: own === 'dispatch_service_plans' ? [] : [{ id: 'p1', orgId: 'org_a', name: 'Gold' }], dispatch_jobs: own === 'dispatch_jobs' ? [] : [{ id: 'j1', orgId: 'org_a', customerId: 'c1', title: 'Job', status: 'completed' }],
+        products: own === 'products' ? [] : [{ id: 'pr1', orgId: 'org_a', name: 'Work', listPrice: '100', active: true }],
         documents: own === 'documents' ? [] : [DOC], leads: own === 'leads' ? [] : [{ id: 'l1', orgId: 'org_a', firstName: 'Lu', status: 'New', ownerId: null }] }[op.table] || [];
 };
 const send = async ([f, method, t, body, stored = null, more = {}], extra = {}) => {

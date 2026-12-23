@@ -206,7 +206,7 @@ test('every way out of a tab asks first on a page with unsaved edits — the gua
     assert.ok(!app.includes('handleNavClick'), 'the uncalled guard is gone');
     // Repointed in §0.368 (A1): a move may carry the Viewing slice (pendingMoveOf), held while the guard asks, taken by arrive.
     const nav = between(app, 'const navigateTo = React.useCallback((tab, opts) => {', '}, [activeTab, arrive]);');
-    assert.ok(nav.includes("if ((activeTab === 'settings' || activeTab === 'salesManager') && leavesWork(settingsDirtyRef, settingsTypedRef) && tab !== activeTab) {"), 'Settings and the Sales Manager page');
+    assert.ok(nav.includes("if ((activeTab === 'settings' || activeTab === 'salesManager' || activeTab === 'quotes') && leavesWork(settingsDirtyRef, settingsTypedRef) && tab !== activeTab) {"), 'Settings, the Sales Manager page and Quotes (§0.441)');
     assert.ok(nav.includes('return false;') && nav.includes('return true;'));
     assert.ok(nav.includes('setPendingNavTab(move);') && nav.includes('arrive(move);'), 'the move held while the guard asks, else taken at once');
     assert.ok(app.includes('navigateToRef.current = navigateTo;'));

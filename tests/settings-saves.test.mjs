@@ -3195,8 +3195,8 @@ test('S12 — App\'s leave guard (navGuardSave), run as written: a refusal that 
     const run = async (save, typed = false, still = true) => {
         const st = { failed: [], saving: [], shown: [], went: [] };
         const app = read('src/App.jsx');
-        const arrive = new Function('React', 'arrivalOf', 'requestOrg', 'setViewingRep', 'setActivePipelineId', 'setAccountsDeepFilter', 'setActiveTab', `return (${handlerIn(app, 'App', 'arrive')});`)(
-            { useCallback: (fn) => fn }, arrivalOf, () => 'org_A', () => {}, () => {}, () => {}, (v) => st.went.push(v));
+        const arrive = new Function('React', 'arrivalOf', 'requestOrg', 'setViewingRep', 'setActivePipelineId', 'setAccountsDeepFilter', 'setDispatchDeepJob', 'setActiveTab', `return (${handlerIn(app, 'App', 'arrive')});`)(
+            { useCallback: (fn) => fn }, arrivalOf, () => 'org_A', () => {}, () => {}, () => {}, () => {}, (v) => st.went.push(v));
         await runAs(handlerIn(app, 'App', 'navGuardSave'), {
             React: { useCallback: (fn) => fn },
             guardFailureOf, settingsTypedRef: { current: typed }, requestOrg: () => 'org_A', stillOrg: () => still,

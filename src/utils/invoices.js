@@ -21,7 +21,8 @@
 //     names one — still editable on the draft.
 
 import { isDay } from './dateLocal.js';
-import { lineTaxable, cleanTaxRate, roundCents, quoteTotals } from './quoteTotals.js';
+import { lineTaxable, cleanTaxRate, roundCents, quoteTotals, pricedQuantity } from './quoteTotals.js';
+import { fitWithTail } from './columnFit.js';
 
 export const INVOICE_STATUSES = Object.freeze(['draft', 'issued', 'paid', 'void']);
 
@@ -269,8 +270,7 @@ export function mirrorForJob(invoice) {
  * line lacks; `types` is the org's cleaned list.
  */
 export function quoteLineToJobItem(li, index = 0, product = null, types = DEFAULT_PRODUCT_TYPES) {
-    const q = num(li?.quantity, 1);
-    const quantity = q > 0 ? q : 1;
+    const quantity = pricedQuantity(li?.quantity);   // the quantity the quote priced and shows
     const list = num(li?.listPrice ?? product?.listPrice, 0);
     const disc = Math.min(Math.max(num(li?.discountPct, 0), 0), 100);
     const unitPrice = cents(list * (1 - disc / 100));
@@ -285,6 +285,17 @@ export function quoteLineToJobItem(li, index = 0, product = null, types = DEFAUL
         taxable:     lineTaxable(li),   // the quote line's own switch; a line with no flag is taxable (Q2, Q4)
         sortOrder:   index,
     };
+}
+
+/**
+ * A job item its columns keep to the cent (state §0.441): the job holds a quantity to two places, so a line quoted at 1.005 was
+ * stored as 1.01 beside the accepted total, and its invoice — which multiplies again — billed the difference. Such a line (only
+ * one written before §0.334) goes on the job as one, at its total, its own quantity and price in its description.
+ */
+export function jobItemToTheCent(item) {
+    if (roundCents(Number(item.quantity)) === Number(item.quantity)) return item;
+    return { ...item, quantity: '1', unitPrice: item.totalPrice,
+        description: fitWithTail(item.description, ` (${item.quantity} x ${fmtMoney(item.unitPrice)})`, 500) };
 }
 
 /**

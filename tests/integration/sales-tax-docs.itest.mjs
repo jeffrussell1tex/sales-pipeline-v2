@@ -68,7 +68,7 @@ const A = 'itest_taxdoc_A', B = 'itest_taxdoc_B';
 const CLERK = { rep: 'clerk_itest_taxdoc_rep', rep2: 'clerk_itest_taxdoc_rep2', admin: 'clerk_itest_taxdoc_admin', adminB: 'clerk_itest_taxdoc_admin_b' };
 const USR = { rep: 'usr_itest-taxdoc-rep', rep2: 'usr_itest-taxdoc-rep2', admin: 'usr_itest-taxdoc-admin', adminB: 'usr_itest-taxdoc-admin-b' };
 const OPP = { a: 'opp_itest_taxdoc_a', b: 'opp_itest_taxdoc_b' };
-const P = { taxed: 'p_itest_taxdoc_taxed', untaxed: 'p_itest_taxdoc_untaxed', b: 'p_itest_taxdoc_b' };
+const P = { taxed: 'p_itest_taxdoc_taxed', half: 'p_itest_taxdoc_half', untaxed: 'p_itest_taxdoc_untaxed', b: 'p_itest_taxdoc_b' };
 
 const ev = (org, role, user, method, body, qs) => ({
     httpMethod: method,
@@ -101,7 +101,7 @@ const line = (productId, productName, listPrice, extra = {}) => ({ productId, pr
 const DESIGN = () => [line(P.taxed, 'Itest Taxdoc taxed', 600), line(P.untaxed, 'Itest Taxdoc untaxed', 400, { taxable: false })];
 // A quantity and a line discount (the email's lost fields), and a half-cent of tax: 2 × 300 less 10% (540, taxable)
 // + 400 not, 10% off — 846.00; the tax on 486 at 8.25% is 40.095, 40.10 — 886.10.
-const SPLIT = () => [line(P.taxed, 'Itest Taxdoc taxed', 300, { quantity: 2, discountPct: 10 }), line(P.untaxed, 'Itest Taxdoc untaxed', 400, { taxable: false })];
+const SPLIT = () => [line(P.half, 'Itest Taxdoc taxed', 300, { quantity: 2, discountPct: 10 }), line(P.untaxed, 'Itest Taxdoc untaxed', 400, { taxable: false })];
 
 let n = 0;
 // A quote made through quotes.mjs (the server's totals), then moved to `status` in this file's own org.
@@ -156,6 +156,7 @@ before(async () => {
     ]);
     await db.insert(products).values([
         { id: P.taxed, orgId: A, name: 'Itest Taxdoc taxed', productType: 'one_time', unit: 'flat', listPrice: '600.00' },
+        { id: P.half, orgId: A, name: 'Itest Taxdoc taxed', productType: 'one_time', unit: 'flat', listPrice: '300.00' },   // a line's price is its product's (§0.441)
         { id: P.untaxed, orgId: A, name: 'Itest Taxdoc untaxed', productType: 'one_time', unit: 'flat', listPrice: '400.00', taxable: false },
         { id: P.b, orgId: B, name: 'Itest Taxdoc B thing', productType: 'one_time', unit: 'flat', listPrice: '100.00' },
     ]);

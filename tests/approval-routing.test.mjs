@@ -133,7 +133,7 @@ test('the Quotes tab decides by the same rule and names who decides; the gauge i
     }
     assert.ok(s.includes('userId={currentUserId}'), 'the caller\'s app id from the app');
     // Moved in §0.287: the slice ended at a comment `code()` strips — the end read -1 and the gauge ran to the file's end.
-    const gaugeAt = s.indexOf('const ApprovalGauge'), gaugeEnd = s.indexOf('\nfunction historyLines(', gaugeAt);
+    const gaugeAt = s.indexOf('const ApprovalGauge'), gaugeEnd = s.indexOf('\nconst QuoteActivityLog = (', gaugeAt);   // moved in §0.441: the history's words are quoteHistory.js's
     assert.ok(gaugeAt >= 0 && gaugeEnd > gaugeAt, 'the gauge, up to the activity log');
     const gauge = s.slice(gaugeAt, gaugeEnd);
     assert.ok(gauge.includes('const { approvalTiers: tiers } = useQuoteConfig();') && !s.slice(gaugeAt).includes('30% VP') && !s.slice(gaugeAt).includes('[0.10, 0.20, 0.30]'), 'no fixed bands, in the gauge or below it');

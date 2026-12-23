@@ -403,7 +403,7 @@ test('PERCENTS: a deal discount out of range on an Approved quote writes nothing
 
 test('PERCENTS: a line\'s discount outside 0-100 is refused naming the line; nothing written', async () => {
     const before = await rowText(quotes, Q.draft);
-    const res = await rep('PUT', { id: Q.draft, lineItems: [line(P.min, 100, { discountPct: 10 }), line(P.min, 50, { discountPct: 150 })] });
+    const res = await rep('PUT', { id: Q.draft, lineItems: [line(P.min, 100, { discountPct: 10 }), line(P.plain, 75, { discountPct: 150 })] });
     assert.equal(res.status, 400, JSON.stringify(res.body));
     assert.equal(res.body.field, 'lineItems');
     assert.equal(res.body.error, 'Line 2: discount must be a number from 0 to 100.');
@@ -446,6 +446,11 @@ test('PERCENTS: a New version copies what its source holds — held, never asked
     const line151 = await rep('POST', { ...body, id: 'q_itest_save_held_v4', version: 4, lineItems: [{ ...held.lineItems[0], discountPct: 151 }] });
     assert.equal(line151.status, 400);
     assert.equal(line151.body.field, 'lineItems');
+    // The server's own copy (state §0.441) of the same source: made, as it stands.
+    const copy = await rep('POST', { id: 'q_itest_save_held_v5', opportunityId: OPP.a, versionOf: Q.held });
+    assert.equal(copy.status, 201, JSON.stringify(copy.body));
+    const v3 = await one(quotes, 'q_itest_save_held_v5');
+    assert.deepEqual([v3.version, v3.quoteNumber, v3.dealDiscount, v3.lineItems[0].discountPct], [3, held.quoteNumber, '-5.00', 150]);
     // A first version (or a number this deal does not hold) holds nothing: the same values are asked as new.
     const fresh = await rep('POST', { ...body, id: 'q_itest_save_held_v1', version: 1 });
     assert.equal(fresh.status, 400);
@@ -490,7 +495,7 @@ test('QUANTITY (state §0.334): a line\'s quantity named anew is a number above 
     const WORDS = 'Line 2: quantity must be a number above 0, to two places, up to 999,999.99.';
     const before = await rowText(quotes, Q.draft);
     for (const bad of ['<img src=x onerror=alert(1)>', 0, -1, 1.005, 1000000, 'abc']) {
-        const res = await rep('PUT', { id: Q.draft, lineItems: [line(P.min, 100), line(P.min, 50, { quantity: bad })] });
+        const res = await rep('PUT', { id: Q.draft, lineItems: [line(P.min, 100), line(P.plain, 75, { quantity: bad })] });
         assert.equal(res.status, 400, `${JSON.stringify(bad)}: ${JSON.stringify(res.body)}`);
         assert.deepEqual([res.body.field, res.body.error], ['lineItems', WORDS]);
     }

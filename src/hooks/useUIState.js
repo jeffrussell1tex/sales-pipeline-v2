@@ -67,6 +67,7 @@ export function useUIState() {
 
     // Cross-tab deep link filters
     const [accountsDeepFilter, setAccountsDeepFilter] = useOrgBoundState(resets, null); // e.g. { accountType: 'Enterprise' }
+    const [dispatchDeepJob, setDispatchDeepJob] = useOrgBoundState(resets, null); // the job Dispatch opens on (state §0.441)
 
     // Export/import
     const [exportingCSV, setExportingCSV] = useState(null);
@@ -116,6 +117,7 @@ export function useUIState() {
         auditEntityFilter, setAuditEntityFilter,
         auditActionFilter, setAuditActionFilter,
         accountsDeepFilter, setAccountsDeepFilter,
+        dispatchDeepJob, setDispatchDeepJob,
         exportingCSV, setExportingCSV,
         exportingBackup, setExportingBackup,
         restoringBackup, setRestoringBackup,
