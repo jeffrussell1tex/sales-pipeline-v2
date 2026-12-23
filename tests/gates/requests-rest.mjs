@@ -142,6 +142,8 @@ const leadIntake = [
     { what: 'what is not a token', method: 'GET', qs: { t: 'short' }, rows: { settings: [form('short')] } },
     { what: 'a submission by its token passes (the honeypot: thanked, not stored)', method: 'POST', qs: { t: T(7) }, headers: json, body: bot, rows: { settings: [form(T(7))] } },
     { what: 'a submission to a form turned off', method: 'POST', qs: { t: T(8) }, headers: json, body: bot, rows: { settings: [form(T(8), { enabled: false })] } },
+    { what: 'a submission stored (§0.430)', method: 'POST', qs: { t: T(9) }, headers: json, body: { ...bot, website: '' }, rows: { settings: [form(T(9))] } },
+    { what: "past the org's limit, a press whose lead is here (§0.430)", method: 'POST', qs: { t: T(10) }, headers: json, body: { ...bot, website: '', formKey: '0'.repeat(8) + '-0000-4000-8000-' + '0'.repeat(12) }, rows: { settings: [form(T(10))], leads: [{ id: 'lead_web_1', n: 30 }] } },
 ];
 const VISIT = { id: 'job_1', orgId: 'org_a', title: 'Service visit', jobNumber: 'JOB-1', status: 'scheduled', customerId: 'cus_1', publicToken: T(1) };
 const dispatchStatus = [

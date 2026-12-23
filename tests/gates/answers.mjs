@@ -561,7 +561,7 @@ export const ANSWERS = {
         },
     },
     'netlify/functions/email-inbound.mjs': {
-        plain: { GET: ". . . . . . . out", POST: "sig sig sig sig sig sig sig sig", PUT: "x x x x x x x x", PATCH: "x x x x x x x x", DELETE: "x x x x x x x x", HEAD: "x x x x x x x x" },
+        plain: { GET: ". . . role role role role out", POST: "sig sig sig sig sig sig sig sig", PUT: "x x x x x x x x", PATCH: "x x x x x x x x", DELETE: "x x x x x x x x", HEAD: "x x x x x x x x" },
         aimed: [
             ["a webhook signed by its secret passes", "200_no_valid_dropbox_recipient 200_no_valid_dropbox_recipient 200_no_valid_dropbox_recipient 200_no_valid_dropbox_recipient 200_no_valid_dropbox_recipient 200_no_valid_dropbox_recipient 200_no_valid_dropbox_recipient 200_no_valid_dropbox_recipient"],
             ["a webhook signed by another secret", "sig sig sig sig sig sig sig sig"],
@@ -643,6 +643,8 @@ export const ANSWERS = {
             ["what is not a token", "404 404 404 404 404 404 404 404"],
             ["a submission by its token passes (the honeypot: thanked, not stored)", "201 201 201 201 201 201 201 201"],
             ["a submission to a form turned off", "404 404 404 404 404 404 404 404"],
+            ["a submission stored (§0.430)", "201 201 201 201 201 201 201 201"],
+            ["past the org's limit, a press whose lead is here (§0.430)", "201 201 201 201 201 201 201 201"],
         ],
     },
     'netlify/functions/lead-requests.mjs': {

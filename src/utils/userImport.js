@@ -9,6 +9,7 @@ import { ROLE_OPTIONS } from './roles.js';
 import { memberStatus } from '../Tabs/settings/people/memberStatus.js';
 import { teamIdNamed } from './teamMembership.js';
 import { nameKey } from './memberName.js';
+import { oneAddress } from './orgIdentity.js';
 
 const norm = (s) => String(s ?? '').trim().toLowerCase();
 const text = (v) => String(v ?? '').trim() || null;
@@ -24,8 +25,6 @@ export const USER_IMPORT_FIELDS = Object.freeze([
     Object.freeze({ key: 'territory',  label: 'Territory' }),
 ]);
 
-// The Invite page's check (UsersDetail.jsx, validateRows).
-const EMAIL_SHAPE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
 // A role cell may hold the label a person reads ("Sales Rep") or the value the
 // server stores ("User"), in any case. Blank is the server's default, a rep.
@@ -79,7 +78,7 @@ export function inviteFrom(record, { teams, territories } = {}) {
 // member of an org, the same in any case or spacing (src/utils/memberName.js,
 // state §0.196); the server refuses it too.
 const reasonNotInvited = (rec, invite, { byEmail, rosterNames, teamNames, terrNames, seenEmails, seenNames }) => {
-    if (!EMAIL_SHAPE.test(invite.email)) return 'not an email address';
+    if (!oneAddress(invite.email)) return 'not an email address';
     const existing = byEmail.get(invite.email);
     if (existing) {
         const s = memberStatus(existing);

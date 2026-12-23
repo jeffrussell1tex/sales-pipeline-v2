@@ -46,7 +46,7 @@ mock.module(new URL('../../netlify/functions/auth.mjs', import.meta.url).href, {
 
 const { handler } = await import('../../netlify/functions/email-inbound.mjs');
 const { db } = await import('../../db/index.js');
-const { users, contacts, activities } = await import('../../db/schema.js');
+const { users, contacts, activities, accounts, opportunities } = await import('../../db/schema.js');
 const { eq } = await import('drizzle-orm');
 const { assertTestSchema } = await import('./_schema-guard.mjs');
 
@@ -157,6 +157,32 @@ test('personal address: never reaches another org\'s contacts', async () => {
     assert.equal(ok.body.matched, true);
     assert.equal(ok.body.ownerId, BEA.id);
     assert.equal((await activitiesOf(ORG_B))[0].orgId, ORG_B);
+});
+
+test('§0.430 it is about the live contact, their account as it stands and the one open deal they are on, which is scored again', async () => {
+    const at = 'erin@client.test', id = (x) => `itest_bcc_${x}`;
+    const people = [{ id: id('ct_old'), orgId: ORG_A, firstName: 'Erin', email: at, mergeArchived: true, mergedIntoId: id('ct_live') },
+        { id: id('ct_live'), orgId: ORG_A, firstName: 'Erin', email: 'erin@new.test', accountId: id('acc_old') }];
+    const deal = (x, over = {}) => ({ id: id(x), orgId: ORG_A, pipelineId: 'default', opportunityName: x, account: 'Erin Co', stage: 'Qualification', arr: '1000', contactIds: [id('ct_live')], ...over });
+    const wipe = async () => { for (const [table, ids] of [[contacts, ['ct_old', 'ct_live']], [accounts, ['acc_old', 'acc_new']], [opportunities, ['one', 'lost', 'other', 'theirs', 'two']]]) for (const x of ids) await db.delete(table).where(eq(table.id, id(x))); };
+    await wipe();
+    try {
+        await db.insert(accounts).values([{ id: id('acc_new'), orgId: ORG_A, name: 'Erin Co' }, { id: id('acc_old'), orgId: ORG_A, name: 'Erin Old', mergeArchived: true, mergedIntoId: id('acc_new') }]);
+        await db.insert(contacts).values(people);
+        await db.insert(opportunities).values([deal('one'), deal('lost', { stage: 'Closed Lost' }), deal('other', { contactIds: ['ct_itest_bcc_carl'] }), deal('theirs', { orgId: ORG_B })]);
+        const logged = async () => { const { body } = parse(await post(orgAddr(ORG_A), { from: 'ada@alpha.test', to: [at] })); assert.equal(body.matched, true, JSON.stringify(body)); return (await activitiesOf(ORG_A)).find((x) => x.id === body.activityId); };
+        const a = await logged();
+        assert.deepEqual([a.contactId, a.contactIds, a.accountId, a.opportunityId], [id('ct_live'), [id('ct_live')], id('acc_new'), id('one')], 'REGRESSION: a merged-away record, or no deal');
+        const [scored] = await db.select().from(opportunities).where(eq(opportunities.id, id('one')));
+        assert.ok(scored.dealScore !== null && scored.dealScore !== undefined, 'scored by the save that logged it');
+        await db.insert(opportunities).values([deal('two')]);
+        assert.equal((await logged()).opportunityId, null, 'two open deals: none, never a guess');
+    } finally { await wipe(); }
+});
+
+test('§0.430 GET: a role that writes no CRM record is handed no address', async () => {
+    const as = async (role) => (await handler({ httpMethod: 'GET', headers: { 'x-test-org': ORG_A, 'x-test-user': 'clerk_ada', 'x-test-role': role }, queryStringParameters: {} })).statusCode;
+    assert.deepEqual(await Promise.all(['Admin', 'Manager', 'User', 'ReadOnly', 'Dispatcher', 'Technician'].map(as)), [200, 200, 200, 403, 403, 403]);
 });
 
 test('a replayed Message-ID is deduplicated, not logged twice', async () => {

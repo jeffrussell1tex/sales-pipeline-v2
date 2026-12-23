@@ -30,6 +30,31 @@ export const oneAddress = (v) => {
     return s.length <= ONE_ADDRESS_MAX && s.indexOf('@') <= ONE_ADDRESS_LOCAL_MAX && ONE_ADDRESS_RE.test(s) && emailOrNull(s) === s ? s : null;
 };
 
+// An address a record may HOLD (state §0.430): one address by its shape — no list, space, bracket, quote, control or invisible
+// character, one @, a host with a dot. Wider than `oneAddress`: a customer's own address may hold a mark or a letter the app
+// does not mail to, and it is still their address. Asked where one is named anew, on the screen and the server alike; one a
+// record holds is never asked again; a blank is none.
+const HELD_RE = /^[^@<>"(),;:[\]\\\s\p{C}]+@[^@<>"(),;:[\]\\\s\p{C}.]+(?:\.[^@<>"(),;:[\]\\\s\p{C}.]+)+$/u;
+export const readsAsAddress = (v) => typeof v === 'string' && HELD_RE.test(v.trim());
+const textOf = (v) => String(v ?? '').trim();
+/** The first of `fields` ([key, its name on the screen]) a write names anew that is no address: { error, field }, else null. */
+export function addressesRefused(data, fields, ...held) {
+    for (const [key, name] of fields) {
+        const typed = textOf(data?.[key]);
+        if (!typed || held.some((row) => row && textOf(row[key]) === typed) || readsAsAddress(typed)) continue;
+        return { error: `${name}: this is not one email address. Type one, like name@company.com, or leave it blank.`, field: key };
+    }
+    return null;
+}
+/** The same for a batch: refused whole, naming the rows; `heldOf(id)` the row as stored. */
+export function addressBatchRefused(rows, fields, heldOf = () => null) {
+    const bad = rows.map((r) => ({ id: r.id, no: addressesRefused(r, fields, heldOf(r.id)) })).filter((r) => r.no);
+    return bad.length ? { ...bad[0].no, ids: bad.map((r) => r.id) } : null;
+}
+// The support email a customer's reply goes to (state §0.430): one the mail service can reply to, or none.
+export const supportEmailRefused = (typed, held) => (!textOf(typed) || textOf(typed) === textOf(held) || oneAddress(String(typed)) ? null
+    : 'Support email: this is not one email address that reaches someone. Type one, like support@yourcompany.com, or leave it blank.');
+
 /**
  * @param {{ displayName?, address?, city?, state?, zip?, phone?, supportEmail? }} profile  the Company profile
  * @param {string} [clerkOrgName]  the org's name in Clerk — used only when the profile has no display name

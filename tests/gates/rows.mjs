@@ -500,7 +500,8 @@ export const ROWS = {
     ],
     'email-inbound': [
         ['GET no query', [
-            'Admin Manager User Dispatcher Technician ReadOnly Nonsense: {address,myAddress,configured}',
+            'Admin Manager User: {address,myAddress,configured}',
+            'Dispatcher Technician ReadOnly Nonsense: 403',
         ]],
     ],
     'export-dsr': [
@@ -911,7 +912,7 @@ export const UNREACHED = {
     // 'export-schedules.mjs': every statement reached since §0.342 — its rewrite, asked by requests-rest.mjs
     'integration-requests.mjs': 5,
     'invoices.mjs': 2,
-    'lead-intake.mjs': 1,
+    // 'lead-intake.mjs': every statement reached since §0.430 — a submission stored (requests-rest.mjs)
     'lead-requests.mjs': 7,
     'merge.mjs': 22,   // §0.318: a merge refused over a second customer reached; §0.376: a contact merge; §0.391: an account merge
     'opportunities.mjs': 2,

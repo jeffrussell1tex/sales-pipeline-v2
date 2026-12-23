@@ -6,7 +6,8 @@ import { fitRefusal } from './_inputs.mjs';   // an id that is an id, values the
 import { validateSlackWebhookUrl } from './_slackWebhook.mjs';
 import { cleanSlackAlerts } from '../../src/utils/slackAlerts.js';
 import { cleanCustomerNotifications } from '../../src/utils/customerNotifications.js';
-import { cleanWebToLead } from '../../src/utils/webToLead.js';
+import { cleanWebToLead, thankYouRefused } from '../../src/utils/webToLead.js';
+import { supportEmailRefused } from '../../src/utils/orgIdentity.js';
 import { cleanEmailTemplates } from '../../src/utils/emailTemplates.js';
 import { cleanProductTypes } from '../../src/utils/invoices.js';
 // Who approves each discount tier (§0.157): the mode and the tiers, cleaned by the
@@ -417,6 +418,12 @@ const handle = async (event, retry) => {
             // refused naming the field, nothing written; a value the row already holds is never asked again.
             const aiRefused = 'aiSettings' in data ? aiSettingsRefused(data.aiSettings, existingExtra.aiSettings) : null;
             if (aiRefused) return { statusCode: aiRefused.status, headers, body: JSON.stringify({ error: aiRefused.error, field: aiRefused.field }) };
+            // The support email and the web form's thank-you page named anew are ones that work (state §0.430): refused in words —
+            // either was dropped where it was used, and nobody was told.
+            const badSupport = 'companySupportEmail' in data ? supportEmailRefused(data.companySupportEmail, existingExtra.companySupportEmail) : null;
+            if (badSupport) return { statusCode: 400, headers, body: JSON.stringify({ error: badSupport, field: 'companySupportEmail' }) };
+            const badThanks = 'webToLead' in data ? thankYouRefused(data.webToLead, existingExtra.webToLead) : null;
+            if (badThanks) return { statusCode: 400, headers, body: JSON.stringify({ error: badThanks, field: 'webToLead' }) };
             if (quoteDefaultRateRefused(data, existingExtra)) return { statusCode: 400, headers, body: JSON.stringify({ error: QUOTE_DEFAULT_RATE_REFUSED, field: 'quoteDefaults' }) };
             // The territory rules and lead scoring's rules named anew are lists of rules (state §0.409): refused naming the
             // setting, nothing written; one the row already holds is never asked again.

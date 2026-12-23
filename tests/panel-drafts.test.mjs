@@ -376,7 +376,7 @@ test('PD10 text typed in an add or rename form and not added is told to the leav
 
 test('PD11 every panel with a form of its own is in the table above, or its text is all in the draft or in a window that asks', () => {
     const told = settingsPanels().filter((f) => /\buse(?:Typed|RecordGuard)\(/.test(code(`${DIR}${f}.jsx`)) && f !== 'people/UsersDetail');
-    assert.deepEqual(told.sort(), [...new Set(FORMS.map(([f]) => f)), 'data/BackupDetail'].sort(), 'each mounted here: the schedule in PD12');
+    assert.deepEqual(told.sort(), [...new Set(FORMS.map(([f]) => f)), 'data/BackupDetail', 'integrations/ConnectedAppsDetail'].sort(), 'each mounted here: the schedule in PD12; the web form\'s thank-you page in tests/connected-apps-panel.test.mjs');
 });
 
 test('PD12 a backup schedule changed and not saved is told to the leave guards; saved or cancelled it is not', async () => {

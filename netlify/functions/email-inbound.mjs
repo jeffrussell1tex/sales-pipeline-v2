@@ -1,17 +1,22 @@
 import crypto from 'crypto';
 import { db } from '../../db/index.js';
-import { activities, contacts, users } from '../../db/schema.js';
+import { activities, contacts, opportunities, users } from '../../db/schema.js';
 import { eq, and, sql } from 'drizzle-orm';
 import { verifyAuth } from './auth.mjs';
 import { serverErrorBody, resolveCaller } from './_lib.mjs';
 import { normaliseBodyText, htmlToText, attachmentNamesOf, notesOf, envelopeOf } from './_inboundText.mjs';
 import { dayInZone } from '../../src/utils/dateLocal.js';
+import { canEditCrm } from '../../src/utils/roles.js';
+import { inboundContactOf, inboundDealOf } from '../../src/utils/inboundLinks.js';   // whom and which deal it is about (state §0.430)
+import { checkLinks } from './_links.mjs';
+import { rescoreDeals } from './_dealScore.mjs';
 import { fitColumn, withoutNul } from '../../src/utils/columnFit.js';   // text the app builds, cut to its column (state §0.335)
 
 // ── BCC email dropbox ────────────────────────────────────────────────────────
 // Each org gets a unique, unguessable BCC address. A rep BCCs it on any email;
 // the provider (Resend Inbound) webhooks the parsed message here, and we log it
-// as an Email activity on the matching contact (and their account).
+// as an Email activity on the matching contact, their account and the one open deal
+// they are on (state §0.430).
 //
 // Address format:  log-<orgId>-<sig>@<INBOUND_DOMAIN>
 //   sig = first 16 hex chars of HMAC-SHA256(orgId, BCC_SECRET)
@@ -252,6 +257,8 @@ export const handler = async (event) => {
             // on failure (see accounts.mjs) — not a payload object.
             const auth = await verifyAuth(event);
             if (auth.error) return { statusCode: auth.status || 401, headers, body: JSON.stringify({ error: auth.error }) };
+            // An email logged is an activity written: a role that writes none is handed no address (state §0.430).
+            if (!canEditCrm(auth.userRole)) return { statusCode: 403, headers, body: JSON.stringify({ error: 'Forbidden: insufficient role' }) };
             if (!process.env.BCC_SECRET || !process.env.INBOUND_DOMAIN) {
                 return { statusCode: 200, headers, body: JSON.stringify({ address: null, myAddress: null, configured: false }) };
             }
@@ -351,12 +358,8 @@ export const handler = async (event) => {
         const candidates = [...new Set([...recipients, fromEmail].filter(Boolean))];
 
         const orgContacts = await db.select().from(contacts).where(eq(contacts.orgId, orgId));
-        let matched = null;
-        for (const cand of candidates) {
-            matched = orgContacts.find(c =>
-                (c.email || '').trim().toLowerCase() === cand || (c.personalEmail || '').trim().toLowerCase() === cand);
-            if (matched) break;
-        }
+        const owner = viaUser ? { id: viaUser.id, name: viaUser.name, timezone: viaUser.timezone } : await ownerFromSender(orgId, fromEmail);
+        const matched = inboundContactOf(candidates, orgContacts, owner?.id);
         if (!matched) {
             // Surface what we tried so the webhook delivery log is self-diagnosing:
             // whether the full-email fetch worked, and which addresses we matched on.
@@ -383,7 +386,6 @@ export const handler = async (event) => {
         // activity. With a Message-ID we get exact-once logging; without one (rare,
         // non-conformant senders) we fall back to a random id and accept the small
         // duplicate risk rather than dropping the activity.
-        const owner = viaUser ? { id: viaUser.id, name: viaUser.name, timezone: viaUser.timezone } : await ownerFromSender(orgId, fromEmail);
         const messageId = String((full && full.message_id) || mail.message_id || '').trim();
         // The envelope for the record (item 27, state §0.105): From as the provider
         // gave it, the header To and Cc as address lists, the Message-ID — the
@@ -392,6 +394,13 @@ export const handler = async (event) => {
         const activityId = messageId
             ? 'id_' + crypto.createHash('sha256').update(orgId + '|' + messageId).digest('hex').slice(0, 36)
             : 'id_' + crypto.randomUUID();
+
+        // Its links by the activities endpoint's own check (state §0.430): an account merged away is the one it was merged into,
+        // one that is gone is none — a mail is never refused for a link its contact holds.
+        const linked = await checkLinks([{ key: 'accountId', kind: 'account' }], { accountId: matched.accountId || null }, null, orgId);
+        const deals = await db.select({ id: opportunities.id, stage: opportunities.stage, contactIds: opportunities.contactIds })
+            .from(opportunities).where(and(eq(opportunities.orgId, orgId), sql`${opportunities.contactIds} @> ${JSON.stringify([matched.id])}::jsonb`));
+        const opportunityId = inboundDealOf(matched.id, deals);
 
         const today = dayInZone(new Date(), owner?.timezone);
         const activity = {
@@ -402,10 +411,10 @@ export const handler = async (event) => {
             notes: notesOf({ subject, body: text, attachmentNames }, NOTES_MAX) || 'Email (no body captured)',
             outcome: null,
             duration: null,
-            opportunityId: null,
+            opportunityId,
             contactId: matched.id,
             contactIds: [matched.id],
-            accountId: matched.accountId || null,
+            accountId: linked.error ? null : (linked.set.accountId ?? matched.accountId) || null,
             leadId: null,
             // Owned by the rep the address or the sender names; the author is their
             // roster name so lists read like every other activity. Unowned when
@@ -426,6 +435,7 @@ export const handler = async (event) => {
             return { statusCode: 200, headers, body: JSON.stringify({ ok: true, matched: true, deduped: true, activityId }) };
         }
 
+        if (opportunityId) await rescoreDeals(orgId, [opportunityId]);   // a deal's score moves with the activities on it; never throws
         return { statusCode: 200, headers, body: JSON.stringify({ ok: true, matched: true, activityId: inserted.id, ownerId: owner?.id || null }) };
     } catch (error) {
         if (error instanceof ProviderUnread) {

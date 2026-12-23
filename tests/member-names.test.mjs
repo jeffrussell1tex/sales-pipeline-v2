@@ -310,9 +310,9 @@ test('users.mjs: an invitation\'s name is decided before Clerk is called — a g
     order(inv,
         '                const roster = await memberNamesOf(orgId);',
         '                for (const invite of invites) {',
+        '                    const newRow = !roster.some((u) => String(u.email ?? \'\').toLowerCase() === email);',   // moved above in §0.430: a resend's address is held
         "                    const givenName = typeof invite.name === 'string' ? fitColumn(users.name, invite.name.trim()) : '';",
         "                    const localPart = email.split('@')[0] || email;",
-        '                    const newRow = !roster.some((u) => String(u.email ?? \'\').toLowerCase() === email);',
         '                    const rowName = givenName ? (nameRefusal(roster, givenName) ? null : givenName) : firstFreeName(roster, numbered(localPart));',
         '                    if (newRow && !rowName) { refuse(email, nameTakenMessage(givenName || localPart)); continue; }',
         '                    try {',

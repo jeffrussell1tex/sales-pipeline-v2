@@ -155,7 +155,7 @@ test("WEB FORM: a web-form lead is known by its id — the form's mark, the one 
         assert.equal(fromWebForm(lead), false, JSON.stringify(lead));
     }
     const intake = read('netlify/functions/lead-intake.mjs');
-    assert.equal(intake.split('            id: WEB_LEAD_ID + randomUUID(),').length, 2, 'the form makes every lead it saves with the mark');
+    assert.equal(['        const id = clean.ok ? webLeadId(org.orgId, key, clean.lead) : null;', '            id,\n            ...clean.lead,'].map((t) => intake.split(t).length).join(), '2,2', 'the form makes every lead it saves with the mark');
     assert.ok(!/'lead_web_'/.test(intake), 'the mark written once, in webToLead.js');
 });
 

@@ -16,8 +16,9 @@
 //                                                                          or 303 to the org's https thankYouUrl
 //
 // Defences, all cheap: a honeypot field (a filled "website" is silently
-// accepted and NOT stored), a per-token rate limit (in memory per instance, the
-// public-api.mjs approach), a 16 kB body cap, every field trimmed and capped,
+// accepted and NOT stored), a rate limit (in memory per token and instance, then
+// the org's own web leads of the last 15 minutes, whichever instance took them —
+// state §0.430), a 16 kB body cap, every field trimmed and capped,
 // every rendered value escaped. No cookie, no session, no link back into the
 // app. Rejections and the thank-you page are no-store and noindex. The form
 // page carries NO X-Frame-Options and NO frame-ancestors directive, because
@@ -26,8 +27,8 @@
 // network schemes"), which is exactly how a customer tests an embed locally.
 import { db } from '../../db/index.js';
 import { settings, leads } from '../../db/schema.js';
-import { sql } from 'drizzle-orm';
-import { randomUUID } from 'crypto';
+import { and, eq, sql } from 'drizzle-orm';
+import { createHash, randomUUID } from 'crypto';
 import { scoreLead, DEFAULT_LEAD_SCORING } from './score-lead.mjs';
 import { dispatchWebhook } from './webhooks.mjs';
 import { dispatchAutomations } from './dispatch-automations.mjs';
@@ -35,11 +36,13 @@ import { leadEventData } from '../../src/utils/automationEvents.js';
 import { sendSlackToOrg, slackTemplates } from './send-slack.mjs';
 import { writeAudit } from './_lib.mjs';
 import { esc } from '../../src/utils/customerNotifications.js';
-import { TOKEN_RE, INTAKE_FIELDS, HONEYPOT_FIELD, WEB_LEAD_ID, cleanWebToLead, cleanIntake } from '../../src/utils/webToLead.js';
+import { TOKEN_RE, INTAKE_FIELDS, HONEYPOT_FIELD, WEB_LEAD_ID, FORM_KEY, formKeyOf, cleanWebToLead, cleanIntake } from '../../src/utils/webToLead.js';
+import { orgIdentityOf, profileOfRow } from '../../src/utils/orgIdentity.js';
+import { orgNameWithin } from './_orgIdentity.mjs';   // who an org is to its customers, one rule (state §0.430)
 
 const BODY_CAP    = 16 * 1024;
-const RATE_LIMIT  = 30;                 // submissions per token …
-const WINDOW_MS   = 15 * 60 * 1000;     // … per 15 minutes, per function instance
+const RATE_LIMIT  = 30;                 // submissions per form …
+const WINDOW_MIN  = 15, WINDOW_MS = WINDOW_MIN * 60 * 1000;   // … per 15 minutes
 const rateMap = new Map();              // token → { count, windowStart }
 function rateLimited(token) {
     const now = Date.now();
@@ -47,6 +50,24 @@ function rateLimited(token) {
     if (now - e.windowStart > WINDOW_MS) { rateMap.set(token, { count: 1, windowStart: now }); return false; }
     e.count++; rateMap.set(token, e);
     return e.count > RATE_LIMIT;
+}
+
+// The same over every instance (state §0.430): the web leads this org took in the window — a new instance counted from none.
+// Whether this press's own lead is here already (state §0.430).
+const isHere = async (orgId, id) => (await db.select({ id: leads.id }).from(leads).where(and(eq(leads.id, id), eq(leads.orgId, orgId)))).length > 0;
+async function tookTooMany(orgId) {
+    const [took] = await db.select({ n: sql`count(*)::int` }).from(leads).where(and(eq(leads.orgId, orgId),
+        sql`starts_with(${leads.id}, ${WEB_LEAD_ID})`, sql`${leads.createdAt} > now() - make_interval(mins => ${WINDOW_MIN})`));
+    return took?.n >= RATE_LIMIT;
+}
+
+// A lead's id (state §0.430). The form drawn carries a key: its lead's id is made from the org, that key and the words sent,
+// so a second press of Send is the same lead — thanked, nothing made or fired again. Other words from the same page (Back,
+// then Send) are another lead, and so is any post with no key.
+function webLeadId(orgId, key, lead) {
+    if (!key) return WEB_LEAD_ID + randomUUID();
+    const h = createHash('sha256').update(JSON.stringify([orgId, key, lead])).digest('hex');
+    return WEB_LEAD_ID + [h.slice(0, 8), h.slice(8, 12), h.slice(12, 16), h.slice(16, 20), h.slice(20, 32)].join('-');
 }
 
 const jsonHeaders = {
@@ -63,6 +84,10 @@ const htmlHeaders = {
     'Referrer-Policy':         'no-referrer',
     'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'",
 };
+// The form page's: a browser holds the redirect after a post to form-action too, so an org's own thank-you page would never
+// open from the hosted form (state §0.430). Always: the page may be set after this one was drawn. The form's own action is
+// fixed, and the page runs no script.
+const formHeaders = { ...htmlHeaders, 'Content-Security-Policy': htmlHeaders['Content-Security-Policy'] + ' https:' };
 
 const page = (title, body) => `<!DOCTYPE html>
 <html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex, nofollow">
@@ -99,6 +124,7 @@ ${error ? `<div class="err">${esc(error)}</div>` : ''}
 <form method="post" action="/.netlify/functions/lead-intake?t=${esc(token)}">
 ${INTAKE_FIELDS.map(field).join('\n')}
 <div class="hp" aria-hidden="true"><label for="f-hp">Leave this empty</label><input id="f-hp" name="${HONEYPOT_FIELD}" tabindex="-1" autocomplete="off"></div>
+<input type="hidden" name="${esc(FORM_KEY)}" value="${esc(formKeyOf(v) || randomUUID())}">
 <button type="submit">Send</button>
 </form>
 <p class="foot">We will reply by email or phone.</p>`;
@@ -126,12 +152,19 @@ async function orgForToken(token) {
     if (!row?.orgId) return null;
     const cfg = cleanWebToLead(row.extra?.webToLead);
     if (!cfg.enabled || cfg.token !== token) return null;
-    return { orgId: row.orgId, cfg, company: row.extra?.companyDisplayName || row.companyName || 'Contact us', scoring: row.extra?.leadScoring || DEFAULT_LEAD_SCORING };
+    return { orgId: row.orgId, cfg, name: orgIdentityOf(profileOfRow(row)).name, scoring: row.extra?.leadScoring || DEFAULT_LEAD_SCORING };
 }
+
+// The name a page shows: the Company profile's, else the org's name in Clerk, else none of its own (state §0.430).
+const NAME_MS = 2_000;
+const companyOf = async (org) => org.name || await orgNameWithin(org.orgId, NAME_MS) || 'Contact us';
 
 const tokenOf = (event) => {
     const fromPath = String(event.path || '').match(/\/(?:lead-form|lead-intake)\/([^/?#]+)/);
-    return String(event.queryStringParameters?.t || (fromPath ? decodeURIComponent(fromPath[1]) : '')).trim();
+    let token = event.queryStringParameters?.t || '';
+    // A path a browser could not have made ("%zz") is no form's (state §0.430): it threw past every catch.
+    if (!token && fromPath) try { token = decodeURIComponent(fromPath[1]); } catch { return ''; }
+    return String(token).trim();
 };
 
 const parseBody = (event) => {
@@ -150,46 +183,52 @@ export const handler = async (event) => {
 
     if (event.httpMethod === 'GET') {
         // A read that failed is not a form turned off (state §0.292).
-        let org;
-        try { org = await orgForToken(token); }
+        let org, company;
+        try { org = await orgForToken(token); company = org && await companyOf(org); }
         catch (err) {
             console.error('lead-intake error:', err.message);
             return wentWrong();
         }
         if (!org) return notFound();
-        return { statusCode: 200, headers: htmlHeaders, body: page(`${org.company} — Get in touch`, formBody({ company: org.company, token })) };
+        return { statusCode: 200, headers: formHeaders, body: page(`${company} — Get in touch`, formBody({ company, token })) };
     }
     if (event.httpMethod !== 'POST') return { statusCode: 405, headers: jsonHeaders, body: JSON.stringify({ error: 'Method not allowed' }) };
 
     const parsed = parseBody(event);
     const wantsJson = parsed.json || String(event.headers?.accept || event.headers?.Accept || '').includes('application/json');
-    const fail = (status, error, org, values) => wantsJson
-        ? { statusCode: status, headers: jsonHeaders, body: JSON.stringify({ ok: false, error }) }
-        : org
-            ? { statusCode: status, headers: htmlHeaders, body: page(`${org.company} — Get in touch`, formBody({ company: org.company, token, error, values })) }
-            : notFound();
+    const fail = async (status, error, org, values) => {
+        if (wantsJson) return { statusCode: status, headers: jsonHeaders, body: JSON.stringify({ ok: false, error }) };
+        const company = await companyOf(org);
+        return { statusCode: status, headers: formHeaders, body: page(`${company} — Get in touch`, formBody({ company, token, error, values })) };
+    };
 
     try {
         const org = await orgForToken(token);
         if (!org) return wantsJson ? { statusCode: 404, headers: jsonHeaders, body: JSON.stringify({ ok: false, error: 'Form not found' }) } : notFound();
-        if (parsed.tooLarge) return fail(413, 'That submission is too large.', org);
-        if (parsed.body == null) return fail(400, 'That submission could not be read.', org);
-        if (rateLimited(token)) return fail(429, 'Too many submissions right now — please try again in a few minutes.', org, parsed.body);
-
-        const clean = cleanIntake(parsed.body);
-        const thanks = () => org.cfg.thankYouUrl && !wantsJson
-            ? { statusCode: 303, headers: { ...htmlHeaders, Location: org.cfg.thankYouUrl }, body: '' }
-            : wantsJson
-                ? { statusCode: 201, headers: jsonHeaders, body: JSON.stringify({ ok: true }) }
-                : { statusCode: 200, headers: htmlHeaders, body: page(`${org.company} — Thank you`, thanksBody(org.company)) };
+        if (parsed.tooLarge) return await fail(413, 'That submission is too large.', org);
+        if (parsed.body == null) return await fail(400, 'That submission could not be read.', org);
+        const clean = cleanIntake(parsed.body), key = formKeyOf(parsed.body);
+        const id = clean.ok ? webLeadId(org.orgId, key, clean.lead) : null;   // the web form's mark, kept by every save (fromWebForm, state §0.330)
+        const thanks = async () => {
+            if (wantsJson) return { statusCode: 201, headers: jsonHeaders, body: JSON.stringify({ ok: true }) };
+            if (org.cfg.thankYouUrl) return { statusCode: 303, headers: { ...htmlHeaders, Location: new URL(org.cfg.thankYouUrl).href }, body: '' };
+            const company = await companyOf(org);
+            return { statusCode: 200, headers: htmlHeaders, body: page(`${company} — Thank you`, thanksBody(company)) };
+        };
+        // Past a limit, the same press again is thanked: its lead is here (the first may still be waiting on its rules).
+        const tooMany = async () => {
+            return key && id && await isHere(org.orgId, id) ? await thanks() : await fail(429, 'Too many submissions right now — please try again in a few minutes.', org, parsed.body);
+        };
+        if (rateLimited(token)) return await tooMany();
         // A bot that filled the honeypot gets the same thank-you and no row.
-        if (!clean.ok && clean.spam) return thanks();
-        if (!clean.ok) return fail(400, clean.error, org, parsed.body);
+        if (!clean.ok && clean.spam) return await thanks();
+        if (!clean.ok) return await fail(400, clean.error, org, parsed.body);
+        if (await tookTooMany(org.orgId)) return await tooMany();
 
         const referer = String(event.headers?.referer || event.headers?.Referer || '').slice(0, 300);
         const notes = [clean.lead.notes, `Submitted via web form${referer ? ` from ${referer}` : ''}.`].filter(Boolean).join('\n\n');
         const base = {
-            id: WEB_LEAD_ID + randomUUID(),   // the web form's mark, kept by every save (fromWebForm, state §0.330)
+            id,
             ...clean.lead,
             notes,
             source:     org.cfg.source,
@@ -200,7 +239,8 @@ export const handler = async (event) => {
         };
         const sc = scoreLead({ ...base, createdAt: new Date().toISOString() }, org.scoring, Date.now(), []);
         const scored = sc ? { ...sc, scoreUpdatedAt: new Date() } : {};
-        const [inserted] = await db.insert(leads).values({ ...base, ...scored, orgId: org.orgId }).returning();
+        const [inserted] = await db.insert(leads).values({ ...base, ...scored, orgId: org.orgId }).onConflictDoNothing({ target: leads.id }).returning();
+        if (!inserted) return await thanks();   // the same press again (state §0.430)
         // No signed-in caller: the form itself is the actor (§0.143). writeAudit
         // never throws, so the submission cannot fail on it.
         await writeAudit(org.orgId, {
@@ -225,7 +265,7 @@ export const handler = async (event) => {
         // Waited for (state §0.358; guide §18b182): a run left behind is frozen with the function. Never throws; bounded.
         await dispatchAutomations(org.orgId, 'lead.created', leadEventData(inserted), { outside: true });
 
-        return thanks();
+        return await thanks();
     } catch (err) {
         console.error('lead-intake error:', err.message);
         return wantsJson

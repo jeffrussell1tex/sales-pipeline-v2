@@ -290,7 +290,7 @@ test('SCAN S1 §0.343: the engine\'s one send hands Resend the checked address a
     assert.equal(checks.length, 1, 'one address check');
     assert.deepEqual(checks[0].arguments.map((a) => s.slice(a.start, a.end)), ['who.kind', 'to']);
     assert.ok(s.includes('            const who = mailRecipient(triggerEvent, p, data, outside);\n'));
-    assert.ok(s.includes("            const to = who.to || ownerToMail({ ownerId: who.ownerId }, member, orgId)?.email;\n"));
+    assert.ok(s.includes("            const to = who.to || ownerToMail({ ownerId: who.ownerId }, member, orgId)?.email || (member?.active === false || isPlaceholderEmail(member?.email) ? null : member?.email);\n"));
     assert.ok(s.includes('            const one = mailAddressCheck(who.kind, to);\n'));
     const skipAt = s.indexOf("            if (one.skip) return { type: 'send_email', status: 'skipped', reason: one.skip };\n");
     assert.ok(s.includes('const one = mailAddressCheck(') && s.includes('await sendEmail({') && skipAt > s.indexOf('const one = mailAddressCheck(') && skipAt < s.indexOf('await sendEmail({'), 'the skip asked before the send');

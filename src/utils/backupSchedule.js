@@ -19,7 +19,7 @@
 // developer's under netlify dev and nobody's on the server. Every instant here is a Date or text with Z or an offset.
 import { dayInZone } from './dateLocal.js';
 import { WEEKDAYS, isTimezone } from './reportDelivery.js';
-import { emailOrNull, isPlaceholderEmail } from './orgIdentity.js';
+import { oneAddress, isPlaceholderEmail } from './orgIdentity.js';
 
 export const FREQUENCIES = Object.freeze(['Daily', 'Weekly', 'Every 12 hours']);
 // The days of the week, 0 = Sunday .. 6 = Saturday — a stored weekday is its index (JavaScript's and Postgres's dow).
@@ -43,7 +43,6 @@ const INSTANT_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]
 const ZONE_RE = /^[A-Za-z0-9_+\-/]+$/;
 // A list, a space, a line break or any control character: never one address.
 const NOT_ONE_ADDRESS = /[\s,;\u0000-\u001f\u007f]/;
-const ADDRESS_MAX = 254;
 
 const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 export const isWeekday = (v) => Number.isInteger(v) && v >= 0 && v <= 6;
@@ -53,9 +52,8 @@ const isFrequency = (v) => FREQUENCIES.includes(v);
 /** A retention the job can act on: one of the five, as a number. */
 export const retentionReadable = (v) => typeof v === 'number' && RETENTIONS.includes(v);
 
-/** One email address that reaches someone: no list, no space or line break, one @, not a roster placeholder. */
-export const notifyAddressOk = (v) => typeof v === 'string' && v.length > 0 && v.length <= ADDRESS_MAX
-    && !NOT_ONE_ADDRESS.test(v) && emailOrNull(v) === v;
+/** One email address that reaches someone, as typed (state §0.430: the one rule, orgIdentity.js oneAddress). */
+export const notifyAddressOk = (v) => typeof v === 'string' && oneAddress(v) === v;
 
 // A value as the words say it: text quoted (a line break seen as \n), cut; none as "none"; a list or an object by kind.
 function shown(v) {

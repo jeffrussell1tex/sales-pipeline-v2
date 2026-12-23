@@ -110,14 +110,14 @@ test('lead-intake.mjs: token-only authority, a turned-off form is a 404, the ins
     assert.ok(s.includes('    if (!cfg.enabled || cfg.token !== token) return null;'), 'a turned-off form, or a token that does not normalise to itself, is not found');
     assert.ok(s.includes("    if (!TOKEN_RE.test(token)) return null;"), 'a malformed token is not even looked up');
     assert.ok(s.includes('            assignedTo: null,       // UNASSIGNED — the claim-request pool. Never from the caller.\n            ownerId:    null,'), 'unassigned, unowned — never from the payload');
-    assert.ok(s.includes('        const [inserted] = await db.insert(leads).values({ ...base, ...scored, orgId: org.orgId }).returning();'), 'the org comes from the settings row the token found');
+    assert.ok(s.includes('        const [inserted] = await db.insert(leads).values({ ...base, ...scored, orgId: org.orgId }).onConflictDoNothing({ target: leads.id }).returning();'), 'the org comes from the settings row the token found');
     assert.equal((s.match(/db\.insert\(/g) || []).length, 1, 'exactly one write');
     assert.ok(!s.includes('db.update(') && !s.includes('db.delete('), 'and nothing else');
 });
 
 test('lead-intake.mjs: the honeypot returns thanks with NO row; a 404 body never says why; the form page may be framed', () => {
     const s = code(read('netlify/functions/lead-intake.mjs'));
-    const spam = s.indexOf('        if (!clean.ok && clean.spam) return thanks();');
+    const spam = s.indexOf('        if (!clean.ok && clean.spam) return await thanks();');
     const insert = s.indexOf('await db.insert(leads)');
     assert.ok(spam > 0 && spam < insert, 'the honeypot exit comes before the insert');
     assert.ok(s.includes("    if (!TOKEN_RE.test(token)) return null;") && s.includes('const notFound = () => ({'), 'one 404 for malformed, unknown and turned-off');
@@ -126,8 +126,8 @@ test('lead-intake.mjs: the honeypot returns thanks with NO row; a 404 body never
     assert.ok(!s.includes("'X-Frame-Options'"), 'no frame denial on this surface');
     assert.ok(s.includes("    'X-Robots-Tag':            'noindex, nofollow',") && s.includes("'Cache-Control':           'no-store',"));
     assert.ok(s.includes('    if (raw.length > BODY_CAP) return { tooLarge: true };') && s.includes('const BODY_CAP    = 16 * 1024;'));
-    assert.ok(s.includes('        if (rateLimited(token)) return fail(429,'), 'a per-token rate limit');
-    assert.ok(s.includes("            ? { statusCode: 303, headers: { ...htmlHeaders, Location: org.cfg.thankYouUrl }, body: '' }"), 'a redirect only to the CONFIGURED https URL');
+    assert.ok(s.includes('        if (rateLimited(token)) return await tooMany();'), 'a rate limit by the token (the org\'s own count is run in tests/inbound-and-form.test.mjs)');
+    assert.ok(s.includes("            if (org.cfg.thankYouUrl) return { statusCode: 303, headers: { ...htmlHeaders, Location: new URL(org.cfg.thankYouUrl).href }, body: '' };"), 'a redirect only to the CONFIGURED https URL');
     assert.ok(s.includes("        }), 'webLead').catch(() => false);"), 'the Slack post is under the org\'s webLead switch and can never fail the submission');
 });
 
@@ -158,12 +158,12 @@ test('the Slack switch exists and the template is wired; the card lives in Conne
     assert.ok(card.includes('    const webForm       = cleanWebToLead(settings?.webToLead);'), 'read from the app\'s copy (state §0.229)');
     assert.ok(card.includes('            const answer = await putSettings({ webToLead: { ...(webForm || {}), ...patch } }, opened);'), 'saved through the settings PUT, naming the tokens the panel opened with');
     // The answer holds the form as stored beside its token (state §0.415): run in tests/connected-apps-panel.test.mjs CP3.
-    assert.ok(card.includes('            if (answer.webToLead) { setSettings(prev => ({ ...prev, webToLead: answer.webToLead })); landed(answer); }'), 'the minted token learnt from the answer');
+    assert.ok(card.includes('            if (answer.webToLead) { setSettings(prev => ({ ...prev, webToLead: answer.webToLead })); landed(answer); return true; }'), 'the minted token learnt from the answer');
     assert.ok(code(read('netlify/functions/settings.mjs')).includes("...('webToLead' in data ? { webToLead: extra.webToLead } : {}),"), 'and answered, as stored, by a save that sent it alone — run: settings-revs.itest.mjs');
     // Moved in §0.264 (the unknown-save rule, Part 5): "Not saved" only for the server's own refusal; a save whose
     // answer proved nothing says putSettings' may-have sentence as it is (settingsSaid).
     assert.ok(card.includes("            note('webform', settingsSaid(e, (e) => `Not saved — ${failureWords(e)}`));"), 'the outcome on the card (§18b32), in plain words (refusal sweep Part 12)');
     assert.ok(!card.includes('randomBytes') && !card.includes('randomUUID'), 'the client never mints');
-    assert.ok(card.includes("<WebFormCard form={webForm} isAdmin={isAdmin} busy={!!busy.webform} held={settingsOut} note={notes.webform} onSave={saveWebForm}/>"));
+    assert.ok(card.includes("<WebFormCard key={formEpoch} form={webForm} isAdmin={isAdmin} busy={!!busy.webform} held={settingsOut} note={notes.webform} onSave={saveWebForm}/>"));
     assert.ok(card.includes('        + (webForm?.enabled && webForm.token ? 1 : 0);'), 'counted as live');
 });

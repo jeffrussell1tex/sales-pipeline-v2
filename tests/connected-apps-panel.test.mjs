@@ -35,7 +35,8 @@ const open = async (saved = SLACK_ON, on = none, { result = null, panel = 'apps'
     const Page = () => {
         const [settings, setSettings] = B.useState({ users: [], ...saved }), [outcome, setOutcome] = B.useState(result), [ask, setAsk] = B.useState(panel);
         did.copy = settings;
-        const ctx = { settings, setSettings, userRole: 'Admin', activeOrgId: 'org_a', loads: { users: { read: true } }, calConnectResult: outcome, setCalConnectResult: setOutcome, setShowProfilePanel: none };
+        did.typed ??= { current: false };
+        const ctx = { settings, setSettings, userRole: 'Admin', activeOrgId: 'org_a', loads: { users: { read: true } }, calConnectResult: outcome, setCalConnectResult: setOutcome, setShowProfilePanel: none, settingsTypedRef: did.typed };
         return createElement(B.AppProvider, { value: ctx }, createElement(B.AdminView, { activeOrgId: 'org_a', settings, setSettings, currentUser: 'Ann Admin', openPanelId: ask, onOpenedPanel: () => setAsk(null),
             settingsDirtyRef: { current: false }, setSettingsDirty: none, settingsSaveRef: { current: null }, setActiveTab: none }));
     };
@@ -109,6 +110,33 @@ test('CP3 the web form is drawn from the answer of its own save, with its token:
     await left.press('Turn off');
     B.setRequestOrg('org_b'); gate.done(res(200, { success: true, revs: { webToLead: 'w2' }, webToLead: { ...FORM, enabled: false } })); await left.s.turns(8);
     assert.deepEqual([left.did.copy.webToLead, left.did.copy.revs.webToLead], [FORM, 'w1'], 'answered after a switch: nothing set');
+});
+
+test('CP6 the thank-you page is typed and saved on the card: a bad address is refused where it stands, an unsaved one is told to the leave guard, a save lands it — RUN', async () => {
+    const at = (st) => st.s.all((n) => n.type === 'input' && n.props.id === 'web-form-thanks')[0], URL_ = 'https://acme.co/thanks';
+    const st = await open({ ...SLACK_ON, webToLead: FORM }, (m, p, body) => (m === 'PUT' ? res(200, { success: true, revs: { webToLead: 'w2' }, webToLead: body.webToLead }) : undefined));
+    const type = async (v) => { st.s.type(at(st), v); await st.s.turns(3); };
+    assert.deepEqual([at(st).props.value, st.off('Save'), st.did.typed.current], ['', true, false], 'untouched: nothing to save');
+    await type('acme.co/thanks');
+    assert.equal(st.did.typed.current, true, 'REGRESSION: text typed and not saved, lost with no word');
+    await st.press('Save');
+    assert.ok(st.s.text().includes('Thank-you page: this is not a public web address that starts with https://') && !st.did.puts.length, 'refused, nothing sent');
+    await type(URL_);
+    assert.ok(!st.s.text().includes('this is not a public web address'), 'the words go with the text');
+    await st.press('Save');
+    assert.deepEqual([st.did.puts.map((p) => p.webToLead.thankYouUrl), st.did.copy.webToLead.thankYouUrl, at(st).props.value, st.off('Save'), st.did.typed.current], [[URL_], URL_, URL_, true, false]);
+    await type(''); await st.press('Save');
+    assert.equal(st.did.puts[1].webToLead.thankYouUrl, '', 'a blank takes it off');
+    const lost = await open({ ...SLACK_ON, webToLead: FORM }, (m) => (m === 'PUT' ? res(400, { error: 'No.' }) : undefined));
+    lost.s.type(at(lost), URL_); await lost.s.turns(3); await lost.press('Save');
+    assert.deepEqual([at(lost).props.value, lost.did.typed.current], [URL_, true], 'a refused save keeps the text');
+    // Refused as stale: the latest stands in the field, the typed text gone as the banner says, nothing left to save over it.
+    const THEIRS = 'https://acme.co/theirs';
+    const stale = await open({ ...SLACK_ON, webToLead: FORM }, (m, p) => (m === 'PUT' ? STALE() : p === 'settings' ? res(200, { settings: { ...LATEST, webToLead: { ...FORM, thankYouUrl: THEIRS } } }) : undefined));
+    stale.s.type(at(stale), URL_); await stale.s.turns(3); await stale.press('Save');
+    assert.deepEqual([at(stale).props.value, stale.off('Save'), stale.did.typed.current], [THEIRS, true, false], 'REGRESSION: the old text stands over the other Admin\'s, one press from replacing it');
+    const off = await open({ ...SLACK_ON, webToLead: { ...FORM, enabled: false } });
+    assert.equal(at(off), undefined, 'no form, no page');
 });
 
 test('CP4 a stale refusal is taken where the panel stands: nothing read again, nothing else out is lost, the next save on the latest tokens', async () => {

@@ -5,6 +5,7 @@ import { verifyAuth, requireRole, canSeeAll, isReadOnly, requireWrite } from './
 import { isRecordId, fitRefusal, batchRefusal, repeatRefusal } from './_inputs.mjs';   // an id that is an id, values their columns hold (state §0.419)
 import { crmReadScope, roleLabelOf } from '../../src/utils/roles.js';
 import { restoredCreated } from '../../src/utils/restoredCreated.js';
+import { addressesRefused, addressBatchRefused } from '../../src/utils/orgIdentity.js';   // an address named anew reads as one (state §0.430)
 import { createdAtTextOf, createdAtWrite } from './_restoredAt.mjs';   // a delete's Undo puts the created date back (state §0.317)
 import {
     serverErrorBody, writeAudit, writeAudits, getCallerId, bulkUpsert, bulkInsert, assertOwnership,
@@ -29,6 +30,9 @@ const CONTACT_LINKS = [
     { key: 'managers', kind: 'contact', shape: 'chips' },
     { key: 'directReports', kind: 'contact', shape: 'chips' },
 ];
+
+// The addresses a contact holds (state §0.430): one named anew reads as one address; one it holds is never asked again.
+const ADDRESSES = [['email', 'Email'], ['personalEmail', 'Email 2']];
 
 const ON_OPEN_DEAL = 'This contact is on an open deal. Take them off the deal, or close it, before deleting.';
 
@@ -135,6 +139,8 @@ export const handler = async (event) => {
                 const ownerRefusal = ownerAnswer(owners, headers);
                 if (ownerRefusal) return ownerRefusal;
                 if (checking) return checkPassedOf(data, headers);   // the owners asked, nothing written (state §0.369)
+                const strays = addressBatchRefused(data, ADDRESSES);
+                if (strays) return { statusCode: 400, headers, body: JSON.stringify(strays) };
                 // Chunked with per-row isolation by bisection — see bulkInsert in
                 // _lib.mjs (18b8). The removed onConflictDoNothing() could never
                 // fire: the only unique constraint is the id primary key and every
@@ -168,6 +174,8 @@ export const handler = async (event) => {
             // restore reads none.
             const created = data.restore === true ? restoredCreated(data.createdAtText) : null;
             if (created?.error) return { statusCode: 400, headers, body: JSON.stringify({ error: created.error, field: 'createdAtText' }) };
+            const stray = data.restore === true ? null : addressesRefused(data, ADDRESSES);   // an Undo puts back what was held
+            if (stray) return { statusCode: 400, headers, body: JSON.stringify(stray) };
             // Each link it names is one of this org's (state §0.199).
             const linked = await checkLinks(CONTACT_LINKS, data, null, orgId);
             if (linked.error) return { statusCode: linked.status, headers, body: JSON.stringify({ error: linked.error, field: linked.field }) };
@@ -227,6 +235,8 @@ export const handler = async (event) => {
                 // answered apart, `merged`; one the caller may not save stays `forbidden`, below.
                 const may = (r) => mayMutate({ ownerId: r.ownerId, callerId, canSeeAll: canSeeAll(userRole) });
                 const merged = await mergedAwayIds('contact', stored.filter(may), orgId);
+                const strays = addressBatchRefused(data.filter(d => storedById.has(d.id) && may(storedById.get(d.id))), ADDRESSES, (id) => storedById.get(id));
+                if (strays) return { statusCode: 400, headers, body: JSON.stringify(strays) };
                 const linked = await checkBulkLinks(CONTACT_LINKS, data.filter(d => !merged.includes(d.id)), orgId, { held: storedById });
                 if (linked.error) return { statusCode: linked.status, headers, body: JSON.stringify({ error: linked.error, field: linked.field, ids: linked.ids }) };
                 const keyed = await rekeyBulkOwners(partialRows(linked.rows, sanitize, storedById), 'contact', { table: contacts, orgId });
@@ -279,6 +289,8 @@ export const handler = async (event) => {
             const mergedAway = async () => mergedPutRefusal({ kind: 'contact', id: data.id, orgId, headers, nameable: await survivorSeenBy(auth) });
             const mergedNow = target.mergeArchived === true ? await mergedAway() : null;
             if (mergedNow) return mergedNow;
+            const stray = addressesRefused(data, ADDRESSES, target);
+            if (stray) return { statusCode: 400, headers, body: JSON.stringify(stray) };
             // Reassigning a contact re-keys its ownership by the one owner rule (state §0.365); a PUT that never
             // mentioned the rep leaves it alone (18b13).
             const owner = await ownerDecided({ entity: 'contact', sent: data, stored: target, orgId, clerkUserId: userId, canSeeAll: canSeeAll(userRole) });

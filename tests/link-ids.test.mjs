@@ -338,7 +338,7 @@ test('THE GUARD: every check answers its refusal and stores what it decided — 
     assert.ok(fn('opportunities').includes('const named = { ...data, ...people.set };'), "a new deal's contacts, the survivor of one merged away");
     assert.ok(fn('activities').includes('const clean = sanitize({ ...base, ...data, ...linked.set });'), 'an activity update stores the survivor, contactId with its list');
     const dc = fn('dispatch-customers');
-    assert.ok(dc.includes('if ([...CUSTOMER_LINKS, ...CUSTOMER_LISTS].some((l) => l.key in data)) {'), "a customer update naming its account is asked — or another of its links (§0.201), or its type (§0.410)");
+    assert.ok(dc.includes('if ([...CUSTOMER_LINKS, ...CUSTOMER_LISTS].some((l) => l.key in data) || \'contactEmail\' in data) {'), "a customer update naming its account is asked — or another of its links (§0.201), its type (§0.410) or its email (§0.430)");
     // Reversed in §0.290: the create reads no customer it would write over; every account it names is asked whether another
     // customer holds it, as checkLinks decided it — and its number is always a fresh one.
     assert.ok(inOrder(dc, 'const linked = await checkLinks(CUSTOMER_LINKS, data, null, orgId);', 'Object.assign(data, linked.set);', '            if (data.accountId) {\n                const other = await accountTaken(orgId, data.accountId, data.id);\n                if (other) return takenReply(other);',

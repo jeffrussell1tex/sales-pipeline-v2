@@ -1603,7 +1603,7 @@ After: Slack, markup and the rule engine.
 
 ### 83. Inbound email, web form, lead intake and the one address rule
 
-*inbound · L · medium*
+*inbound · L · medium* · **BUILT 23 Dec (§0.430; harness deferred; not pushed)**
 
 Inbound email, the web form and the one address rule (each takes a stranger's address in); 'from outside' only the web form (§0.330 (e)).
 

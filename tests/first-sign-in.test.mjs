@@ -108,6 +108,8 @@ test('an address is one member\'s whatever its capitals: the sign-in links their
     assert.deepEqual([linked.status, linked.body.user.id, linked.wrote.map((w) => w.kind)], [200, 'usr_pat', ['update']], 'REGRESSION: a row stored with capitals is never linked — the person gets a second one');
     const resent = await onRoster('users', invite({ email: 'pat@x.test' }), { roster: [PAT] });
     assert.deepEqual([resent.status, resent.body.invited.map((u) => u.id), resent.wrote.map((w) => w.kind)], [201, ['usr_pat'], ['update']], 'REGRESSION: a second row for the person');
+    // An open invitation at an address the app does not mail goes again: it is held, and Clerk sends it (state §0.430).
+    assert.equal((await onRoster('users', invite({ email: 'r&d@x.test' }), { roster: [person('usr_rd', 'R&D@x.test')] })).status, 201, 'REGRESSION: a resend refused for the address its row holds');
     // A Manager resends a rep's open invitation; any other member at the address, in any case, is an Admin's.
     assert.equal((await onRoster('users', invite({ email: 'pat@x.test' }), { roster: [PAT] }, 'Manager')).status, 201);
     const held = await onRoster('users', invite({ email: 'pat@x.test' }), { roster: [PAT, joined('usr_old', 'PAT@x.test')] }, 'Manager');
@@ -204,6 +206,8 @@ test('each invitation that failed says whether it may have gone out (Q50): Clerk
     // Rows refused before Clerk is asked — an entry that is no object, an email that is no text — each said, none a 500, whoever asks.
     for (const role of ['Admin', 'Manager']) {
         const x = await onRoster('users', invite({ email: 'ok@x.test' }, null, 7, { email: 5 }, { email: 'b@x.test', expiresInDays: 5 }, { email: 'c@x.test', teamId: 'team_none' }), {}, role);
+        const list = await onRoster('users', invite({ email: 'a@x.test, b@x.test' }), {}, role);   // no one address (state §0.430)
+        assert.deepEqual([list.status, list.body.errors.length, /one email address/.test(list.body.errors[0].error), list.wrote, list.calls.includes('createOrganizationInvitation')], [400, 1, true, [], false]);
         assert.deepEqual([x.status, x.body.invited.length, x.body.errors.map((e) => [e.email, e.maybeSent])], [201, 1, [['', false], ['', false], ['', false], ['b@x.test', false], ['c@x.test', false]]]);
         for (const body of ['null', '[]', '7']) assert.deepEqual([(await onRoster('users', { method: 'POST', qs: {}, body }, {}, role)).status], [400], body);
     }

@@ -150,6 +150,12 @@ test('LR3 the lead window: the setting\'s owner shown and sent — the round-rob
         assert.equal(sent?.ownerId, 'usr_k', `REGRESSION: ${leadRouting} — the round-robin's member not sent`);
         assert.equal(sent?.assignedTo, '');
     }
+    // An address the server refuses is refused in the window (state §0.430)
+    const list = openLead();
+    list.fill();
+    list.screen.type(list.screen.one((n) => n.type === 'input' && n.props.placeholder === 'email@company.com'), 'a@b.co, c@d.co');
+    assert.equal(await list.save(), undefined);
+    assert.ok(list.screen.text().includes('Invalid email'));
     // Whoever creates it: the maker, by app id
     const me = openLead({ leadRouting: 'me' });
     assert.ok(me.routing().includes('Jeff Admin') && me.routing().includes('You') && me.routing().includes('Lead routing: Whoever creates it (set by an Admin, Settings → Lead routing).'), me.routing());

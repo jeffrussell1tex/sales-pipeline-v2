@@ -27,7 +27,7 @@ import { dealAccess } from './_dealAccess.mjs';
 import { getApprovalTiers } from './quotes.mjs';
 import { quoteTransitionRefusal, quoteNeedsApproval } from '../../src/utils/quoteRules.js';
 import { crmReadScope } from '../../src/utils/roles.js';
-import { contactsReadable, quoteRecipientOf } from '../../src/utils/quoteRecipient.js';
+import { billingRecipientOf, contactsReadable, quoteRecipientOf } from '../../src/utils/quoteRecipient.js';
 // Every value placed in the customer's email is escaped: notes, product names,
 // terms and names are typed by people, and markup in them would reach the inbox.
 import { esc } from '../../src/utils/customerNotifications.js';
@@ -35,7 +35,7 @@ import { esc } from '../../src/utils/customerNotifications.js';
 // caller's org and the sender's own row — never the app's name, never a link into the app (the customer has no
 // account in it). Until §0.234 it was headed "Accelerep" and ended with a link to the CRM.
 import { orgIdentityFor } from './_orgIdentity.mjs';
-import { contactLineOf, emailOrNull } from '../../src/utils/orgIdentity.js';
+import { contactLineOf, isPlaceholderEmail, oneAddress } from '../../src/utils/orgIdentity.js';
 // The quote's money (state §0.241; docs/design/sales-tax R1, R6): its lines and totals through the one copy
 // (quoteTotals.js — what quotes.mjs stores, from the rate stored on the quote), its totals block through the rows every
 // quote screen and the PDF draw (quoteMoneyRows.js), to the cent. Until §0.241 each row read li.qty and li.unitPrice,
@@ -122,16 +122,11 @@ export const handler = async (event) => {
         let customerEmail = null;
         let customerName = null;
 
-        if (quote.billingContact) {
-            // billingContact may be stored as "Name <email>" or just an email
-            const match = quote.billingContact.match(/^(.+?)\s*<(.+?)>$/);
-            if (match) {
-                customerName = match[1].trim();
-                customerEmail = match[2].trim();
-            } else if (quote.billingContact.includes('@')) {
-                customerEmail = quote.billingContact.trim();
-            }
+        const billing = billingRecipientOf(quote.billingContact);
+        if (billing?.refused) {
+            return { statusCode: 422, headers: responseHeaders, body: JSON.stringify({ error: 'This quote’s billing contact is not one email address that reaches someone, so nothing was sent.' }) };
         }
+        if (billing) { customerEmail = billing.email; customerName = billing.name; }
 
         // Fall back to the deal's primary contact by the Quotes tab's rule, run over the org's live contacts — and only one
         // the caller may read, as the contacts GET would answer them, with an address that reaches someone (state §0.314;
@@ -142,6 +137,7 @@ export const handler = async (event) => {
             const callerId = scope === 'own' ? await getCallerId(userId, orgId) : null;
             const orgContacts = await db.select().from(contacts).where(eq(contacts.orgId, orgId));
             const to = quoteRecipientOf(opp, orgContacts, contactsReadable(orgContacts, scope, callerId));
+            if (to?.refused) return { statusCode: 422, headers: responseHeaders, body: JSON.stringify({ error: `The email address on file for ${to.name || 'the deal’s primary contact'} is not one the app can send to, so nothing was sent. Change it on the contact, then send the quote again.` }) };
             if (to) { customerEmail = to.email; customerName = to.name; }
         }
 
@@ -194,7 +190,11 @@ export const handler = async (event) => {
         // nothing sent (guide §18b138) — it says nothing about the address; a signature never set blocks no quote.
         const [senderRow] = await db.select({ profile: users.profile, email: users.email })
             .from(users).where(and(eq(users.clerkUserId, userId), eq(users.orgId, orgId))).limit(1);
-        const replyTo = emailOrNull(senderRow?.email);
+        const replyTo = oneAddress(senderRow?.email);
+        const signsIn = String(senderRow?.email ?? '').trim();
+        if (!replyTo && signsIn && !isPlaceholderEmail(signsIn)) {
+            return { statusCode: 422, headers: responseHeaders, body: JSON.stringify({ error: 'The email address you sign in with is not one a reply can be sent to, so the customer could not reply to you. Change it in your profile, with “Change sign-in email”, then send the quote again. Nothing was sent.', field: 'email' }) };
+        }
         if (!replyTo) {
             return { statusCode: 422, headers: responseHeaders, body: JSON.stringify({ error: 'Your profile has no email address, so the customer could not reply to you. An email address must be added to your profile before this quote can be sent. Nothing was sent.', field: 'email' }) };
         }

@@ -20,7 +20,7 @@
 // Every slot is built from the UTC day and its UTC weekday (backupSchedule.js's primitives, shared — not copied), so no
 // clock change anywhere moves it; an instant as text must name its zone, or it is never read.
 import { WEEKDAYS } from './reportDelivery.js';
-import { emailOrNull } from './orgIdentity.js';
+import { oneAddress } from './orgIdentity.js';
 import { charCount, COLUMN_MAX } from './columnFit.js';
 import { isTime, isWeekday, instantOf, utcMidnightOf, backupWhen } from './backupSchedule.js';
 
@@ -205,7 +205,7 @@ export function recipientStanding(member) {
     if (!member) return 'not a member of this workspace';
     if (member.active === false) return 'deactivated';
     if (member.role !== 'Admin') return 'not an Admin';
-    if (!emailOrNull(member.email)) return 'has no email address that reaches them';
+    if (!oneAddress(member.email)) return 'has no email address that reaches them';
     return null;
 }
 

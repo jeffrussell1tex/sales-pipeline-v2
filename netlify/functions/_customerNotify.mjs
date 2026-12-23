@@ -82,8 +82,9 @@ export async function notifyCustomer({ orgId, before, after, actorName = null })
         for (const type of types) {
             const ch = channelsFor(type, cfg);
             if (ch.email) {
-                const to = String(cust.contactEmail || '').trim();
-                if (!to) entry(type, 'email', null, false, { error: 'no customer email on file' });
+                const typed = String(cust.contactEmail || '').trim(), to = oneAddress(typed);
+                if (!typed) entry(type, 'email', null, false, { error: 'no customer email on file' });
+                else if (!to) entry(type, 'email', typed, false, { error: 'the customer email on file is not one email address that reaches someone' });
                 else {
                     try {
                         const tpl = type === 'on_the_way'

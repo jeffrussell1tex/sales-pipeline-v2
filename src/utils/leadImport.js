@@ -6,7 +6,7 @@
 // ("Row 4" for the file's row 6). A duplicate email was skipped with nothing said, counted on a tile that also counted
 // rows missing a name ("Skipped (dupes)"); each is named now, with its row and the email, and counted on its own.
 
-import { amountOfCell, cellRefusal } from './importCells.js';
+import { addressCellRefusal, amountOfCell, cellRefusal } from './importCells.js';
 
 export const LEAD_STATUSES = ['New', 'Contacted', 'Qualified', 'Working', 'Converted', 'Dead'];
 export const LEAD_SOURCES  = ['Web Form', 'LinkedIn', 'Trade Show', 'Referral', 'CSV Import', 'Cold List', 'Email', 'Other'];
@@ -38,7 +38,8 @@ export function planLeadImport(rows, fieldMapping, existingLeads = []) {
         const lastName = get('lastName');
         if (!firstName && !lastName) { const w = `Row ${row}: missing first and last name`; missingName.push(w); errors.push(w); return; }
 
-        const cellOf = cellRefusal('leads', Object.fromEntries(Object.keys(fieldMapping).map((k) => [k, get(k)])));
+        const mapped = Object.fromEntries(Object.keys(fieldMapping).map((k) => [k, get(k)]));
+        const cellOf = cellRefusal('leads', mapped) || addressCellRefusal('leads', mapped);
         if (cellOf) { const w = `Row ${row}: ${cellOf.field} “${cellOf.value}” — ${cellOf.why}`; refused.push(w); errors.push(w); return; }
 
         const shown = get('email');

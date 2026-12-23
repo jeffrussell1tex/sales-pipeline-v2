@@ -9,8 +9,11 @@ import { and, eq } from 'drizzle-orm';
 import { membersAt } from './_lib.mjs';
 import { erasedEmailsOf, activeAddressesOf } from '../../src/utils/backupRestore.js';
 import { erasedMemberWords } from '../../src/utils/dsrRules.js';
+import { oneAddress, addressesRefused } from '../../src/utils/orgIdentity.js';
 
 export const EMAIL_TAKEN = 'A user with that email address already exists in this organization. Please use a different email.';
+// One the app can mail them at (state §0.430; orgIdentity.js oneAddress).
+export const NOT_AN_ADDRESS = 'That is not one email address that reaches someone. Type one, like name@company.com.';
 // A joined member's address is the one they sign in with, changed in Clerk alone (state §0.407; Jeff, 15 Dec, Q52: "A").
 export const EMAIL_IS_SIGN_IN = 'Your email address is the one you sign in with, so it is not changed here. Reload the page, then press “Change sign-in email” in your profile.';
 export const EMAIL_IS_THEIRS = 'This member signs in with their email address, so only they can change it: in their profile, with “Change sign-in email”.';
@@ -25,15 +28,20 @@ const addressesOf = ({ email, personalEmail } = {}) => activeAddressesOf([{ emai
 
 /**
  * A member's create or save refused in words, else null: { error, field }. An address the row (`id`, in the org) holds
- * already is never asked again; a Reactivate (`turnedOn`) names none, and is asked both the row holds against the erasures.
+ * already is never asked again; a Reactivate (`turnedOn`) names none, and is asked both the row holds against the erasures. One that is
+ * Clerk's own answer (`clerks`) is where they are, whatever its shape: stored, so no mail goes on to the address they left.
  */
-export async function addressRefusal(orgId, data, id = null, turnedOn = false) {
+export async function addressRefusal(orgId, data, id = null, turnedOn = false, clerks = false) {
     const names = 'email' in data || 'personalEmail' in data;
     if (!names && !turnedOn) return null;
     const [row] = id ? await db.select({ email: users.email, profile: users.profile }).from(users)
         .where(and(eq(users.id, id), eq(users.orgId, orgId))) : [];
     const at = String(data.email ?? '').trim().toLowerCase();
-    if (at && at !== row?.email?.toLowerCase() && (await membersAt(orgId, at)).some((r) => r.id !== id)) return { error: EMAIL_TAKEN, field: 'email' };
+    const anew = at && at !== row?.email?.toLowerCase();   // the address the row holds is never asked again
+    if (anew && !clerks && !oneAddress(at)) return { error: NOT_AN_ADDRESS, field: 'email' };
+    const personal = addressesRefused(data, [['personalEmail', 'Personal email']], { personalEmail: row?.profile?.personalEmail });
+    if (personal) return personal;
+    if (anew && (await membersAt(orgId, at)).some((r) => r.id !== id)) return { error: EMAIL_TAKEN, field: 'email' };
     const stored = addressesOf({ email: row?.email, personalEmail: row?.profile?.personalEmail });
     const asked = names ? [...addressesOf(data)].filter((a) => !stored.has(a)) : [...stored];
     if (!asked.length) return null;

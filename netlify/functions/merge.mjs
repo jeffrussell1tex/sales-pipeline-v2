@@ -15,6 +15,7 @@ import { rankOf, mergePlacement } from '../../src/utils/accountParent.js';
 import { idlessNamesOf, claimRenames, contactPairOf, companyGone, recordsTouched, ownerPairOf, activityMerged, taskMerged, dealMerged, dealParted, alike } from '../../src/utils/mergeLinks.js';
 import { MERGE_HOPS } from '../../src/utils/linkIds.js';
 import { LINKEDIN_REFUSED, linkedInRefused } from '../../src/utils/linkHrefs.js';
+import { addressesRefused } from '../../src/utils/orgIdentity.js';
 import { rescoreDeals } from './_dealScore.mjs';
 import { directoryOf, renameOnDeals } from './_contactNames.mjs';
 import { fitColumn } from '../../src/utils/columnFit.js';   // text the app builds, cut to its column (state §0.335)
@@ -916,6 +917,9 @@ async function mergeContacts({ body, orgId, userId, headers }) {
     const owner = ownerPairOf(resolvedFields, surv, arch, 'contact');
     if (owner?.error) return { statusCode: 400, headers, body: JSON.stringify({ error: owner.error }) };
     Object.assign(resolved, owner?.set);
+    // Either record's own address stands, whatever it is; any other reads as one (state §0.430).
+    const stray = addressesRefused(resolved, [['email', 'Email'], ['personalEmail', 'Email 2']], surv, arch);
+    if (stray) return { statusCode: 400, headers, body: JSON.stringify(stray) };
     const misfit = fitRefusal(contacts, resolved, headers);
     if (misfit) return misfit;
     // The Company with its account id, one pair, decided before anything is written (Q17): the survivor's stands, or

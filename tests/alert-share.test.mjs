@@ -27,7 +27,7 @@ const { dispatchAutomations } = await fn('dispatch-automations');
 
 // ── fixtures ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 const NOW = new Date('2026-12-07T14:00:00Z');   // a Monday, 14:00 UTC — every member here is due at 14:00 UTC
-const person = (orgId, key, role = 'User', profile = {}, over = {}) => ({ id: `usr_${orgId}_${key}`, orgId, name: `${key} ${orgId}`, role, email: `${key}@${orgId}.test`, active: true, team: null,
+const person = (orgId, key, role = 'User', profile = {}, over = {}) => ({ id: `usr_${orgId}_${key}`, orgId, name: `${key} ${orgId}`, role, email: `${key}@${orgId.replace(/_/g, '-')}.test`, active: true, team: null,
     profile: { alertTime: '14:00', timezone: 'UTC', ...profile }, ...over });
 // A deal whose close date lapsed six days ago, worked yesterday (so it is neither silent nor stuck): one alert, the lapsed one.
 const lapsed = (orgId, n, owner, over = {}) => ({ id: `opp_${orgId}_${n}`, orgId, ownerId: owner.id, opportunityName: `Deal ${n} ${orgId}`, account: 'Acct', stage: 'Proposal', arr: '1000',

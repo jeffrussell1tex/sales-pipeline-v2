@@ -289,6 +289,11 @@ test('a chosen recipient who is no active member with an address is sent nothing
     off.users.find((u) => u.id === 'usr_far').email = 'usr_far@placeholder.local';
     const none = await deliver(off);
     assert.deepEqual([none.sent, none.out.errors.length], [[], 1], "REGRESSION: a deactivated member, a placeholder address, or another org's member");
+    // One whose address is no one address is named as not sent, the address never shown; the others get theirs (state §0.430).
+    const list = orgOf('Admin', { report: reportRow(BY_OWNER, { emailTo: ['usr_me', 'usr_mate'] }) });
+    list.users.find((u) => u.id === 'usr_mate').email = 'mate@x.test, two@x.test';
+    const part = await deliver(list);
+    assert.deepEqual([part.sent.length, part.out.sent.email, part.out.errors], [1, ['Me Now'], ['email to Mate: The address is not one email address that reaches someone']], 'REGRESSION: a chosen reader dropped without a word');
 });
 
 test('a stamp that fails after the send: the run a 500, and the retry sends nothing twice; until it is stamped the schedule says the run did not finish — RUN', async () => {

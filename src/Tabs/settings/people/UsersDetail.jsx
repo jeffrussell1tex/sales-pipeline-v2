@@ -48,6 +48,7 @@ import { recordExport } from '../../../utils/exportRecord.js';   // an export re
 import { clerkMembersOf, mfaOfMember, joinedOfMember } from './clerkMembers.js';   // a member read from Clerk by their id (§0.337)
 // One rule for clerk-mfa-status's answer, with the MFA page and the overview's tile (the §0.249 review, round 3).
 import { mfaAnswerRead } from '../../../utils/settingsCards.js';
+import { oneAddress } from '../../../utils/orgIdentity.js';   // an address the app can mail (state §0.430)
 const ROLE_LABEL = ROLE_OPTIONS.reduce((m, o) => { m[o.value] = o.label; return m; }, {});
 // A role we do not know is rendered AS ITSELF, never translated and never hidden.
 // Legacy rows still hold `member`, `admin` and `Sales Rep`; showing the raw string
@@ -212,13 +213,13 @@ const UsersInvitePage = ({ settings, onBack, onUsers: toUsers, askLeave, heldWor
         return rows.map(r => {
             const email = r.email.trim().toLowerCase();
             if (!email) return { ...r, valid:false, error:'Email required' };
-            if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return { ...r, valid:false, error:'Invalid email format' };
+            if (!oneAddress(email)) return { ...r, valid:false, error:'Invalid email format' };
             if (existingEmails.has(email)) return { ...r, valid:false, error:'Email already in workspace' };
             return { ...r, valid:true, error:'' };
         });
     };
 
-    const readyCount = rows.filter(r => r.email.trim() && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(r.email.trim())).length;
+    const readyCount = rows.filter(r => oneAddress(r.email)).length;
     // Real counts for the seat card (state §0.165) — "Pending today" was a literal 0.
     const activeToday  = (settings.users || []).filter(u => u.name && memberStatus(u) === 'Active').length;
     const pendingToday = (settings.users || []).filter(u => u.name && memberStatus(u) === 'Invited').length;

@@ -218,7 +218,7 @@ export default function LeadImportModal({ onClose, onImport, existingLeads = [] 
                                     </span>
                                 ))}
                             </div>
-                            <div style={{ fontSize:'0.6875rem', color:T.inkMuted, marginTop:'0.5rem' }}>* Required. A row whose email is already a lead, or repeats an earlier row's, is skipped and named on the Preview.</div>
+                            <div style={{ fontSize:'0.6875rem', color:T.inkMuted, marginTop:'0.5rem' }}>* Required. A row whose email is already a lead, or repeats an earlier row's, is skipped and named on the Preview. Imported leads run no automations and no webhooks.</div>
                         </div>
                     </div>
                     <div style={ftr}>

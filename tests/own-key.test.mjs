@@ -281,11 +281,14 @@ const SENDER = (op) => op.kind === 'select' && op.table === 'users' && Object.ke
 const emailed = (sender) => request('quote-email', { method: 'POST', body: { quoteId: 'q1' } },
     (op) => (SENDER(op) ? sender() : ({ quotes: [QUOTE], opportunities: [DEAL], users: [{ id: 'usr_me', name: 'Me Rep' }], settings: [{ orgId: 'org_a', extra: {} }] })[op.table] || []));
 const MUST_ADD = { error: 'Your profile has no email address, so the customer could not reply to you. An email address must be added to your profile before this quote can be sent. Nothing was sent.', field: 'email' };
+// One held that no reply can be sent to is said as that (state §0.430): "has no email address" was untrue of it.
+const MUST_CHANGE = { error: 'The email address you sign in with is not one a reply can be sent to, so the customer could not reply to you. Change it in your profile, with “Change sign-in email”, then send the quote again. Nothing was sent.', field: 'email' };
 
 test('a quote is not emailed by a sender with no address to reply to — told one must be added, nothing sent or written; a read that failed is no such thing', async () => {
-    for (const rows of [[], [{}], [{ email: null, profile: {} }], [{ email: '' }], [{ email: 'not-an-address' }], [{ email: 'usr_me@placeholder.local' }], [{ email: 'user_2abc@no-email.invalid' }], [{ email: 'two@a.test <x>' }]]) {
+    for (const rows of [[], [{}], [{ email: null, profile: {} }], [{ email: '' }], [{ email: 'usr_me@placeholder.local' }], [{ email: 'user_2abc@no-email.invalid' }]]) {
         assert.deepEqual(await emailed(() => rows), { status: 422, body: MUST_ADD, wrote: '' }, JSON.stringify(rows));
     }
+    for (const email of ['not-an-address', 'two@a.test <x>', 'r&d@a.test', 'a@a.test, b@a.test']) assert.deepEqual(await emailed(() => [{ email }]), { status: 422, body: MUST_CHANGE, wrote: '' }, email);
     const failed = await emailed(() => { throw new Error('TEST lookup down'); });
     assert.deepEqual([failed.status, failed.body.error, failed.wrote], [500, 'Internal server error', ''], 'REGRESSION: a failed read sent the quote, or said an address is missing');
     // One with an address: sent, the reply theirs — asked for where no signature is set, else their signature, escaped.

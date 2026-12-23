@@ -3,6 +3,7 @@ import { dispatchCustomers, dispatchServiceLocations } from '../../db/schema.js'
 import { fitColumn } from '../../src/utils/columnFit.js';
 import { eq, and, ne, sql } from 'drizzle-orm';
 import { verifyAuth } from './auth.mjs';
+import { addressesRefused } from '../../src/utils/orgIdentity.js';   // an address named anew reads as one (state §0.430)
 import { isRecordId, fitRefusal } from './_inputs.mjs';   // an id that is an id, values their columns hold (state §0.419)
 import { dispatchGate } from './_dispatchGate.mjs';
 import { serverErrorBody, withNumberRetry, auditAs, CUSTOMER_ACCOUNT_INDEX, violatesIndex } from './_lib.mjs';
@@ -157,6 +158,8 @@ function normaliseLoc(row) {
     };
 }
 
+const ADDRESSES = [['contactEmail', 'Email']];
+
 export const handler = async (event) => {
     if (event.httpMethod === 'OPTIONS') return { statusCode: 204, headers, body: '' };
 
@@ -299,6 +302,8 @@ export const handler = async (event) => {
             const landed = await heldCustomer(orgId, data.id);
             if (landed) return landed;
             if ('accountId' in data) data.accountId = accountLinkOf(data.accountId);   // a blank account is no link (§0.318)
+            const stray = addressesRefused(data, ADDRESSES);
+            if (stray) return { statusCode: 400, headers, body: JSON.stringify(stray) };
             const listed = listLinksDecided(CUSTOMER_LISTS, data, null, gate.extra);
             if (listed.error) return { statusCode: listed.status, headers, body: JSON.stringify({ error: listed.error, field: listed.field }) };
             // Its account, plan and preferred technician are this org's (state §0.199, §0.201).
@@ -379,11 +384,13 @@ export const handler = async (event) => {
             if ('accountId' in data) data.accountId = accountLinkOf(data.accountId);   // a blank account is no link (§0.318)
             // Its account, plan and preferred technician, named anew, are this org's; one the customer already
             // holds is not asked again (state §0.199, §0.201).
-            if ([...CUSTOMER_LINKS, ...CUSTOMER_LISTS].some((l) => l.key in data)) {
+            if ([...CUSTOMER_LINKS, ...CUSTOMER_LISTS].some((l) => l.key in data) || 'contactEmail' in data) {
                 const [held] = await db.select({ accountId: dispatchCustomers.accountId, servicePlanId: dispatchCustomers.servicePlanId,
-                    preferredTechId: dispatchCustomers.preferredTechId, customerType: dispatchCustomers.customerType }).from(dispatchCustomers)
+                    preferredTechId: dispatchCustomers.preferredTechId, customerType: dispatchCustomers.customerType, contactEmail: dispatchCustomers.contactEmail }).from(dispatchCustomers)
                     .where(and(eq(dispatchCustomers.id, id), eq(dispatchCustomers.orgId, orgId)));
                 if (!held) return { statusCode: 404, headers, body: JSON.stringify({ error: 'Not found' }) };
+                const stray = addressesRefused(data, ADDRESSES, held);   // the one they hold never asked again
+                if (stray) return { statusCode: 400, headers, body: JSON.stringify(stray) };
                 const listed = listLinksDecided(CUSTOMER_LISTS, data, held, gate.extra);
                 if (listed.error) return { statusCode: listed.status, headers, body: JSON.stringify({ error: listed.error, field: listed.field }) };
                 const linked = await checkLinks(CUSTOMER_LINKS, data, held, orgId);

@@ -30,7 +30,7 @@ import { parentProblem, parentRefusal, rankOf } from './accountParent.js';
 import { dealKeeps } from './dealAccount.js';
 import { stageToStore } from './stages.js';
 import { probabilityOfCell, cellRefused } from './dealProbability.js';
-import { cellRefusal } from './importCells.js';
+import { addressCellRefusal, cellRefusal } from './importCells.js';
 
 const TIERS = ['account', 'business_unit', 'site'];
 const TIER_WORDS = { account: 'an account', business_unit: 'a business unit', site: 'a site' };
@@ -364,6 +364,15 @@ export function planContactImport(records, rowNumbers, accounts, contacts) {
             if (same.length === 1) { existingOf.set(i, { existing: same[0], reason: 'name match' }); return; }
         }
         fresh.push(i);
+    });
+    // An address that is none refuses the row (state §0.430) — asked here, where the contact it overwrites is known: the one
+    // that contact holds is never asked again.
+    rows.forEach((rec, i) => {
+        const r = refused.has(i) ? null : addressCellRefusal('contacts', rec, existingOf.get(i)?.existing);
+        if (!r) return;
+        refuse(i, r.field, r.value, r.why);
+        existingOf.delete(i);
+        if (fresh.includes(i)) fresh.splice(fresh.indexOf(i), 1);
     });
 
     // 3. Two rows of the file on one contact: both refused — never two overwrites of one contact.

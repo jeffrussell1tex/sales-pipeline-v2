@@ -208,10 +208,10 @@ test("THE GUARD: every Dispatch write path asks the links it names anew — afte
     assert.ok(inOrder(c, '                const landed = await heldLocation(orgId, data.id);', '                if (landed) return landed;', '                const [ownCust] = await db.select({ id: dispatchCustomers.id }).from(dispatchCustomers)',
         '.where(and(eq(dispatchCustomers.id, data.customerId), eq(dispatchCustomers.orgId, orgId)));', "if (!ownCust) return { statusCode: 404, headers, body: JSON.stringify({ error: 'Customer not found' }) };",
         'await db.insert(dispatchServiceLocations).values(row)', '.onConflictDoNothing({ target: dispatchServiceLocations.id }).returning();'), "a location's create, in order");
-    assert.ok(inOrder(c, '            if ([...CUSTOMER_LINKS, ...CUSTOMER_LISTS].some((l) => l.key in data)) {',
+    assert.ok(inOrder(c, '            if ([...CUSTOMER_LINKS, ...CUSTOMER_LISTS].some((l) => l.key in data) || \'contactEmail\' in data) {',
         '                const [held] = await db.select({ accountId: dispatchCustomers.accountId, servicePlanId: dispatchCustomers.servicePlanId,',
-        '                    preferredTechId: dispatchCustomers.preferredTechId, customerType: dispatchCustomers.customerType }).from(dispatchCustomers)'),
-        "an update naming any of its links, or its type (§0.410), reads all four it holds");
+        '                    preferredTechId: dispatchCustomers.preferredTechId, customerType: dispatchCustomers.customerType, contactEmail: dispatchCustomers.contactEmail }).from(dispatchCustomers)'),
+        "an update naming any of its links, or its type (§0.410), or its email (§0.430), reads all five it holds");
 
     const p = fn('dispatch-plan-visits');
     assert.ok(p.includes("const PLAN_VISIT_LINKS = [{ key: 'customerId', kind: 'customer' }, { key: 'planId', kind: 'plan' }];"));

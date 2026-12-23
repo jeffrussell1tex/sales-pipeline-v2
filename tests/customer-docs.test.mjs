@@ -171,7 +171,7 @@ test('WIRING: the server reads who the org is by the caller\'s org, never from t
     const email = code(read('netlify/functions/quote-email.mjs'));
     assert.ok(email.includes('const org = await orgIdentityFor(orgId);'), 'the email: the caller\'s org');
     assert.ok(email.includes('fromName: org.name,') && email.includes('            replyTo,\n'), 'sent as the org, the reply to the rep');
-    assert.ok(email.includes('replyTo = emailOrNull(senderRow?.email);') && email.includes('eq(users.clerkUserId, userId), eq(users.orgId, orgId)'),
+    assert.ok(email.includes('replyTo = oneAddress(senderRow?.email);') && email.includes('eq(users.clerkUserId, userId), eq(users.orgId, orgId)'),
         'the rep is the signed-in sender, in this org, by the Clerk id');
     assert.ok(!email.includes('APP_URL'), 'REGRESSION (§0.234): a link into the app in the customer\'s email');
     const notify = code(read('netlify/functions/_customerNotify.mjs'));
@@ -187,7 +187,7 @@ test('WIRING: the server reads who the org is by the caller\'s org, never from t
 test('WIRING: the mailer sends the From name and the reply address it is handed — each only when usable', () => {
     const send = code(read('netlify/functions/send-email.mjs'));
     assert.ok(send.includes("const from   = mailFromAs(process.env.MAIL_FROM || 'Sales Pipeline <noreply@salespipeline.app>', fromName);"));
-    assert.ok(send.includes('const reply  = emailOrNull(replyTo);') && send.includes('...(reply ? { reply_to: reply } : {}),'));
+    assert.ok(send.includes('const reply  = oneAddress(replyTo);') && send.includes('...(reply ? { reply_to: reply } : {}),'));
     const tree = treeOf(read('netlify/functions/send-email.mjs'));
     for (const t of ['customerAppointmentConfirmed', 'customerTechOnTheWay']) {
         const m = read('netlify/functions/send-email.mjs').slice(methodNode(tree, 'emailTemplates', t).start, methodNode(tree, 'emailTemplates', t).end);

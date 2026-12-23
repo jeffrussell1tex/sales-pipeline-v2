@@ -13,6 +13,7 @@
 // who-may-write changes for a public caller: it never names an owner.
 import { escapeHtml } from './escapeMarkup.js';
 import { withoutNul } from './columnFit.js';
+import { readsAsAddress } from './orgIdentity.js';
 
 export const WEB_LEAD_SOURCE = 'Web Form';
 
@@ -20,10 +21,11 @@ export const WEB_LEAD_SOURCE = 'Web Form';
 // member's save keeps (its source is the org's own setting and a member can type it). A rule's Slack post for such a
 // lead, made by the form or by a rep's Convert, is read by Slack as written (state §0.330; Jeff, 4 Dec: "Yes, verbatim
 // the whole post", "Verbatim it"); a rule's email with no To never goes to its address (state §0.343). "From outside" means made by lead-intake.mjs, known by this id alone: a lead a member
-// types or imports is the org's own, whatever stranger's words it holds; a member's create naming an id like this one
-// posts as the org's own, and only its Convert is read as written — more verbatim, never less.
+// types or imports is the org's own, whatever stranger's words it holds. No member's create, single or import, may name an id
+// like this one (state §0.430; Jeff, 15 Dec, Q78: "A"); a backup's restore lands a real one by its own path.
 export const WEB_LEAD_ID = 'lead_web_';
 export const fromWebForm = (lead) => typeof lead?.id === 'string' && lead.id.startsWith(WEB_LEAD_ID);
+export const webLeadIdRefused = (id) => (fromWebForm({ id }) ? { error: 'That lead id is kept for leads from the web form.', field: 'id' } : null);
 
 // base64url of 24 bytes is 32 chars; the same shape as the job-status token.
 export const TOKEN_RE = /^[A-Za-z0-9_-]{24,64}$/;
@@ -44,7 +46,25 @@ export const INTAKE_FIELDS = Object.freeze([
 export const HONEYPOT_FIELD = 'website';
 
 const str = (v, max) => withoutNul(typeof v === 'string' ? v : v == null ? '' : String(v)).trim().slice(0, max);
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+// Where a plain form's post lands afterwards: an https address a browser can open, up to 500 characters; else null.
+const THANK_YOU_MAX = 500;
+export function thankYouUrlOf(typed) {
+    const s = typeof typed === 'string' ? typed.trim() : '';
+    if (s.length > THANK_YOU_MAX || !/^https:\/\/[^\s/$.?#].[^\s]*$/i.test(s)) return null;
+    try { return new URL(s).hostname.includes('.') ? s : null; } catch { return null; }
+}
+/** The words for a thank-you page named anew that is none (state §0.430): it was dropped and nobody was told. A blank takes it off. */
+export function thankYouRefused(sent, stored) {
+    const typed = String(sent?.thankYouUrl ?? '').trim();
+    if (!typed || typed === String(stored?.thankYouUrl ?? '').trim() || thankYouUrlOf(typed)) return null;
+    if (typed.length > THANK_YOU_MAX) return `Thank-you page: this address is longer than ${THANK_YOU_MAX} characters. Use a shorter one.`;
+    return 'Thank-you page: this is not a public web address that starts with https://. Type one, like https://yourcompany.com/thanks, or leave it blank.';
+}
+
+// The key a drawn form carries (state §0.430): one a page, so the same words sent twice from it are one lead.
+export const FORM_KEY = 'formKey';
+export const formKeyOf = (body) => { const k = body?.[FORM_KEY]; return typeof k === 'string' && /^[0-9a-f-]{36}$/i.test(k) ? k.toLowerCase() : null; };
 
 /**
  * Normalise the org's config. Every key exists in the result; a missing or
@@ -76,9 +96,7 @@ export function cleanWebToLead(raw, prev = null, mint = null) {
     // Where a plain <form> post lands afterwards. https only, or nothing — a
     // redirect target that came from the submission itself would be an open
     // redirect, so it is config, never payload.
-    const thank = str(src.thankYouUrl, 500);
-    const thankYouUrl = /^https:\/\/[^\s/$.?#].[^\s]*$/i.test(thank) ? thank : null;
-    return { enabled, token, source, thankYouUrl };
+    return { enabled, token, source, thankYouUrl: thankYouUrlOf(src.thankYouUrl) };
 }
 
 /**
@@ -91,7 +109,7 @@ export function cleanIntake(body) {
     if (str(b[HONEYPOT_FIELD], 10)) return { ok: false, error: 'spam', spam: true };
     const out = {};
     for (const f of INTAKE_FIELDS) out[f.key] = str(b[f.key], f.max);
-    if (out.email && !EMAIL_RE.test(out.email)) return { ok: false, error: 'That email address does not look right.' };
+    if (out.email && !readsAsAddress(out.email)) return { ok: false, error: 'That email address does not look right.' };
     if (!out.email && !out.phone) return { ok: false, error: 'Please give an email address or a phone number so we can reach you.' };
     if (!out.firstName && !out.lastName && !out.company) return { ok: false, error: 'Please tell us your name or your company.' };
     return {

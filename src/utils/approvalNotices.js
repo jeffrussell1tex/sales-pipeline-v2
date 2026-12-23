@@ -16,7 +16,7 @@
 // empty, no one has an email — it falls to the next: the backup, then the org's
 // Admins (who may always approve), so a quote never waits unseen.
 import { canApproveQuotes, slaHours } from './quoteRules.js';
-import { isPlaceholderEmail } from './orgIdentity.js';
+import { oneAddress } from './orgIdentity.js';
 import { appLink } from './appLinks.js';
 
 // The header menu's switches for these notices (AppHeader's DEFAULT_PREFS keys).
@@ -30,12 +30,9 @@ export function wantsNotice(user, key) {
     return p ? p.enabled !== false : true;
 }
 
-// Someone a notice can reach: active, with an email that is not one of the
-// roster's two placeholders (orgIdentity.js isPlaceholderEmail).
-export const reachable = (u) => {
-    const email = String(u?.email ?? '').trim();
-    return !!u && u.active !== false && !!email && !isPlaceholderEmail(email);
-};
+// Someone a mail can reach: active, with one address that reaches someone (state §0.430; orgIdentity.js oneAddress — never
+// one of the roster's two placeholders). Asked before a send is claimed or counted; sendEmail asks it again.
+export const reachable = (u) => !!u && u.active !== false && oneAddress(u.email) !== null;
 
 const holders = (people, role) => people.filter(u => u.role === role);
 const named   = (people, id) => people.filter(u => u.id === id && canApproveQuotes(u.role));

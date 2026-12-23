@@ -36,7 +36,8 @@ import { T } from '../shared/tokens.js';
 import { useApp } from '../../../AppContext';
 import { REQUESTABLE_APPS } from '../../../utils/integrationCatalog.js';
 import { SLACK_ALERT_TYPES, cleanSlackAlerts, slackAlertsOnCount } from '../../../utils/slackAlerts.js';
-import { cleanWebToLead, webToLeadLinks } from '../../../utils/webToLead.js';
+import { cleanWebToLead, webToLeadLinks, thankYouRefused } from '../../../utils/webToLead.js';
+import { useTyped } from '../shared/useTyped.js';
 import { calendarReturnMessage, calendarReturnSurface } from '../../../utils/calendarReturn.js';
 import { jobHealth, jobLine } from '../../../utils/jobHealth.js';
 import { IntCrumb, IntTitle, IntBtn, IntModal, IntModalHeader, IntModalFooter } from './shared.jsx';
@@ -292,7 +293,7 @@ const BccCard = ({ bcc }) => {
         <IntegrationCard
             tile={<AppTile name="Email logging" color="#5b6b3a" emoji="📨" size={36}/>}
             name="Email logging" category="Email"
-            desc="BCC this workspace address on any email and it is logged as an Email activity on the matching contact and their account, attributed to the sender when they are on the roster. Every user also has a personal address under their avatar → Email logging; email sent with it is owned by them. Works from any mail client — nothing to install."
+            desc="BCC this workspace address on any email and it is logged as an Email activity on the matching contact, their account and their open deal when they have exactly one, attributed to the sender when they are on the roster. Every Admin, Manager and Sales Rep also has a personal address under their avatar → Email logging; email sent with it is owned by them. Works from any mail client — nothing to install."
             pill={bcc == null || failed ? null : configured ? <Pill tone="ok">Live</Pill> : <Pill tone="muted">Not available on this site</Pill>}
             foot={bcc == null ? <span style={{ fontSize:11.5, color:T.inkMuted }}>Loading…</span> : failed ? (
                 <span style={{ fontSize:11.5, color:T.danger, fontFamily:T.sans }}>The email logging address could not be loaded — {bcc.error}</span>
@@ -318,8 +319,19 @@ const BccCard = ({ bcc }) => {
 const WebFormCard = ({ form, isAdmin, busy, held, note, onSave }) => {
     const [copied,  setCopied]  = useState('');
     const [copyErr, setCopyErr] = useState('');
+    // The thank-you page as typed, null while untouched (state §0.430); typed and not saved, the leave guard asks.
+    const [thanks,  setThanks]  = useState(null);
+    const [thanksErr, setThanksErr] = useState('');
+    const thanksHeld = form?.thankYouUrl || '';
+    const thanksTyped = thanks !== null && thanks.trim() !== thanksHeld;
     const on    = form?.enabled === true && !!form.token;
     const links = webToLeadLinks(typeof window !== 'undefined' ? window.location.origin : '', on ? form.token : null);
+    useTyped(on && isAdmin && thanksTyped);
+    const saveThanks = async () => {
+        const refused = thankYouRefused({ thankYouUrl: thanks }, form);
+        setThanksErr(refused || '');
+        if (!refused && await onSave({ thankYouUrl: thanks.trim() })) setThanks(null);
+    };
     const copy = async (what, text) => {
         setCopyErr('');
         try { await navigator.clipboard.writeText(text); setCopied(what); setTimeout(() => setCopied(''), 1800); }
@@ -329,7 +341,7 @@ const WebFormCard = ({ form, isAdmin, busy, held, note, onSave }) => {
         <IntegrationCard
             tile={<AppTile name="Web-to-lead form" color="#3a5a7a" emoji="📝" size={36}/>}
             name="Web-to-lead form" category="Lead capture"
-            desc="A hosted contact form for your website — link to it or embed it. Every submission lands in Leads as an unassigned lead with source “Web Form”, scored and ready to claim or assign, and posts to Slack when that alert is on."
+            desc="A hosted contact form for your website — link to it or embed it. Every submission lands in Leads as an unassigned lead with source “Web Form”, scored and ready to claim or assign, and posts to Slack when that alert is on. To email someone about each one, add an automation on “Lead created” that sends to their address."
             pill={form == null ? null : on ? <Pill tone="ok">Live</Pill> : <Pill tone="muted">Off</Pill>}
             foot={form == null ? <span style={{ fontSize:11.5, color:T.inkMuted }}>Loading…</span> : on ? (
                 <>
@@ -344,6 +356,19 @@ const WebFormCard = ({ form, isAdmin, busy, held, note, onSave }) => {
             ) : isAdmin && (
                 <button disabled={held} onClick={() => onSave({ enabled: true })} style={{ ...linkBtn(T.info), opacity: held ? 0.5 : 1 }}>{busy ? 'Turning on…' : 'Turn on'}</button>
             )}>
+            {on && isAdmin && (
+                <div style={{ display:'flex', flexDirection:'column', gap:4 }}>
+                    <label htmlFor="web-form-thanks" style={{ fontSize:11.5, fontWeight:600, color:T.inkMid }}>Thank-you page</label>
+                    <div style={{ display:'flex', gap:8, alignItems:'center' }}>
+                        <input id="web-form-thanks" value={thanks ?? thanksHeld} disabled={held} placeholder="https://yourcompany.com/thanks"
+                            onChange={e => { setThanks(e.target.value); setThanksErr(''); }}
+                            style={{ flex:1, minWidth:0, padding:'6px 9px', border:`1px solid ${T.border}`, borderRadius:T.r, fontSize:12, fontFamily:T.sans, background:T.surface, color:T.ink }}/>
+                        <button disabled={held || !thanksTyped} onClick={saveThanks} style={{ ...linkBtn(T.info), opacity: held || !thanksTyped ? 0.5 : 1 }}>{busy ? 'Saving…' : 'Save'}</button>
+                    </div>
+                    <div style={{ fontSize:11.5, color:T.inkMuted, lineHeight:1.4 }}>Where a visitor goes after they press Send. Blank shows a plain thank-you message. In an embedded form, the page opens inside the form’s frame.</div>
+                </div>
+            )}
+            <CardNote text={thanksErr}/>
             <CardNote {...note}/>
             <CardNote text={copyErr}/>
         </IntegrationCard>
@@ -394,8 +419,10 @@ export const ConnectedAppsDetail = ({ settings, setSettings, onBack }) => {
     // landing, nor its read crossed by it (state §0.415).
     const settingsOut = !!(busy.slack || busy.webform);
     // The tokens as this panel opened (state §0.229): every save names them, a landed save merges what it answered.
-    // It keeps no draft: a save refused as stale takes the latest where it stands (state §0.415), so nothing else out is lost.
-    const { opened, landed, panelStale } = usePanelRevs(settings, setSettings, { inPlace: () => setSlackModal(false) });
+    // A save refused as stale takes the latest where the panel stands (state §0.415), so nothing else out is lost; its two
+    // drafts, the Slack window and the form's thank-you page, start again on the latest (state §0.430).
+    const [formEpoch, setFormEpoch] = useState(0);
+    const { opened, landed, panelStale } = usePanelRevs(settings, setSettings, { inPlace: () => { setSlackModal(false); setFormEpoch((n) => n + 1); } });
     // Per-surface outcome lines (guide §18b32): 'slack', 'cal:<provider>', or an
     // app id from the catalogue. Each action clears its own key when it starts
     // and writes it on failure; the card or row renders it where the click was.
@@ -571,7 +598,7 @@ export const ConnectedAppsDetail = ({ settings, setSettings, onBack }) => {
             const answer = await putSettings({ webToLead: { ...(webForm || {}), ...patch } }, opened);
             // The form as stored and its token come in one answer (state §0.415). Unread, neither is taken: the next save names
             // the old token, is refused as stale and shows the latest.
-            if (answer.webToLead) { setSettings(prev => ({ ...prev, webToLead: answer.webToLead })); landed(answer); }
+            if (answer.webToLead) { setSettings(prev => ({ ...prev, webToLead: answer.webToLead })); landed(answer); return true; }
             else note('webform', 'Saved, but its answer could not be read. Reload the page to see the form as it is now.', 'ok');
         } catch (e) {
             // Refused because another save landed first: AdminView shows the latest and says so (state §0.229 — J-B5).
@@ -632,7 +659,7 @@ export const ConnectedAppsDetail = ({ settings, setSettings, onBack }) => {
                             onConnect={connectCalendar} onDisconnect={disconnectCalendar}/>
                     ))}
                     <BccCard bcc={bcc}/>
-                    <WebFormCard form={webForm} isAdmin={isAdmin} busy={!!busy.webform} held={settingsOut} note={notes.webform} onSave={saveWebForm}/>
+                    <WebFormCard key={formEpoch} form={webForm} isAdmin={isAdmin} busy={!!busy.webform} held={settingsOut} note={notes.webform} onSave={saveWebForm}/>
                 </div>
             </div>
 

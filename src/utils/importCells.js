@@ -3,6 +3,7 @@
 // account's Vertical Market was cut without a word. An amount was read by parseFloat: "50,000" was saved as $50 and "$50,000"
 // as $0, nothing said. Pure: tests/import-cells.test.mjs runs it.
 import { COLUMN_MAX, charCount } from './columnFit.js';
+import { addressesRefused } from './orgIdentity.js';
 
 // Each import's cells that go to a column with a length: [the record's key, its name at Map Columns, the most it holds]. A
 // name the server matches (Sales Rep, Account Owner, Assigned To, a deal's Account and Stage) is held by its own rule.
@@ -29,6 +30,8 @@ const MONEY = Object.freeze({
     opportunities: [['arr', 'ARR ($)'], ['implementationCost', 'Implementation Cost ($)']],
     leads: [['estimatedARR', 'Estimated ARR']],
 });
+// The cells that hold an address (state §0.430): one that reads as no address is refused by its row, as the server refuses it.
+const EMAILS = Object.freeze({ contacts: [['email', 'Email'], ['personalEmail', 'Email 2']], leads: [['email', 'Email']] });
 const MONEY_MAX = 9999999999.99;   // the amount columns are decimal(12, 2)
 const SHOWN = 60;
 
@@ -49,6 +52,13 @@ export function amountOfCell(cell) {
     const n = Number(m[3].replace(/,/g, '')) * (bracket || m[1] === '-' || m[2] === '-' ? -1 : 1);
     if (Math.abs(n) > MONEY_MAX) return { refused: true, why: 'An amount can be at most 9,999,999,999.99.' };
     return { value: n };
+}
+
+/** The first address cell of a mapped row that is no address: { field, value, why }, else null. `held`: the record the row would
+ *  overwrite — the address it holds is never asked again. */
+export function addressCellRefusal(kind, record, held = null) {
+    const no = addressesRefused(record, EMAILS[kind] || [], held);
+    return no && { field: EMAILS[kind].find(([key]) => key === no.field)[1], value: String(record[no.field]).trim().slice(0, SHOWN), why: 'This is not one email address.' };
 }
 
 /** The first cell of a mapped row its column cannot hold: { field, value, why }, or null when all fit. */

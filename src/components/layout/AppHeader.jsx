@@ -14,7 +14,7 @@ import TasksBadges from '../ui/TasksBadges.jsx';
 import { Unread } from '../ui/ListsGate.jsx';
 import { calendarReturnMessage, calendarReturnSurface, calendarOutcomeAfter } from '../../utils/calendarReturn.js';
 import { useCalendarConnect } from '../../hooks/useCalendarConnect.js';
-import { isDispatcher, canUseDispatch } from '../../utils/roles.js';
+import { isDispatcher, canUseDispatch, canEditCrm } from '../../utils/roles.js';
 import { T } from '../../tokens.js';
 import { matchSearch, searchKey } from '../../utils/searchMatch.js';
 import { unarchived, mergedInto, mergedSearchWords, openDealsByAccount, parentLabel } from '../../utils/pickLink.js';
@@ -780,7 +780,7 @@ export default function AppHeader({
                                 {panelTabBtn('profile','👤 Profile')}
                                 {panelTabBtn('notifications','🔔 Notifications')}
                                 {panelTabBtn('calendar','📅 Calendar')}
-                                {panelTabBtn('email','✉️ Email logging')}
+                                {canEditCrm(userRole) && panelTabBtn('email','✉️ Email logging')}
                             </div>
 
                             <div style={{ padding: '1.25rem 1.5rem', maxHeight: 560, flex: '1 1 auto', minHeight: 0, overflowY: 'auto', background: T.surface }}>
@@ -946,7 +946,7 @@ export default function AppHeader({
                                 {profilePanelTab === 'email' && (
                                     <div>
                                         <p style={{ fontSize: '0.8125rem', color: T.inkMid, margin: '0 0 1rem', lineHeight: 1.5, fontFamily: T.sans }}>
-                                            BCC your personal address on any email you send. It is logged as an Email activity on the matching contact and their account, owned by you — so it shows for you, your manager and admins, and for no other rep. Works from any mail client; nothing to install.
+                                            BCC your personal address on any email you send. It is logged as an Email activity on the matching contact, their account and their open deal when they have exactly one, owned by you — so it shows for you, your manager and admins, and for no other rep. Works from any mail client; nothing to install.
                                         </p>
                                         {!myBccLoaded ? (
                                             <div style={{ fontSize: '0.8125rem', color: T.inkMuted, fontFamily: T.sans }}>Loading…</div>

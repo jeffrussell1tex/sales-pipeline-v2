@@ -8,6 +8,7 @@ import { ownerOptionsOf, leadRouteOptionsOf, leadRoutingOf } from '../../utils/o
 // Who a new lead goes to by the org's Lead routing (state §0.388): Round-robin, Whoever creates it or Unassigned.
 import { leadRoutingModeOf, routedOwnerOf, routedOwnerWords, poolWords, LEAD_ROUTING_LABELS } from '../../utils/leadRouting.js';
 import { COLUMN_MAX } from '../../utils/columnFit.js';
+import { readsAsAddress } from '../../utils/orgIdentity.js';
 import { contactOfEmail } from '../../utils/pickLink.js';   // a live contact of the address first (§0.382)
 
 // ── Design tokens ─────────────────────────────────────────────
@@ -368,7 +369,7 @@ export default function LeadModal({ onClose, onSaved, onSavedOpenCockpit }) {
         if (!form.lastName.trim())  e.lastName  = 'Required';
         if (!form.company.trim())   e.company   = 'Required';
         if (!form.email.trim())     e.email     = 'Required';
-        else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email)) e.email = 'Invalid email';
+        else if (!readsAsAddress(form.email)) e.email = 'Invalid email';
         if (!form.source)           e.source    = 'Required';
         setErrors(e);
         return Object.keys(e).length === 0;

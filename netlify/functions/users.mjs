@@ -5,7 +5,7 @@ import { verifyAuth, requireRole, isAppRole, APP_ROLES } from './auth.mjs';
 import { isRecordId, fitRefusal } from './_inputs.mjs';   // an id that is an id, values their columns hold (state §0.419)
 import { auditLog } from '../../db/schema.js';
 import { serverErrorBody, resolveCaller, invalidateRoster, getCallerName, ensureRosterRow, isOpenInvitationRow, memberNamesOf, membersAt, clerkAddressesOf, keepQuotaPlans, profileWith } from './_lib.mjs';
-import { EMAIL_TAKEN, EMAIL_IS_SIGN_IN, EMAIL_IS_THEIRS, namesNewEmail, erasedAddresses, addressRefusal } from './_memberAddress.mjs';   // the address a member may hold (state §0.406)
+import { EMAIL_TAKEN, EMAIL_IS_SIGN_IN, EMAIL_IS_THEIRS, namesNewEmail, erasedAddresses, addressRefusal, NOT_AN_ADDRESS } from './_memberAddress.mjs';   // the address a member may hold (state §0.406)
 import { erasedMemberWords, ERASED_SIGN_IN_WORDS } from '../../src/utils/dsrRules.js';
 import { pickSelfEditable } from './_selfProfile.mjs';
 import { randomUUID } from 'crypto';
@@ -36,7 +36,7 @@ import { teamPaired } from '../../src/utils/teamMembership.js';
 import { fitColumn, memberNameDecided } from '../../src/utils/columnFit.js';
 import { notInOrg, NOT_AN_ID } from '../../src/utils/linkIds.js';
 import { pinsDecided } from '../../src/utils/linkIds.js';
-import { isPlaceholderEmail } from '../../src/utils/orgIdentity.js';
+import { isPlaceholderEmail, oneAddress } from '../../src/utils/orgIdentity.js';
 // A manager's name and id, '' and none one value (state §0.212): the PUT keeps the two paired.
 import { sameValue } from '../../src/utils/memberSave.js';
 
@@ -252,8 +252,8 @@ export const handler = async (event) => {
         return unique && /email/i.test([pg?.constraint, pg?.detail, pg?.message].filter(Boolean).join(' '));
     };
     // An address the body names anew, or a Reactivate's, refused in words (state §0.406), or null.
-    const addressRefused = async (data, id = null, turnedOn = false) => {
-        const refusal = await addressRefusal(orgId, data, id, turnedOn);
+    const addressRefused = async (data, id = null, ...how) => {
+        const refusal = await addressRefusal(orgId, data, id, ...how);
         return refusal && { statusCode: 409, headers, body: JSON.stringify(refusal) };
     };
 
@@ -545,7 +545,7 @@ export const handler = async (event) => {
             if (!set) return { statusCode: 200, headers, body: JSON.stringify({ user: flatten(mine) }) };
             const selfNamed = 'name' in set && await nameRefused(clean.name, data.id);
             if (selfNamed) return selfNamed;
-            const selfAddress = await addressRefused(own, data.id);
+            const selfAddress = await addressRefused(own, data.id, false, true);   // an address of theirs is Clerk's answer (above)
             if (selfAddress) return selfAddress;
             const saved = await saveMember(data.id, set);
             if (!saved) return removed;
@@ -830,6 +830,8 @@ export const handler = async (event) => {
                 for (const invite of invites) {
                     const email = typeof invite.email === 'string' ? invite.email.trim().toLowerCase() : '';
                     if (!email) { refuse('', 'Email required'); continue; }
+                    const newRow = !roster.some((u) => String(u.email ?? '').toLowerCase() === email);   // the row lookup below: this org, the address in any case
+                    if (newRow && !oneAddress(email)) { refuse(email, NOT_AN_ADDRESS); continue; }   // a resend's is held (state §0.430)
                     // Never at a completed erasure's address (state §0.406), a resend too.
                     if (erased.has(email)) { refuse(email, erasedMemberWords(email)); continue; }
 
@@ -860,7 +862,6 @@ export const handler = async (event) => {
                     // name it cannot hold must never reach the insert (state §0.167).
                     const givenName = typeof invite.name === 'string' ? fitColumn(users.name, invite.name.trim()) : '';
                     const localPart = email.split('@')[0] || email;
-                    const newRow = !roster.some((u) => String(u.email ?? '').toLowerCase() === email);   // the row lookup below: this org, the address in any case
                     const rowName = givenName ? (nameRefusal(roster, givenName) ? null : givenName) : firstFreeName(roster, numbered(localPart));
                     if (newRow && !rowName) { refuse(email, nameTakenMessage(givenName || localPart)); continue; }
                     // A new member's team is one of this org's (state §0.205 — "Any of this org's, refuse"), refused before

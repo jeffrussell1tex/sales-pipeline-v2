@@ -260,7 +260,8 @@ test('EMAIL: a sender with no usable address is told one must be added — nothi
         resend.length = 0;
         const r = await emailFn(ev(A, { quoteId: Q_NOREPLY }, who));
         assert.equal(r.statusCode, 422, `${who}: ${r.body}`);
-        assert.deepEqual(JSON.parse(r.body), { error: 'Your profile has no email address, so the customer could not reply to you. An email address must be added to your profile before this quote can be sent. Nothing was sent.', field: 'email' });
+        // One held that no reply can be sent to is said as that (state §0.430).
+        assert.deepEqual(JSON.parse(r.body), who === CLERK_NOREP ? { error: 'The email address you sign in with is not one a reply can be sent to, so the customer could not reply to you. Change it in your profile, with “Change sign-in email”, then send the quote again. Nothing was sent.', field: 'email' } : { error: 'Your profile has no email address, so the customer could not reply to you. An email address must be added to your profile before this quote can be sent. Nothing was sent.', field: 'email' });
         assert.equal(resend.length, 0, 'REGRESSION: a quote sent with no address to reply to');
     }
     assert.deepEqual((await db.select().from(quotes).where(eq(quotes.id, Q_NOREPLY)))[0], before, 'the quote as it was');

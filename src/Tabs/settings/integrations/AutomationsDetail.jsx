@@ -309,7 +309,7 @@ const AutomationModal = ({ rule, onClose, onSaved, heldWords = '', onHeld }) => 
                         <div key={group} style={{ marginBottom:14 }}>
                             <div style={{ fontSize:10, fontWeight:700, color:T.inkMuted, letterSpacing:0.6, textTransform:'uppercase', marginBottom:6, fontFamily:T.sans }}>{group}</div>
                             {group === 'Leads' && (
-                                <div style={{ fontSize:11.5, color:T.inkMid, marginBottom:8 }}>Lead converted fires on a lead's first conversion only — converting it again runs nothing.</div>
+                                <div style={{ fontSize:11.5, color:T.inkMid, marginBottom:8 }}>Lead created runs for a lead added in the app or by the web form. Imported leads run no automations and no webhooks. Lead converted fires on a lead's first conversion only — converting it again runs nothing.</div>
                             )}
                             {group === 'Tasks' && (
                                 <div style={{ fontSize:11.5, color:T.inkMid, marginBottom:8 }}>Task completed fires the moment a task is ticked. Task overdue is checked every 15 minutes: a rule fires once per task per week, at the assignee's alert hour, for an open task whose due date has passed.</div>

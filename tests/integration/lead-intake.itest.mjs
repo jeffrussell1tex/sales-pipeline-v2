@@ -7,7 +7,8 @@
 // gets a thank-you page, a JSON post gets JSON; the honeypot yields thanks and
 // NO row; a submission naming an owner is stored unowned; a submission with no
 // contact is refused; the Slack post fires under 'webLead'; the per-token
-// rate limit answers 429.
+// rate limit answers 429; the same press twice is one lead, and the org-wide limit counts
+// the org's own web leads of the last 15 minutes (state §0.430).
 //
 // Run:  npm run test:int   (needs DATABASE_URL_TEST)
 if (!process.env.DATABASE_URL_TEST) {
@@ -35,15 +36,16 @@ mock.module(new URL('../../netlify/functions/dispatch-automations.mjs', import.m
 const { handler } = await import('../../netlify/functions/lead-intake.mjs');
 const { db } = await import('../../db/index.js');
 const { leads, settings: settingsTable } = await import('../../db/schema.js');
-const { eq } = await import('drizzle-orm');
+const { eq, sql } = await import('drizzle-orm');
 const { assertTestSchema } = await import('./_schema-guard.mjs');
 
 // ORG NAMESPACE: this file owns 'itest_wtl_*'. It seeds settings rows only
 // (no users), so it collides with no other suite.
-const A = 'itest_wtl_A', B = 'itest_wtl_B', C = 'itest_wtl_C';   // C: its lead scoring rules cannot be read (state §0.409)
+const A = 'itest_wtl_A', B = 'itest_wtl_B', C = 'itest_wtl_C', D = 'itest_wtl_D';   // C: its lead scoring rules cannot be read (state §0.409)
 const TA = 'itestTokenAAAAAAAAAAAAAAAAAAAA01';   // 32 base64url chars
 const TB = 'itestTokenBBBBBBBBBBBBBBBBBBBB02';
 const TC = 'itestTokenCCCCCCCCCCCCCCCCCCCC03';
+const TD = 'itestTokenDDDDDDDDDDDDDDDDDDDD04';
 const BAD = 'nope';
 
 const post = (token, body, { json = true, headers = {} } = {}) => handler({
@@ -61,7 +63,7 @@ const get = (token, viaPath = false) => handler({
 });
 const leadsOf = (org) => db.select().from(leads).where(eq(leads.orgId, org));
 const cleanup = async () => {
-    for (const o of [A, B, C]) {
+    for (const o of [A, B, C, D]) {
         await db.delete(leads).where(eq(leads.orgId, o));
         await db.delete(settingsTable).where(eq(settingsTable.orgId, o));
     }
@@ -74,6 +76,7 @@ before(async () => {
         { id: 'itest_wtl_settings_A', orgId: A, companyName: 'Alpha Co', extra: { webToLead: { enabled: true,  token: TA, source: 'Website' }, companyDisplayName: 'Alpha Company' } },
         { id: 'itest_wtl_settings_B', orgId: B, companyName: 'Beta Co',  extra: { webToLead: { enabled: false, token: TB } } },
         { id: 'itest_wtl_settings_C', orgId: C, companyName: 'Gamma Co', extra: { webToLead: { enabled: true, token: TC, source: 'Website' }, leadScoring: { fit: { rules: {} }, engagement: { rules: [null] } } } },
+        { id: 'itest_wtl_settings_D', orgId: D, companyName: 'Delta Co', extra: { webToLead: { enabled: true, token: TD, source: 'Website' } } },
     ]);
 });
 after(cleanup);
@@ -155,6 +158,29 @@ test('§0.409 a stranger\'s lead lands though the org\'s stored scoring rules ca
     assert.equal(r.statusCode, 201, r.body);
     const rows = await leadsOf(C);
     assert.deepEqual(rows.map((l) => [l.firstName, l.score]), [['Grace', 0]], 'one lead, scored by no rule');
+});
+
+test('§0.430 the same press twice is one lead, at once or one after the other; other words from the page are another', async () => {
+    const formKey = /name="formKey" value="([^"]+)"/.exec((await get(TD)).body)[1], sent = { firstName: 'Ida', email: 'ida@example.com', message: 'Hello', formKey };
+    const posted = slackPosts.length;
+    const [one, two] = await Promise.all([post(TD, sent, { json: false }), post(TD, sent, { json: false })]);
+    const three = await post(TD, sent, { json: false });
+    assert.deepEqual([one, two, three].map((r) => r.statusCode), [200, 200, 200]);
+    assert.equal((await leadsOf(D)).length, 1, 'REGRESSION: a double press made two leads');
+    assert.equal(slackPosts.length - posted, 1, 'and one post');
+    await post(TD, { ...sent, message: 'And another thing' }, { json: false });
+    assert.equal((await leadsOf(D)).length, 2);
+});
+
+test('§0.430 the org-wide limit: 30 of the org\'s own web leads in 15 minutes, counted in the database — not a member\'s, not older ones, not another org\'s', async () => {
+    await db.delete(leads).where(eq(leads.orgId, D));
+    const made = (n, id, orgId, minutes) => Array.from({ length: n }, (_, i) => ({ id: `${id}${orgId}_${minutes}_${i}`, orgId, firstName: 'Seed', status: 'New', createdAt: sql`now() - make_interval(mins => ${minutes})` }));
+    await db.insert(leads).values([...made(29, 'lead_web_itest_', D, 5), ...made(10, 'lead_web_itest_', D, 20), ...made(10, 'lead_itest_', D, 5), ...made(10, 'lead_web_itest_', B, 5)]);
+    assert.equal((await post(TD, { firstName: 'Thirtieth', email: 'thirtieth@example.com' })).statusCode, 201);
+    const r = await post(TD, { firstName: 'Late', email: 'late@example.com' });
+    assert.equal(r.statusCode, 429, r.body);
+    assert.ok(!(await leadsOf(D)).some((l) => l.firstName === 'Late'), 'and stored nothing');
+    await db.delete(leads).where(eq(leads.orgId, B));
 });
 
 test('the per-token rate limit answers 429 after 30 submissions in the window', async () => {

@@ -2,12 +2,13 @@ import { db } from '../../db/index.js';
 import { leads } from '../../db/schema.js';
 import { eq, asc, and, sql } from 'drizzle-orm';
 import { verifyAuth, canSeeAll, isReadOnly, requireRole, requireWrite } from './auth.mjs';
+import { addressesRefused, addressBatchRefused } from '../../src/utils/orgIdentity.js';   // an address named anew reads as one (state §0.430)
 import { isRecordId, fitRefusal, repeatRefusal } from './_inputs.mjs';   // an id that is an id, values their columns hold (state §0.419)
 import { crmReadScope } from '../../src/utils/roles.js';
 import { dispatchWebhook } from './webhooks.mjs';
 import { dispatchAutomations } from './dispatch-automations.mjs';
 import { leadEventData } from '../../src/utils/automationEvents.js';
-import { fromWebForm } from '../../src/utils/webToLead.js';
+import { fromWebForm, webLeadIdRefused } from '../../src/utils/webToLead.js';
 import { convertedAtRefused, firstConversion } from '../../src/utils/leadConversion.js';   // the converted date is the server's (state §0.343)
 import { leadScoreRefused, leadScoreToStore } from '../../src/utils/leadScoreValue.js';   // a score is a whole number 0-100, or none (state §0.409)
 import { checkOf, checkPassedOf, checkNotListOf } from '../../src/utils/importCheck.js';   // the import's whole-file check (state §0.369)
@@ -40,6 +41,8 @@ async function scoreColumns(orgId, lead, cfg) {
     const sc = scoreLead(lead, cfg, Date.now(), events);
     return sc ? { ...sc, scoreUpdatedAt: new Date() } : {};
 }
+
+const ADDRESSES = [['email', 'Email']];
 
 export const handler = async (event) => {
     const headers = { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type, Authorization' };
@@ -130,6 +133,11 @@ export const handler = async (event) => {
                 // One id twice is refused, as accounts and deals refuse it (state §0.419): the owner is decided by row id, so the row that landed could carry the other's.
                 const twice = repeatRefusal(data, headers);
                 if (twice) return twice;
+                // Nor an id of the web form's, nor an email that reads as no address (state §0.430): the batch whole, its rows named.
+                const formIds = data.filter(d => webLeadIdRefused(d.id));
+                if (formIds.length) return { statusCode: 400, headers, body: JSON.stringify({ ...webLeadIdRefused(formIds[0].id), ids: formIds.map(d => d.id) }) };
+                const strays = addressBatchRefused(data, ADDRESSES);
+                if (strays) return { statusCode: 400, headers, body: JSON.stringify(strays) };
                 // A lead's converted date is the server's (state §0.343): a batch naming one is refused whole, naming its rows.
                 const dated = data.filter(d => convertedAtRefused(d, null));
                 if (dated.length) return { statusCode: 400, headers, body: JSON.stringify({ ...convertedAtRefused(dated[0], null), ids: dated.map(d => d.id) }) };
@@ -176,6 +184,11 @@ export const handler = async (event) => {
 
             // Single insert
             if (!isRecordId(data?.id)) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id is required' }) };
+
+            // The web form's ids are its own (state §0.430; Jeff, 15 Dec, Q78: "A"): they mark a stranger's words. A backup's
+            // restore lands a real one by its own path.
+            const stray = webLeadIdRefused(data.id) || addressesRefused(data, ADDRESSES);
+            if (stray) return { statusCode: 400, headers, body: JSON.stringify(stray) };
 
             // §0.58 on CREATE, by the one owner rule (state §0.365, gate 'lead'): creating is not assigning — but NAMING
             // someone else on create is. A non-canSeeAll caller may create leads that are blank (→ caller-owned) or that
@@ -274,6 +287,8 @@ export const handler = async (event) => {
             // The converted date is the server's (state §0.343): a body naming any but the stored one is refused, nothing written.
             const datedPut = convertedAtRefused(data, existing);
             if (datedPut) return { statusCode: 400, headers, body: JSON.stringify(datedPut) };
+            const strayPut = addressesRefused(data, ADDRESSES, existing);   // the address it holds never asked again (state §0.430)
+            if (strayPut) return { statusCode: 400, headers, body: JSON.stringify(strayPut) };
             const scorePut = leadScoreRefused(data, existing);   // the score it holds never asked again (state §0.409)
             if (scorePut) return { statusCode: 400, headers, body: JSON.stringify(scorePut) };
             if (owner.write) Object.assign(clean, owner.write);

@@ -15,6 +15,8 @@ import { makeBulkClient, BULK_CHUNK } from '../src/utils/bulkClient.js';
 import { receiptFromInsert, mergeReceipts, describeReceipt, companiesStopped } from '../src/utils/importReceipt.js';
 
 const long = (n) => 'x'.repeat(n);
+// A cell that holds an address is one (state §0.430): its fill is that long and reads as one.
+const fill = (key, n) => (/email/i.test(key) ? `${long(n - 5)}@x.co` : long(n));
 const EMOJI = '\u{1F600}';
 
 test('IC1 — an amount is read as a spreadsheet writes it; one that is none is refused, never a number it does not say — RUN', () => {
@@ -46,9 +48,9 @@ test('IC2 — each import\'s cells are held at their column\'s length, counted i
         for (const [key, [field, column]] of Object.entries(cells)) {
             const most = COLUMN_MAX[column];
             assert.ok(most > 0, column);
-            assert.equal(cellRefusal(kind, { [key]: long(most) }), null, `${kind}.${key} at its length`);
-            assert.equal(cellRefusal(kind, { [key]: ` ${long(most)} ` }), null, 'the spaces round it are not counted');
-            assert.equal(cellRefusal(kind, { [key]: EMOJI.repeat(most) }), null, 'an emoji is one character');
+            assert.equal(cellRefusal(kind, { [key]: fill(key, most) }), null, `${kind}.${key} at its length`);
+            assert.equal(cellRefusal(kind, { [key]: ` ${fill(key, most)} ` }), null, 'the spaces round it are not counted');
+            assert.equal(cellRefusal(kind, { [key]: /email/i.test(key) ? `${EMOJI.repeat(most - 5)}@x.co` : EMOJI.repeat(most) }), null, 'an emoji is one character');
             const r = cellRefusal(kind, { [key]: long(most + 1) });
             assert.equal(r?.field, field, `REGRESSION: ${kind}.${key} over its column is sent`);
             assert.equal(r.why, `${most + 1} characters — ${field} holds ${most} at most.`);

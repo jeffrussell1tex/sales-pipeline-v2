@@ -29,6 +29,7 @@ import { licenseLevelsOf, levelRefused } from '../src/utils/licenseRank.js';   /
 import { listLinksDecided } from '../src/utils/listLinks.js';   // the org's lists a create names (state §0.410): none saved here, none asked
 import { defaultPropertyTypeOf } from '../src/utils/propertyTypes.js';
 import { isRecordId } from '../netlify/functions/_inputs.mjs';
+import { addressesRefused } from '../src/utils/orgIdentity.js';
 import { accountLinkOf } from '../src/utils/dispatchCustomer.js';   // the customer create's blank account (state §0.318)
 
 const ROOT = new URL('../', import.meta.url);
@@ -904,6 +905,7 @@ const runPost = async (c, { body, heldReads = [], madeRows, linksAnswer = { set:
         // Moved (§0.335): a location's name is cut to its column at the create. This file's tables are names, not columns,
         // so the cut passes the value through here; the cut itself is held by tests/column-fit.test.mjs (SITES, LOCATIONS).
         fitColumn: (column, value) => value,
+        addressesRefused, ADDRESSES: [['contactEmail', 'Email']],   // an address named anew (state §0.430)
         isRecordId, fitRefusal: () => null,   // likewise (state §0.419): what a row may hold is tests/create-inputs.test.mjs's, over the real tables
         checkLinks: async (l, d, stored, org) => { log.push(['links', l, stored, org]); return linksAnswer; },
         accountTaken: async (org, acc) => { log.push(['account', acc]); return null; }, takenReply: () => ({ statusCode: 409, taken: true }),

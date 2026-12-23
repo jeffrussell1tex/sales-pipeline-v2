@@ -3,7 +3,7 @@
 // §0.329 only the customer templates (state §0.111), the quote approvals and the report delivery did; the rest wrote
 // them raw. The subject is a header, read as text: left as typed, and escaped where layout() writes it into <title>.
 import { escapeHtml as escHtml, escapeHtmlLines } from '../../src/utils/escapeMarkup.js';
-import { mailFromAs, emailOrNull } from '../../src/utils/orgIdentity.js';
+import { mailFromAs, oneAddress } from '../../src/utils/orgIdentity.js';
 // Every link into the app a message carries (state §0.237): appLink, read by App.jsx's one reader.
 import { appLink } from '../../src/utils/appLinks.js';
 // A link a template is handed is a web address or the app's own front page (state §0.428): an escape makes a value text, not a safe link.
@@ -49,7 +49,11 @@ import { webHref } from '../../src/utils/linkHrefs.js';
 export async function sendEmail({ to, subject, html, text, fromName = '', replyTo = null, signal = undefined }) {
     const apiKey = process.env.RESEND_API_KEY;
     const from   = mailFromAs(process.env.MAIL_FROM || 'Sales Pipeline <noreply@salespipeline.app>', fromName);
-    const reply  = emailOrNull(replyTo);
+    const reply  = oneAddress(replyTo);
+    // Every recipient is one address that reaches someone (state §0.430; the one rule, orgIdentity.js) — a stored
+    // "a@b.co, c@d.co" was handed over as one, a placeholder as if someone read it. No call made: known not sent.
+    const recipients = (Array.isArray(to) ? to : [to]).map(oneAddress);
+    if (!recipients.length || recipients.includes(null)) throw Object.assign(new Error('The address is not one email address that reaches someone'), { notSent: true });
 
     if (!apiKey) {
         console.error('send-email: RESEND_API_KEY is not set');
@@ -59,7 +63,7 @@ export async function sendEmail({ to, subject, html, text, fromName = '', replyT
 
     const payload = {
         from,
-        to: Array.isArray(to) ? to : [to],
+        to: recipients,
         subject,
         html,
         ...(text ? { text } : {}),

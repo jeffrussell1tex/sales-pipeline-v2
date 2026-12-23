@@ -54,9 +54,12 @@ test('RUN: the primary contact by its link — the caller\'s to read, live, reac
     // Live only: a link still naming a merged-away contact is no recipient (§0.210), the survivor neither.
     assert.equal(as([c('old', 'Lee', 'Ng', { mergeArchived: true, mergedIntoId: 'lee' }), lee])({ contactIds: ['old'], contacts: 'Lee Ng' }), null, 'a merged-away first contact');
     // Reachable: an address that is no address, or a placeholder, is none.
-    for (const email of [null, '', 'not-an-email', 'x@placeholder.local', 'y@no-email.invalid']) {
+    for (const email of [null, '', 'x@placeholder.local', 'y@no-email.invalid']) {
         assert.equal(as([{ ...lee, email }])({ contactIds: ['lee'] }), null, String(email));
     }
+    // One held that the app cannot send to is said as that, of a contact the caller may read alone (state §0.430).
+    assert.deepEqual(as([{ ...lee, email: 'not-an-email' }])({ contactIds: ['lee'] }), { refused: true, name: 'Lee Ng' });
+    assert.equal(as([{ ...theirs, email: 'not-an-email' }], 'own')({ contactIds: ['lee'] }), null, 'REGRESSION: another rep\'s contact is told of');
     assert.equal(as([lee])({ contactIds: [], contacts: '' }), null, 'no people');
     assert.equal(as([lee])(null), null);
     assert.equal(quoteRecipientOf({ contactIds: ['lee'] }, [lee], null), null, 'nothing the caller may read');
@@ -79,7 +82,7 @@ test('RUN: a deal saved before links — the one live contact of the whole name 
 
 test('quote-email.mjs finds the recipient by the rule, over the org\'s contacts and the caller\'s reading of them', () => {
     const s = code(read('netlify/functions/quote-email.mjs'));
-    assert.equal(count(s, "import { contactsReadable, quoteRecipientOf } from '../../src/utils/quoteRecipient.js';"), 1);
+    assert.equal(count(s, "import { billingRecipientOf, contactsReadable, quoteRecipientOf } from '../../src/utils/quoteRecipient.js';"), 1);
     for (const x of [
         '            const scope = crmReadScope(auth.userRole);',
         "            const callerId = scope === 'own' ? await getCallerId(userId, orgId) : null;",

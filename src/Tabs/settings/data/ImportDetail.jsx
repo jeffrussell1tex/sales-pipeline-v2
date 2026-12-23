@@ -19,7 +19,7 @@ const TARGETS = [
     { key:'accounts',      name:'Accounts',      desc:'Company records — name, industry, owner, territory, segment.' },
     { key:'contacts',      name:'Contacts',      desc:'People — name, email, phone, title, company, assigned rep.' },
     { key:'opportunities', name:'Opportunities', desc:'Deals — name, account, stage, ARR, close date, sales rep.' },
-    { key:'leads',         name:'Leads',         desc:'Inbound leads — name, email, company, source, status, assigned rep.' },
+    { key:'leads',         name:'Leads',         desc:'Inbound leads — name, email, company, source, status, assigned rep. Imported leads run no automations and no webhooks.' },
 ];
 
 export const ImportDetail = ({ onBack }) => {

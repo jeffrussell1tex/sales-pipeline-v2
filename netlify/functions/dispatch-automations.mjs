@@ -53,7 +53,7 @@ import { sendEmail }   from './send-email.mjs';
 import { sendSlackToOrg, slackTemplates } from './send-slack.mjs';
 import { resolveOwnerId } from './_lib.mjs';
 import { faultOf } from './_faults.mjs';
-import { oneAddress } from '../../src/utils/orgIdentity.js';
+import { oneAddress, isPlaceholderEmail } from '../../src/utils/orgIdentity.js';
 import { isOpenInvitation } from '../../src/utils/ownerPicks.js';
 import { liveIdsInOrg } from './_links.mjs';
 // Who an automation's email with no To reaches: the record's owner, by app id (state §0.305; the deal emails' rule, §0.304).
@@ -185,7 +185,8 @@ const executeAction = async (action, orgId, triggerEvent, data, rule = {}, outsi
             const who = mailRecipient(triggerEvent, p, data, outside);
             if (who.skip) return { type: 'send_email', status: 'skipped', reason: who.skip };
             const member = who.to ? null : await ownerRowOf(who.ownerId, orgId);
-            const to = who.to || ownerToMail({ ownerId: who.ownerId }, member, orgId)?.email;
+            // An owner's address that cannot be mailed goes on to the check below, which says so (state §0.430).
+            const to = who.to || ownerToMail({ ownerId: who.ownerId }, member, orgId)?.email || (member?.active === false || isPlaceholderEmail(member?.email) ? null : member?.email);
             if (!to) return { type: 'send_email', status: 'skipped', reason: !member ? 'the record\'s owner is not a member here' : member.active === false ? 'the record\'s owner is not an active member here' : 'the record\'s owner has no address to send to' };
             // One address alone, or no send (state §0.343; Jeff, 8 Dec: "Check the address first"): a list, a placeholder or a
             // malformed address is skipped in its kind's words — never handed to Resend.

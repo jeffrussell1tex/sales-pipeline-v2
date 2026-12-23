@@ -267,7 +267,7 @@ test('email-inbound: a personal address names an ACTIVE roster row and owns the 
 
 test('the profile panel has an Email logging tab that loads the address lazily and copies it', () => {
     const s = code(read('src/components/layout/AppHeader.jsx'));
-    assert.ok(s.includes("{panelTabBtn('email','✉️ Email logging')}"));
+    assert.ok(s.includes("{canEditCrm(userRole) && panelTabBtn('email','✉️ Email logging')}"));
     assert.ok(s.includes("if (showProfilePanel && profilePanelTab === 'email' && !myBccLoaded) loadMyBcc();"), 'loaded only when the tab opens');
     assert.ok(s.includes("dbFetch('/.netlify/functions/email-inbound')"));
     assert.ok(s.includes('navigator.clipboard.writeText(myBcc.myAddress)'));
@@ -276,7 +276,7 @@ test('the profile panel has an Email logging tab that loads the address lazily a
 
 test('the Admin card says every user has a personal address', () => {
     const s = code(read(CA));
-    assert.ok(s.includes('Every user also has a personal address under their avatar → Email logging; email sent with it is owned by them.'));
+    assert.ok(s.includes('Every Admin, Manager and Sales Rep also has a personal address under their avatar → Email logging; email sent with it is owned by them.'));
 });
 
 test('the Account rail reads the taxonomy primary from k and skips hidden rows', () => {
