@@ -55,13 +55,14 @@ import { resolveOwnerId } from './_lib.mjs';
 import { faultOf } from './_faults.mjs';
 import { oneAddress, isPlaceholderEmail } from '../../src/utils/orgIdentity.js';
 import { isOpenInvitation } from '../../src/utils/ownerPicks.js';
-import { liveIdsInOrg } from './_links.mjs';
+import { funnelInOrg, liveIdsInOrg } from './_links.mjs';
+import { countedProbability } from '../../src/utils/dealProbability.js';
 // Who an automation's email with no To reaches: the record's owner, by app id (state §0.305; the deal emails' rule, §0.304).
 import { ownerToMail } from './_dealMail.mjs';
 import {
     isAutomationTrigger, mergedOr, ruleDueDay, taskFromAction, updateFieldPatch, conditionText, eventSubject, triggerOf, dealIdOfEvent, mailRecipient,
     mailAddressCheck, mailRunWords, runPart, runStatusOf, slackRunWords, TIME_RAN_OUT_WORDS, EVENT_TIME_RAN_OUT_WORDS,
-    oneLine, eventWords, ownerNameKey, actionFailedWords, RULE_FAILED_WORDS,
+    oneLine, eventWords, ownerNameKey, actionFailedWords, RULE_FAILED_WORDS, STAGES_UNREAD_WORDS,
 } from '../../src/utils/automationEvents.js';
 // A run's deadline — the hourly alert job's (state §0.348), or an event's own (state §0.358): each action's worst case, priced
 // by the one table the job prices a rule's chain by, and a mail's bound.
@@ -79,14 +80,28 @@ import { WEB_FORM_MARK } from '../../src/utils/webToLead.js';
 import { outboundDelivered, outboundSaid } from '../../src/utils/outboundOutcome.js';
 
 // ── Condition evaluation ──────────────────────────────────────────────────────
+const ORDERS = ['gt', 'lt', 'gte', 'lte'];
+// "equals" and its kin with no value ask for a deal with none set (state §0.429): never the figure it counts at.
+const countsAt = (cond, data) => cond?.field === 'probability' && (ORDERS.includes(cond.operator) || (cond.operator !== 'exists' && String(cond.value ?? '').trim() !== ''))
+    && Object.hasOwn(data, 'probability') && data.probability === null;
+const asksCounted = (rules, data) => rules.some((r) => Array.isArray(r.conditions) && r.conditions.some((c) => countsAt(c, data)));
+// UNREAD: the org's stages did not answer, which is never "no such figure" — a rule that asks it is an error on its run, said.
+const UNREAD = Symbol('the stages could not be read');
+const countedFor = (orgId, data) => funnelInOrg(orgId).then((stages) => countedProbability({ stage: data.stage }, stages), (e) => {
+    console.warn(`dispatchAutomations: the stages of ${orgId} could not be read:`, faultOf(e));
+    return UNREAD;
+});
 // Each condition: { field, operator, value }
 // Operators: eq | neq | contains | gt | lt | gte | lte | exists
-const evalCondition = (cond, data) => {
+// `counted`: what a deal with no probability of its own counts at (state §0.437). It was read as 0, so "less than 30" ran for
+// every one; with no such figure either, no comparison matches. "is not empty" asks the deal's own.
+const evalCondition = (cond, data, counted = null) => {
     // Nothing stored is blank (state §0.429): it was read as the word "null", so "equals" with no value matched no record. A field
     // the event does not carry is not blank: it equals and contains nothing, and nor does a "contains" that names no text.
     const none = !Object.hasOwn(data, cond.field) || (cond.operator === 'contains' && cond.value == null);
     if (none && ['eq', 'contains'].includes(cond.operator)) return false;
-    const raw = conditionText(cond.field, data[cond.field]);
+    const raw = conditionText(cond.field, countsAt(cond, data) ? counted : data[cond.field]);
+    if (raw === null && countsAt(cond, data) && ORDERS.includes(cond.operator)) return false;
     const val = conditionText(cond.field, cond.value);
     const text = (v) => String(v ?? '').toLowerCase();
     switch (cond.operator) {
@@ -102,9 +117,13 @@ const evalCondition = (cond, data) => {
     }
 };
 
-const evalConditions = (conditions, data) => {
+const evalConditions = (conditions, data, counted) => {
     if (!Array.isArray(conditions) || conditions.length === 0) return true;
-    return conditions.every(c => evalCondition(c, data));
+    // The stages not read: a condition that is not met without them settles it; else nothing does.
+    const known = counted === UNREAD ? conditions.filter((c) => !countsAt(c, data)) : conditions;
+    if (!known.every((c) => evalCondition(c, data, counted))) return false;
+    if (known.length < conditions.length) throw saidError(STAGES_UNREAD_WORDS);
+    return true;
 };
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -332,12 +351,19 @@ export const dispatchAutomations = async (orgId, triggerEvent, data, opts) => {
             return;
         }
         // All active automations of this org that subscribe to this event, and the event with its owner's name now — read together
-        const [rules, payload] = await Promise.all([
+        // — and, for a deal with no probability of its own, the figure it counts at: beside them, so no action waits a read that
+        // alertShare.js does not price (state §0.437). Rules handed in that do not ask it read nothing.
+        const event = data && typeof data === 'object' ? data : {}, handedRules = opts && opts.rules;
+        const none = Object.hasOwn(event, 'probability') && event.probability === null;
+        const [rules, payload, first] = await Promise.all([
             rulesFor(orgId, triggerEvent, opts && opts.rules),
-            withOwnerName(orgId, triggerEvent, data && typeof data === 'object' ? data : {}),
+            withOwnerName(orgId, triggerEvent, event),
+            none && (!Array.isArray(handedRules) || asksCounted(handedRules.filter((r) => r?.triggerEvent === triggerEvent), event)) ? countedFor(orgId, event) : UNREAD,
         ]);
 
         if (rules.length === 0) return;
+        // Not read, and a rule asks it: once more, as the rules are — an event happens once.
+        const counted = first === UNREAD && asksCounted(rules, event) ? await countedFor(orgId, event) : first;
 
         // Evaluate and execute each matching rule in parallel
         await Promise.allSettled(rules.map(async (rule) => {
@@ -353,7 +379,7 @@ export const dispatchAutomations = async (orgId, triggerEvent, data, opts) => {
             try {
                 // Check conditions
                 const conditions = Array.isArray(rule.conditions) ? rule.conditions : [];
-                if (!evalConditions(conditions, payload)) {
+                if (!evalConditions(conditions, payload, counted)) {
                     // Conditions not met — log as skipped
                     await db.insert(automationRuns).values({
                         id:               runId,
@@ -393,7 +419,7 @@ export const dispatchAutomations = async (orgId, triggerEvent, data, opts) => {
                 }
             } catch (e) {
                 failed = true;
-                errorMsg = RULE_FAILED_WORDS;
+                errorMsg = e?.said ? e.message : RULE_FAILED_WORDS;
                 console.error(`Automation ${rule.id} evaluation error:`, faultOf(e));
             }
 

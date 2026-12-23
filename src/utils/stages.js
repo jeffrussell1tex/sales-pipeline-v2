@@ -81,6 +81,9 @@ export const categoryOf = (deal) => categoryKey(deal?.forecastCategory);
 const listed = (key) => FORECAST_CATEGORIES.find((c) => c.value === key);
 // What a screen calls it: the four by their names, any other word as stored; null for none.
 export const categoryLabel = (deal) => { const key = categoryOf(deal); return key ? listed(key)?.label ?? deal.forecastCategory.trim() : null; };
+// What is told outside the app — the public API, an event's payload (state §0.437): one of the four, or null for none. A word
+// that is none of them, stored before §0.435, is told as it counts.
+export const categoryGiven = (deal) => { const key = categoryOf(deal); return key && (listed(key)?.value ?? 'pipeline'); };
 // What a rule stores for the value it was given: { value }, none when blank; {} for a word that is none of the four.
 export const categoryToStore = (v) => {
     if (v === undefined || v === null || (typeof v === 'string' && !v.trim())) return { value: null };
@@ -106,6 +109,8 @@ export function laneReader(settings) {
         return commit.has(deal.stage) ? 'commit' : best.has(deal.stage) ? 'best' : 'pipeline';
     };
 }
+// …and that lane as one of the four categories; null for a closed deal.
+export const countedCategoryReader = (settings) => { const lane = laneReader(settings); return (deal) => { const l = lane(deal); return l && FORECAST_CATEGORIES.find((c) => c.lane === l).value; }; };
 // What the deal window says under the four: the one chosen, or where a deal with none counts.
 export function categoryWords(deal, settings) {
     const own = categoryOf(deal);

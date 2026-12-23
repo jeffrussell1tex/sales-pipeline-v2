@@ -1,5 +1,5 @@
 // settings/integrations/ApiKeysDetail.jsx
-import React, { useState, useEffect, useRef } from 'react';
+import React from 'react';
 import { useLocalLayer } from '../../../hooks/useLocalLayer';
 import { dbFetch, requestOrg, stillOrg } from '../../../utils/storage';
 import { readRefusal, failureWords, writeRefusalOf, refusalError, unknownOf, thrownSaid, landedBefore } from '../../../utils/refusalWords.js';
@@ -12,8 +12,6 @@ import { daysSince } from '../../../utils/dateLocal';
 const NewApiKeyModal = ({ onClose, onCreated, heldWords = '', onHeld }) => {
     const [step,    setStep]    = React.useState('form'); // form | creating | reveal
     const [name,    setName]    = React.useState('');
-    const [env,     setEnv]     = React.useState('live');
-    const [scopes,  setScopes]  = React.useState(new Set(['read']));
     const [error,   setError]   = React.useState(heldWords);
     const [result,  setResult]  = React.useState(null); // { key, plaintextKey }
     const [copied,  setCopied]  = React.useState(false);
@@ -23,19 +21,10 @@ const NewApiKeyModal = ({ onClose, onCreated, heldWords = '', onHeld }) => {
     const [held,    setHeldHere] = React.useState(!!heldWords);
     const setHeld = (words) => { setHeldHere(true); setError(words); if (onHeld) onHeld(words); };
 
-    // One close for Escape, the backdrop, × and Cancel (state §0.232): a name typed or a scope ticked asks "Discard
+    // One close for Escape, the backdrop, × and Cancel (state §0.232): a name typed asks "Discard
     // changes?"; nothing while the key is created — the key would be made and its plaintext lost — and nothing at the
     // reveal: the key shown once closes only by "I've stored it" (Jeff, 4 Nov: "Only "I've stored it"").
-    const requestClose = useLocalLayer(true, { onClose, dirty: step === 'form' && (!!name.trim() || scopes.size > 1), busy: step !== 'form' });
-    const ALL_SCOPES = ['read','leads:write','contacts:write','opportunities:write','quotes:write','webhooks:write'];
-
-    const toggleScope = (s) => setScopes(prev => {
-        const n = new Set(prev);
-        if (s === 'read') return n; // read is always included
-        n.has(s) ? n.delete(s) : n.add(s);
-        return n;
-    });
-
+    const requestClose = useLocalLayer(true, { onClose, dirty: step === 'form' && !!name.trim(), busy: step !== 'form' });
     const handleCreate = async () => {
         if (held) return;
         if (!name.trim()) { setError('Key name is required'); return; }
@@ -45,7 +34,7 @@ const NewApiKeyModal = ({ onClose, onCreated, heldWords = '', onHeld }) => {
         try {
             const res  = await dbFetch('/.netlify/functions/api-keys', {
                 method: 'POST',
-                body: JSON.stringify({ name: name.trim(), scopes: [...scopes] }),
+                body: JSON.stringify({ name: name.trim() }),
             });
             // The ok check first (§0.243): a refusal reads its words (else its status), the key's answer is parsed as
             // sent — then the org is checked, after every read, before anything is done.
@@ -85,50 +74,19 @@ const NewApiKeyModal = ({ onClose, onCreated, heldWords = '', onHeld }) => {
         <IntModal width={580} onClose={requestClose}>
             <IntModalHeader onClose={requestClose}
                 title={step === 'reveal' ? 'Key created — copy it now' : 'Create API key'}
-                sub={step !== 'reveal' ? 'Keys give programmatic access to Accelerep data. Stored as SHA-256 hash.' : undefined}/>
+                sub={step !== 'reveal' ? 'A key reads this workspace’s data from your own programs. It cannot change anything.' : undefined}/>
             <div style={{ flex:1, overflowY:'auto', padding:'18px 22px' }}>
                 {step === 'form' && (
                     <>
-                        <div style={{ display:'grid', gridTemplateColumns:'1fr 120px', gap:12, marginBottom:14 }}>
-                            <div>
+                        <div style={{ marginBottom:14 }}>
                                 <label style={{ display:'block', fontSize:11, fontWeight:600, color:T.inkMid, marginBottom:4 }}>Key name</label>
                                 <input maxLength={COLUMN_MAX['api_keys.name']} value={name} onChange={e => { setName(e.target.value); if (!held) setError(''); }}
                                     placeholder="e.g. Production pipeline sync"
                                     onKeyDown={e => e.key === 'Enter' && handleCreate()}
                                     autoFocus style={inp}/>
-                            </div>
-                            <div>
-                                <label style={{ display:'block', fontSize:11, fontWeight:600, color:T.inkMid, marginBottom:4 }}>Environment</label>
-                                <select value={env} onChange={e => setEnv(e.target.value)}
-                                    style={{ ...inp, appearance:'none', cursor:'pointer' }}>
-                                    <option value="live">Live</option>
-                                    <option value="test">Test</option>
-                                </select>
-                            </div>
                         </div>
-                        <div style={{ marginBottom:14 }}>
-                            <label style={{ display:'block', fontSize:11, fontWeight:600, color:T.inkMid, marginBottom:6 }}>
-                                Scopes <span style={{ color:T.inkMuted, fontWeight:400 }}>(read is always included)</span>
-                            </label>
-                            <div style={{ display:'flex', flexWrap:'wrap', gap:6 }}>
-                                {ALL_SCOPES.map(s => {
-                                    const on = scopes.has(s);
-                                    const locked = s === 'read';
-                                    return (
-                                        <span key={s} onClick={() => !locked && toggleScope(s)}
-                                            style={{ display:'inline-flex', alignItems:'center', gap:5,
-                                                padding:'4px 10px', borderRadius:4, fontSize:11.5,
-                                                fontFamily:'ui-monospace,Menlo,monospace',
-                                                border:`1px solid ${on ? T.info : T.border}`,
-                                                background: on ? 'rgba(58,90,122,0.10)' : 'transparent',
-                                                color: on ? T.info : T.inkMuted,
-                                                cursor: locked ? 'default' : 'pointer' }}>
-                                            {on && <span style={{ fontSize:9 }}>✓</span>}
-                                            {s}
-                                        </span>
-                                    );
-                                })}
-                            </div>
+                        <div style={{ fontSize:12, color:T.inkMid, lineHeight:1.5, marginBottom:14 }}>
+                            It reads opportunities, accounts, contacts, activities, leads and tasks — every one in this workspace, whoever owns it. Give it only to programs you trust with all of them.
                         </div>
                         {error && <div style={{ fontSize:12, color:T.danger, marginBottom:10, fontFamily:T.sans }}>{error}</div>}
                     </>
@@ -183,8 +141,7 @@ const NewApiKeyModal = ({ onClose, onCreated, heldWords = '', onHeld }) => {
                         <div style={{ background:'rgba(42,38,34,0.04)', border:`1px solid ${T.border}`, borderRadius:4, padding:'10px 14px' }}>
                             <div style={{ fontSize:10, fontWeight:700, color:T.inkMuted, letterSpacing:0.5, textTransform:'uppercase', marginBottom:6 }}>Test with curl</div>
                             <code style={{ fontFamily:'ui-monospace,Menlo,monospace', fontSize:11.5, color:T.inkMid, lineHeight:1.6, display:'block', whiteSpace:'pre-wrap' }}>
-                                {`curl -H "Authorization: Bearer ${(result.plaintextKey||'').slice(0,18)}..." \
-  https://api.accelerep.com/v1/opportunities`}
+                                {apiSnippets('YOUR_KEY').cURL}
                             </code>
                         </div>
                     </>
@@ -204,55 +161,38 @@ const NewApiKeyModal = ({ onClose, onCreated, heldWords = '', onHeld }) => {
     );
 };
 
-const DOCS_RESOURCES = [
+// The one endpoint a key opens (netlify/functions/public-api.mjs), on the site this screen is on, and the page that describes
+// it (public/api-docs.html). The snippets name no key: only its first characters are stored (state §0.437).
+const apiUrl = () => `${window.location.origin}/.netlify/functions/public-api?resource=opportunities`;
+export const apiSnippets = (key) => ({
+    'cURL':   `curl "${apiUrl()}" \\
+  -H "Authorization: Bearer ${key}"`,
+    'JS':     `const res = await fetch(
+  '${apiUrl()}',
+  { headers: { Authorization: 'Bearer ${key}' } }
+);
+const { data, meta } = await res.json();`,
+    'Python': `import requests
+res = requests.get(
+    '${apiUrl()}',
+    headers={'Authorization': 'Bearer ${key}'}
+)
+data = res.json()['data']`,
+});
+const DOCS_SECTIONS = [
+    { label:'Opportunities', tag:'opportunities' },
     { label:'Accounts',      tag:'accounts'      },
     { label:'Contacts',      tag:'contacts'      },
-    { label:'Opportunities', tag:'opportunities' },
-    { label:'Quotes',        tag:'quotes'        },
-    { label:'Webhooks',      tag:'webhooks'      },
+    { label:'Activities',    tag:'activities'    },
     { label:'Leads',         tag:'leads'         },
+    { label:'Tasks',         tag:'tasks'         },
+    { label:'Webhooks',      tag:'webhooks'      },
 ];
 
-const SDK_LIST = [
-    { lang:'TypeScript', ver:'v3.2.0', cmd:'npm i @accelerep/sdk',          url:'https://www.npmjs.com/package/@accelerep/sdk' },
-    { lang:'Python',     ver:'v2.8.1', cmd:'pip install accelerep',          url:'https://pypi.org/project/accelerep/' },
-    { lang:'Ruby',       ver:'v1.4.0', cmd:'gem install accelerep',          url:'https://rubygems.org/gems/accelerep' },
-    { lang:'Go',         ver:'v0.9.3', cmd:'go get github.com/accelerep/go', url:'https://pkg.go.dev/github.com/accelerep/go' },
-];
-
-// `loadFailed`: the keys could not be read (§0.247 review fix) — no key known is then no "No active keys".
-const DocsPopoverB = ({ keys = [], loadFailed = false, onClose, btnRef }) => {
+const DocsPopoverB = ({ onClose, btnRef }) => {
     const [tab,     setTab]     = React.useState(() => { try { return localStorage.getItem('accelerep.docs.lang') || 'cURL'; } catch { return 'cURL'; } });
     const [copied,  setCopied]  = React.useState(false);
-    const [activeKey, setActiveKey] = React.useState(() => keys.find(k => !k.revokedAt) || null);
-    const [showKeyPicker, setShowKeyPicker] = React.useState(false);
-
-    const activeKeys = keys.filter(k => !k.revokedAt);
-
-    React.useEffect(() => {
-        if (!activeKey && activeKeys.length > 0) setActiveKey(activeKeys[0]);
-    }, [keys]);
-
-    // Its key picker, opened inside it, takes the Escape first (state §0.232).
-    useLocalLayer(showKeyPicker, { onClose: () => setShowKeyPicker(false), place: 'tabPopover' });
-
-    const keyPrefix = activeKey?.keyPrefix || 'spt_live_••••••••';
-    const snippets = {
-        'cURL':   `curl https://salespipelinetracker.com/.netlify/functions/opportunities \
-  -H "Authorization: Bearer ${keyPrefix}..." \
-  -H "Accept: application/json"`,
-        'JS':     `const res = await fetch(
-  'https://salespipelinetracker.com/.netlify/functions/opportunities',
-  { headers: { 'Authorization': 'Bearer ${keyPrefix}...' } }
-);
-const data = await res.json();`,
-        'Python': `import requests
-res = requests.get(
-    'https://salespipelinetracker.com/.netlify/functions/opportunities',
-    headers={'Authorization': 'Bearer ${keyPrefix}...'}
-)
-data = res.json()`,
-    };
+    const snippets = apiSnippets('YOUR_KEY');
 
     const setLang = (l) => {
         setTab(l);
@@ -273,10 +213,10 @@ data = res.json()`,
                     <div style={{ display:'flex', alignItems:'center', gap:10, marginBottom:4 }}>
                         <span style={{ fontSize:14, fontWeight:700, color:T.ink }}>API quick reference</span>
                         <span style={{ flex:1 }}/>
-                        <span style={{ fontSize:10.5, color:T.inkMuted, fontFamily:'ui-monospace,Menlo,monospace' }}>v1 · salespipelinetracker.com</span>
+                        <span style={{ fontSize:10.5, color:T.inkMuted, fontFamily:'ui-monospace,Menlo,monospace' }}>Read only</span>
                     </div>
                     <div style={{ fontSize:11, color:T.inkMid, lineHeight:1.5 }}>
-                        Copy a starter snippet, browse SDKs, or jump to a resource.
+                        Copy a starter snippet, or jump to a section of the docs.
                     </div>
                 </div>
 
@@ -304,66 +244,7 @@ data = res.json()`,
                             {copied ? '✓ Copied' : 'Copy'}
                         </span>
                     </div>
-                    {/* Key picker */}
-                    <div style={{ marginTop:6, padding:'6px 10px', background:T.surface2,
-                        border:`1px solid ${T.border}`, borderRadius:3, fontSize:10.5,
-                        color:T.inkMid, display:'flex', alignItems:'center', gap:6, position:'relative' }}>
-                        {activeKeys.length === 0 && loadFailed ? (
-                            <span>The keys could not be read. Reload the page to try again.</span>
-                        ) : activeKeys.length === 0 ? (
-                            <span>No active keys — <span style={{ color:T.info, cursor:'pointer', fontWeight:600 }}>create one</span> to use this snippet</span>
-                        ) : (<>
-                            <span>Key:</span>
-                            <span style={{ fontFamily:'ui-monospace,Menlo,monospace', fontSize:10.5,
-                                background:T.surface, padding:'1px 6px', borderRadius:2,
-                                border:`1px solid ${T.border}`, color:T.ink, fontWeight:600 }}>
-                                {activeKey?.name || keyPrefix}
-                            </span>
-                            <span style={{ flex:1 }}/>
-                            <span onClick={() => setShowKeyPicker(p => !p)}
-                                style={{ color:T.inkMid, cursor:'pointer', fontWeight:600 }}>Change ▾</span>
-                            {showKeyPicker && (
-                                <div onClick={e => e.stopPropagation()}
-                                    style={{ position:'absolute', bottom:'100%', right:0, marginBottom:4, zIndex:10,
-                                        background:T.surface, border:`1px solid ${T.borderStrong}`, borderRadius:4,
-                                        padding:4, boxShadow:'0 4px 16px rgba(42,38,34,0.12)', minWidth:200 }}>
-                                    {activeKeys.map(k => (
-                                        <div key={k.id} onClick={() => { setActiveKey(k); setShowKeyPicker(false); }}
-                                            style={{ padding:'7px 10px', borderRadius:3, cursor:'pointer',
-                                                background: activeKey?.id===k.id ? T.surface2 : 'transparent',
-                                                fontSize:12, color:T.ink, fontWeight: activeKey?.id===k.id ? 600 : 400 }}
-                                            onMouseEnter={e => e.currentTarget.style.background = T.surface2}
-                                            onMouseLeave={e => e.currentTarget.style.background = activeKey?.id===k.id ? T.surface2 : 'transparent'}>
-                                            {k.name}
-                                            <span style={{ display:'block', fontFamily:'ui-monospace,Menlo,monospace', fontSize:10, color:T.inkMuted }}>{k.keyPrefix}...</span>
-                                        </div>
-                                    ))}
-                                </div>
-                            )}
-                        </>)}
-                    </div>
-                </div>
-
-                {/* SDKs */}
-                <div style={{ padding:'8px 16px 4px', borderTop:`1px solid ${T.border}`, marginTop:8 }}>
-                    <div style={{ fontSize:9.5, fontWeight:800, color:T.inkMuted, letterSpacing:0.7, textTransform:'uppercase', padding:'6px 0 6px' }}>Official SDKs</div>
-                    <div style={{ display:'grid', gridTemplateColumns:'repeat(2,1fr)', gap:6 }}>
-                        {SDK_LIST.map(s => (
-                            <a key={s.lang} href={s.url} target="_blank" rel="noopener noreferrer" style={{ textDecoration:'none' }}>
-                                <div style={{ border:`1px solid ${T.border}`, borderRadius:3, padding:'8px 10px', background:T.surface, cursor:'pointer' }}
-                                    onMouseEnter={e => e.currentTarget.style.background = T.surface2}
-                                    onMouseLeave={e => e.currentTarget.style.background = T.surface}>
-                                    <div style={{ display:'flex', alignItems:'baseline', gap:6, marginBottom:2 }}>
-                                        <span style={{ fontSize:12, fontWeight:700, color:T.ink }}>{s.lang}</span>
-                                        <span style={{ fontSize:9.5, color:T.inkMuted, fontFamily:'ui-monospace,Menlo,monospace' }}>{s.ver}</span>
-                                        <span style={{ flex:1 }}/>
-                                        <span style={{ fontSize:10, color:T.inkMuted }}>↗</span>
-                                    </div>
-                                    <div style={{ fontFamily:'ui-monospace,Menlo,monospace', fontSize:10.5, color:T.inkMid, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{s.cmd}</div>
-                                </div>
-                            </a>
-                        ))}
-                    </div>
+                    <div style={{ marginTop:6, fontSize:11, color:T.inkMid, lineHeight:1.5 }}>Put your key where it says YOUR_KEY. A key is shown once, when it is created.</div>
                 </div>
 
                 {/* Jump-to */}
@@ -372,7 +253,7 @@ data = res.json()`,
                         <span style={{ fontSize:9.5, fontWeight:800, color:T.inkMuted, letterSpacing:0.7, textTransform:'uppercase' }}>Jump to</span>
                     </div>
                     <div style={{ display:'flex', flexWrap:'wrap', gap:4 }}>
-                        {DOCS_RESOURCES.map(r => (
+                        {DOCS_SECTIONS.map(r => (
                             <a key={r.label} href={`/api-docs.html#${r.tag}`} target="_blank" rel="noopener noreferrer" style={{ textDecoration:'none' }}>
                                 <span style={{ display:'inline-block', padding:'4px 9px', background:T.surface2,
                                     border:`1px solid ${T.border}`, borderRadius:12,
@@ -387,9 +268,6 @@ data = res.json()`,
                 {/* Footer */}
                 <div style={{ padding:'10px 16px', borderTop:`1px solid ${T.border}`, background:T.surface2,
                     display:'flex', alignItems:'center', gap:10 }}>
-                    <a href="/api-docs.html" target="_blank" rel="noopener noreferrer" style={{ fontSize:11, color:T.inkMuted, fontWeight:600, textDecoration:'none' }}>OpenAPI ↗</a>
-                    <a href="/api-docs.html" target="_blank" rel="noopener noreferrer" style={{ fontSize:11, color:T.inkMuted, fontWeight:600, textDecoration:'none' }}>Postman ↗</a>
-                    <span style={{ fontSize:11, color:T.inkMuted, fontWeight:400 }}>Changelog</span>
                     <span style={{ flex:1 }}/>
                     <a href="/api-docs.html" target="_blank" rel="noopener noreferrer"
                         style={{ padding:'6px 14px', background:T.ink, color:'#fbf8f3',
@@ -444,7 +322,7 @@ const RevokeKeyModal = ({ keyRecord, onClose, onRevoked }) => {
     );
 };
 
-const ApiKeyRowMenu = ({ keyRecord, onClose, onRevoke, onCopyPrefix }) => {
+const ApiKeyRowMenu = ({ keyRecord, onClose, onRevoke }) => {
     const [copied, setCopied] = React.useState(false);
     return (
         <>
@@ -526,7 +404,7 @@ export const ApiKeysDetail = ({ onBack }) => {
                                 display:'inline-flex', alignItems:'center', gap:4 }}>
                             View docs <span style={{ fontSize:10 }}>↗</span>
                         </button>
-                        {showDocs && <DocsPopoverB keys={keys} loadFailed={loadFailed} onClose={() => setShowDocs(false)} btnRef={docsBtnRef}/>}
+                        {showDocs && <DocsPopoverB onClose={() => setShowDocs(false)} btnRef={docsBtnRef}/>}
                     </div>,
                     <IntBtn key="new" label="+ Create key" primary onClick={() => setShowModal(true)}/>,
                 ]}/>
@@ -626,7 +504,6 @@ export const ApiKeysDetail = ({ onBack }) => {
                                                 keyRecord={k}
                                                 onClose={() => setActiveMenu(null)}
                                                 onRevoke={() => { setRevoking(k); setActiveMenu(null); }}
-                                                onCopyPrefix={() => setActiveMenu(null)}
                                             />
                                         </AnchoredMenu>
                                     )}
@@ -641,7 +518,7 @@ export const ApiKeysDetail = ({ onBack }) => {
             <div style={{ padding:'12px 16px', background:'rgba(58,90,122,0.07)', borderLeft:`3px solid ${T.info}`, borderRadius:4, fontSize:12.5, color:T.inkMid }}>
                 <b style={{ color:T.info }}>Security:</b> Keys are hashed with SHA-256 before storage. Only the prefix is shown after creation.
                 To rotate a key: create a new one, update your services, then revoke the old one.
-                Rate limit: <code style={{ fontFamily:'ui-monospace,Menlo,monospace' }}>1,000 req/min</code> per key.
+                A key can only read. Rate limit: 300 requests in 15 minutes for each key.
             </div>
         </div>
     );

@@ -308,23 +308,6 @@ function touched(block, root, here, outer) {
     return hit;
 }
 const conjuncts = (t) => (t.type === 'LogicalExpression' && t.operator === '&&' ? [...conjuncts(t.left), ...conjuncts(t.right)] : [t]);
-// A member of a callback's parameter, the callback handed to `<list>.map` — each element of `list`.
-const elementOf = (f, list) => (n, parents) => {
-    const o = n.type === 'MemberExpression' ? n.object : n.type === 'ObjectProperty' ? n.value : null;
-    if (o?.type !== 'Identifier') return false;
-    const b = bindingOf(o.name, parents);
-    if (!(b?.decls.length === 1 && b.decls[0].kind === 'param' && b.writes.length === 0 && FUNCTION.test(b.scope.type))) return false;
-    const call = b.at[b.at.length - 2];
-    return call?.type === 'CallExpression' && call.arguments[0] === b.scope && textOf(f, call.callee) === `${list}.map`;
-};
-// SDK_LIST: a module constant of https pages, each written as text.
-const httpsConstants = (f, list) => (n, parents) => {
-    if (!elementOf(f, list)(n, parents)) return false;
-    const b = bindingOf(list, parents);
-    const init = onlyInit(b);
-    return !!init && b.scope.type === 'Program' && init.type === 'ArrayExpression' && init.elements.every((e) => e?.type === 'ObjectExpression'
-        && e.properties.some((q) => keyName(q.key, q.computed) === 'url' && q.value.type === 'StringLiteral' && q.value.value.startsWith('https://')));
-};
 // `el` is the report the screen drew: one value, document.querySelector('[data-rpt]').
 const drawnReport = (f) => (n, parents) => {
     if (!(n.type === 'MemberExpression' && n.object.type === 'Identifier')) return false;
@@ -844,7 +827,6 @@ const LINK_HELPERS = ['webHref', 'mailtoHref', 'telHref'];
 // A link no helper builds and no literal fixes: how often it is read (by its value's text, or an object key's whole
 // property), why, and what holds it — what its name is bound to, or the condition it stands under.
 const LINKS_NAMED = {
-    'src/Tabs/settings/integrations/ApiKeysDetail.jsx': { 's.url': [1, 'an SDK page of SDK_LIST, the module\'s own https constants', httpsConstants('src/Tabs/settings/integrations/ApiKeysDetail.jsx', 'SDK_LIST')] },
     'src/utils/documentsStorage.js': { url: [2, 'a document\'s signed storage URL, read from the documents function for this org\'s file (getSignedUrlFor) — its download and its preview', signedUrl('src/utils/documentsStorage.js')] },
     'src/utils/calendarConnect.js': {
         'data.url': [1, 'the calendar provider\'s consent page the server built — taken only when it starts https://', underHttps('src/utils/calendarConnect.js')],
@@ -1204,10 +1186,6 @@ test('LINKS: the scan itself — every way the reviews found to land a link, on 
     assert.deepEqual(named(CAL, "export const f = async (res, q) => { let data = null; data = await q.json(); if (data.url.startsWith('https://')) { window.location.assign(data.url); } };").bad, [], 'written before the check');
     const DOC = 'src/utils/documentsStorage.js';
     assert.deepEqual(reasonsOf(named(DOC, "export async function d(id) { const url = id.externalLink; const a = document.createElement('a'); a.href = url; }").bad), ['link'], 'a rebound url');
-    const SDK = 'src/Tabs/settings/integrations/ApiKeysDetail.jsx';
-    assert.deepEqual(named(SDK, "const SDK_LIST = [{ lang: 'x', url: 'https://x.test/' }];\nexport const A = () => SDK_LIST.map(s => <a href={s.url}>x</a>);").bad, []);
-    assert.deepEqual(reasonsOf(named(SDK, "const SDK_LIST = [{ lang: 'x', url: 'https://x.test/' }];\nexport const A = ({ q }) => q.map(s => <a href={s.url}>x</a>);").bad), ['link'], 'another list');
-    assert.deepEqual(reasonsOf(named(SDK, "const SDK_LIST = [{ lang: 'x', url: globalThis.u }];\nexport const A = () => SDK_LIST.map(s => <a href={s.url}>x</a>);").bad), ['link'], 'a list not of https texts');
 });
 
 // ── QUANTITY ──────────────────────────────────────────────────────────────────────────────────────────────────────────

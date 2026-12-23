@@ -1,6 +1,6 @@
 # Accelerep — Claude Coding Guide
 
-**Updated:** December 21, 2026 · rules current through **§18b250** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
+**Updated:** December 21, 2026 · rules current through **§18b251** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
 A missing date line here is why a reader once judged this file stale from its
 header while the body was current — check the highest §18b number, not the date.
 
@@ -4942,6 +4942,19 @@ THE GUARD: tests/gate-matrix.test.mjs.
 6. **A dedupe is the one read whose failure is an answer, by Jeff's choice** (§0.293, 23 Nov: "Send alert again"): an alert or a reminder not known to have gone goes again, the org's rules with it (pipeline-alerts.mjs `wasRecentlyAlerted`, task-reminders.mjs `wasReminderSent`; held by tests/own-key.test.mjs) — never skipped on a failed read, and no other read takes this shape without his word.
 
 THE GUARD: tests/failed-reads.test.mjs (every function as every role, the caller's read rejected; each other read rejected alone); tests/integration/failed-reads.itest.mjs.
+
+## 18b251. What The App Tells An Outside Program Is What The App Shows, And Its Page Says No More (hard rule)
+
+**Origin (§0.437, Dec 2026; the batch plan's step 90).** The public API handed out what was stored, the app drew what it counts, and the docs page described a third thing.
+
+1. **A value the app works out is told as the app works it out** — a deal's pipeline, its counted probability, its place in the forecast — by the app's own reader (pipelines.js, stages.js, dealProbability.js), in the public API and in a webhook alike; where what was set matters too, both are told under names of their own.
+2. **A list is asked for in whole pages.** A `page` or `limit` that is not a whole number from 1 is a 400, before any record is read.
+3. **A person is told by id, with the name beside it.** A filter by name stays as published; the id is the one that holds.
+4. **An added field is an addition**: a name an outside program reads keeps its meaning.
+5. **The docs page is held to the code**: every resource, field, type, filter, event and figure on it is compared with what the endpoint answers. A page or panel offers nothing that does nothing.
+6. **A deal with no probability has none**: a comparison asks its stage's figure, and with no figure at all matches nothing — never 0.
+
+THE GUARD: tests/public-api.test.mjs.
 
 ## 18b250. A Link To A Record Still To Come Is Kept (hard rule)
 

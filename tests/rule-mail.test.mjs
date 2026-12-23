@@ -493,7 +493,7 @@ test('RUN R6 WIRING §0.343: the engine says the send\'s outcome by the one rule
         "import { outcomeOfSend } from '../../src/utils/sendOutcome.js';",
         "const detail = [errorMsg, ...notes].filter(Boolean).map(runPart).join(' · ') || null;",
     ]) assert.equal(count(s, x), 1, x);
-    assert.equal(count(s, 'errorMsg = RULE_FAILED_WORDS;'), 1, 'the outer catch alone');
+    assert.equal(count(s, 'errorMsg = e?.said ? e.message : RULE_FAILED_WORDS;'), 1, 'the outer catch alone');
     assert.equal(count(s, 'errorMsg = e.message;'), 0);
     assert.equal(count(s, "return { type: 'send_email', status: 'ok' };"), 0);
 });

@@ -4,12 +4,8 @@
  * Base path: /.netlify/functions/public-api
  *
  * Routes (read-only):
- *   GET /public-api?resource=opportunities[&page=1&limit=50&stage=X&rep=X]
- *   GET /public-api?resource=accounts[&page=1&limit=50]
- *   GET /public-api?resource=contacts[&page=1&limit=50]
- *   GET /public-api?resource=activities[&page=1&limit=50]
- *   GET /public-api?resource=leads[&page=1&limit=50&status=X]
- *   GET /public-api?resource=tasks[&page=1&limit=50&status=X]
+ *   GET /public-api?resource=opportunities|accounts|contacts|activities|leads|tasks[&page=1&limit=50][&owner_id=X][&a filter]
+ * Each resource's fields and filters are listed on public/api-docs.html, held to this file by tests/public-api.test.mjs.
  *
  * accounts and contacts leave out a record merged into another (Find & merge); total counts what is listed.
  *
@@ -21,10 +17,16 @@
 
 import { db } from '../../db/index.js';
 import { apiKeys, opportunities, accounts, contacts, activities, leads, tasks } from '../../db/schema.js';
-import { eq, and, isNull, sql, desc } from 'drizzle-orm';
+import { eq, and, or, notInArray, sql, desc } from 'drizzle-orm';
 import { createHash } from 'crypto';
 // A deal's win chance as the API hands it (AI scoring batch 2C).
 import { winChanceOf } from '../../src/utils/dealScore.js';
+// A deal as the app counts it (state §0.437): in one of the org's pipelines, at a probability, in the forecast.
+import { funnelInOrg, pipelinesInOrg } from './_links.mjs';
+import { defaultPipelineOf, pipelineReader } from '../../src/utils/pipelines.js';
+import { categoryGiven, countedCategoryReader } from '../../src/utils/stages.js';
+import { countedProbability } from '../../src/utils/dealProbability.js';
+import { logContactIds } from '../../src/utils/accountRecords.js';
 
 // ── In-memory rate limiter (resets on cold start — good enough for now) ───────
 const rateLimitMap = new Map(); // keyId → { count, windowStart }
@@ -50,11 +52,17 @@ function checkRateLimit(keyId) {
 // ── Helpers ───────────────────────────────────────────────────────────────────
 const sha256 = (str) => createHash('sha256').update(str).digest('hex');
 
+const MAX_LIMIT = 200;
+// `page` and `limit`, each a whole number from 1 or left out (state §0.437): "abc" was no number, the statement had no LIMIT,
+// and every row of the resource came back. A limit past the most is the most, however long. → { page, limit, offset } or { refused }.
 const parsePagination = (params) => {
-    const page  = Math.max(1, parseInt(params?.page  || '1',  10));
-    const limit = Math.min(200, Math.max(1, parseInt(params?.limit || '50', 10)));
+    const read = (key, none, whole) => { const v = String(params[key] ?? '').trim(); return !v ? none : whole.test(v) ? Number(v) : null; };
+    const page = read('page', 1, /^[1-9]\d{0,8}$/), asked = read('limit', 50, /^[1-9]\d*$/);
+    if (page === null || asked === null) return { refused: `"${page === null ? 'page' : 'limit'}" is a whole number, 1 or more.` };
+    const limit = Math.min(MAX_LIMIT, asked);
     return { page, limit, offset: (page - 1) * limit };
 };
+const idsOf = (list) => (Array.isArray(list) ? list.filter((id) => typeof id === 'string' && id) : []);
 
 const paginatedResponse = (data, page, limit, total) => ({
     data,
@@ -141,7 +149,10 @@ export const handler = async (event) => {
     // ── 4. Route by resource ──────────────────────────────────────────────────
     const params   = event.queryStringParameters || {};
     const resource = params.resource;
-    const { page, limit, offset } = parsePagination(params);
+    const { page, limit, offset, refused } = parsePagination(params);
+    // A NUL is no text the database holds: a filter with one failed the request as ours.
+    const nul = Object.keys(params).find((k) => String(params[k]).includes('\0'));
+    if (refused || nul) return { statusCode: 400, headers: rlHeaders, body: JSON.stringify({ error: refused || `"${nul}" holds a character that cannot be stored.` }) };
 
     try {
         // ── opportunities ────────────────────────────────────────────────────
@@ -150,7 +161,14 @@ export const handler = async (event) => {
             const conds = [eq(opportunities.orgId, orgId)];
             if (params.stage) conds.push(eq(opportunities.stage, params.stage));
             if (params.rep) conds.push(eq(opportunities.salesRep, params.rep));
-            if (params.pipeline_id) conds.push(eq(opportunities.pipelineId, params.pipeline_id));
+            if (params.owner_id) conds.push(eq(opportunities.ownerId, params.owner_id));
+            // The deals the app draws in that pipeline: one naming a pipeline the org no longer has is in the default one.
+            const [pipes, funnelStages] = await Promise.all([pipelinesInOrg(orgId), funnelInOrg(orgId)]);
+            const pipelineIn = pipelineReader(pipes), countedIn = countedCategoryReader({ funnelStages });
+            if (params.pipeline_id) {
+                const named = eq(opportunities.pipelineId, params.pipeline_id), own = pipes.map((p) => p.id);
+                conds.push(params.pipeline_id === defaultPipelineOf(pipes).id ? or(named, notInArray(opportunities.pipelineId, own)) : own.includes(params.pipeline_id) ? named : sql`false`);
+            }
             const whereExpr = and(...conds);
 
             const [{ total }] = await db
@@ -171,8 +189,11 @@ export const handler = async (event) => {
                 id:                  r.id,
                 opportunity_name:    r.opportunityName,
                 account:             r.account,
+                account_id:          r.accountId ?? null,
                 site:                r.site,
+                contact_ids:         idsOf(r.contactIds),
                 sales_rep:           r.salesRep,
+                owner_id:            r.ownerId ?? null,
                 stage:               r.stage,
                 arr:                 r.arr ? Number(r.arr) : null,
                 implementation_cost: r.implementationCost ? Number(r.implementationCost) : null,
@@ -180,11 +201,13 @@ export const handler = async (event) => {
                 close_quarter:       r.closeQuarter,
                 products:            r.products,
                 probability:         r.probability,
-                forecast_category:   r.forecastCategory,
+                counted_probability: countedProbability(r, funnelStages),
+                forecast_category:   categoryGiven(r),
+                counted_forecast_category: countedIn(r),
                 vertical:            r.vertical,
                 territory:           r.territory,
                 team:                r.team,
-                pipeline_id:         r.pipelineId,
+                pipeline_id:         pipelineIn(r),
                 stage_changed_date:  r.stageChangedDate,
                 created_date:        r.createdDate,
                 won_date:            r.wonDate,
@@ -218,6 +241,7 @@ export const handler = async (event) => {
             // out"); NULL reads as not merged. In `conds`, so the total and the page count only what is listed.
             conds.push(sql`${accounts.mergeArchived} is not true`);
             if (params.tier) conds.push(eq(accounts.accountTier, params.tier));
+            if (params.owner_id) conds.push(eq(accounts.ownerId, params.owner_id));
             const whereExpr = and(...conds);
 
             const [{ total }] = await db
@@ -246,6 +270,7 @@ export const handler = async (event) => {
                 website:             r.website,
                 phone:               r.phone,
                 account_owner:       r.accountOwner,
+                owner_id:            r.ownerId ?? null,
                 assigned_rep:        r.assignedRep,
                 assigned_territory:  r.assignedTerritory,
                 parent_account_id:   r.parentAccountId,
@@ -269,6 +294,7 @@ export const handler = async (event) => {
             // A merged-away contact is answered nowhere, as the accounts are not (state §0.210).
             conds.push(sql`${contacts.mergeArchived} is not true`);
             if (params.company) conds.push(eq(contacts.company, params.company));
+            if (params.owner_id) conds.push(eq(contacts.ownerId, params.owner_id));
             const whereExpr = and(...conds);
 
             const [{ total }] = await db
@@ -291,6 +317,7 @@ export const handler = async (event) => {
                 full_name:         [r.firstName, r.lastName].filter(Boolean).join(' '),
                 title:             r.title,
                 company:           r.company,
+                account_id:        r.accountId ?? null,
                 department:        r.department,
                 email:             r.email,
                 phone:             r.phone,
@@ -299,6 +326,7 @@ export const handler = async (event) => {
                 state:             r.state,
                 country:           r.country,
                 assigned_rep:      r.assignedRep,
+                owner_id:          r.ownerId ?? null,
                 assigned_territory: r.assignedTerritory,
                 notes:             r.notes,
                 created_at:        r.createdAt,
@@ -320,6 +348,7 @@ export const handler = async (event) => {
             // An activity names its rep as `author` — there is no `rep` column, and
             // filtering on one failed the request (state §0.172).
             if (params.rep) conds.push(eq(activities.author, params.rep));
+            if (params.owner_id) conds.push(eq(activities.ownerId, params.owner_id));
             const whereExpr = and(...conds);
 
             const [{ total }] = await db
@@ -344,9 +373,11 @@ export const handler = async (event) => {
                 subject:          r.subject,
                 notes:            r.notes,
                 rep:              r.author,
+                owner_id:         r.ownerId ?? null,
                 account_id:       r.accountId,
                 opportunity_id:   r.opportunityId,
                 contact_id:       r.contactId,
+                contact_ids:      logContactIds(r),
                 lead_id:          r.leadId,
                 date:             r.date,
                 duration_minutes: r.duration,
@@ -368,6 +399,7 @@ export const handler = async (event) => {
             const conds = [eq(leads.orgId, orgId)];
             if (params.status) conds.push(eq(leads.status, params.status));
             if (params.assigned_to) conds.push(eq(leads.assignedTo, params.assigned_to));
+            if (params.owner_id) conds.push(eq(leads.ownerId, params.owner_id));
             const whereExpr = and(...conds);
 
             const [{ total }] = await db
@@ -397,6 +429,7 @@ export const handler = async (event) => {
                 score:         r.score,
                 estimated_arr: r.estimatedARR ? Number(r.estimatedARR) : null,
                 assigned_to:   r.assignedTo,
+                owner_id:      r.ownerId ?? null,
                 converted_at:  r.convertedAt,
                 created_at:    r.createdAt,
                 updated_at:    r.updatedAt,
@@ -415,6 +448,7 @@ export const handler = async (event) => {
             const conds = [eq(tasks.orgId, orgId)];
             if (params.status) conds.push(eq(tasks.status, params.status));
             if (params.rep) conds.push(eq(tasks.assignedTo, params.rep));
+            if (params.owner_id) conds.push(eq(tasks.ownerId, params.owner_id));
             const whereExpr = and(...conds);
 
             const [{ total }] = await db
@@ -441,9 +475,11 @@ export const handler = async (event) => {
                 due_date:        r.dueDate,
                 due_time:        r.dueTime,
                 assigned_to:     r.assignedTo,
+                owner_id:        r.ownerId ?? null,
                 opportunity_id:  r.opportunityId,
                 account_id:      r.accountId,
                 contact_id:      r.contactId,
+                contact_ids:     logContactIds(r),
                 description:     r.description,
                 completed_date:  r.completedDate,
                 created_at:      r.createdAt,

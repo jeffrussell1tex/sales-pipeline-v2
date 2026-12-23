@@ -4043,16 +4043,6 @@ test('Part 9d review fix: Crews — "Unknown vehicle" only once the vehicles wer
     assert.ok(s.includes("<select value={selectedCrew.defaultVehicle || ''} onChange={e => updateCrew('defaultVehicle', e.target.value)}"));
 });
 
-// Review fix 5 (§0.247's review): the API docs popover said "No active keys — create one" over keys that could not be read.
-test('Part 9e review fix: API keys — the docs popover says the keys could not be read, never "No active keys", after a failed load — WIRING', () => {
-    const s = code(read('src/Tabs/settings/integrations/ApiKeysDetail.jsx'));
-    assert.ok(s.includes('const DocsPopoverB = ({ keys = [], loadFailed = false, onClose, btnRef }) => {'));
-    order(between(s, 'const DocsPopoverB = ', '\nexport '), '{activeKeys.length === 0 && loadFailed ? (', '<span>The keys could not be read. Reload the page to try again.</span>',
-        ') : activeKeys.length === 0 ? (', '<span>No active keys — ');
-    assert.ok(s.includes('{showDocs && <DocsPopoverB keys={keys} loadFailed={loadFailed} onClose={() => setShowDocs(false)} btnRef={docsBtnRef}/>}'),
-        'REGRESSION: the popover not told the keys could not be read');
-});
-
 // 9e the integrations panels' loads, extracted from ApiKeys, Automations and Webhooks: a failed load left "0 active keys",
 // "0 rules · 0 active", "0 endpoints" and "No … yet" beside its banner — and after the banner's Close, alone.
 const INTEGRATIONS = [
@@ -4244,16 +4234,6 @@ test('Part 9g: every reader of the webhooks function reads the server\'s keys �
     assert.equal(count(toggle, '.json('), 1, 'the PUT\'s row read once');
     assert.ok(toggle.includes(`const stored = data && data.${row} && data.${row}.id === wh.id ? data.${row} : null;`), 'the PUT\'s row adopted only when it is this endpoint');
     assert.ok(code(read('src/utils/settingsCards.js')).includes(`if (d && Array.isArray(d.${list})) {\n        const subs = d.${list};`), 'the overview\'s counts');
-    // The API page customers read documents the same keys (it said "subscriptions" / "subscription" — §0.247).
-    const docs = read('public/api-docs.html');
-    const docGet = between(docs, '<div class="endpoint" id="wh-get">', '<div class="endpoint" id="wh-post">');
-    const docPost = between(docs, '<div class="endpoint" id="wh-post">', '<div class="endpoint" id="wh-put">');
-    const docPut = between(docs, '<div class="endpoint" id="wh-put">', '<div class="endpoint" id="wh-delete">');
-    assert.ok(docGet.includes(`<span class="key">"${list}"</span>: [`), 'the API page: the list key');
-    assert.ok(docPost.includes(`<span class="key">"${row}"</span>: {`) && docPost.includes(`<span class="key">"${secret}"</span>:`), 'the API page: the made endpoint and its secret');
-    assert.ok(docPut.includes('<span class="key">"success"</span>: <span class="kw">true</span>'), 'the API page: the PUT answers success');
-    assert.ok(docPut.includes(`<span class="key">"${row}"</span>: {`), 'the API page: the PUT answers the row (§0.347)');
-    assert.ok(!/<span class="key">"subscriptions?"<\/span>/.test(docs), 'the API page names no key the server never sends');
     // Every src file that calls the webhooks function, and the overview's reader: no key the server never sends.
     const callers = srcFiles().filter((f) => strip(read(f)).includes('/.netlify/functions/webhooks'));
     assert.deepEqual(callers.sort(), ['src/Tabs/AdminView.jsx', WEBHOOKS], 'the callers (AdminView reads through settingsCards.js liveCountsOf)');

@@ -651,32 +651,32 @@ export const ROWS = {
         ['an API key: opportunities', [
             'Admin Manager User Dispatcher Technician ReadOnly Nonsense: data=mine,theirs,none {meta} ; from api_keys where key_hash = \'3eeb9c6af45f1291d5284c826843cf9abdd9e53c0e6544b4180d7d89b0094153\' ; from opportunities where org_id = \'org_a\' ; from opportunities where org_id = \'org_a\' order by created_at desc, id desc limit 50',
         ], {
-            'data': 'account ai_score arr close_quarter created_at created_date forecast_category forecasted_close_date id implementation_cost lost_category lost_date lost_reason next_steps notes opportunity_name pipeline_id probability products sales_rep site stage stage_changed_date team territory updated_at vertical win_chance won_date',
+            'data': 'account account_id ai_score arr close_quarter contact_ids counted_forecast_category counted_probability created_at created_date forecast_category forecasted_close_date id implementation_cost lost_category lost_date lost_reason next_steps notes opportunity_name owner_id pipeline_id probability products sales_rep site stage stage_changed_date team territory updated_at vertical win_chance won_date',
         }],
         ['an API key: accounts', [
             'Admin Manager User Dispatcher Technician ReadOnly Nonsense: data=mine,theirs,none {meta} ; from api_keys where key_hash = \'3eeb9c6af45f1291d5284c826843cf9abdd9e53c0e6544b4180d7d89b0094153\' ; from accounts where (org_id = \'org_a\' and merge_archived is not true) ; from accounts where (org_id = \'org_a\' and merge_archived is not true) order by created_at desc, id desc limit 50',
         ], {
-            'data': 'account_owner account_tier address assigned_rep assigned_territory city country created_at id industry name notes parent_account_id phone state updated_at vertical_market website zip',
+            'data': 'account_owner account_tier address assigned_rep assigned_territory city country created_at id industry name notes owner_id parent_account_id phone state updated_at vertical_market website zip',
         }],
         ['an API key: contacts', [
             'Admin Manager User Dispatcher Technician ReadOnly Nonsense: data=mine,theirs,none {meta} ; from api_keys where key_hash = \'3eeb9c6af45f1291d5284c826843cf9abdd9e53c0e6544b4180d7d89b0094153\' ; from contacts where (org_id = \'org_a\' and merge_archived is not true) ; from contacts where (org_id = \'org_a\' and merge_archived is not true) order by created_at desc, id desc limit 50',
         ], {
-            'data': 'assigned_rep assigned_territory city company country created_at department email first_name full_name id last_name mobile notes phone state title updated_at',
+            'data': 'account_id assigned_rep assigned_territory city company country created_at department email first_name full_name id last_name mobile notes owner_id phone state title updated_at',
         }],
         ['an API key: activities', [
             'Admin Manager User Dispatcher Technician ReadOnly Nonsense: data=mine,theirs,none {meta} ; from api_keys where key_hash = \'3eeb9c6af45f1291d5284c826843cf9abdd9e53c0e6544b4180d7d89b0094153\' ; from activities where org_id = \'org_a\' ; from activities where org_id = \'org_a\' order by created_at desc, id desc limit 50',
         ], {
-            'data': 'account_id contact_id created_at date duration_minutes id lead_id notes opportunity_id outcome rep subject type updated_at',
+            'data': 'account_id contact_id contact_ids created_at date duration_minutes id lead_id notes opportunity_id outcome owner_id rep subject type updated_at',
         }],
         ['an API key: leads', [
             'Admin Manager User Dispatcher Technician ReadOnly Nonsense: data=mine,theirs,none {meta} ; from api_keys where key_hash = \'3eeb9c6af45f1291d5284c826843cf9abdd9e53c0e6544b4180d7d89b0094153\' ; from leads where org_id = \'org_a\' ; from leads where org_id = \'org_a\' order by created_at desc, id desc limit 50',
         ], {
-            'data': 'assigned_to company converted_at created_at email estimated_arr first_name full_name id last_name phone score source status title updated_at',
+            'data': 'assigned_to company converted_at created_at email estimated_arr first_name full_name id last_name owner_id phone score source status title updated_at',
         }],
         ['an API key: tasks', [
             'Admin Manager User Dispatcher Technician ReadOnly Nonsense: data=mine,theirs,none {meta} ; from api_keys where key_hash = \'3eeb9c6af45f1291d5284c826843cf9abdd9e53c0e6544b4180d7d89b0094153\' ; from tasks where org_id = \'org_a\' ; from tasks where org_id = \'org_a\' order by created_at desc, id desc limit 50',
         ], {
-            'data': 'account_id assigned_to completed_date contact_id created_at description due_date due_time id opportunity_id priority status title type updated_at',
+            'data': 'account_id assigned_to completed_date contact_id contact_ids created_at description due_date due_time id opportunity_id owner_id priority status title type updated_at',
         }],
     ],
     'quote-reminders': [

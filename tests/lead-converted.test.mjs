@@ -191,15 +191,8 @@ test('THE GUARD §0.343: every function naming a lead\'s converted date is named
     assert.equal(count(read('src/utils/webhookSubs.js'), "'lead.converted'"), 1, 'the event list names it once');
 });
 
-test('API PAGE §0.343 (amendment #12, review #2): the leads section says what the endpoint does — the date the server\'s, the event once, the PUT an update', () => {
-    const docs = read('public/api-docs.html');
-    for (const x of [
-        'Converting a lead (setting <code>status: "Converted"</code>) for the first time sets <code>convertedAt</code>; it is the server\'s — never cleared or moved.</p>',
-        '<tr><td>convertedAt</td><td>string</td><td>Set by the server to the day (UTC) the lead is first converted; never cleared or moved. A create or save naming another value is refused (400, <code>field: "convertedAt"</code>).</td></tr>',
-        '<p>Updates the lead with this <code>id</code>. A lead this organization does not hold is a <code>404</code>: a PUT never creates a lead (create one with POST); fields left out keep their stored values. Setting <code>status: "Converted"</code> for the first time sets <code>convertedAt</code> and fires the <code>lead.converted</code> webhook — once per lead: a lead moved out of Converted and back fires it no more.</p>',
-        '<td>A lead\'s status is first set to "Converted" (once per lead).</td>',
-    ]) assert.equal(count(docs, x), 1, x);
-    for (const old of ['auto-sets <code>convertedAt</code>', 'Auto-set to today when', 'auto-populates <code>convertedAt</code>']) assert.equal(count(docs, old), 0, old);
+test('API PAGE §0.343: lead.converted once per lead (the page tells no save — a key only reads, state §0.437)', () => {
+    assert.equal(count(read('public/api-docs.html'), 'A lead\'s status is first set to "Converted" (once per lead).</td>'), 1);
 });
 
 test('this file runs in the harness — in SUITES', () => {

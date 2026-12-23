@@ -36,7 +36,7 @@
 
 import { addDaysYmd, isYmd } from './invoices.js';
 import { probabilityOf, probabilityOfCell } from './dealProbability.js';
-import { categoryOf, categoryToStore } from './stages.js';
+import { categoryGiven, categoryOf, categoryToStore } from './stages.js';
 import { escapeMrkdwn, cutMrkdwn, cutText } from './escapeMarkup.js';
 import { charCount, COLUMN_MAX } from './columnFit.js';
 import { oneAddress } from './orgIdentity.js';   // one address alone (state §0.343)
@@ -269,7 +269,7 @@ export function dealEventData(opp, extra = {}) {
         arr:                   num(o.arr),
         forecasted_close_date: o.forecastedCloseDate ?? null,
         probability:           num(o.probability),
-        forecast_category:     o.forecastCategory ?? null,
+        forecast_category:     categoryGiven(o),
         vertical:              o.vertical ?? null,
         territory:             o.territory ?? null,
         owner_id:              o.ownerId ?? null,
@@ -448,6 +448,8 @@ const ACTION_FAILED_WORDS = {
 };
 export const actionFailedWords = (type) => (ownKey(ACTION_FAILED_WORDS, type) ? ACTION_FAILED_WORDS[type] : 'it could not be done');
 export const RULE_FAILED_WORDS = 'the rule could not be run';
+// A condition on probability for a deal with none set asks its stage's own figure (state §0.437), and the stages did not answer.
+export const STAGES_UNREAD_WORDS = 'not run — your stages could not be read, so its condition on probability was not checked';
 // A run stored before that, or before §0.343, read the same way: a statement's text, and what a separator inside it split
 // off, is those words; the mail service's own answer is its status (before §0.343 a line named no action).
 const RAW_STATEMENT = /^(?:([a-z_]+): )?Failed query: /;

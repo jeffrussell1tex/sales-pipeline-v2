@@ -160,7 +160,7 @@ test('updateFieldPatch: an allowlist (18b34) — never orgId, ownerId, stage or 
     for (const v of ['Best Case', 'best case', 'best_case', ' BEST-CASE ']) assert.equal(conditionText('forecast_category', v), 'best_case', v);
     assert.deepEqual([conditionText('forecast_category', null), conditionText('forecast_category', undefined), conditionText('forecast_category', 'At risk'), conditionText('stage', 'Best Case'), conditionText('arr', 5)], [null, undefined, 'at_risk', 'Best Case', 5]);
     const engine = code(read('netlify/functions/dispatch-automations.mjs'));
-    assert.ok(engine.includes('    const raw = conditionText(cond.field, data[cond.field]);\n    const val = conditionText(cond.field, cond.value);\n'));
+    assert.ok(engine.includes('conditionText(cond.field, countsAt(cond, data) ? counted : data[cond.field]);') && engine.includes('    const val = conditionText(cond.field, cond.value);\n'));
     assert.deepEqual(updateFieldPatch({ entity: 'opportunity', field: 'nextSteps', value: '' }), { ok: true, field: 'nextSteps', value: null });
     assert.deepEqual(updateFieldPatch({ entity: 'opportunity', field: 'probability', value: '75' }), { ok: true, field: 'probability', value: 75 });
     assert.equal(updateFieldPatch({ entity: 'opportunity', field: 'probability', value: '75.4' }).ok, false, 'a fraction is refused, as its words say — never rounded (§0.300)');

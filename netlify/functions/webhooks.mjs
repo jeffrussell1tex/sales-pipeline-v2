@@ -39,6 +39,8 @@ import { outboundDelivered, outboundCounted, outboundSaid, outboundSentence, pau
 import { hostOf } from '../../src/utils/outboundUrl.js';
 import { WEBHOOK_EVENTS, MAX_SUBSCRIPTIONS, SUBSCRIPTION_CHANGED, subscriptionWriteOf, subscriptionTaken, subscriptionMoved, bodyRefusal } from '../../src/utils/webhookSubs.js';
 import { WEB_FORM_MARK } from '../../src/utils/webToLead.js';
+import { pipelinesInOrg } from './_links.mjs';
+import { pipelineIdOf } from '../../src/utils/pipelines.js';
 
 // The one list (src/utils/webhookSubs.js), named here too for the callers and tests that read it from this module.
 export { WEBHOOK_EVENTS };
@@ -125,11 +127,15 @@ export const dispatchWebhook = async (orgId, eventType, data, { outside = false 
 
         if (matching.length === 0) return;
 
+        // A deal's pipeline is the one the app shows it in, as the public API says it (state §0.437) — as stored where the list
+        // cannot be read: the event goes all the same.
+        const told = data?.pipeline_id === undefined ? data
+            : { ...data, pipeline_id: await pipelinesInOrg(orgId).then((list) => pipelineIdOf({ pipelineId: data.pipeline_id }, list), () => data.pipeline_id) };
         const payload = {
             event:     eventType,
             timestamp: new Date().toISOString(),
             org_id:    orgId,
-            data,
+            data:      told,
             ...(outside ? WEB_FORM_MARK : {}),
         };
         const payloadJson = JSON.stringify(payload);

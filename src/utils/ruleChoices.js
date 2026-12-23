@@ -37,7 +37,7 @@ export function conditionPicks(cond, lists) {
         return held(taskOwnerOptionsOf(lists.members), cond.value, (v) => (!v ? 'Pick the owner…' : member ? `${member.name} (not an active member)` : 'Someone who is no longer a member'));
     }
     if (STAGE_FIELDS.includes(cond.field)) return held(optionsOf(lists.stages), cond.value, (v) => (v ? `${v} (not one of your stages)` : 'Pick the stage…'));
-    if (cond.field === 'forecast_category') return held([{ value: '', label: 'Not set' }, ...CATEGORIES], categoryOf({ forecastCategory: cond.value }), (v) => `${v} (not a forecast category)`);
+    if (cond.field === 'forecast_category') return held([{ value: '', label: 'Not set' }, ...CATEGORIES], categoryOf({ forecastCategory: cond.value }), (v) => `${v} (not a forecast category — no deal has it)`);
     return null;
 }
 

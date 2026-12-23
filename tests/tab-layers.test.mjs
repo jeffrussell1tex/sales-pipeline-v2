@@ -364,7 +364,6 @@ test('Settings\' layers each take their Escape, and do what their own close does
     // The Reset AI training data dialog came out with the mock AI controls (state §0.238 — Q4): its facts were invented.
     assert.ok(!read(S + 'data/FeaturesDetail.jsx').includes('ResetAiModal'), 'no Reset dialog left in Features');
     has(S + 'integrations/ApiKeysDetail.jsx', 'RevokeKeyModal', '    const requestClose = useLocalLayer(true, { onClose, busy: confirming });');
-    has(S + 'integrations/ApiKeysDetail.jsx', 'DocsPopoverB', "    useLocalLayer(showKeyPicker, { onClose: () => setShowKeyPicker(false), place: 'tabPopover' });", 'its key picker, nested');
     has(S + 'integrations/AutomationsDetail.jsx', 'AutomationModal', '    const requestClose = useLocalLayer(true, { onClose, dirty: JSON.stringify([name, trigger, conditions, actions]) !== opened, busy: saving });');
     has(S + 'integrations/AutomationsDetail.jsx', 'AutomationsDetail', '    useLocalLayer(!!runsFor, { onClose: () => setRunsFor(null) });', 'the run history');
     has(S + 'integrations/ConnectedAppsDetail.jsx', 'SlackConfigModal', '    const requestClose = useLocalLayer(true, { onClose, dirty: JSON.stringify([webhookUrl, channel, alerts]) !== opened, busy: saving || testing });');
@@ -389,7 +388,7 @@ test('Settings\' layers each take their Escape, and do what their own close does
 test('the secrets shown once close only by "I\'ve stored it" (Q2, §0.232): Escape, the backdrop and × do nothing at the reveal, nor while the secret is made', () => {
     const S = 'src/Tabs/settings/';
     const key = decl(read(S + 'integrations/ApiKeysDetail.jsx'), 'NewApiKeyModal');
-    assert.ok(key.includes("    const requestClose = useLocalLayer(true, { onClose, dirty: step === 'form' && (!!name.trim() || scopes.size > 1), busy: step !== 'form' });"), 'the API key: held while it is created and once it shows');
+    assert.ok(key.includes("    const requestClose = useLocalLayer(true, { onClose, dirty: step === 'form' && !!name.trim(), busy: step !== 'form' });"), 'the API key: held while it is created and once it shows');
     assert.ok(key.includes('        <IntModal width={580} onClose={requestClose}>\n            <IntModalHeader onClose={requestClose}'), 'its backdrop and × through the held close');
     assert.ok(key.includes('<IntBtn label="I\'ve stored it — close" primary onClick={onClose}/>'), 'and only its "I\'ve stored it" closes');
     const hook = decl(read(S + 'integrations/WebhooksDetail.jsx'), 'NewWebhookModal');

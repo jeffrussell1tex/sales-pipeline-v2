@@ -84,8 +84,6 @@ test('THE GUARD: quotes.mjs hands out every quote with its stamp, and a PUT nami
     order(missed, 'if (body && await pressLanded(auth, now, body)) return heldAlready(now);', 'return changedSince(now);');
     assert.ok(put.includes("return await missedQuote(auth, existing.id, 'Forbidden: you can only change quotes on your own or unassigned deals', moved ? to : null, data);"));
     assert.ok(!put.includes('quoteHoldsBody('), 'REGRESSION: "already" on the holds alone — another member\'s move said as the caller\'s');
-    // The public API's page says it.
-    assert.ok(read('public/api-docs.html').includes('a PUT that names it back as <code>ifStamp</code> is refused with a <code>409</code> (<code>code: "stale"</code>, the quote as it stands, nothing written)'));
 });
 
 test('THE GUARD: no Quotes screen press sends its copy of a quote — a move names its status and stamp; the line editor only what changed from the quote as it opened, with its stamp; Save draft is gone', async () => {

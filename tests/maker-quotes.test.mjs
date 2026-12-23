@@ -143,23 +143,3 @@ test('the Quotes tab sends no maker: New quote and New version leave it to the s
     assert.ok(raw.includes('                // No createdBy: the server stamps whoever makes this version (guide §18b125 rule 2).'));
 });
 
-test('the API page: createdBy is set by the server, and the create\'s example sends none', () => {
-    const docs = read('public/api-docs.html');
-    const object = between(docs, '<h3>The quote object</h3>', '<h3>Line item object</h3>');
-    assert.ok(object.includes('<tr><td>createdBy</td><td>string | null</td><td>Set by the server: the member name of whoever created the quote'), 'the field');
-    assert.ok(object.includes('A value sent in a request is ignored.'));
-    assert.ok(!object.includes('Rep display name who created the quote.'), 'the old words');
-    // null is any create getCallerName names no one for: no roster row, a row with no name, or a lookup that failed
-    // (getCallerName, a label, answers none then — resolveCaller throws, §0.292).
-    assert.ok(object.includes('or <code>null</code> when no member name was found for the creator: they have no member name in the organization, or the name lookup failed when the quote was made.'), 'what null means');
-    const post = between(docs, '<div class="endpoint" id="quote-post">', '<div class="endpoint" id="quote-put">');
-    assert.ok(post.includes('"opportunityId": "opp_abc123",'), 'the example');
-    assert.ok(!post.includes('createdBy'), 'REGRESSION: the API page\'s create sends a maker');
-    // The number is the server's (resolveQuoteNumber): a version 1 example sends none; a new version's is a reference.
-    assert.ok(!post.includes('"quoteNumber":'), 'the version 1 example sends no quote number');
-    assert.ok(post.includes('<p>The server issues <code>quoteNumber</code>. A new version (<code>version</code> above 1) names the number of the quote it revises'));
-    // The PUT updates; it never creates (quotes.mjs: a quote the org does not hold is a 404).
-    const put = between(docs, '<div class="endpoint" id="quote-put">', '<div class="endpoint" id="quote-delete">');
-    assert.ok(put.includes('<p>Updates the quote with this <code>id</code>. A quote this organization does not hold is a <code>404</code>: a PUT never creates a quote (create one with POST).'));
-    assert.ok(!put.includes('Upserts'), 'the quote PUT is no upsert');
-});

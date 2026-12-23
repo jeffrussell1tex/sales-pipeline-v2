@@ -1751,7 +1751,7 @@ From Jeff: Member login/role; self-manager words; error classes. Decided 15 Dec:
 
 ### 90. Public API, API keys panel and API docs
 
-*public API · L · medium*
+*public API · L · medium* · **BUILT 23 Dec (§0.437; harness deferred; not pushed)**
 
 API answers and the pages describing them.
 
