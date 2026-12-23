@@ -243,6 +243,10 @@ export function assigneesOf(actions) {
         .map((a) => a.params.assignedToId);
 }
 
+// The members a rule's conditions name by id (state §0.429): each value of a condition on the record's owner.
+export const conditionOwnersOf = (conditions) => (Array.isArray(conditions) ? conditions : [])
+    .filter((c) => c && typeof c === 'object' && c.field === 'owner_id' && c.operator !== 'exists' && c.value != null && c.value !== '').map((c) => c.value);
+
 // A restored quote's lines with each product that names no product of this org cleared (state §0.205 — Jeff, 15 Oct:
 // "Fix both in 4b-2": a quote line's unknown product, the line kept): { lines, cleared } — the lines in their order, a
 // cleared one with every other key as filed; a line that names no product, or is no object, as it was. live: the

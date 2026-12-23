@@ -107,7 +107,7 @@ import { probabilityAfterMove } from '../src/utils/dealProbability.js';
 import { conditionsRefused } from '../src/utils/automationEvents.js';   // a rule's conditions, refused before a save (state §0.327)
 import { updateFieldsRefused } from '../src/utils/automationEvents.js';   // an update_field value over its column, refused before a save (state §0.335)
 import { mailTosRefused } from '../src/utils/automationEvents.js';   // a To with a merge field, or not one address, refused before a save (state §0.343)
-import { webhookUrlsRefused } from '../src/utils/automationEvents.js';   // one webhook per rule, its address the one rule's, refused before a save (state §0.346)
+import { webhookUrlsRefused, ruleEditBody, ownRuleWrite } from '../src/utils/automationEvents.js';   // one webhook per rule, its address the one rule's, refused before a save (state §0.346)
 import { taskWriteAnswer } from '../src/utils/taskWrite.js';
 import { statusMove, statusOf } from '../src/utils/taskStatus.js';   // a task's Status, flag and day together (state §0.339)
 import { sentBody, shownRow, leaveOut, LEFT_OUT } from '../src/utils/leaveOut.js';
@@ -2780,7 +2780,7 @@ test('Part 8a review fix: WIRING — the toggle and the menu\'s Pause / Resume a
     const s = code(read(AUTOMATIONS));
     order(s, 'const busyRules = React.useRef(new Set());', 'const [busyIds, setBusyIds] = React.useState([]);',
         'const isBusy = busyIds.includes(rule.id);', "<div onClick={() => handleToggle(rule)} aria-disabled={isBusy} title={isBusy ? 'Saving…' : undefined}",
-        "cursor:isBusy?'not-allowed':'pointer'", "fn:() => handleToggle(rule), busy:isBusy }", "fn:() => handleDelete(rule), danger:true, busy:isBusy }",
+        "cursor:isBusy?'not-allowed':'pointer'", "fn:() => handleToggle(rule), busy:isBusy }", "fn:() => askDelete(rule), danger:true, busy:isBusy }",
         "<div key={idx} onClick={item.fn} aria-disabled={!!item.busy} title={item.busy ? 'Saving…' : undefined}");
     for (const fn of ['    const handleToggle = async (rule) => {', '    const handleDelete = async (rule) => {']) {
         order(between(s, fn, '\n    };'), 'setActiveMenu(null);', 'if (busyRules.current.has(rule.id)) return;', 'busyRules.current.add(rule.id);',
@@ -2803,12 +2803,12 @@ const automationSave = async ({ rule = null, answer, held = '', switchOrg = fals
     const fn = between(modal, '    const handleSave = async () => {', '\n    };') + '\n    };';
     const did = { sent: [], saving: [], errors: [], held: [], saved: [], closed: 0, panelHeld: [], steps: [] };
     const handleSave = new Function('held', 'name', 'actions', 'editing', 'rule', 'trigger', 'conditions', 'setSaving', 'setError', 'setHeld',
-        'requestOrg', 'stillOrg', 'dbFetch', 'onSaved', 'onClose', 'conditionsRefused', 'setStep', 'updateFieldsRefused', 'mailTosRefused', 'webhookUrlsRefused', ...U4_NAMES, `${fn}\nreturn handleSave;`)(
+        'requestOrg', 'stillOrg', 'dbFetch', 'onSaved', 'onClose', 'conditionsRefused', 'setStep', 'updateFieldsRefused', 'mailTosRefused', 'webhookUrlsRefused', 'ruleEditBody', 'ownRuleWrite', 'edits', ...U4_NAMES, `${fn}\nreturn handleSave;`)(
         held, ' Stage alert ', actions, !!rule, rule,
         'opportunity.stage_changed', conditions, (v) => did.saving.push(v), (v) => did.errors.push(v), setHeldOf(modal, (v) => did.held.push(v), null, (v) => did.panelHeld.push(v)),
         () => 'org_a', () => !switchOrg,
         async (url, opts) => { did.sent.push([url, opts.method, JSON.parse(opts.body)]); if (answer instanceof Error) throw answer; return answer; },
-        (r) => did.saved.push(r), () => { did.closed++; }, conditionsRefused, (n) => did.steps.push(n), updateFieldsRefused, mailTosRefused, webhookUrlsRefused, ...U4);
+        (r) => did.saved.push(r), () => { did.closed++; }, conditionsRefused, (n) => did.steps.push(n), updateFieldsRefused, mailTosRefused, webhookUrlsRefused, ruleEditBody, ownRuleWrite, { current: { rule, sent: [] } }, ...U4);
     await handleSave();
     return did;
 };

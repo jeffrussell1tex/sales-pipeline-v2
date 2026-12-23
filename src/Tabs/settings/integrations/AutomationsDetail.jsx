@@ -13,7 +13,9 @@ import { useApp } from '../../../AppContext';
 import { AUTOMATION_TRIGGERS, TRIGGER_GROUPS, HOURLY_TRIGGERS, UPDATABLE_FIELD_OPTIONS, conditionFields, triggerOf, assigneeOptions, assigneeParams } from '../../../utils/automationEvents.js';
 // The operators the engine reads, and a condition it cannot run as shown (state §0.327): drawn as itself, the save refused.
 import { CONDITION_OPERATORS, TASK_PRIORITIES, heldFieldLabel, conditionRefusal, conditionsRefused } from '../../../utils/automationEvents.js';
-import { updateFieldPatch, updateFieldsRefused } from '../../../utils/automationEvents.js';
+import { updateFieldPatch, updateFieldsRefused, conditionOffers, operatorsFor, ruleEditBody, ownRuleWrite } from '../../../utils/automationEvents.js';
+// What a value is picked from, and what the review says of a rule (state §0.429).
+import { ruleListsOf, conditionPicks, conditionWords, stageMatchWords, updatePicks, updateWords, blankToWords, assigneeWords, withOperator } from '../../../utils/ruleChoices.js';
 // A send_email's To is sent as typed (state §0.343): one holding a merge field, or not one address, is refused at Save, as
 // the server refuses it; a run's words drawn a line each — whom a mail was for by kind.
 import { mailTosRefused, runLines, runStatusShown, runStatusWords } from '../../../utils/automationEvents.js';
@@ -62,7 +64,26 @@ const TO_HELP = "Sent as typed — merge fields are not filled in the To. Left b
 // What a webhook does and where it may post (state §0.346; Jeff, 9 Dec: "Check where it connects", "Error, say the status").
 const HOOK_HELP = "Posts the event's record as JSON to this address when the rule runs — on a lead trigger, a web-form lead's too. One https:// address on the public internet — no user name or password in it, port 443 or 1024–65535; a private, local or reserved address is refused, at Save and before every post. Redirects are not followed. An answer outside 200–299, or none within 4 seconds, shows as an Error in the run history. One webhook per rule. The post is not signed; to verify where a post came from, use Settings → Webhooks.";
 
-const ActionEditor = ({ action, idx, actions, setAction, setAssignee, delAction, fields, roster, heldActions }) => {
+// A value picked from the org's own list; one the rule holds that is not on it is drawn as itself (state §0.429).
+const PickValue = ({ picks, label, onPick }) => (
+    <select aria-label={label} value={picks.value} onChange={e => onPick(e.target.value)} style={sel}>
+        {picks.options.map(o => <option key={o.value} value={o.value} disabled={!!o.disabled}>{o.label}</option>)}
+    </select>
+);
+
+// The value an Update field action sets, by its field: picked, a whole number, notes, or a line typed.
+const UpdateValue = ({ params, lists, onChange }) => {
+    const picks = updatePicks(params, lists);
+    const value = params.value ?? '', typed = e => onChange(e.target.value);
+    if (picks) return <PickValue picks={picks} label="Value to set" onPick={onChange}/>;
+    // One typed before as "40%" is the number the engine reads it as.
+    const read = params.field === 'probability' ? updateFieldPatch(params) : null;
+    if (read) return <input aria-label="Value to set" type="number" min="0" max="100" step="1" value={read.ok ? read.value : value} onChange={typed} style={inp}/>;
+    if (params.field === 'nextSteps') return <textarea aria-label="Value to set" value={value} onChange={typed} rows={2} style={{ ...inp, resize:'vertical' }}/>;
+    return <input aria-label="Value to set" value={value} onChange={typed} disabled={!params.field} maxLength={COLUMN_MAX[`opportunities.${params.field}`]} style={inp}/>;
+};
+
+const ActionEditor = ({ action, idx, actions, setAction, setAssignee, delAction, fields, roster, heldActions, valueLists }) => {
     // The Assign-to select's value and options from the org's roster (§0.126).
     const assignee = action.type === 'create_task' ? assigneeOptions(roster, action.params) : null;
     return (
@@ -78,7 +99,7 @@ const ActionEditor = ({ action, idx, actions, setAction, setAssignee, delAction,
                     <div><label style={{ display:'block', fontSize:10.5, fontWeight:600, color:T.inkMid, marginBottom:3 }}>Task title</label>
                         <input value={action.params.title||''} onChange={e => setAction(idx,'title',e.target.value)} placeholder="e.g. Follow up with {{account}}" style={inp}/></div>
                     <div><label style={{ display:'block', fontSize:10.5, fontWeight:600, color:T.inkMid, marginBottom:3 }}>Due in (days)</label>
-                        <input type="number" min="0" value={action.params.dueOffsetDays??1} onChange={e => setAction(idx,'dueOffsetDays',Number(e.target.value))} style={inp}/></div>
+                        <input type="number" min="0" value={action.params.dueOffsetDays??''} onChange={e => setAction(idx,'dueOffsetDays',e.target.value === '' ? '' : Number(e.target.value))} placeholder="No due date" style={inp}/></div>
                     <div><label style={{ display:'block', fontSize:10.5, fontWeight:600, color:T.inkMid, marginBottom:3 }}>Priority</label>
                         <select value={action.params.priority||'Medium'} onChange={e => setAction(idx,'priority',e.target.value)} style={sel}>
                             {TASK_PRIORITIES.map(p => <option key={p}>{p}</option>)}
@@ -95,7 +116,7 @@ const ActionEditor = ({ action, idx, actions, setAction, setAssignee, delAction,
             {action.type === 'send_email' && (
                 <div style={{ display:'flex', flexDirection:'column', gap:8 }}>
                     <div><label style={{ display:'block', fontSize:10.5, fontWeight:600, color:T.inkMid, marginBottom:3 }}>To (email)</label>
-                        <input value={action.params.to||''} onChange={e => setAction(idx,'to',e.target.value)} placeholder="one email address, or leave blank" style={inp}/>
+                        <input type="email" value={action.params.to||''} onChange={e => setAction(idx,'to',e.target.value)} placeholder="one email address, or leave blank" style={inp}/>
                         <div style={{ fontSize:11, color:T.inkMuted, marginTop:4, lineHeight:1.5 }}>{TO_HELP}</div></div>
                     <div><label style={{ display:'block', fontSize:10.5, fontWeight:600, color:T.inkMid, marginBottom:3 }}>Subject</label>
                         <input value={action.params.subject||''} onChange={e => setAction(idx,'subject',e.target.value)} style={inp}/></div>
@@ -126,13 +147,13 @@ const ActionEditor = ({ action, idx, actions, setAction, setAssignee, delAction,
                             {(action.params.entity || 'opportunity') !== 'opportunity' && <option value={action.params.entity} disabled>{action.params.entity} (not a record a rule updates)</option>}
                         </select></div>
                     <div><label style={{ display:'block', fontSize:10.5, fontWeight:600, color:T.inkMid, marginBottom:3 }}>Field</label>
-                        <select value={action.params.field||''} onChange={e => setAction(idx,'field',e.target.value)} style={sel}>
+                        <select value={action.params.field||''} onChange={e => { setAction(idx,'field',e.target.value); setAction(idx,'value',''); }} style={sel}>
                             <option value="">Choose a field…</option>
                             {UPDATABLE_FIELD_OPTIONS.map(f => <option key={f.key} value={f.key}>{f.label}</option>)}
                             {action.params.field && !UPDATABLE_FIELD_OPTIONS.some(f => f.key === action.params.field) && <option value={action.params.field} disabled>{action.params.field} (not a field a rule sets)</option>}
                         </select></div>
                     <div><label style={{ display:'block', fontSize:10.5, fontWeight:600, color:T.inkMid, marginBottom:3 }}>Value</label>
-                        <input value={action.params.value||''} onChange={e => setAction(idx,'value',e.target.value)} placeholder="commit" style={inp}/></div>
+                        <UpdateValue params={action.params} lists={valueLists} onChange={v => setAction(idx,'value',v)}/></div>
                 </div>
             )}
         </div>
@@ -146,11 +167,12 @@ const ActionEditor = ({ action, idx, actions, setAction, setAssignee, delAction,
 const AutomationModal = ({ rule, onClose, onSaved, heldWords = '', onHeld }) => {
     const editing = !!rule;
     const roster = useApp().settings?.users || [];
+    const valueLists = ruleListsOf(useApp().settings);
     const [step,    setStep]    = React.useState(1); // 1=trigger 2=conditions 3=actions 4=review
     const [name,    setName]    = React.useState(rule?.name || '');
     const [trigger, setTrigger] = React.useState(rule?.triggerEvent || 'opportunity.stage_changed');
     const [conditions, setConds] = React.useState(Array.isArray(rule?.conditions) ? rule.conditions : []); // [{field,operator,value}]
-    const [actions,    setActs]  = React.useState(Array.isArray(rule?.actions) && rule.actions.length ? rule.actions : [{ type:'create_task', params:{ title:'', dueOffsetDays:1, priority:'Medium' } }]);
+    const [actions,    setActs]  = React.useState(rule ? (Array.isArray(rule.actions) ? rule.actions : []) : [{ type:'create_task', params:{ title:'', dueOffsetDays:1, priority:'Medium' } }]);
     const [saving,  setSaving]  = React.useState(false);
     const [error,   setError]   = React.useState('');
     // A new rule's Create held after an answer that proved nothing, with its words (state §0.264, the unknown-save rule,
@@ -161,11 +183,16 @@ const AutomationModal = ({ rule, onClose, onSaved, heldWords = '', onHeld }) => 
     // One close for Escape, the backdrop and × (state §0.232): a rule changed since it opened asks "Discard changes?";
     // nothing while it saves.
     const [opened] = React.useState(() => JSON.stringify([name, trigger, conditions, actions]));
+    // The rule as this window holds it to be stored, and the edits sent on answers that proved nothing (state §0.429).
+    const edits = React.useRef({ rule, sent: [] });
     const requestClose = useLocalLayer(true, { onClose, dirty: JSON.stringify([name, trigger, conditions, actions]) !== opened, busy: saving });
 
     const addCond = () => setConds(p => [...p, { field: conditionFields(trigger)[0]?.key || '', operator:'eq', value:'' }]);
     const delCond = (i) => setConds(p => p.filter((_,j) => j!==i));
     const setCond = (i, k, v) => setConds(p => p.map((c,j) => j===i ? {...c,[k]:v} : c));
+    const setCondOperator = (i, operator) => setConds(p => p.map((c,j) => j===i ? withOperator(c, operator, valueLists) : c));
+    // Another field's value and operator are not this one's (state §0.429).
+    const setCondField = (i, field) => setConds(p => p.map((c,j) => j===i ? { ...c, field, value:'', operator: operatorsFor(field).some(o => o.value === c.operator) ? c.operator : 'eq' } : c));
 
     const addAction = () => setActs(p => [...p, { type:'create_task', params:{ title:'', dueOffsetDays:1, priority:'Medium' } }]);
     const delAction = (i) => setActs(p => p.filter((_,j) => j!==i));
@@ -206,29 +233,47 @@ const AutomationModal = ({ rule, onClose, onSaved, heldWords = '', onHeld }) => 
         const badHook = webhookUrlsRefused(actions, editing ? rule?.actions : []);
         if (badHook) { setError(badHook.error); setStep(3); return; }
         if (actions.some(a => a.type === 'send_slack' && !a.params?.message?.trim())) { setError('Post to Slack: a message is required'); return; }
+        // An edit sends what changed, and the rule as it opened: one changed since is refused, never undone (state §0.429).
+        const now = { name: name.trim(), triggerEvent: trigger, conditions, actions };
+        let body = editing ? ruleEditBody(edits.current.rule, now, edits.current.sent) : now;
+        if (!body) { onClose(); return; }
         setSaving(true); setError('');
         const askedOrg = requestOrg();   // after an org switch its answer changes nothing (state §0.175)
         try {
-            const res  = await dbFetch('/.netlify/functions/automations', {
-                method: editing ? 'PUT' : 'POST',
-                body: JSON.stringify({ ...(editing ? { id: rule.id } : {}), name: name.trim(), triggerEvent: trigger, conditions, actions }),
-            });
-            // The ok check first (§0.243): a refusal reads its words (else its status), the rule's answer is parsed as
-            // sent — then the org is checked, after every read, before anything is done.
-            // Only the server's own refusal is "not" (state §0.264, the unknown-save rule, Part 5). A landed answer that
-            // cannot be read is landed: an edit keeps the copy sent; a new rule, with no id to show, holds Create.
-            const r    = res.ok ? null : await writeRefusalOf(res);
-            const data = res.ok ? await res.json().catch(() => null) : null;
-            if (!stillOrg(askedOrg)) return;
-            if (r) throw refusalError(r.words, r.heard);
-            const saved = data && data.automation;
-            if (!saved && !editing) { setHeld('The automation was created, but its answer could not be read — reload the page to see it.'); return; }
-            if (onSaved) onSaved(saved || { ...rule, name: name.trim(), triggerEvent: trigger, conditions, actions });
-            onClose();
+            for (;;) {
+                if (!stillOrg(askedOrg)) break;   // each pass a write of the org it was asked in
+                const res  = await dbFetch('/.netlify/functions/automations', {
+                    method: editing ? 'PUT' : 'POST',
+                    body: JSON.stringify(body),
+                });
+                // The ok check first (§0.243): a refusal reads its words (else its status), the rule's answer is parsed as
+                // sent — then the org is checked, after every read, before anything is done.
+                // Only the server's own refusal is "not" (state §0.264, the unknown-save rule, Part 5). A landed answer that
+                // cannot be read is landed: an edit keeps the copy sent; a new rule, with no id to show, holds Create.
+                const r    = res.ok ? null : await writeRefusalOf(res);
+                const data = res.ok ? await res.json().catch(() => null) : null;
+                if (!stillOrg(askedOrg)) return;
+                const stored = r?.body?.code === 'stale' ? r.body.automation : null;
+                // Changed only by this window's own earlier press, whose answer was lost: the edit goes on from there, once.
+                if (stored && ownRuleWrite(edits.current.rule, edits.current.sent, stored)) {
+                    edits.current = { rule: stored, sent: [] };
+                    body = ruleEditBody(stored, now) || body;
+                    continue;
+                }
+                // Changed by someone else since: the list behind shows it as it is now, the window keeps what was typed.
+                if (stored && onSaved) onSaved(stored);
+                if (r) throw refusalError(r.words, r.heard);
+                const saved = data && data.automation;
+                if (!saved && !editing) { setHeld('The automation was created, but its answer could not be read — reload the page to see it.'); return; }
+                if (onSaved) onSaved(saved || { ...rule, name: name.trim(), triggerEvent: trigger, conditions, actions });
+                onClose();
+                return;
+            }
         } catch(e) {
             // An answer that proves nothing may have saved the rule: said so, the modal kept with its steps; a new rule's
             // Create held (state §0.264, Part 5). An edit pressed again sends the same rule by id.
             const words = thrownSaid(e, 'The automation', editing ? 'saved' : 'created');
+            if (unknownOf(e) && editing) edits.current.sent.push(body);
             if (unknownOf(e) && !editing) setHeld(words); else setError(words);
         } finally {
             setSaving(false);
@@ -263,6 +308,9 @@ const AutomationModal = ({ rule, onClose, onSaved, heldWords = '', onHeld }) => 
                     {TRIGGER_GROUPS.map(group => (
                         <div key={group} style={{ marginBottom:14 }}>
                             <div style={{ fontSize:10, fontWeight:700, color:T.inkMuted, letterSpacing:0.6, textTransform:'uppercase', marginBottom:6, fontFamily:T.sans }}>{group}</div>
+                            {group === 'Leads' && (
+                                <div style={{ fontSize:11.5, color:T.inkMid, marginBottom:8 }}>Lead converted fires on a lead's first conversion only — converting it again runs nothing.</div>
+                            )}
                             {group === 'Tasks' && (
                                 <div style={{ fontSize:11.5, color:T.inkMid, marginBottom:8 }}>Task completed fires the moment a task is ticked. Task overdue is checked every 15 minutes: a rule fires once per task per week, at the assignee's alert hour, for an open task whose due date has passed.</div>
                             )}
@@ -291,18 +339,23 @@ const AutomationModal = ({ rule, onClose, onSaved, heldWords = '', onHeld }) => 
                     <div style={{ fontSize:13, fontWeight:600, color:T.ink, marginBottom:4 }}>Conditions <span style={{ fontSize:12, fontWeight:400, color:T.inkMuted }}>(optional — all must match)</span></div>
                     <div style={{ fontSize:12, color:T.inkMid, marginBottom:14 }}>Leave empty to run on every <code style={{ fontFamily:'ui-monospace,Menlo,monospace', fontSize:11 }}>{trigger}</code> event.</div>
                     {conditions.map((c,i) => (
-                        <div key={i} style={{ display:'grid', gridTemplateColumns:'1fr 160px 1fr 28px', gap:8, marginBottom:8, alignItems:'center' }}>
-                            <select value={c.field ?? ''} onChange={e => setCond(i,'field',e.target.value)} style={sel}>
-                                {conditionFields(trigger).map(f => <option key={f.key} value={f.key}>{f.label}</option>)}
-                                {!conditionFields(trigger).some(f => f.key === c.field) && <option value={String(c.field ?? '')} disabled>{heldFieldLabel(c.field, trigger)}</option>}
+                        <React.Fragment key={i}>
+                        <div style={{ display:'grid', gridTemplateColumns:'1fr 160px 1fr 28px', gap:8, marginBottom:8, alignItems:'center' }}>
+                            <select aria-label={`Condition ${i + 1} field`} value={c.field ?? ''} onChange={e => setCondField(i, e.target.value)} style={sel}>
+                                {conditionOffers(trigger).map(f => <option key={f.key} value={f.key}>{f.label}</option>)}
+                                {!conditionOffers(trigger).some(f => f.key === c.field) && <option value={String(c.field ?? '')} disabled>{heldFieldLabel(c.field, trigger)}</option>}
                             </select>
-                            <select value={c.operator ?? ''} onChange={e => setCond(i,'operator',e.target.value)} style={sel}>
-                                {CONDITION_OPERATORS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
-                                {!CONDITION_OPERATORS.some(o => o.value === c.operator) && <option value={String(c.operator ?? '')} disabled>{String(c.operator ?? '') || 'None'} (not an operator)</option>}
+                            <select aria-label={`Condition ${i + 1} operator`} value={c.operator ?? ''} onChange={e => setCondOperator(i, e.target.value)} style={sel}>
+                                {operatorsFor(c.field).map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+                                {!operatorsFor(c.field).some(o => o.value === c.operator) && <option value={String(c.operator ?? '')} disabled>{String(c.operator ?? '') || 'None'} ({CONDITION_OPERATORS.some(o => o.value === c.operator) ? 'not for this field' : 'not an operator'})</option>}
                             </select>
-                            <input value={c.value} onChange={e => setCond(i,'value',e.target.value)} placeholder="Value" style={inp} disabled={c.operator==='exists'}/>
+                            {conditionPicks(c, valueLists)
+                                ? <PickValue picks={conditionPicks(c, valueLists)} label={`Condition ${i + 1} value`} onPick={v => setCond(i,'value',v)}/>
+                                : <input aria-label={`Condition ${i + 1} value`} value={c.operator==='exists' ? '' : c.value ?? ''} onChange={e => setCond(i,'value',e.target.value)} placeholder={c.operator==='exists' ? '' : 'Value'} style={inp} disabled={c.operator==='exists'}/>}
                             <button onClick={() => delCond(i)} style={{ background:'none', border:'none', color:T.danger, cursor:'pointer', fontSize:18, padding:0 }}>×</button>
                         </div>
+                        {stageMatchWords(c, valueLists) && <div style={{ fontSize:11, color:T.inkMuted, margin:'-2px 0 8px' }}>{stageMatchWords(c, valueLists)}</div>}
+                        </React.Fragment>
                     ))}
                     <button onClick={addCond} style={{ fontSize:12.5, fontWeight:600, color:T.info, background:'none', border:`1px dashed ${T.border}`, borderRadius:T.r, padding:'7px 14px', cursor:'pointer', fontFamily:T.sans, width:'100%', marginTop:4 }}>
                         + Add condition
@@ -311,7 +364,7 @@ const AutomationModal = ({ rule, onClose, onSaved, heldWords = '', onHeld }) => 
                 {/* Step 3: Actions */}
                 {step === 3 && (<>
                     <div style={{ fontSize:13, fontWeight:600, color:T.ink, marginBottom:12 }}>Actions <span style={{ fontSize:12, fontWeight:400, color:T.inkMuted }}>(run in order)</span></div>
-                    {actions.map((a,i) => <ActionEditor key={i} action={a} idx={i} actions={actions} setAction={setAction} delAction={delAction} setAssignee={setAssignee} roster={roster} fields={conditionFields(trigger)} heldActions={editing ? rule?.actions : []}/>)}
+                    {actions.map((a,i) => <ActionEditor key={i} action={a} idx={i} actions={actions} setAction={setAction} delAction={delAction} setAssignee={setAssignee} roster={roster} fields={conditionFields(trigger)} heldActions={editing ? rule?.actions : []} valueLists={valueLists}/>)}
                     <button onClick={addAction} style={{ fontSize:12.5, fontWeight:600, color:T.info, background:'none', border:`1px dashed ${T.border}`, borderRadius:T.r, padding:'7px 14px', cursor:'pointer', fontFamily:T.sans, width:'100%' }}>
                         + Add action
                     </button>
@@ -332,8 +385,8 @@ const AutomationModal = ({ rule, onClose, onSaved, heldWords = '', onHeld }) => 
                             <div style={{ background:T.surface2, borderRadius:6, padding:'14px 18px' }}>
                                 <div style={{ fontSize:10.5, fontWeight:700, color:T.inkMuted, letterSpacing:0.6, textTransform:'uppercase', marginBottom:8 }}>Conditions</div>
                                 {conditions.map((c,i) => (
-                                    <div key={i} style={{ fontSize:12.5, color:T.ink, marginBottom:4, fontFamily:'ui-monospace,Menlo,monospace' }}>
-                                        {c.field} {c.operator} {c.value}
+                                    <div key={i} style={{ fontSize:12.5, color:T.ink, marginBottom:4 }}>
+                                        {conditionWords(c, valueLists)}
                                         {conditionRefusal(c, trigger) && <span style={{ color:T.danger, fontFamily:T.sans }}> — {conditionRefusal(c, trigger)}</span>}
                                     </div>
                                 ))}
@@ -346,11 +399,11 @@ const AutomationModal = ({ rule, onClose, onSaved, heldWords = '', onHeld }) => 
                                     <span style={{ fontSize:12, width:16, textAlign:'center' }}>{ACTION_TYPES.find(t=>t.value===a.type)?.icon||'⚡'}</span>
                                     <span style={{ fontSize:12.5, color:T.ink, fontWeight:600 }}>{ACTION_TYPES.find(t=>t.value===a.type)?.label}</span>
                                     {a.type==='create_task' && a.params?.title && <span style={{ fontSize:12, color:T.inkMuted }}>— "{a.params.title}"</span>}
-                                    {a.type==='create_task' && a.params?.assignedTo && <span style={{ fontSize:12, color:T.inkMuted }}>→ {a.params.assignedTo}</span>}
-                                    {a.type==='send_email'  && a.params?.to    && <span style={{ fontSize:12, color:T.inkMuted }}>→ {a.params.to}</span>}
+                                    {a.type==='create_task' && <span style={{ fontSize:12, color:T.inkMuted }}>→ {assigneeWords(a.params, valueLists)}</span>}
+                                    {a.type==='send_email'  && <span style={{ fontSize:12, color:T.inkMuted }}>→ {a.params?.to?.trim() || blankToWords(trigger)}</span>}
                                     {a.type==='webhook'     && a.params?.url   && <span style={{ fontSize:11, color:T.inkMuted, fontFamily:'ui-monospace,Menlo,monospace' }}>{a.params.url}</span>}
                                     {a.type==='send_slack'  && a.params?.message && <span style={{ fontSize:12, color:T.inkMuted }}>→ Slack: "{a.params.message}"</span>}
-                                    {a.type==='update_field' && <span style={{ fontSize:12, color:a.params?.field ? T.inkMuted : T.danger }}>{a.params?.field ? `— ${UPDATABLE_FIELD_OPTIONS.find(f => f.key === a.params.field)?.label || a.params.field} = ${a.params.value ?? ''}` : '— no field chosen'}</span>}
+                                    {a.type==='update_field' && <span style={{ fontSize:12, color:a.params?.field ? T.inkMuted : T.danger }}>{a.params?.field ? `— ${updateWords(a.params, valueLists)}` : '— no field chosen'}</span>}
                                 </div>
                             ))}
                         </div>
@@ -481,6 +534,13 @@ export const AutomationsDetail = ({ onBack }) => {
             setAutomationList(prev => (prev.some(r => r.id === rule.id) ? prev : [...prev.slice(0, at), rule, ...prev.slice(at)]));
             setError(`"${rule.name}" was not deleted — ${failureWords(e)}`);
         } finally { busyRules.current.delete(rule.id); setBusyIds([...busyRules.current]); }
+    };
+
+    // A delete is asked first (state §0.429): it took the rule and there is no way back.
+    const askDelete = (rule) => {
+        setActiveMenu(null);
+        if (busyRules.current.has(rule.id)) return;
+        lists.showConfirm(`Delete automation "${rule.name}"? It stops running at once. This cannot be undone.`, () => handleDelete(rule));
     };
 
     const handleViewRuns = async (rule) => {
@@ -657,7 +717,7 @@ export const AutomationsDetail = ({ onBack }) => {
                                             { icon:'✏️', label:'Edit', fn:() => { setActiveMenu(null); setEditingRule(rule); setShowModal(true); } },
                                             { icon:'📋', label:'View run history', fn:() => handleViewRuns(rule) },
                                             null,
-                                            { icon:'🗑', label:'Delete', fn:() => handleDelete(rule), danger:true, busy:isBusy },
+                                            { icon:'🗑', label:'Delete', fn:() => askDelete(rule), danger:true, busy:isBusy },
                                         ].map((item,idx) => item===null ? (
                                             <div key={idx} style={{ height:1, background:T.border, margin:'2px 6px' }}/>
                                         ) : (
@@ -678,7 +738,7 @@ export const AutomationsDetail = ({ onBack }) => {
             </div>
 
             <div style={{ marginTop:16, padding:'12px 16px', background:'rgba(58,90,122,0.07)', borderLeft:`3px solid ${T.info}`, borderRadius:4, fontSize:12.5, color:T.inkMid }}>
-                <b style={{ color:T.info }}>Triggers:</b> opportunity created / stage changed / won / lost; deal gone silent, stuck in a stage, close date lapsed, gaining momentum, AI score dropped (checked every 15 minutes, once per deal per week); lead created / converted; task completed.
+                <b style={{ color:T.info }}>Triggers:</b> opportunity created / stage changed / won / lost; deal gone silent, stuck in a stage, close date lapsed, gaining momentum, AI score dropped (checked every 15 minutes, once per deal per week); lead created / converted (its first conversion only); task completed / overdue.
                 Actions: create task (linked to the deal and owned by the assignee), send email, post to Slack, fire webhook, update field (forecast category, probability, next steps, vertical, territory, team). Merge fields such as {'{{account}}'} render from the event. Run history is logged per execution.
             </div>
         </div>

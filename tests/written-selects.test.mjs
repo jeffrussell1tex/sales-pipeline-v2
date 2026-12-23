@@ -96,9 +96,9 @@ test("WS1 a rule's conditions: a field its trigger lacks, or an operator the eng
     assert.equal(carried('constructor', 'id'), false);
     assert.equal(refusal({ field: 'owner_id', operator: 'eq', value: 'usr_bob' }, deal), null, 'REGRESSION (the review): a rule matching its owner refused as "not a field", though it runs');
     assert.equal(refusal({ field: 'id', operator: 'exists' }, lead), null);
-    assert.equal(refusal({ field: 'owner_id', operator: 'eq' }, 'no.such'), 'owner_id is not a field of this trigger — pick another field or remove the condition');
+    assert.equal(refusal({ field: 'owner_id', operator: 'eq' }, 'no.such'), 'Owner is not a field of this trigger — pick another field or remove the condition');
     const heldWords = fn(E, 'src/utils/automationEvents.js', 'heldFieldLabel');
-    assert.equal(heldWords('owner_id', deal), 'owner_id (not offered here — the rule still reads it)');
+    assert.equal(heldWords('owner_id', deal), 'Owner (not offered here — the rule still reads it)');
     assert.equal(heldWords('stage', lead), 'Stage (not a field of this trigger)');
     assert.equal(heldWords(undefined, lead), 'No field (not a field of this trigger)');
 });
@@ -160,13 +160,12 @@ test('WS4 the server: each refused before anything is written, in the org, a hel
         'const conditions = data.conditions == null ? [] : data.conditions;',
         'const badConditions = conditionsRefused(conditions, data.triggerEvent.trim());',
         'if (badConditions) return { statusCode: 400, headers, body: JSON.stringify(badConditions) };',
-        'const assigned = await checkLinks(RULE_LINKS, { actions: assigneesOf(data.actions) }, null, orgId);',
+        'const assigned = await checkLinks(RULE_LINKS, linksOf({ actions: data.actions, conditions }), null, orgId);',
         'triggerEvent: data.triggerEvent.trim(),\n                conditions,\n',
         "if (event.httpMethod === 'PUT') {",
-        "if (['actions', 'triggerEvent', 'conditions'].some((k) => k in data)) {",
-        '[held] = await db.select({ actions: automations.actions, triggerEvent: automations.triggerEvent, conditions: automations.conditions }).from(automations)',
-        ".where(and(eq(automations.orgId, orgId), eq(automations.id, data.id))).limit(1);",
-        "if (!held) return { statusCode: 404, headers, body: JSON.stringify({ error: 'Not found' }) };",
+        '.where(and(eq(automations.orgId, orgId), eq(automations.id, data.id))).limit(1))[0];',
+        'const held = named.length ? await heldRule() : null;',
+        "if (!held) return refused({ error: 'Not found' }, 404);",
         "if ('actions' in data) {",
         "const badConditions = 'triggerEvent' in data || 'conditions' in data ? conditionsRefused('conditions' in data ? data.conditions : held.conditions, 'triggerEvent' in data ? data.triggerEvent : held.triggerEvent, held) : null;",
         'held) : null;\n            if (badConditions) return { statusCode: 400, headers, body: JSON.stringify(badConditions) };',
@@ -229,10 +228,10 @@ test('WS6 the Automations editor: each select draws what it holds, greyed; the s
     for (const x of [
         // (The review) Each select always holds a string — a condition stored with no field or operator is drawn held,
         // never left uncontrolled showing the first option (whose pick would fire no change).
-        "<select value={c.field ?? ''} onChange={e => setCond(i,'field',e.target.value)} style={sel}>",
-        "<select value={c.operator ?? ''} onChange={e => setCond(i,'operator',e.target.value)} style={sel}>",
-        "{!conditionFields(trigger).some(f => f.key === c.field) && <option value={String(c.field ?? '')} disabled>{heldFieldLabel(c.field, trigger)}</option>}",
-        "{!CONDITION_OPERATORS.some(o => o.value === c.operator) && <option value={String(c.operator ?? '')} disabled>{String(c.operator ?? '') || 'None'} (not an operator)</option>}",
+        "value={c.field ?? ''} onChange={e => setCondField(i, e.target.value)} style={sel}>",
+        "value={c.operator ?? ''} onChange={e => setCondOperator(i, e.target.value)} style={sel}>",
+        "{!conditionOffers(trigger).some(f => f.key === c.field) && <option value={String(c.field ?? '')} disabled>{heldFieldLabel(c.field, trigger)}</option>}",
+        "{!operatorsFor(c.field).some(o => o.value === c.operator) && <option value={String(c.operator ?? '')} disabled>",
         "{action.params.priority && !TASK_PRIORITIES.includes(action.params.priority) && <option value={action.params.priority} disabled>{action.params.priority} (not a task priority — tasks are made Medium)</option>}",
         "{(action.params.entity || 'opportunity') !== 'opportunity' && <option value={action.params.entity} disabled>{action.params.entity} (not a record a rule updates)</option>}",
         "{action.params.field && !UPDATABLE_FIELD_OPTIONS.some(f => f.key === action.params.field) && <option value={action.params.field} disabled>{action.params.field} (not a field a rule sets)</option>}",

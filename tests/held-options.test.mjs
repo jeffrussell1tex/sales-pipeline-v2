@@ -273,7 +273,7 @@ test('§0.320 the Automations\' Assign-to: a name no single active member has is
     for (const held of ['usr_x', 'usr_i']) {
         const h = assigneeOptions(roster, { assignedToId: held, assignedTo: 'Stale Name' });
         assert.equal(h.value, held, 'the held member stays the value');
-        assert.deepEqual(h.options.filter(o => o.value === held), [{ value: held, label: `${roster.find(u => u.id === held).name} (not an active member)`, disabled: true }]);
+        assert.deepEqual(h.options.filter(o => o.value === held), [{ value: held, label: `${roster.find(u => u.id === held).name} (not an active member — the task goes to the record's owner)`, disabled: true }]);
         assert.equal(assigneeOptions(roster, {}).options.some(o => o.value === held), false, 'not offered to a rule that holds none');
     }
     const legacy = assigneeOptions(roster, { assignedTo: 'Nobody Here' });

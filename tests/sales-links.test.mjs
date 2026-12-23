@@ -74,7 +74,7 @@ const ONE = (v) => `if (${v}.error) return { statusCode: ${v}.status, headers, b
 // The three specs, as each endpoint writes them (design §3.3).
 const CLAIM_SPEC = "const CLAIM_LINKS = [{ key: 'opportunityId', kind: 'deal' }, { key: 'spiffId', kind: 'spiff' }];";
 const QUOTE_SPEC = "const QUOTE_LINES = [{ key: 'lineItems', kind: 'product', shape: 'many' }];";
-const RULE_SPEC = "const RULE_LINKS = [{ key: 'actions', kind: 'member', shape: 'many' }];";
+const RULE_SPEC = "const RULE_LINKS = [{ key: 'actions', kind: 'member', shape: 'many' }, { key: 'conditions', kind: 'member', shape: 'many' }];";
 // An endpoint's own spec: pinned as its whole line, then run as written.
 const specOf = (file, line) => {
     once(fn(file), line, `${file}: its links, as one line`);
@@ -538,14 +538,14 @@ test("D5 (quotes.mjs's own predicate, run): a line that is no object, or lines t
 test("automations.mjs: a rule's create-task assignee is a member of this org — asked after the actions' 400 and before the insert, on a create; on an edit only when it names actions: the rule read in this org (org first), one it does not hold 404, then asked over the assignees it holds — before the update; a toggle reads nothing", () => {
     const s = fn('automations');
     once(s, "import { checkLinks } from './_links.mjs';");
-    once(s, "import { assigneesOf } from '../../src/utils/linkIds.js';");
+    once(s, "import { assigneesOf, conditionOwnersOf } from '../../src/utils/linkIds.js';");
     once(s, RULE_SPEC);
-    assert.equal(count(s, ONE('assigned')), 2, "each check's refusal answered");
+    assert.equal(count(s, ONE('assigned')), 1, "the create's refusal answered; the edit's below");
     assert.equal(count(s, 'checkLinks(RULE_LINKS,'), 2);
     const post = between(s, "if (event.httpMethod === 'POST') {", "if (event.httpMethod === 'PUT') {");
     order(post,
-        ind(12, 'if (!Array.isArray(data.actions) || data.actions.length === 0) {'),
-        ind(12, 'const assigned = await checkLinks(RULE_LINKS, { actions: assigneesOf(data.actions) }, null, orgId);'),
+        ind(12, 'if (shape) return refused(shape);'),
+        ind(12, 'const assigned = await checkLinks(RULE_LINKS, linksOf({ actions: data.actions, conditions }), null, orgId);'),
         ind(12, ONE('assigned')),
         ind(12, 'const [inserted] = await db.insert(automations).values({'));
     const put = between(s, "if (event.httpMethod === 'PUT') {", "if (event.httpMethod === 'DELETE') {");
@@ -553,19 +553,15 @@ test("automations.mjs: a rule's create-task assignee is a member of this org —
     // under the trigger the rule will have (written-selects.test.mjs WS4); the assignees still only when it names actions.
     order(put,
         ind(12, "if (!isRecordId(data?.id)) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id is required' }) };"),
-        ind(12, 'let held = null;'),
-        ind(12, "if (['actions', 'triggerEvent', 'conditions'].some((k) => k in data)) {"),
-        ind(16, '[held] = await db.select({ actions: automations.actions, triggerEvent: automations.triggerEvent, conditions: automations.conditions }).from(automations)'),
-        ind(20, '.where(and(eq(automations.orgId, orgId), eq(automations.id, data.id))).limit(1);'),
-        ind(16, "if (!held) return { statusCode: 404, headers, body: JSON.stringify({ error: 'Not found' }) };"),
+        ind(12, 'const heldRule = async () => (await db.select().from(automations).where(and(eq(automations.orgId, orgId), eq(automations.id, data.id))).limit(1))[0];'),
+        ind(12, 'const held = named.length ? await heldRule() : null;'),
+        ind(16, "if (!held) return refused({ error: 'Not found' }, 404);"),
         ind(12, "if ('actions' in data) {"),
-        ind(16, 'const assigned = await checkLinks(RULE_LINKS, { actions: assigneesOf(data.actions) }, { actions: assigneesOf(held.actions) }, orgId);'),
-        ind(16, ONE('assigned')),
-        ind(12, '}'),
+        ind(12, 'const linked = held ? await checkLinks(RULE_LINKS, linksOf(data), linksOf(held), orgId) : {};'),
+        ind(12, 'if (linked.error) return refused({ error: linked.error, field: linked.field }, linked.status);'),
         ind(12, 'const updates = { updatedAt: new Date() };'),
         ind(12, 'const [updated] = await db'));
-    assert.ok(put.includes(ind(12, "if (['actions', 'triggerEvent', 'conditions'].some((k) => k in data)) {\n") + ind(16, '[held] = await db.select({ actions: automations.actions, triggerEvent: automations.triggerEvent, conditions: automations.conditions }).from(automations)\n')),
-        'the read is behind the guard: a toggle ({ id, active }) names no actions, trigger or conditions, and reads nothing');
+    // A toggle reads nothing: run in tests/rule-editor.test.mjs RE6 (§0.429).
 });
 
 // ── THE GUARD: what saveDroppingRefused never leaves off (design §3.3) ──────

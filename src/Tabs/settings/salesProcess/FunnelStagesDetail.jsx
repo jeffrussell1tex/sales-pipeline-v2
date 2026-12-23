@@ -135,7 +135,7 @@ export const FunnelStagesDetail = ({ settings, setSettings, onBack, setSettingsD
                                 const fixed = s.close;
                                 const n = dealsIn(s, counts);
                                 const locked = nameLocked(s);
-                                const words = renameWords(s, counts);
+                                const words = renameWords(s, counts, rows);
                                 const called = s.name || 'the new stage';
                                 const up = movedRow(rows, i, -1) !== rows, down = movedRow(rows, i, 1) !== rows;
                                 return {

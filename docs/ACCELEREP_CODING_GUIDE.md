@@ -1,6 +1,6 @@
 # Accelerep — Claude Coding Guide
 
-**Updated:** December 21, 2026 · rules current through **§18b241** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
+**Updated:** December 21, 2026 · rules current through **§18b242** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
 A missing date line here is why a reader once judged this file stale from its
 header while the body was current — check the highest §18b number, not the date.
 
@@ -4942,6 +4942,20 @@ THE GUARD: tests/gate-matrix.test.mjs.
 6. **A dedupe is the one read whose failure is an answer, by Jeff's choice** (§0.293, 23 Nov: "Send alert again"): an alert or a reminder not known to have gone goes again, the org's rules with it (pipeline-alerts.mjs `wasRecentlyAlerted`, task-reminders.mjs `wasReminderSent`; held by tests/own-key.test.mjs) — never skipped on a failed read, and no other read takes this shape without his word.
 
 THE GUARD: tests/failed-reads.test.mjs (every function as every role, the caller's read rejected; each other read rejected alone); tests/integration/failed-reads.itest.mjs.
+
+## 18b242. An Editor Offers What The Engine Reads (hard rule)
+
+**Origin (§0.429, Dec 2026; the batch plan's step 82).** The Automations editor let an Admin type what the engine compares, showed what it would not do, and wrote the whole rule over whatever stood.
+
+1. **A value the org has a list of is picked from it.** One the rule holds that the list lacks is drawn as itself, disabled. It is found as its reader finds it: a condition in any case, its spaces kept; a value that is written, exactly.
+2. **What the last step says is what the run does**: read the same helper the engine or the select reads (`assigneeWords`, `updateWords`, `blankToWords`), never the stored name beside an id.
+3. **An edit of a stored document sends the parts changed and those parts as it opened them.** The server refuses one changed since (409 `stale`, the row handed back), and holds the row as read in the write.
+4. **A save whose answer proved nothing is remembered.** Its parts go again though put back; a stale answer that is this window's own save is gone on from, once; anyone else's is a refusal.
+5. **An edit is asked what a create is**, but for what the stored row holds.
+6. **Two copies of one JSON value are compared as stored**: a key holding undefined is no key, key order says nothing, a list's order does.
+7. **"Equals nothing" is asked only of a field the event carries.**
+
+THE GUARD: tests/rule-editor.test.mjs (RE1-RE12), with tests/written-selects.test.mjs and tests/automation-events.test.mjs.
 
 ## 18b241. What A Rule Says, And To Whom (hard rule)
 

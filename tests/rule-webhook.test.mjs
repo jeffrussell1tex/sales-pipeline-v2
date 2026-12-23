@@ -293,13 +293,14 @@ test('WS2 SERVER §0.346: an edit — a Manager keeps, moves or removes a webhoo
     const gone = await call({ method: 'PUT', body: { id: 'auto_w1', actions: [H(PUBLIC)] }, role: 'Manager' });
     assert.equal(gone.status, 404, 'no rule held: 404, before any check');
     // The write holds what it was judged on (the review's finding): a Manager's save of actions missed — the rule changed
-    // since it was read — is a 409 `stale`; an Admin's, who may name any address, is not held so.
-    const stale = await call({ method: 'PUT', body: { id: 'auto_w1', actions: [H('https://hooks.example.com/…')] }, role: 'Manager', stored: [H(PUBLIC)], missed: true });
-    assert.deepEqual([stale.status, stale.body.code, stale.body.error], [409, 'stale', 'This rule changed since it was read — read it again, then save.'], 'REGRESSION: a Manager\'s save written over an Admin\'s change');
-    const adminMissed = await call({ method: 'PUT', body: { id: 'auto_w1', actions: [H(PUBLIC)] }, stored: [H(PUBLIC)], missed: true });
-    assert.equal(adminMissed.status, 404);
+    // since it was read — is a 409 `stale`.
+    const stale = await call({ method: 'PUT', body: { id: 'auto_w1', actions: [H('https://hooks.example.com/…'), TASK] }, role: 'Manager', stored: [H(PUBLIC)], missed: true });
+    assert.deepEqual([stale.status, stale.body.code, stale.body.error], [409, 'stale', AE.RULE_CHANGED], 'REGRESSION: a Manager\'s save written over an Admin\'s change');
+    // Since §0.429 an Admin's too, and a save of any part of the rule.
+    const adminMissed = await call({ method: 'PUT', body: { id: 'auto_w1', actions: [H(PUBLIC), TASK] }, stored: [H(PUBLIC)], missed: true });
+    assert.equal(adminMissed.status, 409);
     const nameOnly = await call({ method: 'PUT', body: { id: 'auto_w1', name: 'n' }, role: 'Manager', stored: [H(PUBLIC)], missed: true });
-    assert.equal(nameOnly.status, 404, 'no actions named: not held by them');
+    assert.equal(nameOnly.status, 409);
     // Two on one host, some kept: refused in words, nothing written (the review's finding).
     const twoHeld = [H('https://hooks.example.com/a'), H('https://hooks.example.com/b')];
     const some = await call({ method: 'PUT', body: { id: 'auto_w1', actions: [H('https://hooks.example.com/…')] }, role: 'Manager', stored: twoHeld });
@@ -439,8 +440,7 @@ test('WIRING §0.346: the engine and the endpoint post through the one sender al
     assert.ok(at(post, 'webhookUrlsRefused(data.actions, [])') < at(post, 'db.insert(automations)'));
     assert.ok(at(put, 'webhookSendBackRefused(data.actions, held.actions, userRole)') < at(put, 'data.actions = webhookUrlsUnmasked(data.actions, held.actions, userRole);'));
     assert.ok(at(put, 'data.actions = webhookUrlsUnmasked(data.actions, held.actions, userRole);') < at(put, 'webhookRoleRefused(data.actions, held.actions, userRole)'), 'what they were shown read back first');
-    assert.ok(put.includes("const judged = 'actions' in data && !isAdmin(userRole);"));
-    assert.ok(put.includes('? and(eq(automations.id, data.id), eq(automations.orgId, orgId), sql`${automations.actions} is not distinct from ${JSON.stringify(held.actions ?? null)}::jsonb`)'), 'the write holds the actions it was judged on');
+    // The write holds the rule it was judged on: read as SQL in tests/rule-editor.test.mjs (§0.429).
     assert.ok(at(put, 'webhookRoleRefused(data.actions, held.actions, userRole)') < at(put, 'webhookUrlsRefused(data.actions, held.actions)'));
     assert.ok(at(put, 'webhookUrlsRefused(data.actions, held.actions)') < at(put, '.update(automations)'));
     assert.ok(ep.includes('JSON.stringify({ automations: rules.map((r) => ruleShownTo(r, userRole)) })'));

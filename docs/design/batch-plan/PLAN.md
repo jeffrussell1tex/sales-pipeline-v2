@@ -1582,7 +1582,7 @@ After: Days the server prints and stamps.
 
 ### 82. Automations editor and PUT
 
-*automations · L · medium*
+*automations · L · medium* · **BUILT 23 Dec (§0.429; harness deferred; not pushed)**
 
 Editor and PUT; the 'Owner is (member)' condition (DESIGN.md §6). confirm-automation-delete covers delete-no-confirm-settings' automation half.
 

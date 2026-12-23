@@ -54,6 +54,7 @@ import { sendSlackToOrg, slackTemplates } from './send-slack.mjs';
 import { resolveOwnerId } from './_lib.mjs';
 import { faultOf } from './_faults.mjs';
 import { oneAddress } from '../../src/utils/orgIdentity.js';
+import { isOpenInvitation } from '../../src/utils/ownerPicks.js';
 import { liveIdsInOrg } from './_links.mjs';
 // Who an automation's email with no To reaches: the record's owner, by app id (state §0.305; the deal emails' rule, §0.304).
 import { ownerToMail } from './_dealMail.mjs';
@@ -80,12 +81,17 @@ import { outboundDelivered, outboundSaid } from '../../src/utils/outboundOutcome
 // Each condition: { field, operator, value }
 // Operators: eq | neq | contains | gt | lt | gte | lte | exists
 const evalCondition = (cond, data) => {
+    // Nothing stored is blank (state §0.429): it was read as the word "null", so "equals" with no value matched no record. A field
+    // the event does not carry is not blank: it equals and contains nothing, and nor does a "contains" that names no text.
+    const none = !Object.hasOwn(data, cond.field) || (cond.operator === 'contains' && cond.value == null);
+    if (none && ['eq', 'contains'].includes(cond.operator)) return false;
     const raw = conditionText(cond.field, data[cond.field]);
     const val = conditionText(cond.field, cond.value);
+    const text = (v) => String(v ?? '').toLowerCase();
     switch (cond.operator) {
-        case 'eq':       return String(raw).toLowerCase() === String(val).toLowerCase();
-        case 'neq':      return String(raw).toLowerCase() !== String(val).toLowerCase();
-        case 'contains': return String(raw || '').toLowerCase().includes(String(val).toLowerCase());
+        case 'eq':       return text(raw) === text(val);
+        case 'neq':      return text(raw) !== text(val);
+        case 'contains': return text(raw).includes(text(val));
         case 'gt':       return Number(raw) >  Number(val);
         case 'lt':       return Number(raw) <  Number(val);
         case 'gte':      return Number(raw) >= Number(val);
@@ -106,10 +112,12 @@ const evalConditions = (conditions, data) => {
 // throws: the action is an error on the run, nothing sent or made in its place. Until §0.305 a blank To
 // went to the member bearing the record's rep NAME: after a rename, to nobody or to whoever took the old name.
 async function ownerRowOf(ownerId, orgId) {
-    const [row] = await db.select({ id: users.id, orgId: users.orgId, name: users.name, email: users.email, active: users.active, timezone: sql`${users.profile}->>'timezone'` })
+    const [row] = await db.select({ id: users.id, orgId: users.orgId, name: users.name, email: users.email, active: users.active, timezone: sql`${users.profile}->>'timezone'`, clerkUserId: users.clerkUserId, status: sql`${users.profile}->>'status'` })
         .from(users).where(and(eq(users.id, ownerId), eq(users.orgId, orgId)));
     return row || null;
 }
+// May take the task a rule names them for: active, and joined, as the editor offers them (state §0.429).
+const mayTake = (m) => !!m && m.active !== false && !isOpenInvitation(m);
 
 // An error whose words are the run's; any other is a fault of ours, said by actionFailedWords (state §0.428).
 const saidError = (words) => Object.assign(new Error(words), { said: true });
@@ -136,14 +144,14 @@ const executeAction = async (action, orgId, triggerEvent, data, rule = {}, outsi
             const pickedId = String(action.params?.assignedToId ?? '').trim();
             const byId = pickedId ? await ownerRowOf(pickedId, orgId) : null;
             let gone = null;   // why the assignee the rule names cannot take it
-            if (byId && byId.active !== false) { ownerId = byId.id; zone = byId.timezone; row.assignedTo = byId.name; }
+            if (mayTake(byId)) { ownerId = byId.id; zone = byId.timezone; row.assignedTo = byId.name; }
             else if (pickedId) gone = byId ? 'the rule\'s assignee is not an active member here' : 'the rule\'s assignee is not a member of this workspace';
             else if (row.assignedTo) {
                 try {
                     const named = await resolveOwnerId(row.assignedTo, orgId);
                     const member = named ? await ownerRowOf(named, orgId) : null;
                     if (named === null) note = `no user named "${row.assignedTo}" — task left unassigned`;
-                    else if (member && member.active !== false) { ownerId = member.id; zone = member.timezone; row.assignedTo = member.name; }
+                    else if (mayTake(member)) { ownerId = member.id; zone = member.timezone; row.assignedTo = member.name; }
                     else gone = `"${row.assignedTo}" is not an active member here`;
                 } catch (e) {
                     if (!e?.ambiguous) throw e;

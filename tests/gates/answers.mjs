@@ -201,7 +201,7 @@ export const ANSWERS = {
             ["a rule naming a webhook's endpoint anew: an Admin's alone", "201 hook role role role role role out"],
             ["an edit sending back the rule's webhook endpoint as shown: a Manager's too", "200 200 role role role role role out"],
             ["an edit changing the rule's webhook endpoint: an Admin's alone", "200 hook role role role role role out"],
-            ["a Manager's edit of a rule changed since it was read: stale, nothing written", "404 409 role role role role role out"],
+            ["a Manager's edit of a rule changed since it was read: stale, nothing written", "409 409 role role role role role out"],
         ],
     },
     'netlify/functions/backup.mjs': {

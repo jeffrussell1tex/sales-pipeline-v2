@@ -231,7 +231,7 @@ const SPECS = {
     // A sales record's (§0.204): tests/sales-links.test.mjs runs each, and pins where each is asked.
     'spiff-claims': ["const CLAIM_LINKS = [{ key: 'opportunityId', kind: 'deal' }, { key: 'spiffId', kind: 'spiff' }];"],
     quotes: ["const QUOTE_LINES = [{ key: 'lineItems', kind: 'product', shape: 'many' }];"],
-    automations: ["const RULE_LINKS = [{ key: 'actions', kind: 'member', shape: 'many' }];"],
+    automations: ["const RULE_LINKS = [{ key: 'actions', kind: 'member', shape: 'many' }, { key: 'conditions', kind: 'member', shape: 'many' }];"],
     // A member's (§0.205; their manager since §0.212): tests/member-links.test.mjs and tests/member-profile-save.test.mjs
     // run each, and pin where each is asked.
     users: ["const TEAM_LINK = [{ key: 'teamId', kind: 'team' }];", "const PIN_LINKS = [{ key: 'pinnedReports', kind: 'report', shape: 'many' }];",
@@ -315,7 +315,7 @@ test('THE GUARD: every check answers its refusal and stores what it decided — 
         ['contacts', 'linked', 2, 2], ['activities', 'linked', 2, 0], ['tasks', 'linked', 2, 0], ['opportunities', 'people', 2, 2],
         ['accounts', 'parents', 0, 1], ['dispatch-customers', 'linked', 2, 0], ['dispatch-jobs', 'linked', 2, 0],
         // a sales record's (§0.204): a quote's, a rule's — none takes a batch (a claim's below, since §0.367 its create's alone)
-        ['quotes', 'lined', 2, 0], ['automations', 'assigned', 2, 0],
+        ['quotes', 'lined', 2, 0], ['automations', 'assigned', 1, 0],
         // a member's (§0.205): the create's and the PUT's team, the member's own pins; since §0.212 the create's and the
         // PUT's manager
         ['users', 'teamed', 2, 0], ['users', 'pinned', 1, 0],
@@ -324,6 +324,7 @@ test('THE GUARD: every check answers its refusal and stores what it decided — 
         assert.equal(count(s, ONE(v)), single, `${name}: each single write's refusal is answered`);
         assert.equal(count(s, BULK(v)), bulkN, `${name}: each bulk write's refusal is answered, naming the ids`);
     }
+    assert.equal(count(fn('automations'), 'if (linked.error) return refused({ error: linked.error, field: linked.field }, linked.status);'), 1, 'automations: an edit\'s refusal is answered (§0.429)');
     // A manager gone has words of their own (§0.407, Q53; tests/member-field-writes.test.mjs MF15 runs both).
     assert.equal(count(fn('users'), ONE('managed').replace('error: managed.error', 'error: managed.status === 404 ? MANAGER_GONE : managed.error')), 2, 'users: each single write\'s manager refusal is answered');
     // A claim's (moved pin, §0.367; Q6 A): its create alone asks — its deal, its SPIFF and an Admin's or a Manager's member —

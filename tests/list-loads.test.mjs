@@ -544,6 +544,7 @@ const TEAM_HELD = ['src/Tabs/HomeTab.jsx', 'src/Tabs/DispatchTab.jsx', 'src/comp
     'src/components/ListView.jsx',   // §0.355: the Rep column's owner by id — drawn only inside the Pipeline tab, which waits for the team (TAB_LISTS.pipeline)
     'src/Tabs/AccountsTab.jsx'];   // §0.356: the Owner cell, filter and sort by owner id — the tab waits for the team (TAB_LISTS.accounts)
 const TEAM_NAMED = {
+    'src/utils/ruleChoices.js': 'the lists the Automations window picks from, drawn once Settings holds the team (PANEL_LISTS automations; §0.429)',
     'src/Tabs/TasksTab.jsx': 'the Viewing banner\'s name: a team not read reads "a member" and says why (unreadWords) — the tab waits for no team (§0.354)',
     'src/Tabs/AdminView.jsx': 'the cards and the check, as read (cardSettings)',
     'src/utils/settingsCards.js': 'the same: no team counts nothing, and passes no check (settings-cards)',

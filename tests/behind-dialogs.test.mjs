@@ -112,7 +112,7 @@ test('UK5 THE GUARD: every delete\'s question says "to undo" where its Undo is o
         };
         walk(parse(src, { sourceType: 'module', plugins: ['jsx'] }).program);
     }
-    assert.equal(asked.length, 17, `the deletes that ask (${asked.length})`);
+    assert.equal(asked.length, 18, `the deletes that ask (${asked.length})`);
     assert.deepEqual(wrong, []);
 });
 

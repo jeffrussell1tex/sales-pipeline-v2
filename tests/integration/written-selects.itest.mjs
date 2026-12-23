@@ -138,12 +138,14 @@ test("an automation's create: a condition its trigger's events do not carry, or 
     r = await make('none', undefined);
     assert.equal(r.status, 201, JSON.stringify(r.body));
     assert.deepEqual((await rule(r.body.automation.id)).conditions, [], 'none sent is none');
-    // (The review) What every event carries — its record's owner — runs, so it is taken; a trigger named after an
-    // Object.prototype key is a trigger of no fields: refused in words, never a 500.
+    // (The review) A trigger named after an Object.prototype key is no trigger: refused in words, never a 500.
+    // The record's owner is a member of this org (§0.429): another org's, or no one's, is refused.
     r = await make('owner', [{ field: 'owner_id', operator: 'eq', value: 'usr_x' }]);
+    assert.deepEqual([r.status, r.body.field], [404, 'conditions'], JSON.stringify(r.body));
+    r = await make('any owner', [{ field: 'owner_id', operator: 'exists', value: '' }]);
     assert.equal(r.status, 201, JSON.stringify(r.body));
     const proto = await call('automations', 'POST', { name: 'proto', triggerEvent: 'constructor', conditions: [{ field: 'x', operator: 'eq' }], actions: [{ type: 'create_task', params: { title: 'T' } }] });
-    assert.deepEqual([proto.status, proto.body], [400, { error: offField(1, 'x'), field: 'conditions' }], `REGRESSION (the review): ${JSON.stringify(proto.body)}`);
+    assert.deepEqual([proto.status, proto.body], [400, { error: 'That is not a trigger an automation runs on — pick one from the list.', field: 'triggerEvent' }], `REGRESSION (the review): ${JSON.stringify(proto.body)}`);
 });
 
 test("a trigger switched asks every condition anew; a rule stored that way before stands while its trigger does; the toggle reads nothing", async () => {

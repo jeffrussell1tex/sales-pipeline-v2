@@ -403,7 +403,7 @@ const automationsAsked = [
     { what: "a rule naming a webhook's endpoint anew: an Admin's alone", method: 'POST', body: { name: 'R', triggerEvent: 'lead.created', actions: [{ type: 'webhook', params: { url: 'https://hooks.example.com/new' } }] }, rows: HOOK_RULE },
     { what: "an edit sending back the rule's webhook endpoint as shown: a Manager's too", method: 'PUT', body: { id: 'x1', actions: [{ type: 'webhook', params: { url: 'https://hooks.example.com/…' } }] }, rows: HOOK_RULE },
     { what: "an edit changing the rule's webhook endpoint: an Admin's alone", method: 'PUT', body: { id: 'x1', actions: [{ type: 'webhook', params: { url: 'https://hooks.example.com/other' } }] }, rows: HOOK_RULE },
-    { what: "a Manager's edit of a rule changed since it was read: stale, nothing written", method: 'PUT', body: { id: 'x1', actions: [{ type: 'webhook', params: { url: 'https://hooks.example.com/…' } }] },
+    { what: "a Manager's edit of a rule changed since it was read: stale, nothing written", method: 'PUT', body: { id: 'x1', name: 'Renamed', actions: [{ type: 'webhook', params: { url: 'https://hooks.example.com/…' } }] },
         rows: (op) => (op.kind === 'update' ? [] : HOOK_RULE(op)) },
 ];
 

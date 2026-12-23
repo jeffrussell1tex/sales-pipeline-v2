@@ -37,6 +37,7 @@ mock.module(new URL('../../netlify/functions/_links.mjs', import.meta.url).href,
 });
 
 const { handler } = await import('../../netlify/functions/automations.mjs');
+const { RULE_CHANGED } = await import('../../src/utils/automationEvents.js');
 const { db } = await import('../../db/index.js');
 const { automations, auditLog } = await import('../../db/schema.js');
 const { eq, and } = await import('drizzle-orm');
@@ -95,13 +96,13 @@ test('IT-HOOK2 an Admin\'s change between a Manager\'s read and write: the Manag
     between = () => db.update(automations).set({ actions: [TASK, hook(ADMINS)] }).where(and(eq(automations.orgId, A), eq(automations.id, RULE)));
     const r = await put(A, 'Manager', { id: RULE, name: 'Manager rename', actions: shown.actions });
     assert.equal(between, null, 'the change ran between the read and the write');
-    assert.deepEqual([r.status, r.body.code, r.body.error], [409, 'stale', 'This rule changed since it was read — read it again, then save.']);
+    assert.deepEqual([r.status, r.body.code, r.body.error], [409, 'stale', RULE_CHANGED]);
     const row = await rowOf(A, RULE);
     assert.deepEqual(row.actions, [TASK, hook(ADMINS)], 'REGRESSION: the address the Admin took off written back');
     assert.equal(row.name, 'Rule', 'nothing written');
 });
 
-test('IT-HOOK3 the held write takes a rule as read — a webhook of no address, none at all; an Admin\'s save is not held', async () => {
+test('IT-HOOK3 the held write takes a rule as read — a webhook of no address, none at all; an Admin\'s save is held too', async () => {
     // A webhook stored with no address (before §0.346 the API took one): the Manager's unchanged save lands.
     await seed([TASK, { type: 'webhook', params: {} }]);
     const [shown] = await shownTo(A, 'Manager');
@@ -113,12 +114,12 @@ test('IT-HOOK3 the held write takes a rule as read — a webhook of no address, 
     const plain = await put(A, 'Manager', { id: RULE, actions: [TASK, { type: 'create_task', params: { title: 'Second' } }] });
     assert.equal(plain.status, 200, JSON.stringify(plain.body));
     assert.equal((await rowOf(A, RULE)).actions.length, 2);
-    // An Admin's save is not held: a change in between is written over by the Admin's own, as before.
+    // An Admin's save is held too (§0.429): a change in between is never written over.
     await seed([TASK, hook(STORED)]);
     between = () => db.update(automations).set({ actions: [TASK] }).where(and(eq(automations.orgId, A), eq(automations.id, RULE)));
     const admin = await put(A, 'Admin', { id: RULE, actions: [TASK, hook(ADMINS)] });
-    assert.equal(admin.status, 200, JSON.stringify(admin.body));
-    assert.deepEqual((await rowOf(A, RULE)).actions, [TASK, hook(ADMINS)]);
+    assert.deepEqual([admin.status, admin.body.code, admin.body.automation.actions], [409, 'stale', [TASK]], JSON.stringify(admin.body));
+    assert.deepEqual((await rowOf(A, RULE)).actions, [TASK]);
     // Another org's rule, named from A: 404, nothing written there.
     const cross = await put(A, 'Manager', { id: RULE_B, actions: [hook('https://hooks.example.com/…')] });
     assert.equal(cross.status, 404);

@@ -136,8 +136,18 @@ export const EVENT_FIELDS = Object.freeze({
 export const conditionFields = (trigger) => (typeof trigger === 'string' && Object.prototype.hasOwnProperty.call(EVENT_FIELDS, trigger) ? EVENT_FIELDS[trigger] : []);
 
 // What every event carries beside its trigger's fields (state §0.327's review): its record's id and owner — the builders
-// below emit both, the engine reads a condition on either, and the editor does not offer them (an id is no choice).
+// below emit both, and the engine reads a condition on either.
 export const EVENT_KEYS = Object.freeze(['id', 'owner_id']);
+// The one of them the editor offers (state §0.429): whose record it is, by app id — a condition on the owner's name follows
+// whoever bears it. Its value is a member's id, picked; it is compared by these alone.
+export const OWNER_FIELD = F('owner_id', 'Owner');
+export const OWNER_OPERATORS = Object.freeze(['eq', 'neq', 'exists']);
+// The fields that hold a stage's name.
+export const STAGE_FIELDS = Object.freeze(['stage', 'from_stage', 'to_stage']);
+/** The fields a condition is offered on this trigger: the record's owner, and what its event carries. */
+export const conditionOffers = (trigger) => (isAutomationTrigger(trigger) ? [OWNER_FIELD, ...conditionFields(trigger)] : []);
+/** The operators a condition on this field is offered. */
+export const operatorsFor = (field) => (field === OWNER_FIELD.key ? CONDITION_OPERATORS.filter((o) => OWNER_OPERATORS.includes(o.value)) : CONDITION_OPERATORS);
 
 /** Does this trigger's event carry this key — a field it offers, or one every event carries? An unknown trigger carries none. */
 export const conditionCarries = (trigger, key) => conditionFields(trigger).some((f) => f.key === key) || (isAutomationTrigger(trigger) && EVENT_KEYS.includes(key));
@@ -159,6 +169,7 @@ export const CONDITION_OPERATORS = Object.freeze([
  *  chance (%)" on a deal, "Lead score" on a lead — the review); "No field" for none. */
 export function fieldLabelOf(key) {
     if (key === undefined || key === null || key === '') return 'No field';
+    if (key === OWNER_FIELD.key) return OWNER_FIELD.label;
     const labels = new Set(Object.values(EVENT_FIELDS).flatMap((fields) => fields.filter((x) => x.key === key).map((x) => x.label)));
     return labels.size === 1 ? [...labels][0] : String(key);
 }
@@ -180,6 +191,12 @@ export function conditionRefusal(cond, trigger, held = []) {
     if (!CONDITION_OPERATORS.some((o) => o.value === cond.operator) && !kept.some((h) => h.operator === cond.operator)) {
         return `"${String(cond.operator ?? '')}" is not an operator — pick one`;
     }
+    // An owner and a stage are picked (state §0.429): one not picked matches no record, or every one.
+    if (kept.some((h) => h.field === cond.field && h.operator === cond.operator && h.value === cond.value)) return null;
+    const owner = cond.field === OWNER_FIELD.key;
+    if (owner && !OWNER_OPERATORS.includes(cond.operator)) return 'an owner is compared by "equals", "does not equal" or "is not empty" — pick one';
+    const blank = !(typeof cond.value === 'string' && cond.value.trim());
+    if (blank && ['eq', 'neq'].includes(cond.operator) && (owner || STAGE_FIELDS.includes(cond.field))) return owner ? 'pick the owner' : 'pick the stage';
     return null;
 }
 
@@ -195,6 +212,47 @@ export function conditionsRefused(conditions, trigger, stored = null) {
     }
     return null;
 }
+
+// ── A rule's shape (state §0.429) ─────────────────────────────────────────────
+// The actions the engine runs.
+export const RULE_ACTIONS = Object.freeze(['create_task', 'send_email', 'webhook', 'send_slack', 'update_field']);
+/**
+ * A rule's save refused for what it is — its name, its trigger or its actions — on a create, or on an edit (`held`: the rule
+ * as stored) for each it names: an edit asked none of it, and a rule was left with no action, or on a trigger nothing fires.
+ * A trigger or an action the stored rule holds is never asked again. → { error, field } or null.
+ */
+export function ruleShapeRefused(data, held = null) {
+    const names = (k) => !held || k in data;
+    if (names('name') && !(typeof data.name === 'string' && data.name.trim())) return { error: 'Give the automation a name.', field: 'name' };
+    if (names('triggerEvent') && !(typeof data.triggerEvent === 'string' && isAutomationTrigger(data.triggerEvent.trim())) && !(held && data.triggerEvent === held.triggerEvent)) return { error: 'That is not a trigger an automation runs on — pick one from the list.', field: 'triggerEvent' };
+    if (!names('actions')) return null;
+    if (!Array.isArray(data.actions) || !data.actions.length) return { error: 'Add at least one action.', field: 'actions' };
+    const kept = new Set((Array.isArray(held?.actions) ? held.actions : []).map((a) => a?.type));
+    const at = data.actions.findIndex((a) => !a || typeof a !== 'object' || !(RULE_ACTIONS.includes(a.type) || kept.has(a.type)));
+    return at < 0 ? null : { error: `Action ${at + 1}: this is not something an automation can do — pick one from the list.`, field: 'actions' };
+}
+
+// What a rule is, for its editor: two members with one rule open each wrote it whole, and the second undid the first.
+export const RULE_KEYS = Object.freeze(['name', 'triggerEvent', 'conditions', 'actions']);
+// As it is stored: a key holding nothing is no key, their order says nothing.
+const ordered = (v) => (Array.isArray(v) ? v.map(ordered) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).filter((k) => v[k] !== undefined).sort().map((k) => [k, ordered(v[k])])) : v ?? null);
+export const sameRulePart = (a, b) => JSON.stringify(ordered(a)) === JSON.stringify(ordered(b));
+/** Whether the rule was changed since the caller opened it: `from`, each part as they were shown it. */
+export const ruleChangedSince = (from, stored, role) => {
+    if (!from || typeof from !== 'object') return false;
+    const shown = ruleShownTo(stored, role);
+    return RULE_KEYS.some((k) => k in from && !sameRulePart(from[k], shown[k]));
+};
+/** What an edit sends: each part changed in the window, and the rule as it opened. `sent`: the bodies already sent on answers
+ *  that proved nothing — one may have landed, so its parts go again though put back since. Null: nothing to send. */
+export function ruleEditBody(rule, now, sent = []) {
+    const changed = RULE_KEYS.filter((k) => !sameRulePart(now[k], rule[k]) || sent.some((b) => k in b));
+    return changed.length ? { id: rule.id, ...Object.fromEntries(changed.map((k) => [k, now[k]])), from: Object.fromEntries(RULE_KEYS.map((k) => [k, rule[k] ?? null])) } : null;
+}
+/** Whether the rule a stale answer hands back is this window's own work: each part as it opened, or as one of those bodies
+ *  asked — no one else's change, so the edit goes on from it. */
+export const ownRuleWrite = (rule, sent, stored) => sent.length > 0 && RULE_KEYS.every((k) => [rule[k], ...sent.filter((b) => k in b).map((b) => (k === 'actions' ? webhookUrlsStored(b.actions, rule.actions) : b[k]))].some((v) => sameRulePart(v, stored[k])));
+export const RULE_CHANGED = 'This automation was changed after you opened it, so nothing was saved. Close this window and open it again to see it as it is now.';
 
 // ── Building an event from a row ──────────────────────────────────────────────
 // Each builder reads the STORED row (drizzle camelCase) and emits the payload.
@@ -742,7 +800,7 @@ const WEBHOOK_SAID = new Set([
 const ANSWERED_SAID = /^the endpoint answered \d{3}( — redirects are not followed)?$/;
 // A part that starts an action's own line. Before §0.343 the parts were joined raw, so an old webhook line's text could
 // hold the separator: what follows it up to the next action's line is that same old line, and goes with it.
-const ACTION_PART = /^(create_task|send_email|webhook|send_slack|update_field): /;
+const ACTION_PART = new RegExp(`^(${RULE_ACTIONS.join('|')}): `);
 export function runErrorShown(text) {
     if (text == null || text === '') return text;
     const out = [];
@@ -769,9 +827,8 @@ export const conditionText = (field, v) => (field === 'forecast_category' ? cate
 // user's id and their name: the engine owns the task by the id when that id
 // is an ACTIVE member of the EVENT'S org (rename-proof, never ambiguous); a
 // member there who is not active hands it to the record's owner while active,
-// else none, said on the run (state §0.308); an id of no member here falls back
-// to the name — the §0.124 contract — so a rule saved before the picker behaves
-// as it did.
+// else none, said on the run (state §0.308), and so does an id of no member here
+// (state §0.428). A rule saved before the picker names its assignee by name alone.
 
 /** A saved name with no single roster match is kept as a `name:` value so the select never blanks a rule. */
 const nameValue = (name) => 'name:' + name;
@@ -796,15 +853,20 @@ export function assigneeOptions(roster, params) {
     const p = params && typeof params === 'object' ? params : {};
     const id = str(p.assignedToId, 64);
     const name = str(p.assignedTo, 255);
-    const heldMember = id && !rows.some(u => u.id === id) ? all.find(u => u.id === id && String(u.name ?? '').trim()) : null;
     let value = '';
     if (id && rows.some(u => u.id === id)) value = id;
-    else if (heldMember) { value = id; options.push({ value: id, label: `${String(heldMember.name)} (not an active member)`, disabled: true }); }
+    // One the id names who is not offered, or no member at all: as itself — never whoever bears the name (state §0.429).
+    else if (id) {
+        const member = all.find(u => u.id === id);
+        value = id;
+        options.push({ value: id, label: `${String(member?.name ?? '').trim() || name || 'Someone'} (${member ? 'not an active member' : 'no longer a member'} — the task goes to the record's owner)`, disabled: true });
+    }
     else if (name) {
-        const byName = rows.filter(u => String(u.name).trim().toLowerCase() === name.toLowerCase());
-        if (byName.length === 1) value = byName[0].id;
+        // Read as the engine reads it: over every member, one whose access is off too (state §0.429).
+        const byName = all.filter(u => String(u.name ?? '').trim().toLowerCase() === name.toLowerCase());
+        if (byName.length === 1 && rows.includes(byName[0])) value = byName[0].id;
         // Held, so drawn disabled — seen, never picked anew (state §0.320).
-        else { value = nameValue(name); options.push({ value, label: `${name} (by name — ${byName.length ? 'more than one user' : 'not in the roster'})`, disabled: true }); }
+        else { value = nameValue(name); options.push({ value, label: byName.length === 1 ? `${name} (not an active member — the task goes to the record's owner)` : `${name} (by name — ${byName.length ? 'more than one user' : 'not in the roster'})`, disabled: true }); }
     }
     return { value, options };
 }

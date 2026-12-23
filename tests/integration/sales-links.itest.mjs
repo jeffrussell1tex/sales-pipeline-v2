@@ -590,7 +590,7 @@ test('a quote number another save takes between the read and the write is still 
 
 // ── 4. Automation rules — as an Admin ────────────────────────────────────────
 
-const rule = (name, actions) => ({ name, triggerEvent: 'deal.won', conditions: [], actions });
+const rule = (name, actions) => ({ name, triggerEvent: 'opportunity.won', conditions: [], actions });
 
 test("a rule assigning a task to org B's member, or to a member id that names nothing, is refused 404 naming actions — no rule", async () => {
     const before = await rulesOf(A);

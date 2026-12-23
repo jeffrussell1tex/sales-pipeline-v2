@@ -30,7 +30,7 @@ const ORG = { funnelStages: LIST };
 // API's answer; the column.
 const CATEGORY_READS = {
     'netlify/functions/opportunities.mjs': 2, 'netlify/functions/pipeline-alerts.mjs': 2, 'netlify/functions/public-api.mjs': 1, 'src/Tabs/PipelineTab.jsx': 2, 'src/components/ListView.jsx': 2,
-    'src/components/modals/OpportunityModal.jsx': 4, 'src/utils/automationEvents.js': 5, 'src/utils/dealForm.js': 1 /* left to the window (§0.372) */, 'src/utils/reportQuery.js': 1, 'src/utils/stageOrder.js': 2, 'src/utils/stages.js': 9,
+    'src/components/modals/OpportunityModal.jsx': 4, 'src/utils/automationEvents.js': 5, 'src/utils/ruleChoices.js': 3 /* a rule's own values, no deal's (§0.429) */, 'src/utils/dealForm.js': 1 /* left to the window (§0.372) */, 'src/utils/reportQuery.js': 1, 'src/utils/stageOrder.js': 2, 'src/utils/stages.js': 9,
 };
 const APP = ['Qualification', 'Discovery', 'Evaluation (Demo)', 'Proposal', 'Negotiation/Review', 'Contracts', 'Closed Won', 'Closed Lost'];
 
@@ -408,7 +408,7 @@ test('THE GUARD: the Funnel stages page names, orders and removes a stage — no
         '            unproven.current = [];\n', 'const afterLatest = async () => {\n        loadOpportunities();\n', 'const ours = renamesLanded(unproven.current, list);\n        if (ours.length) renameSavedViews(activeOrgId, ours);\n    };', 'setSettings(prev => { done(prev?.funnelStages); return prev; })', 'const saved = stageRowsOf(settings?.funnelStages);', 'const [rows, setRows]     = useState(saved);', 'const counts = dealsByStage(opportunities);',
         'const change = (fn) => { setRows(fn); setDirty(true); };', 'const update = (key, field, val) => change(prev => editedRow(prev, key, field, val));',
         'const addStage = () => { const n = added.current += 1; change(prev => addedRow(prev, n)); };', 'headAction={<button onClick={addStage}',
-        'const n = dealsIn(s, counts);', 'const locked = nameLocked(s);', 'const words = renameWords(s, counts);', 'flexShrink:0, maxWidth:150 }}>{words}</span>}', 'const fixed = s.close;', '{locked\n', 'key: s.key,',
+        'const n = dealsIn(s, counts);', 'const locked = nameLocked(s);', 'const words = renameWords(s, counts, rows);', 'flexShrink:0, maxWidth:150 }}>{words}</span>}', 'const fixed = s.close;', '{locked\n', 'key: s.key,',
         'const up = movedRow(rows, i, -1) !== rows, down = movedRow(rows, i, 1) !== rows;', 'order: fixed ? null : (', 'disabled={!up}', 'disabled={!down}',
         "onChange={e => update(s.key, 'name', e.target.value)}", "onChange={e => update(s.key, 'weight', typedWeight(e.target.value))}", 'remove: removable(s, counts) ? <button', 'onClick={() => change(prev => removedRow(prev, s.key))}',
         'onClick={() => change(prev => movedRow(prev, i, -1))}', 'onClick={() => change(prev => movedRow(prev, i, 1))}',

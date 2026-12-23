@@ -734,6 +734,7 @@ const G3_NAMED = {
     'src/Tabs/AdminView.jsx': [1, "the settings pages, a short list of the app's own"], 'src/Tabs/LeadsTab.jsx': [1, 'the lead statuses, a short fixed list'],
     'src/components/modals/OpportunityModal.jsx': [1, "the @mention: the start of a name (Jeff's Q39, decided)"],
     'src/Tabs/ReportsTab.jsx': [3, 'no typed text: a stored word read'], 'src/Tabs/settings/people/TeamsDetail.jsx': [2, 'no typed text: a role word read'], 'src/utils/buyingCommittee.js': [1, 'no typed text: whom the deal already names'],
+    'src/utils/ruleChoices.js': [1, 'the stages a rule\'s "contains" matches, as the engine reads it: every one named, no list to pick from (§0.429)'],
 };
 test('G3: every list under src filtered by typed text asks the matcher — or is named here, its count and its reason', () => {
     const found = {};

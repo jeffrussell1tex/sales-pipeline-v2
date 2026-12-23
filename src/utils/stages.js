@@ -276,10 +276,14 @@ export function movedRow(rows, i, by) {
 // changed name carries, said under it (state §0.302).
 export const dealsIn = (row, byStage) => (row.was ? byStage[row.was] || 0 : 0);
 export const nameLocked = (row) => row.close;
-export const renameWords = (row, byStage) => {
+export const renameWords = (row, byStage, rows = []) => {
     if (row.close || !row.name.trim() || !wasOf(row)) return null;
     const n = dealsIn(row, byStage);
-    return `Renames "${row.was}"${n ? ` — its ${n} deal${n === 1 ? '' : 's'} with it` : ''}`;
+    // An automation's "contains" follows only where the new name picks out the same stages (state §0.429): said where it does not.
+    const renamed = rows.filter((r) => !r.close && r.name.trim() && wasOf(r)), rest = rows.filter((r) => (r.close || r.was) && !renamed.includes(r)).map((r) => r.name);
+    const left = renamed.includes(row) && !containedRenames(renamed.map((r) => ({ from: r.was, to: r.name.trim() })), rest).some((r) => r.from === row.was);
+    const shared = rows.some((r) => r !== row && (r.was || (r.close && r.name)) && (r.was || r.name).toLowerCase().includes(row.was.toLowerCase()));
+    return `Renames "${row.was}"${n ? ` — its ${n} deal${n === 1 ? '' : 's'} with it` : ''}${left ? `. An automation asking for a stage that contains "${row.was}" is not changed: ${shared ? 'another stage\'s name has it too' : `"${row.name.trim()}" is in another stage's name too, so check that automation after saving`}` : ''}`;
 };
 export const removable = (row, byStage) => !row.close && dealsIn(row, byStage) === 0;
 // What a typed default probability is: a whole number from 0 to 100.

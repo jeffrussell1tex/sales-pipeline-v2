@@ -187,7 +187,7 @@ test('the engine refuses an unknown trigger, builds the task from the shared mod
     assert.ok(s.includes('            const row = taskFromAction(action, triggerEvent, data);'));
     assert.ok(s.includes('                    const named = await resolveOwnerId(row.assignedTo, orgId);'), 'the assignee\'s id from the org roster');
     // The member a typed name finds owns the task only while active here, read again by id (state §0.308).
-    assert.ok(s.includes("                    const member = named ? await ownerRowOf(named, orgId) : null;\n                    if (named === null) note = `no user named \"${row.assignedTo}\" — task left unassigned`;\n                    else if (member && member.active !== false) { ownerId = member.id; zone = member.timezone; row.assignedTo = member.name; }\n                    else gone = `\"${row.assignedTo}\" is not an active member here`;"), 'REGRESSION: a deactivated member given the task by name');
+    assert.ok(s.includes("                    const member = named ? await ownerRowOf(named, orgId) : null;\n                    if (named === null) note = `no user named \"${row.assignedTo}\" — task left unassigned`;\n                    else if (mayTake(member)) { ownerId = member.id; zone = member.timezone; row.assignedTo = member.name; }\n                    else gone = `\"${row.assignedTo}\" is not an active member here`;"), 'REGRESSION: a deactivated member given the task by name');
     // One the rule names who is not active hands it to the record's owner while active, else none — said either way (Jeff, 26 Nov: "B").
     assert.ok(s.includes("            if (gone || (!byId && !row.assignedTo)) {\n                row.assignedTo = null;\n                const member = data.owner_id ? await ownerRowOf(data.owner_id, orgId) : null;\n                if (member && member.active !== false) {\n                    ownerId = member.id; zone = member.timezone; row.assignedTo = member.name;\n                    if (gone) note = `${gone} — task given to the record's owner`;\n                }"), 'the record\'s owner, by the §0.305 rule');
     assert.ok(s.includes("                else if (!data.owner_id) note = gone ? `${gone}, and the record has no owner — task left unassigned` : 'the record has no owner — task left unassigned';\n                else note = gone ? `${gone}, nor is the record's owner — task left unassigned` : 'the record\\'s owner is not an active member here — task left unassigned';"), 'said on the run');
@@ -201,7 +201,7 @@ test('the engine refuses an unknown trigger, builds the task from the shared mod
     // as §0.305 held it.
     assert.equal(s.split('                const member = data.owner_id ? await ownerRowOf(data.owner_id, orgId) : null;\n').length - 1, 1, 'one hand-on block');
     for (const x of ['            const who = mailRecipient(triggerEvent, p, data, outside);\n            if (who.skip) return { type: \'send_email\', status: \'skipped\', reason: who.skip };\n            const member = who.to ? null : await ownerRowOf(who.ownerId, orgId);\n            const to = who.to || ownerToMail({ ownerId: who.ownerId }, member, orgId)?.email;\n            if (!to) return { type: \'send_email\', status: \'skipped\', reason: !member ? \'the record\\\'s owner is not a member here\' : member.active === false ? \'the record\\\'s owner is not an active member here\' : \'the record\\\'s owner has no address to send to\' };',
-        "async function ownerRowOf(ownerId, orgId) {\n    const [row] = await db.select({ id: users.id, orgId: users.orgId, name: users.name, email: users.email, active: users.active, timezone: sql`${users.profile}->>'timezone'` })\n        .from(users).where(and(eq(users.id, ownerId), eq(users.orgId, orgId)));\n    return row || null;"]) assert.equal(s.split(x).length - 1, 1, x);
+        "async function ownerRowOf(ownerId, orgId) {\n    const [row] = await db.select({ id: users.id, orgId: users.orgId, name: users.name, email: users.email, active: users.active, timezone: sql`${users.profile}->>'timezone'`, clerkUserId: users.clerkUserId, status: sql`${users.profile}->>'status'` })\n        .from(users).where(and(eq(users.id, ownerId), eq(users.orgId, orgId)));\n    return row || null;"]) assert.equal(s.split(x).length - 1, 1, x);
     assert.ok(!/repEmail|data\.sales_rep|eq\(users\.name/.test(s), 'REGRESSION: a recipient by name');
     // Moved pin (§0.329): the one escape, then the lines (src/utils/escapeMarkup.js escapeHtmlLines).
     assert.ok(s.includes("                html: `<p>${escapeHtmlLines(body)}</p>`,"), 'the body is escaped');
@@ -314,13 +314,13 @@ test('the panel renders the shared vocabulary — no local trigger list, a field
     assert.ok(s.includes("                            {group === 'Deal health' && ("), 'the hourly group says how it fires');
     assert.ok(s.includes('A rule fires once per deal per signal per week, at the deal rep\'s alert hour'));
     // Moved in §0.327: the select always holds a string (a condition stored with no field is drawn held, written-selects WS6).
-    assert.ok(s.includes("                            <select value={c.field ?? ''} onChange={e => setCond(i,'field',e.target.value)} style={sel}>"), 'the field is chosen, not typed');
-    assert.ok(s.includes('                                {conditionFields(trigger).map(f => <option key={f.key} value={f.key}>{f.label}</option>)}'));
+    assert.ok(s.includes("                            <select aria-label={`Condition ${i + 1} field`} value={c.field ?? ''} onChange={e => setCondField(i, e.target.value)} style={sel}>"), 'the field is chosen, not typed');
+    assert.ok(s.includes('                                {conditionOffers(trigger).map(f => <option key={f.key} value={f.key}>{f.label}</option>)}'));
     assert.ok(!s.includes('placeholder="Field (e.g. stage, arr)"'), 'REGRESSION: a typed field name a typo turns into "never matches"');
     assert.ok(s.includes("    const addCond = () => setConds(p => [...p, { field: conditionFields(trigger)[0]?.key || '', operator:'eq', value:'' }]);"));
     assert.ok(s.includes('const MergeHint = ({ fields, only }) => ('), 'module scope (§16); `only` names the inputs it fills (§0.343)');
-    assert.ok(s.includes('const ActionEditor = ({ action, idx, actions, setAction, setAssignee, delAction, fields, roster, heldActions }) => {'));
-    assert.ok(s.includes('fields={conditionFields(trigger)} heldActions={editing ? rule?.actions : []}/>)}'));
+    assert.ok(s.includes('const ActionEditor = ({ action, idx, actions, setAction, setAssignee, delAction, fields, roster, heldActions, valueLists }) => {'));
+    assert.ok(s.includes('fields={conditionFields(trigger)} heldActions={editing ? rule?.actions : []} valueLists={valueLists}/>)}'));
     assert.ok(s.includes('placeholder="e.g. Follow up with {{account}}"'), 'the placeholder promises what the engine renders');
     assert.ok(s.includes("<textarea value={action.params.notes||''} onChange={e => setAction(idx,'notes',e.target.value)}"), 'notes reach the task\'s description');
     assert.ok(s.includes("const defaultParams = (type) => type === 'create_task' ? { title:'', dueOffsetDays:1, priority:'Medium' }"), 'switching to create_task keeps the defaults the inputs show');
@@ -347,7 +347,8 @@ test('assigneeOptions / assigneeParams: the default, a roster id, a saved name m
     assert.equal(legacy.options.at(-1).label, 'Nobody Here (by name — not in the roster)', 'a saved rule is never blanked');
     const dup = assigneeOptions(roster, { assignedTo: 'Dup Rep' });
     assert.equal(dup.value, 'name:Dup Rep'); assert.match(dup.options.at(-1).label, /more than one user/);
-    assert.equal(assigneeOptions(roster, { assignedToId: 'usr_other_org', assignedTo: 'Bob Rep' }).value, 'usr_b', 'an id not in this roster falls back to the name');
+    const goneId = assigneeOptions(roster, { assignedToId: 'usr_other_org', assignedTo: 'Bob Rep' });
+    assert.deepEqual([goneId.value, goneId.options.at(-1)], ['usr_other_org', { value: 'usr_other_org', label: "Bob Rep (no longer a member — the task goes to the record's owner)", disabled: true }], 'REGRESSION: an id of no member drawn as the member who bears the name (moved, §0.429)');
     assert.deepEqual(assigneeParams('', roster), { assignedTo: '', assignedToId: '' });
     assert.deepEqual(assigneeParams('usr_a', roster), { assignedTo: 'Ann Rep', assignedToId: 'usr_a' }, 'both keys, always');
     assert.deepEqual(assigneeParams('name:Nobody Here', roster), { assignedTo: 'Nobody Here', assignedToId: '' });
@@ -362,13 +363,13 @@ test('the panel picks the assignee from the roster and stores both keys; the eng
     assert.ok(s.includes("<select value={assignee.value} onChange={e => setAssignee(idx, e.target.value)} style={sel}>"), 'a SELECT, not a typed name');
     assert.ok(s.includes('{assignee.options.map(o => <option key={o.value} value={o.value} disabled={!!o.disabled}>{o.label}</option>)}'), 'a held name drawn disabled (§0.320)');
     assert.ok(!s.includes('placeholder="leave blank = use deal rep"'), 'the typed input is gone');
-    assert.ok(s.includes('setAssignee={setAssignee} roster={roster} fields={conditionFields(trigger)} heldActions={editing ? rule?.actions : []}/>)}'));
-    assert.ok(s.includes("{a.type==='create_task' && a.params?.assignedTo && <span style={{ fontSize:12, color:T.inkMuted }}>→ {a.params.assignedTo}</span>}"), 'the review names the assignee');
+    assert.ok(s.includes('setAssignee={setAssignee} roster={roster} fields={conditionFields(trigger)} heldActions={editing ? rule?.actions : []} valueLists={valueLists}/>)}'));
+    assert.ok(s.includes('→ {assigneeWords(a.params, valueLists)}'), 'the review names the assignee as the select draws them (§0.429)');
     const e = code(read('netlify/functions/dispatch-automations.mjs'));
     assert.ok(e.includes("import { resolveOwnerId } from './_lib.mjs';"));
     // Read again by id in the EVENT'S org, fresh (ownerRowOf), and owned only while active (state §0.308).
     assert.ok(e.includes("            const pickedId = String(action.params?.assignedToId ?? '').trim();\n            const byId = pickedId ? await ownerRowOf(pickedId, orgId) : null;\n            let gone = null;   // why the assignee the rule names cannot take it"), 'the id is looked up in the EVENT\'S org; none gone until one is');
-    assert.ok(e.includes('            if (byId && byId.active !== false) { ownerId = byId.id; zone = byId.timezone; row.assignedTo = byId.name; }'), 'owned by id, the name refreshed from the row');
+    assert.ok(e.includes('            if (mayTake(byId)) { ownerId = byId.id; zone = byId.timezone; row.assignedTo = byId.name; }'), 'owned by id, the name refreshed from the row');
     assert.ok(e.includes("            else if (pickedId) gone = byId ? 'the rule\\'s assignee is not an active member here' : 'the rule\\'s assignee is not a member of this workspace';"), 'REGRESSION: a deactivated member given the task the rule picked them for, or one who is no member looked up by name (§0.428)');
     assert.ok(e.includes('            else if (row.assignedTo) {'), 'a typed name, when no id was picked');
     const l = code(read('netlify/functions/_lib.mjs'));
@@ -438,9 +439,9 @@ test('an existing automation can be EDITED — the same modal seeded from the ru
     assert.ok(s.includes("    const [name,    setName]    = React.useState(rule?.name || '');"));
     assert.ok(s.includes("    const [trigger, setTrigger] = React.useState(rule?.triggerEvent || 'opportunity.stage_changed');"));
     assert.ok(s.includes('    const [conditions, setConds] = React.useState(Array.isArray(rule?.conditions) ? rule.conditions : []);'));
-    assert.ok(s.includes('    const [actions,    setActs]  = React.useState(Array.isArray(rule?.actions) && rule.actions.length ? rule.actions : ['));
+    assert.ok(s.includes('    const [actions,    setActs]  = React.useState(rule ? (Array.isArray(rule.actions) ? rule.actions : []) : ['));
     assert.ok(s.includes("                method: editing ? 'PUT' : 'POST',"), 'an edit is an update, never a second rule');
-    assert.ok(s.includes('body: JSON.stringify({ ...(editing ? { id: rule.id } : {}), name: name.trim(), triggerEvent: trigger, conditions, actions }),'), 'the id rides only on an edit');
+    assert.ok(s.includes('let body = editing ? ruleEditBody(edits.current.rule, now, edits.current.sent) : now;'), 'the id rides only on an edit, with what changed (§0.429; run in tests/rule-editor.test.mjs)');
     assert.ok(s.includes("title={editing ? 'Edit automation' : 'New automation'}"));
     assert.ok(s.includes("label={saving?'Saving…':editing?'Save changes':'Create automation'}"));
     assert.ok(s.includes('onClick={() => (done || editing) && setStep(n)}'), 'editing opens any step directly');
@@ -457,9 +458,8 @@ test('an existing automation can be EDITED — the same modal seeded from the ru
         ['conditions',   '            if (data.conditions   !== undefined) updates.conditions   = data.conditions;'],
         ['actions',      '            if (data.actions      !== undefined) updates.actions      = webhookUrlsStored(data.actions, held.actions);'],   // moved pin (§0.358): a webhook address named anew stored as the one rule writes it
     ]) assert.ok(fn.includes(line), `PUT applies ${k}`);
-    // Moved in §0.346: a non-Admin's save of actions also holds the actions it was judged on — org-scoped either way.
-    assert.ok(fn.includes(": and(eq(automations.id, data.id), eq(automations.orgId, orgId)))"), 'org-scoped');
-    assert.ok(fn.includes("? and(eq(automations.id, data.id), eq(automations.orgId, orgId), sql`"), 'org-scoped');
+    // Moved in §0.429: every save of a part of the rule also holds the rule as read (tests/rule-editor.test.mjs RE5).
+    assert.ok(fn.includes('.where(and(eq(automations.id, data.id), eq(automations.orgId, orgId), ...asRead))'), 'org-scoped');
 });
 
 // ── §0.132: task.overdue, Slack blocks ───────────────────────────────────────
