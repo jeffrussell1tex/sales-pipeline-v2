@@ -250,17 +250,20 @@ test("§0.336: the org's name not read — the test posts to the typed URL witho
     assert.deepEqual(JSON.parse(calls[0].opts.body), { text: testText('') }, 'the template with no name');
 });
 
-test('a stored NON-Slack webhook is refused inside sendSlack — 400, nothing fetched', async () => {
+test('a stored NON-Slack webhook is refused, by the test and by an alert — 400, nothing fetched', async () => {
     calls.length = 0;
     const { status, body } = parse(await call(ORG_B, {}));
     assert.equal(status, 400);
-    assert.equal(body.error, 'Slack is not configured for this workspace');
-    assert.equal(calls.length, 0, 'the alert path posts nowhere');
+    assert.match(body.error, /Webhook URL/, 'why, in the address rule\'s words (§0.428)');
+    assert.equal(calls.length, 0, 'nothing posted');
+    assert.equal(await sendSlackToOrg(ORG_B, { text: 'alert' }), false, 'an alert posts nowhere');
+    assert.equal(calls.length, 0);
     assert.equal((await storedOf(ORG_B)).webhookUrl, 'https://example.test/not-slack', 'the row is not rewritten');
 });
 
 test('an org with no settings row gets 400 and no fetch', async () => {
     calls.length = 0;
-    assert.equal(parse(await call(ORG_C, {})).status, 400);
+    const { status, body } = parse(await call(ORG_C, {}));
+    assert.deepEqual([status, body.error], [400, 'Slack is not connected for this workspace.']);
     assert.equal(calls.length, 0);
 });

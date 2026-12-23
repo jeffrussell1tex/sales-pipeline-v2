@@ -182,12 +182,12 @@ test('the engine refuses an unknown trigger, builds the task from the shared mod
     assert.ok(s.includes("import { resolveOwnerId } from './_lib.mjs';"));
     assert.ok(s.includes("} from '../../src/utils/automationEvents.js';"));
     assert.ok(s.includes('        if (!isAutomationTrigger(triggerEvent)) {'), 'fail closed on a trigger outside the vocabulary');
-    assert.ok(s.includes('if (!isAutomationTrigger(triggerEvent))') && s.indexOf('if (!isAutomationTrigger(triggerEvent))') < s.indexOf('await rulesFor('), 'before any read');   // the read is rulesFor's since §0.421
+    assert.ok(s.includes('if (!isAutomationTrigger(triggerEvent))') && s.includes('rulesFor(orgId, triggerEvent, opts && opts.rules)') && s.indexOf('if (!isAutomationTrigger(triggerEvent))') < s.indexOf('rulesFor(orgId, triggerEvent, opts && opts.rules)'), 'before any read');   // the read is rulesFor's since §0.421, beside the owner's name since §0.428
     // create_task
     assert.ok(s.includes('            const row = taskFromAction(action, triggerEvent, data);'));
     assert.ok(s.includes('                    const named = await resolveOwnerId(row.assignedTo, orgId);'), 'the assignee\'s id from the org roster');
     // The member a typed name finds owns the task only while active here, read again by id (state §0.308).
-    assert.ok(s.includes("                    const member = named ? await ownerRowOf(named, orgId) : null;\n                    if (named === null) note = `no user named \"${row.assignedTo}\" — task left unassigned`;\n                    else if (member && member.active !== false) { ownerId = member.id; zone = member.timezone; }\n                    else gone = `\"${row.assignedTo}\" is not an active member here`;"), 'REGRESSION: a deactivated member given the task by name');
+    assert.ok(s.includes("                    const member = named ? await ownerRowOf(named, orgId) : null;\n                    if (named === null) note = `no user named \"${row.assignedTo}\" — task left unassigned`;\n                    else if (member && member.active !== false) { ownerId = member.id; zone = member.timezone; row.assignedTo = member.name; }\n                    else gone = `\"${row.assignedTo}\" is not an active member here`;"), 'REGRESSION: a deactivated member given the task by name');
     // One the rule names who is not active hands it to the record's owner while active, else none — said either way (Jeff, 26 Nov: "B").
     assert.ok(s.includes("            if (gone || (!byId && !row.assignedTo)) {\n                row.assignedTo = null;\n                const member = data.owner_id ? await ownerRowOf(data.owner_id, orgId) : null;\n                if (member && member.active !== false) {\n                    ownerId = member.id; zone = member.timezone; row.assignedTo = member.name;\n                    if (gone) note = `${gone} — task given to the record's owner`;\n                }"), 'the record\'s owner, by the §0.305 rule');
     assert.ok(s.includes("                else if (!data.owner_id) note = gone ? `${gone}, and the record has no owner — task left unassigned` : 'the record has no owner — task left unassigned';\n                else note = gone ? `${gone}, nor is the record's owner — task left unassigned` : 'the record\\'s owner is not an active member here — task left unassigned';"), 'said on the run');
@@ -206,7 +206,7 @@ test('the engine refuses an unknown trigger, builds the task from the shared mod
     // Moved pin (§0.329): the one escape, then the lines (src/utils/escapeMarkup.js escapeHtmlLines).
     assert.ok(s.includes("                html: `<p>${escapeHtmlLines(body)}</p>`,"), 'the body is escaped');
     // Moved pin (§0.331): the rule's own subject and body merged, a default never (tests/merge-once.test.mjs runs it).
-    assert.ok(s.includes('const subject = mergedOr(p.subject, `Automation: ${eventSubject(data) || triggerEvent}`, data);') && s.includes('const body    = mergedOr(p.body, `Event: ${triggerEvent}`, data);'), 'merge fields in subject and body');
+    assert.ok(s.includes('const subject = oneLine(mergedOr(p.subject, eventWords(triggerEvent, data), data));') && s.includes('const body    = mergedOr(p.body, eventWords(triggerEvent, data), data);'), 'merge fields in subject and body; the default says the event in words (§0.428)');
     // update_field
     assert.ok(s.includes('            const patch = updateFieldPatch(p);'));
     assert.ok(s.includes("            if (!patch.ok) return { type: 'update_field', status: 'skipped', reason: patch.reason };"));
@@ -369,8 +369,8 @@ test('the panel picks the assignee from the roster and stores both keys; the eng
     // Read again by id in the EVENT'S org, fresh (ownerRowOf), and owned only while active (state §0.308).
     assert.ok(e.includes("            const pickedId = String(action.params?.assignedToId ?? '').trim();\n            const byId = pickedId ? await ownerRowOf(pickedId, orgId) : null;\n            let gone = null;   // why the assignee the rule names cannot take it"), 'the id is looked up in the EVENT\'S org; none gone until one is');
     assert.ok(e.includes('            if (byId && byId.active !== false) { ownerId = byId.id; zone = byId.timezone; row.assignedTo = byId.name; }'), 'owned by id, the name refreshed from the row');
-    assert.ok(e.includes("            else if (byId) gone = 'the rule\\'s assignee is not an active member here';"), 'REGRESSION: a deactivated member given the task the rule picked them for');
-    assert.ok(e.includes('            else if (row.assignedTo) {'), 'the name path is the fallback');
+    assert.ok(e.includes("            else if (pickedId) gone = byId ? 'the rule\\'s assignee is not an active member here' : 'the rule\\'s assignee is not a member of this workspace';"), 'REGRESSION: a deactivated member given the task the rule picked them for, or one who is no member looked up by name (§0.428)');
+    assert.ok(e.includes('            else if (row.assignedTo) {'), 'a typed name, when no id was picked');
     const l = code(read('netlify/functions/_lib.mjs'));
     assert.ok(l.includes('export async function rosterUserById(id, orgId) {'));
     assert.ok(l.includes('    return (await orgRoster(orgId)).find((u) => u.id === wanted) || null;'), 'this org\'s roster only');
@@ -384,7 +384,7 @@ test('send_slack: the engine posts the rendered message through the org-aware se
     assert.ok(e.includes("import { sendSlackToOrg, slackTemplates } from './send-slack.mjs';"));
     assert.ok(e.includes("        case 'send_slack': {"));
     // Moved pin (§0.331): the rule's own message merged; a blank one says what fired, as written, never merged.
-    assert.ok(e.includes("            const message = mergedOr(String(p.message || '').trim(), `Automation: ${eventSubject(data) || triggerEvent}`, data);"), 'merge fields render; a blank message still says what fired');
+    assert.ok(e.includes("            const message = mergedOr(String(p.message || '').trim(), eventWords(triggerEvent, data), data);"), 'merge fields render; a blank message still says what fired');
     // Moved pin (§0.344): the third argument still no alert type — undefined; the fourth the place its ending is told.
     assert.ok(e.includes('            await sendSlackToOrg(orgId, slackTemplates.automation({ message, ruleName: rule.name, triggerLabel: triggerOf(triggerEvent)?.label || triggerEvent, subject: eventSubject(data), outside }), undefined, said);'), 'no alert type: not gated by a pipeline-alert switch the Admin may have off; the webhook and the master switch still gate (Block Kit since §0.132)');
     assert.ok(e.includes("            if (said.outcome === 'off') return { type: 'send_slack', status: 'skipped', reason: slackRunWords(said) };"), 'an unconnected Slack is a skip that says why; any other ending an Error (tests/rule-mail.test.mjs SLACK)');

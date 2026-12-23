@@ -1,6 +1,6 @@
 # Accelerep — Claude Coding Guide
 
-**Updated:** December 21, 2026 · rules current through **§18b240** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
+**Updated:** December 21, 2026 · rules current through **§18b241** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
 A missing date line here is why a reader once judged this file stale from its
 header while the body was current — check the highest §18b number, not the date.
 
@@ -4943,6 +4943,21 @@ THE GUARD: tests/gate-matrix.test.mjs.
 
 THE GUARD: tests/failed-reads.test.mjs (every function as every role, the caller's read rejected; each other read rejected alone); tests/integration/failed-reads.itest.mjs.
 
+## 18b241. What A Rule Says, And To Whom (hard rule)
+
+**Origin (§0.428, Dec 2026; the batch plan's step 81).** A rule trusted a name beside an id, mailed customers as the app, and wrote the database's own error where an Admin reads it.
+
+1. **An id that names nobody here is a miss.** The name stored beside it is never looked up in its place: the task goes to the record's owner, or to nobody, and the run says so.
+2. **A person's name in a rule is the name they have now**, read by id in the org (`withOwnerName`), under the event's own key.
+3. **A mail to a customer is the company's; a mail to a member is the app's** (§18b117). Reading who the company is never holds or stops the mail.
+4. **An error that carries our words is marked `said`** (`saidError`); any other is a fault of ours, said in fixed words on the run and by its cause in the log (`faultOf`). A statement's text holds the record's values: it goes in neither.
+5. **A subject, a title and a name in a Slack line are one line** (`oneLine`).
+6. **What is cut says so**: `cutText` for plain text, `cutMrkdwn` for escaped.
+7. **A test press says why it failed**: a refusal by the other side is a 424 in words, no answer a 504, our own read a 500 — never "not connected".
+8. **A link in server markup is `appLink`, `appUrl()` or `webHref`, escaped**; nothing is spliced into a `<style>` or a `<script>`.
+
+THE GUARD: tests/rule-runs.test.mjs (RR1-RR15), with tests/rule-mail.test.mjs and tests/markup-escapes.test.mjs.
+
 ## 18b240. A Day On A Screen Is A Calendar Day (hard rule)
 
 **Origin (§0.427, Dec 2026; the batch plan's step 80).** Ten lists rounded hours into days, each its own way, and a dozen sorts read a stored day through `new Date`.
@@ -5697,7 +5712,7 @@ THE GUARD: tests/sellers.test.mjs; tests/record-owner.test.mjs and tests/refusal
 **Origin (§0.358, 15 Dec 2026 — found in the real-post check on the dev site: a TEST rule's webhook ran minutes late and failed, or never ran; batch plan step 3a; Jeff, 15 Dec: "Yes, record it", "Build the rules fix").** Netlify freezes a function the moment it answers. Work started and left — "fire and forget" — runs only if a later request wakes the same instance, its clocks spent across the freeze. A local run never shows it.
 
 1. **Nothing is left running when a function answers.** Every promise a function starts is awaited — a rule dispatch, a webhook dispatch, an audit row, a mail, a "last used" stamp. What may fail without failing the caller is awaited with its own catch. Work too long for the request goes to a background function (§18b178), never to a promise left behind.
-2. **What the caller waits for is bounded.** `dispatchAutomations` gives an event's rules `EVENT_RULES_MS` (29 s: the rules' read, one action of every kind at its worst, the run log) when it is handed no finite deadline; an action that no longer fits, and every one after it, is skipped and said in the event's own words. The hourly job hands its own (§18b178 rule 8). Every mail sent on the way is bounded too — one sent before the rules and never answered would stop them all. A new step in a save's path is added to AW6's sum.
+2. **What the caller waits for is bounded.** `dispatchAutomations` gives an event's rules `EVENT_RULES_MS` (30 s, 29 before §0.428: the rules' read, one action of every kind at its worst, the run log) when it is handed no finite deadline; an action that no longer fits, and every one after it, is skipped and said in the event's own words. The hourly job hands its own (§18b178 rule 8). Every mail sent on the way is bounded too — one sent before the rules and never answered would stop them all. A new step in a save's path is added to AW6's sum.
 3. **A save that fires rules answers the row as they left it** (`asItStands`, netlify/functions/_afterRules.mjs): a rule can change the deal it ran on, and the screen's next save sends what it holds. Read in the org, after the write has landed, and asked the caller's own read rule as it stands — never compared by owner: a reassignment meanwhile is what an Admin must see, and not a rep's to read. A failed read, a row gone or one they may not read answers the row as written.
 4. **What a person waits on goes first**: the org's own Slack notice of a web lead is sent before its rules.
 

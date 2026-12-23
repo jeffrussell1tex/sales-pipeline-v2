@@ -39,6 +39,11 @@
  * actions run (state §0.343; Jeff, 8 Dec: "Skip it, say why", "Every event, Convert too"). Every address a rule mails is
  * one address alone or the send is skipped in words; the run says whom each email was for by kind — the To typed, the
  * lead's own address, the record's owner — never the address, and each failed action in its place.
+ *
+ * Since state §0.428: an assignee picked by an id of no member here hands the task to the record's owner, never to whoever
+ * bears the name; {{sales_rep}} and {{assigned_to}} — in a message, a condition and a webhook — are the owner's name now;
+ * a rule's email to the To typed or to a lead is the org's (its name, its support email to reply to), one to the record's
+ * owner the app's; an error's own text goes to the function log, the run says it in fixed words.
  */
 
 import { db }          from '../../db/index.js';
@@ -47,17 +52,21 @@ import { eq, and, sql } from 'drizzle-orm';
 import { sendEmail }   from './send-email.mjs';
 import { sendSlackToOrg, slackTemplates } from './send-slack.mjs';
 import { resolveOwnerId } from './_lib.mjs';
+import { faultOf } from './_faults.mjs';
+import { oneAddress } from '../../src/utils/orgIdentity.js';
 import { liveIdsInOrg } from './_links.mjs';
 // Who an automation's email with no To reaches: the record's owner, by app id (state §0.305; the deal emails' rule, §0.304).
 import { ownerToMail } from './_dealMail.mjs';
 import {
     isAutomationTrigger, mergedOr, ruleDueDay, taskFromAction, updateFieldPatch, conditionText, eventSubject, triggerOf, dealIdOfEvent, mailRecipient,
     mailAddressCheck, mailRunWords, runPart, runStatusOf, slackRunWords, TIME_RAN_OUT_WORDS, EVENT_TIME_RAN_OUT_WORDS,
+    oneLine, eventWords, ownerNameKey, actionFailedWords, RULE_FAILED_WORDS,
 } from '../../src/utils/automationEvents.js';
 // A run's deadline — the hourly alert job's (state §0.348), or an event's own (state §0.358): each action's worst case, priced
 // by the one table the job prices a rule's chain by, and a mail's bound.
 import { actionMs, EVENT_RULES_MS } from '../../src/utils/alertShare.js';
-import { DB_STEP_MS, MAIL_TIMEOUT_MS } from '../../src/utils/jobTime.js';
+import { DB_STEP_MS, IDENTITY_MS, MAIL_TIMEOUT_MS } from '../../src/utils/jobTime.js';
+import { orgIdentityWithin } from './_orgIdentity.mjs';
 import { outcomeOfSend } from '../../src/utils/sendOutcome.js';   // a send known not sent, or that may have gone (state §0.342) — said on the run (§0.343)
 import { escapeHtmlLines } from '../../src/utils/escapeMarkup.js';   // the one escape (state §0.329)
 import { dayInZone } from '../../src/utils/dateLocal.js';
@@ -102,6 +111,9 @@ async function ownerRowOf(ownerId, orgId) {
     return row || null;
 }
 
+// An error whose words are the run's; any other is a fault of ours, said by actionFailedWords (state §0.428).
+const saidError = (words) => Object.assign(new Error(words), { said: true });
+
 // ── Action execution ──────────────────────────────────────────────────────────
 const executeAction = async (action, orgId, triggerEvent, data, rule = {}, outside = false) => {
     switch (action.type) {
@@ -117,21 +129,21 @@ const executeAction = async (action, orgId, triggerEvent, data, rule = {}, outsi
             let ownerId = null, zone = null;   // whose task it is, and their zone
             let note = null;
             // The picker's id first (state §0.126): owned by that member when the id
-            // is a member of THIS org — rename-proof, never ambiguous; an id from
-            // any other org is a miss and the name path below decides. Read again by
+            // is a member of THIS org — rename-proof, never ambiguous; an id of no member
+            // here is an assignee who cannot take it, never a name to look up. Read again by
             // id, fresh: a picked member, or one a typed name finds, owns the task
             // only while active here (state §0.308).
             const pickedId = String(action.params?.assignedToId ?? '').trim();
             const byId = pickedId ? await ownerRowOf(pickedId, orgId) : null;
             let gone = null;   // why the assignee the rule names cannot take it
             if (byId && byId.active !== false) { ownerId = byId.id; zone = byId.timezone; row.assignedTo = byId.name; }
-            else if (byId) gone = 'the rule\'s assignee is not an active member here';
+            else if (pickedId) gone = byId ? 'the rule\'s assignee is not an active member here' : 'the rule\'s assignee is not a member of this workspace';
             else if (row.assignedTo) {
                 try {
                     const named = await resolveOwnerId(row.assignedTo, orgId);
                     const member = named ? await ownerRowOf(named, orgId) : null;
                     if (named === null) note = `no user named "${row.assignedTo}" — task left unassigned`;
-                    else if (member && member.active !== false) { ownerId = member.id; zone = member.timezone; }
+                    else if (member && member.active !== false) { ownerId = member.id; zone = member.timezone; row.assignedTo = member.name; }
                     else gone = `"${row.assignedTo}" is not an active member here`;
                 } catch (e) {
                     if (!e?.ambiguous) throw e;
@@ -172,20 +184,25 @@ const executeAction = async (action, orgId, triggerEvent, data, rule = {}, outsi
             const one = mailAddressCheck(who.kind, to);
             if (one.skip) return { type: 'send_email', status: 'skipped', reason: one.skip };
             // The rule's own text merged; a default, which splices in the record's own words, never (state §0.331).
-            const subject = mergedOr(p.subject, `Automation: ${eventSubject(data) || triggerEvent}`, data);
-            const body    = mergedOr(p.body, `Event: ${triggerEvent}`, data);
+            const subject = oneLine(mergedOr(p.subject, eventWords(triggerEvent, data), data));
+            const body    = mergedOr(p.body, eventWords(triggerEvent, data), data);
+            // To an address of the org's choosing or a lead's: from the org, answered to it (guide §18b117). To the record's owner,
+            // a member: the app's, as every member's email.
+            const org = who.kind === 'owner' ? null : await orgIdentityWithin(orgId, IDENTITY_MS);
             await sendEmail({
                 to: one.to,
                 subject,
                 html: `<p>${escapeHtmlLines(body)}</p>`,   // escaped, then its lines (state §0.329)
                 text: body,
+                fromName: org?.name || '',
+                replyTo: oneAddress(org?.email),   // one the mail service would refuse is left off: the mail goes
                 signal: AbortSignal.timeout(MAIL_TIMEOUT_MS),   // every rule's mail is bounded, as ACTION_MS prices it (the alert job's, state §0.348; an event's, §0.358)
             }).catch((e) => {
                 // Whom, never the address, on the run (state §0.343). The send's own words — a refusal's body, which the sender
                 // logs too, or a send that never reached the service (fetch's own failure, which it does not) — go to the
                 // function log alone.
                 console.error(`Automation ${rule.id} send_email failed:`, e?.message, e?.cause?.code ?? '');
-                throw new Error(mailRunWords(who.kind, outcomeOfSend(e), e?.status));
+                throw saidError(mailRunWords(who.kind, outcomeOfSend(e), e?.status));
             });
             return { type: 'send_email', status: 'ok', note: mailRunWords(who.kind) };
         }
@@ -214,12 +231,12 @@ const executeAction = async (action, orgId, triggerEvent, data, rule = {}, outsi
             // context line names the rule, the trigger and the record, and a
             // button opens the app — the shape every other alert posts.
             const p = action.params || {};
-            const message = mergedOr(String(p.message || '').trim(), `Automation: ${eventSubject(data) || triggerEvent}`, data);   // the default never merged (state §0.331)
+            const message = mergedOr(String(p.message || '').trim(), eventWords(triggerEvent, data), data);   // the default never merged (state §0.331)
             const said = {};   // how the post ended (state §0.344): a skip only when Slack is not connected or switched off
             await sendSlackToOrg(orgId, slackTemplates.automation({ message, ruleName: rule.name, triggerLabel: triggerOf(triggerEvent)?.label || triggerEvent, subject: eventSubject(data), outside }), undefined, said);
             if (said.outcome === 'sent') return { type: 'send_slack', status: 'ok' };
             if (said.outcome === 'off') return { type: 'send_slack', status: 'skipped', reason: slackRunWords(said) };
-            throw new Error(slackRunWords(said));   // refused, unread, or it may have been posted: the run an Error, said in its place
+            throw saidError(slackRunWords(said));   // refused, unread, or it may have been posted: the run an Error, said in its place
         }
 
         case 'update_field': {
@@ -249,6 +266,22 @@ const executeAction = async (action, orgId, triggerEvent, data, rule = {}, outsi
     }
 };
 
+/**
+ * An event's data with its record's owner named as they are now (state §0.428): the record carries the name its owner had
+ * when it was last saved. A label: an owner who is no member here, or one that cannot be read, leaves the record's own.
+ */
+const withOwnerName = async (orgId, triggerEvent, payload) => {
+    const key = ownerNameKey(triggerEvent);
+    if (!key || !payload.owner_id) return payload;
+    try {
+        const owner = await ownerRowOf(payload.owner_id, orgId);
+        return owner?.name ? { ...payload, [key]: owner.name } : payload;
+    } catch (e) {
+        console.warn(`dispatchAutomations: the owner's name could not be read for ${triggerEvent} in ${orgId}:`, faultOf(e));
+        return payload;
+    }
+};
+
 // ── Main export ───────────────────────────────────────────────────────────────
 /**
  * The rules an event runs, as they stand now (state §0.421) — one an Admin turned off a minute ago does not run. An event
@@ -266,7 +299,7 @@ const rulesFor = async (orgId, triggerEvent, handed) => {
         ));
     try { return await read(); }
     catch (e) {
-        console.warn(`dispatchAutomations: the rules of ${orgId} on ${triggerEvent} could not be read:`, e.message);
+        console.warn(`dispatchAutomations: the rules of ${orgId} on ${triggerEvent} could not be read:`, faultOf(e));
         if (Array.isArray(handed)) return handed.filter((r) => r.orgId === orgId && r.active && r.triggerEvent === triggerEvent);
         return await read();
     }
@@ -288,10 +321,11 @@ export const dispatchAutomations = async (orgId, triggerEvent, data, opts) => {
             console.warn(`dispatchAutomations: "${triggerEvent}" is not an automation trigger — nothing fired`);
             return;
         }
-        const payload = data && typeof data === 'object' ? data : {};
-
-        // All active automations of this org that subscribe to this event
-        const rules = await rulesFor(orgId, triggerEvent, opts && opts.rules);
+        // All active automations of this org that subscribe to this event, and the event with its owner's name now — read together
+        const [rules, payload] = await Promise.all([
+            rulesFor(orgId, triggerEvent, opts && opts.rules),
+            withOwnerName(orgId, triggerEvent, data && typeof data === 'object' ? data : {}),
+        ]);
 
         if (rules.length === 0) return;
 
@@ -342,15 +376,15 @@ export const dispatchAutomations = async (orgId, triggerEvent, data, opts) => {
                         if (result?.status === 'error')   { failed = true; notes.push(`${result.type}: ${result.reason}`); }   // a webhook not answered 200–299: an error (§0.344 (m), §0.346)
                         if (result?.note)                 notes.push(`${result.type}: ${result.note}`);
                     } catch (e) {
-                        console.error(`Automation ${rule.id} action ${action.type} failed:`, e.message);
-                        notes.push(`${action.type}: ${e.message}`);   // each failed action said in its place — never written over by the next (state §0.343)
+                        console.error(`Automation ${rule.id} action ${action.type} failed:`, faultOf(e));
+                        notes.push(`${action.type}: ${e?.said ? e.message : actionFailedWords(action.type)}`);   // each failed action said in its place — never written over by the next (state §0.343)
                         failed = true;
                     }
                 }
             } catch (e) {
                 failed = true;
-                errorMsg = e.message;
-                console.error(`Automation ${rule.id} evaluation error:`, e.message);
+                errorMsg = RULE_FAILED_WORDS;
+                console.error(`Automation ${rule.id} evaluation error:`, faultOf(e));
             }
 
             // Write run log and bump runCount — both in THIS org.
@@ -377,6 +411,6 @@ export const dispatchAutomations = async (orgId, triggerEvent, data, opts) => {
         }));
     } catch (e) {
         // Never throw — automations must not break the calling function
-        console.error('dispatchAutomations fatal error:', e.message);
+        console.error('dispatchAutomations fatal error:', faultOf(e));
     }
 };

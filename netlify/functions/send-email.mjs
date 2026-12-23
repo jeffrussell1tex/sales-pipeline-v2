@@ -6,6 +6,8 @@ import { escapeHtml as escHtml, escapeHtmlLines } from '../../src/utils/escapeMa
 import { mailFromAs, emailOrNull } from '../../src/utils/orgIdentity.js';
 // Every link into the app a message carries (state §0.237): appLink, read by App.jsx's one reader.
 import { appLink } from '../../src/utils/appLinks.js';
+// A link a template is handed is a web address or the app's own front page (state §0.428): an escape makes a value text, not a safe link.
+import { webHref } from '../../src/utils/linkHrefs.js';
 /**
  * send-email.mjs
  * Shared mailer utility — all email sending flows through this function.
@@ -238,7 +240,7 @@ export const emailTemplates = {
                 <div class="detail-row"><span class="detail-label">Discount</span><span>${escHtml(String(discountPct ?? 0))}% · ${escHtml(tierLabel || '')}</span></div>
                 <div class="detail-row"><span class="detail-label">Value</span><span>${escHtml(formatCurrency(value))}</span></div>
             </div>
-            <a class="btn" href="${escHtml(url)}">Open the quote →</a>
+            <a class="btn" href="${escHtml(webHref(url) ?? appUrl)}">Open the quote →</a>
         `, { org: orgId });
         return { subject, html };
     },
@@ -258,7 +260,7 @@ export const emailTemplates = {
                 <div class="detail-row"><span class="detail-label">Account</span><span>${escHtml(account || '—')}</span></div>
                 <div class="detail-row"><span class="detail-label">Deal</span><span>${escHtml(dealName || '—')}</span></div>
             </div>
-            <a class="btn" href="${escHtml(url)}">Open the quote →</a>
+            <a class="btn" href="${escHtml(webHref(url) ?? appUrl)}">Open the quote →</a>
         `, { org: orgId });
         return { subject, html };
     },
@@ -276,7 +278,7 @@ export const emailTemplates = {
             <h2>${escHtml(title)}</h2>
             <p>${escHtml(source || 'Opportunities')} · ${escHtml(period || 'All time')}${ownerName ? ` · saved by ${escHtml(ownerName)}` : ''} · ${escHtml(Number(count) || 0)} row${Number(count) === 1 ? '' : 's'} in the period — ${escHtml(how)}.</p>
             ${tableHtml || '<p>Nothing in this period.</p>'}
-            ${url ? `<a class="btn" href="${escHtml(url)}">Open in Accelerep →</a>` : ''}
+            ${webHref(url) ? `<a class="btn" href="${escHtml(webHref(url))}">Open in Accelerep →</a>` : ''}
         `, { org: orgId });
         return { subject, html };
     },
@@ -297,7 +299,7 @@ export const emailTemplates = {
                 <div class="detail-row"><span class="detail-label">Technician</span><span>${escHtml(techFirstName || 'To be assigned')}</span></div>
                 <div class="detail-row"><span class="detail-label">From</span><span>${co}</span></div>
             </div>
-            ${statusUrl ? `<a class="btn" href="${escHtml(statusUrl)}">View visit status →</a>` : ''}
+            ${webHref(statusUrl) ? `<a class="btn" href="${escHtml(webHref(statusUrl))}">View visit status →</a>` : ''}
             <p style="margin-top:16px">Need to change it? ${canReply ? 'Reply to this email or call' : 'Call'} ${co}.</p>
         `, { name: companyName, contactLine });
         return { subject, html };
@@ -314,7 +316,7 @@ export const emailTemplates = {
         const html = customerLayout(subject, `
             <h2>${escHtml(who)} on the way</h2>
             <p>Hi ${escHtml(customerName || 'there')}, ${escHtml(who)} heading to you now for your <strong>${escHtml(jobTitle || 'service')}</strong> visit from ${co}.</p>
-            ${statusUrl ? `<a class="btn" href="${escHtml(statusUrl)}">Track visit status →</a>` : ''}
+            ${webHref(statusUrl) ? `<a class="btn" href="${escHtml(webHref(statusUrl))}">Track visit status →</a>` : ''}
         `, { name: companyName, contactLine });
         return { subject, html };
     },

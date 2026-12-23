@@ -51,7 +51,7 @@ export function cleanSlackAlerts(raw) {
 
 /**
  * Should this org's Slack receive this alert type?
- *   - no alertType (the digest, the test message): yes — the switches are for the alerts above
+ *   - no alertType (a rule's message, a report, the test): yes — the switches are for the alerts above
  *   - an unknown alertType: no — fail closed, a typo at a call site never posts
  *   - no `alerts` saved: yes — a pre-existing config posts everything
  *   - otherwise: only an explicit false is off

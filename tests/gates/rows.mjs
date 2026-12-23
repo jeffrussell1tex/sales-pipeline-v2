@@ -899,7 +899,7 @@ export const UNREACHED = {
     'coaching-notes.mjs': 1,
     'dashboard-configs.mjs': 1,
     'digest.mjs': 12,   // §0.424: a claim given back, and the names of the deals a member's tasks are on (tests/job-days.test.mjs reads both as SQL); §0.310: the digest's record of what went, read and written (digest_sends); §0.328: the team digest's fiscal start; §0.351: a Manager's teams list, in the manager's org (tests/job-roster.test.mjs pins its WHERE) — a scheduled job past its off switch
-    'dispatch-automations.mjs': 4,
+    'dispatch-automations.mjs': 3,   // §0.428: a member's row is read for every event with an owner
     'dispatch-customers.mjs': 1,
     'dispatch-jobs.mjs': 2,
     'dispatch-plan-visits.mjs': 1,

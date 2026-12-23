@@ -22,7 +22,7 @@ import { parse } from '@babel/parser';
 import { ROOT, load } from './gates/engine.mjs';
 import { settled } from './helpers/settled.mjs';
 import { ACTION_MS, EVENT_RULES_MS } from '../src/utils/alertShare.js';
-import { DB_STEP_MS, SLACK_TIMEOUT_MS, MAIL_TIMEOUT_MS } from '../src/utils/jobTime.js';
+import { DB_STEP_MS, IDENTITY_MS, SLACK_TIMEOUT_MS, MAIL_TIMEOUT_MS } from '../src/utils/jobTime.js';
 import { DELIVERY_TIMEOUT_MS } from '../src/utils/outboundOutcome.js';
 import { EVENT_TIME_RAN_OUT_WORDS, TIME_RAN_OUT_WORDS } from '../src/utils/automationEvents.js';
 
@@ -308,18 +308,19 @@ const ALL = {
 const timed = async (actions, opts = {}) => {
     let t = 1_000_000;
     const was = { ops: G.ops, rows: G.rows, outbound: G.outbound, fetch: globalThis.fetch, key: process.env.RESEND_API_KEY };
-    const signals = [];
+    const signals = [], readers = actions.map((a) => a.type).filter((x) => x === 'send_email' || x === 'send_slack');
     G.ops = [];
     G.rows = (op) => {
         if (op.table === 'automations' && op.kind === 'select') { t += DB_STEP_MS; return [{ id: 'auto_t', orgId: 'org_a', name: 'R', triggerEvent: 'opportunity.won', active: true, conditions: [], actions, runCount: 0 }]; }
         if (op.table === 'tasks' && op.kind === 'insert') t += ACTION_MS.create_task;
-        if (op.table === 'settings') t += ACTION_MS.send_slack;   // Slack not connected: its read alone, taken at the whole post's worst
+        // A mail reads the org's identity first (§0.428); Slack, not connected, its read alone — taken at the whole post's worst.
+        if (op.table === 'settings') t += readers.shift() === 'send_email' ? IDENTITY_MS : ACTION_MS.send_slack;
         if (op.table === 'opportunities' && op.kind === 'update') { t += ACTION_MS.update_field; return [{ id: 'opp_1' }]; }
         return [];
     };
     G.outbound = () => { t += ACTION_MS.webhook; return { outcome: 'answered', status: 200 }; };
     process.env.RESEND_API_KEY = 're_test_awaited';
-    globalThis.fetch = async (url, init) => { t += ACTION_MS.send_email; signals.push(init.signal instanceof AbortSignal); return { ok: true, status: 200, json: async () => ({ id: 'm_1' }), text: async () => 'ok' }; };
+    globalThis.fetch = async (url, init) => { t += MAIL_TIMEOUT_MS; signals.push(init.signal instanceof AbortSignal); return { ok: true, status: 200, json: async () => ({ id: 'm_1' }), text: async () => 'ok' }; };
     try {
         await settled(dispatchAutomations('org_a', 'opportunity.won', { id: 'opp_1', name: 'Deal', owner_id: null }, { clock: () => t, ...opts }));
         const run = G.ops.find((o) => o.kind === 'insert' && o.table === 'automation_runs').given;
@@ -359,5 +360,5 @@ test('AW6 §0.358: the time an event\'s rules have leaves the request the rest o
     // company's Slack post, the audit stream's. What is left is its statements' — about seventeen on a move that changes the
     // close date too, a few milliseconds each; DB_STEP_MS is an allowance for one, not a bound on it.
     const sends = EVENT_RULES_MS + MAIL_TIMEOUT_MS + ACTION_MS.webhook + SLACK_TIMEOUT_MS + DELIVERY_TIMEOUT_MS;
-    assert.ok(60_000 - sends >= 14_000, `${60_000 - sends} ms left`);
+    assert.ok(60_000 - sends >= 13_000, `${60_000 - sends} ms left`);   // 14 -> 13 s, §0.428: a rule's mail reads who the org is
 });

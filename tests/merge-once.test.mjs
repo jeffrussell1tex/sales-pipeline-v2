@@ -83,7 +83,7 @@ test('ENGINE: a rule left blank — its email, Slack message and task carry the 
     assert.equal(mails.length, 0, 'a web-form lead\'s address is not mailed by a rule (§0.343)');
     assert.ok(runs[0].error.includes("send_email: skipped — a web-form lead's address is not mailed by a rule"), runs[0].error);
     assert.equal(posts.length, 1, `one Slack post: ${posts.length}`);
-    assert.ok(posts[0].blocks[0].text.text.includes(`Automation: ${TYPED} {{id}}`), posts[0].blocks[0].text.text);
+    assert.ok(posts[0].blocks[0].text.text.includes(`Lead created — ${TYPED} {{id}}`), posts[0].blocks[0].text.text);   // the default's words since §0.428
     assert.ok(!leaked(JSON.stringify(posts[0].blocks[0])), 'no field of the lead in the message');
     assert.equal(tasks.length, 1, `one task: ${tasks.length}`);
     assert.equal(tasks[0].title, `Follow up — ${TYPED} {{id}}`);
@@ -94,9 +94,9 @@ test('ENGINE: a member\'s own lead (no outside) — the email\'s subject and bod
     const { mails } = await run([{ type: 'send_email', params: {} }], LEAD, {});
     assert.equal(mails.length, 1, `one mail: ${mails.length}`);
     assert.deepEqual(mails[0].to, ['visitor@outside.test'], 'a blank To on a member\'s lead: the lead\'s own address');
-    assert.equal(mails[0].subject, `Automation: ${TYPED} {{id}}`, 'the subject: the default as written');
+    assert.equal(mails[0].subject, `Lead created — ${TYPED} {{id}}`, 'the subject: the default as written');
     assert.ok(!leaked(mails[0].subject) && !leaked(mails[0].text), `${mails[0].subject} | ${mails[0].text}`);
-    assert.equal(mails[0].text, 'Event: lead.created', 'the body: the default as written');
+    assert.equal(mails[0].text, `Lead created — ${TYPED} {{id}}`, 'the body: the default as written');
 });
 
 test('ENGINE: a rule\'s own text is merged once — the fields it names read in, the visitor\'s {{x}} left as typed', async () => {
@@ -168,7 +168,8 @@ const WRAPPERS = {
 // its calls are not read — and named here with the parameters that reach the text and why; a parameter more is refused.
 const READS_STORED = {
     // The fourth since §0.421: the hourly job's rules, whole rows of the org as it read them in its turn (slack-verbatim holds the name).
-    dispatchAutomations: { feeds: [1, 2, 4], why: 'its org and event pick the org\'s own active rules, from the database or from the rows the hourly job read there; the text merged is the rule\'s, never what a caller hands it (its data is the record, merged into the rule\'s text)' },
+    // The third since §0.428: its data is read beside the rules, in one Promise.all (the owner's name now), so the scan ties it to them.
+    dispatchAutomations: { feeds: [1, 2, 3, 4], why: 'its org and event pick the org\'s own active rules, from the database or from the rows the hourly job read there; the text merged is the rule\'s, never what a caller hands it (its data is the record, merged into the rule\'s text)' },
 };
 // A `{{` token, counted where it is written (the reviews of 4 Dec): every string, template (String.raw's too) and regex
 // whose text holds two opening braces however escaped; a regex — or a `RegExp(…)` of text written in pieces, a const

@@ -131,7 +131,7 @@ test('quote-reminders.mjs: hourly, behind the heartbeat; org by org; once per su
 test('the templates escape what a person typed; the header menu: instant, "Quote sent back", no switch nothing reads; the link opens the quote', () => {
     const m = code(read('netlify/functions/send-email.mjs'));
     const tpl = m.slice(m.indexOf('    quoteWaiting({'), m.indexOf('    reportDelivery({'));
-    for (const v of ['escHtml(name)', 'escHtml(quoteNumber)', 'escHtml(submittedBy)', "escHtml(account || '—')", "escHtml(dealName || '—')", 'escHtml(decidedBy)', 'escHtml(note)', 'escHtml(url)']) {
+    for (const v of ['escHtml(name)', 'escHtml(quoteNumber)', 'escHtml(submittedBy)', "escHtml(account || '—')", "escHtml(dealName || '—')", 'escHtml(decidedBy)', 'escHtml(note)', 'escHtml(webHref(url) ?? appUrl)']) {
         assert.ok(tpl.includes(v), v);
     }
     // A subject is a plain-text header, not HTML; the page title it becomes is escaped — since §0.329 by layout()

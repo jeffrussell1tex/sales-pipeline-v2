@@ -127,10 +127,10 @@ test('AS1 §0.348: each deal alert\'s recipients and rules are decided in the pl
 // ── AS2 the arithmetic ────────────────────────────────────────────────────────────────────────────────────────────────
 test('AS2 §0.348: each step\'s worst case from the sends\' own bounds; an org\'s share; the order; the words', () => {
     assert.deepEqual([DB_STEP_MS, MAIL_TIMEOUT_MS, SMS_TIMEOUT_MS, SLACK_TIMEOUT_MS], [1_000, 5_000, 5_000, 4_000]);
-    assert.deepEqual({ ...AS.ACTION_MS }, { create_task: (MERGE_HOPS + 6) * 1_000, send_email: 6_000, webhook: DELIVERY_TIMEOUT_MS, send_slack: 5_000, update_field: 1_000 });
+    assert.deepEqual({ ...AS.ACTION_MS }, { create_task: (MERGE_HOPS + 6) * 1_000, send_email: 7_000, webhook: DELIVERY_TIMEOUT_MS, send_slack: 5_000, update_field: 1_000 });
     assert.equal(AS.actionMs({ type: 'nonsense' }), 0, 'an unknown action is skipped with no statement');
     assert.equal(AS.actionMs({ type: 'hasOwnProperty' }), 0, 'never a property of the object itself');
-    assert.equal(AS.ruleChainMs({ actions: [{ type: 'webhook' }, { type: 'send_email' }] }), DELIVERY_TIMEOUT_MS + 6_000 + 1_000, 'a chain: its actions one after another, then its run log');
+    assert.equal(AS.ruleChainMs({ actions: [{ type: 'webhook' }, { type: 'send_email' }] }), DELIVERY_TIMEOUT_MS + 7_000 + 1_000, 'a chain: its actions one after another, then its run log');
     assert.equal(AS.rulesMs([]), 1_000, 'no rule: the read alone');
     assert.equal(AS.rulesMs([{ actions: [{ type: 'update_field' }] }, { actions: [{ type: 'webhook' }, { type: 'update_field' }] }]), 1_000 + DELIVERY_TIMEOUT_MS + 2_000, 'the rules at once: the costliest chain');
     assert.equal(AS.RULE_FLOOR_MS, 2_000 + Math.max(...Object.values(AS.ACTION_MS)));

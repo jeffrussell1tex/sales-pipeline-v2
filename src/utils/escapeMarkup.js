@@ -26,11 +26,17 @@ const wholeChars = (s) => {
     return last >= 0xd800 && last <= 0xdbff ? s.slice(0, -1) : s;
 };
 
-/** Escaped mrkdwn cut to `max` characters, never inside an entity or a character. */
+/** Text cut to `max` characters, never inside a character, a "…" where it was cut (state §0.428). */
+export function cutText(value, max) {
+    const s = String(value ?? '');
+    return s.length <= max ? s : `${wholeChars(s.slice(0, Math.max(0, max - 1)))}…`;
+}
+
+/** Escaped mrkdwn cut to `max` characters, never inside an entity or a character, a "…" where it was cut. */
 export function cutMrkdwn(escaped, max) {
     const s = String(escaped ?? '');
     if (s.length <= max) return s;
-    return wholeChars(s.slice(0, max)).replace(/&(?:a|am|amp|l|lt|g|gt)?$/, '');
+    return `${wholeChars(s.slice(0, Math.max(0, max - 1))).replace(/&(?:a|am|amp|l|lt|g|gt)?$/, '')}…`;
 }
 
 // Slack's own limits on a post's text objects (Block Kit: a section's or a context's text 3,000 at most, each of a
@@ -75,7 +81,7 @@ export function fitSlackBlocks(blocks) {
         const out = {};
         for (const [k, v] of Object.entries(n)) out[k] = fit(v, limitAt(n, k, max));
         if (n.type === 'mrkdwn' && typeof out.text === 'string') out.text = cutMrkdwn(out.text, max);
-        if (n.type === 'plain_text' && typeof out.text === 'string' && out.text.length > max) out.text = wholeChars(out.text.slice(0, max));
+        if (n.type === 'plain_text' && typeof out.text === 'string') out.text = cutText(out.text, max);
         return out;
     };
     return fit(blocks, SLACK_TEXT_MAX);

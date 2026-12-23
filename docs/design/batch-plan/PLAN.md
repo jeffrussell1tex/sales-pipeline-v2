@@ -1558,7 +1558,7 @@ After: Days the server prints and stamps.
 
 ### 81. Slack, markup and the rule engine
 
-*slack/rules · L · medium*
+*slack/rules · L · medium* · **BUILT 23 Dec (§0.428; harness deferred; not pushed)**
 
 Slack and the rule engine.
 

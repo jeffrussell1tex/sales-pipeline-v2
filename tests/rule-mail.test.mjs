@@ -487,13 +487,14 @@ test('RUN R5b ENGINE §0.343 review #1: a send that never reached the mail servi
 test('RUN R6 WIRING §0.343: the engine says the send\'s outcome by the one rule, and keeps each failed action', () => {
     const s = read(ENGINE);
     for (const x of [
-        '                throw new Error(mailRunWords(who.kind, outcomeOfSend(e), e?.status));\n            });',
+        '                throw saidError(mailRunWords(who.kind, outcomeOfSend(e), e?.status));\n            });',
         "            return { type: 'send_email', status: 'ok', note: mailRunWords(who.kind) };",
-        '                        notes.push(`${action.type}: ${e.message}`);',
+        '                        notes.push(`${action.type}: ${e?.said ? e.message : actionFailedWords(action.type)}`);',   // §0.428: an error's own text is the log's
         "import { outcomeOfSend } from '../../src/utils/sendOutcome.js';",
         "const detail = [errorMsg, ...notes].filter(Boolean).map(runPart).join(' · ') || null;",
     ]) assert.equal(count(s, x), 1, x);
-    assert.equal(count(s, 'errorMsg = e.message;'), 1, 'the outer catch alone');
+    assert.equal(count(s, 'errorMsg = RULE_FAILED_WORDS;'), 1, 'the outer catch alone');
+    assert.equal(count(s, 'errorMsg = e.message;'), 0);
     assert.equal(count(s, "return { type: 'send_email', status: 'ok' };"), 0);
 });
 
@@ -651,7 +652,7 @@ test('SLACK SL4 WIRING §0.344: the engine hands its place and says the ending b
         '            await sendSlackToOrg(orgId, slackTemplates.automation({ message, ruleName: rule.name, triggerLabel: triggerOf(triggerEvent)?.label || triggerEvent, subject: eventSubject(data), outside }), undefined, said);',
         "            if (said.outcome === 'sent') return { type: 'send_slack', status: 'ok' };",
         "            if (said.outcome === 'off') return { type: 'send_slack', status: 'skipped', reason: slackRunWords(said) };",
-        '            throw new Error(slackRunWords(said));',
+        '            throw saidError(slackRunWords(said));',
     ]) assert.equal(count(e, x), 1, x);
     assert.equal(count(e, "'Slack is not connected for this workspace'"), 0, 'REGRESSION: every failure said as "not connected"');
     const s = read('netlify/functions/send-slack.mjs');

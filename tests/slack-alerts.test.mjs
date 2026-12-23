@@ -202,6 +202,8 @@ test('bulkStageSummary: a row moved when the file supplied a stage that differs 
     const many = Array.from({ length: 12 }, (_, i) => ({ id: 's' + i, stage: 'S' + i }));
     const manyPriors = new Map(many.map(r => [r.id, { stage: 'X' }]));
     assert.equal(bulkStageSummary(many, manyPriors).byStage.length, 8, 'the tally is capped at eight destinations');
+    const told = bulkStageSummary(many, manyPriors);
+    assert.ok(told.moved > told.byStage.reduce((n, s) => n + s.n, 0), 'the rest are counted: the post says them (tests/rule-runs.test.mjs RR12)');
 });
 
 test('the bulk stage move posts ONE line for the batch, under the stageChanged switch, beside its audit — and nothing when nothing moved', () => {

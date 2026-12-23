@@ -126,8 +126,8 @@ test('a failed fetch is reported as a failed fetch — never as "not available o
 
 test('send-slack posts to an explicit webhookUrl when the body carries one — the test template alone (state §0.336)', () => {
     const s = code(read('netlify/functions/send-slack.mjs'));
-    assert.ok(s.includes('const url = body.webhookUrl || null;'));
-    assert.ok(s.includes('await sendSlack({ webhookUrl: url, ...slackTemplates.test({ orgName }) });'));
+    assert.ok(s.includes('const typed = body.webhookUrl || null;'));
+    assert.ok(s.includes('await sendSlack({ webhookUrl, ...slackTemplates.test({ orgName }) });'));
     // The dialog's test sends the URL alone — a body naming text, blocks or type is refused (state §0.336).
     const d = code(read(CA));
     assert.ok(d.includes('body: JSON.stringify({ webhookUrl: webhookUrl.trim() }),'), 'the URL and nothing else');

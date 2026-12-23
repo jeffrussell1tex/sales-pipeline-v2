@@ -16,7 +16,7 @@ import { randomBytes } from 'crypto';
 import { sendEmail, emailTemplates } from './send-email.mjs';
 import { sendSms } from './send-sms.mjs';
 import { identityOfRow } from './_orgIdentity.mjs';
-import { emailOrNull, contactLineOf } from '../../src/utils/orgIdentity.js';
+import { oneAddress, contactLineOf } from '../../src/utils/orgIdentity.js';
 import {
     cleanCustomerNotifications, notificationPlan, channelsFor, whenText, smsText, publicStatusPath,
 } from '../../src/utils/customerNotifications.js';
@@ -63,7 +63,7 @@ export async function notifyCustomer({ orgId, before, after, actorName = null })
 
         const identity = await identityOfRow(orgId, srow);
         // A customer's reply reaches the org's support email (Jeff, 9 Nov, Q3); none on file, no reply is asked for.
-        const replyTo = emailOrNull(identity.email);
+        const replyTo = oneAddress(identity.email);   // one the mail service would refuse is none (state §0.428)
         const detail = {
             companyName:   identity.name || 'Your service provider',
             contactLine:   contactLineOf(identity),

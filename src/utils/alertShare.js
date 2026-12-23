@@ -5,7 +5,7 @@
 // The rule: an org starts a step only while its share still holds that step's worst case, so no org's slow endpoints —
 // a rule's webhook that never answers, a hung mail — ever spend another org's time. The worst cases are built from the
 // sends' own bounds (jobTime.js, DELIVERY_TIMEOUT_MS) and a statement's allowance.
-import { DB_STEP_MS, MAIL_TIMEOUT_MS, SMS_TIMEOUT_MS, SLACK_TIMEOUT_MS } from './jobTime.js';
+import { DB_STEP_MS, IDENTITY_MS, MAIL_TIMEOUT_MS, SMS_TIMEOUT_MS, SLACK_TIMEOUT_MS } from './jobTime.js';
 import { DELIVERY_TIMEOUT_MS } from './outboundOutcome.js';
 import { MERGE_HOPS } from './linkIds.js';
 
@@ -15,12 +15,12 @@ export const SLACK_MS = DB_STEP_MS + SLACK_TIMEOUT_MS;
 /**
  * One rule action's worst case (dispatch-automations.mjs executeAction). create_task: the account's link walked up to
  * MERGE_HOPS merges (a read each, and the first), the picked member, the name's roster, the named member, the record's
- * owner, the insert. send_email: the owner's row, then the mail. webhook: the one sender, 4 s in all. send_slack: a post.
+ * owner, the insert. send_email: the owner's row or the org's identity, then the mail. webhook: the one sender, 4 s in all. send_slack: a post.
  * update_field: one statement. An action of no known type is skipped with no statement.
  */
 export const ACTION_MS = Object.freeze({
     create_task:  (MERGE_HOPS + 6) * DB_STEP_MS,
-    send_email:   DB_STEP_MS + MAIL_TIMEOUT_MS,
+    send_email:   Math.max(DB_STEP_MS, IDENTITY_MS) + MAIL_TIMEOUT_MS,
     webhook:      DELIVERY_TIMEOUT_MS,
     send_slack:   SLACK_MS,
     update_field: DB_STEP_MS,

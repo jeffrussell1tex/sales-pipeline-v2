@@ -37,7 +37,7 @@
 import { addDaysYmd, isYmd } from './invoices.js';
 import { probabilityOf, probabilityOfCell } from './dealProbability.js';
 import { categoryOf, categoryToStore } from './stages.js';
-import { escapeMrkdwn, cutMrkdwn } from './escapeMarkup.js';
+import { escapeMrkdwn, cutMrkdwn, cutText } from './escapeMarkup.js';
 import { charCount, COLUMN_MAX } from './columnFit.js';
 import { oneAddress } from './orgIdentity.js';   // one address alone (state §0.343)
 import { isAdmin } from './roles.js';
@@ -277,13 +277,23 @@ export function mergedOr(template, fallback, data) {
     return template ? renderMerge(template, data) : String(fallback ?? '');
 }
 
-/** The deal or lead an event is about, for a default title. */
+// A name, a title or a subject is one line: a line break typed in the web form's name field reached a rule's mail subject (§0.428).
+export const oneLine = (v) => String(v ?? '').replace(/\s+/g, ' ').trim();
+
+/** The deal or lead an event is about, for a default title — one line. */
 export const eventSubject = (data) => {
     const d = data || {};
-    return d.opportunity_name || d.account
-        || [d.first_name, d.last_name].filter(Boolean).join(' ') || d.company
-        || d.title || null;
+    return oneLine(d.opportunity_name) || oneLine(d.account)
+        || oneLine([d.first_name, d.last_name].filter(Boolean).join(' ')) || oneLine(d.company)
+        || oneLine(d.title) || null;
 };
+
+/** What a rule's email or Slack post says where its author wrote nothing: the trigger's own label and the record (state §0.428). */
+export const eventWords = (triggerEvent, data) => [triggerOf(triggerEvent)?.label || triggerEvent, eventSubject(data)].filter(Boolean).join(' — ');
+
+// The key an event carries its record's owner's name under (state §0.428): the engine hands it the member's name as it is now.
+const OWNER_NAME_KEYS = { opportunity: 'sales_rep', lead: 'assigned_to', task: 'assigned_to' };
+export const ownerNameKey = (triggerEvent) => OWNER_NAME_KEYS[triggerOf(triggerEvent)?.entity] || null;
 
 // ── The create_task action ────────────────────────────────────────────────────
 export const TASK_PRIORITIES = Object.freeze(['Low', 'Medium', 'High']);
@@ -369,7 +379,35 @@ export const runPart = (s) => String(s ?? '').split(RUN_SEPARATOR).join(', ');
 // skipped action's line says so (the engine's `${type}: skipped — ${reason}`).
 const MAIL_SENT_LINE = 'send_email: sent to ';
 const SKIP_LINE = /^[a-z_]+: skipped — /;
-export const runLines = (text) => String(text ?? '').split(RUN_SEPARATOR).map((s) => s.trim()).filter(Boolean).map((t) => ({ text: t, sent: t.startsWith(MAIL_SENT_LINE), skipped: SKIP_LINE.test(t) }));
+export const runLines = (text) => storedLines(String(text ?? '').split(RUN_SEPARATOR).map((s) => s.trim()).filter(Boolean)).map((t) => ({ text: t, sent: t.startsWith(MAIL_SENT_LINE), skipped: SKIP_LINE.test(t) }));
+
+// An action that failed on our side — a statement the database refused, a read that did not answer — in fixed words (state
+// §0.428): the run held the error's own text, a failed statement's SQL and every value it was to write. The engine logs it.
+const ACTION_FAILED_WORDS = {
+    create_task:  'the task could not be saved',
+    send_email:   'not sent — the recipient could not be read',
+    update_field: 'the deal could not be changed',
+};
+export const actionFailedWords = (type) => (ownKey(ACTION_FAILED_WORDS, type) ? ACTION_FAILED_WORDS[type] : 'it could not be done');
+export const RULE_FAILED_WORDS = 'the rule could not be run';
+// A run stored before that, or before §0.343, read the same way: a statement's text, and what a separator inside it split
+// off, is those words; the mail service's own answer is its status (before §0.343 a line named no action).
+const RAW_STATEMENT = /^(?:([a-z_]+): )?Failed query: /;
+const RAW_MAIL = /^(?:send_email: )?Resend API returned (\d+)/;
+const mailAnswerWords = (status) => `send_email: ${/^4/.test(status) ? 'not sent — the mail service refused it' : 'may have been sent — the mail service did not confirm it'} (${status})`;
+function storedLines(lines) {
+    const out = [];
+    let inRaw = false;
+    for (const l of lines) {
+        const raw = RAW_STATEMENT.exec(l), mail = RAW_MAIL.exec(l);
+        if (raw) { out.push(raw[1] ? `${raw[1]}: ${actionFailedWords(raw[1])}` : RULE_FAILED_WORDS); inRaw = true; continue; }
+        if (mail) { out.push(mailAnswerWords(mail[1])); inRaw = true; continue; }
+        if (inRaw && !ACTION_PART.test(l)) continue;
+        inRaw = false;
+        out.push(l);
+    }
+    return out;
+}
 
 // A run's status — one rule, the engine's write and the screen's reading of a stored run (state §0.344; OPEN_ITEMS "Left by
 // §0.343" (m), (z); Jeff, 9 Dec: "Skipped, grey dot", "Read them the same", "Fix (m) too", "Partly done"): an action that
@@ -401,7 +439,7 @@ export const runStatusWords = (status) => (ownKey(RUN_STATUS_WORDS, status) ? RU
 // `said`: not connected or switched off, a skip's reason; every other ending an Error's — known not posted, or it may have
 // been. An ending not said is not known.
 export function slackRunWords({ outcome, why = null, status = null } = {}) {
-    if (outcome === 'off') return why === 'disabled' ? 'Slack is switched off for this workspace' : 'Slack is not connected for this workspace';
+    if (outcome === 'off') return why === 'disabled' ? 'Slack is switched off for this workspace' : why === 'alert' ? 'this alert is not one the workspace posts to Slack' : 'Slack is not connected for this workspace';
     if (outcome === 'refused') {
         if (why === 'settings') return "not posted — the workspace's Slack settings could not be read";
         if (why === 'address') return 'not posted — the saved Slack address is not a Slack webhook';
@@ -414,7 +452,7 @@ export function taskFromAction(action, triggerEvent, data, { id } = {}) {
     const p = (action && action.params && typeof action.params === 'object') ? action.params : {};
     const d = data && typeof data === 'object' ? data : {};
     const subject = eventSubject(d);
-    const title = mergedOr(str(p.title, 500), `Follow up — ${subject || triggerEvent}`, d);   // the default never merged (state §0.331)
+    const title = oneLine(mergedOr(str(p.title, 500), `Follow up — ${subject || triggerEvent}`, d));   // the default never merged (state §0.331)
     const assignedTo = str(p.assignedTo, 255) || null;
     const priority = TASK_PRIORITIES.includes(p.priority) ? p.priority : 'Medium';
     const dealId = dealIdOfEvent(triggerEvent, d);
@@ -799,11 +837,11 @@ const mrkdwn = escapeMrkdwn;
 // a rep's Convert of one, Jeff: "Verbatim it") the whole message is verbatim, the Admin's words with the visitor's. A
 // call that says neither is verbatim: one that forgets is never less. The context line says nothing: verbatim always.
 export function automationSlackMessage({ message, ruleName, triggerLabel, subject, appUrl, outside } = {}) {
-    const text = str(message, 3000) || 'Automation fired';
+    const text = cutText(str(message, Infinity), 3000) || 'Automation fired';
     const context = cutMrkdwn([
-        ruleName ? `Automation: *${mrkdwn(str(ruleName, 200))}*` : 'Automation',
-        triggerLabel ? mrkdwn(str(triggerLabel, 200)) : null,
-        subject ? mrkdwn(str(subject, 200)) : null,
+        ruleName ? `Automation: *${mrkdwn(cutText(oneLine(ruleName), 200))}*` : 'Automation',
+        triggerLabel ? mrkdwn(cutText(oneLine(triggerLabel), 200)) : null,
+        subject ? mrkdwn(cutText(oneLine(subject), 200)) : null,
     ].filter(Boolean).join(' · '), 3000);   // three escaped pieces of 200 can pass 3,000 (state §0.329)
     // Cut after its escape (state §0.329): an escape grows a '<' four times, and a section over 3,000 is refused.
     const section = cutMrkdwn(mrkdwn(text), 3000);

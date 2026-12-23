@@ -60,6 +60,9 @@ const NAMED = [
     { file: 'tests/ai-calls.test.mjs',
       text: 'AbortSignal.timeout',
       why: 'the real one saved, never called, and put back: AC1 reads the limit report-prompt asks for its one request, and hands it a signal that never fires (state §0.422)' },
+    { file: 'tests/rule-runs.test.mjs',
+      text: 'globalThis.setTimeout',
+      why: "the real one saved and put back: RR6 records the wait orgIdentityWithin asks for, and runs the one it is to run out of at once in place of 1.2 s (state §0.428)" },
 ];
 
 const CLOCK = new Set(['setTimeout', 'setInterval']);

@@ -159,7 +159,7 @@ const SlackConfigModal = ({ existing, onClose, onSave }) => {
             <IntModalHeader onClose={requestClose}
                 left={<AppTile name="Slack" color="#4a154b" emoji="💬" size={36}/>}
                 title="Configure Slack"
-                sub="Incoming Webhook · pipeline alerts and digests"/>
+                sub="Incoming Webhook · pipeline alerts, automations and scheduled reports"/>
             <div style={{ flex:1, overflowY:'auto', padding:'18px 22px' }}>
                 <SlackField label="Incoming Webhook URL"
                     hint="Create one at api.slack.com/apps → your app → Incoming Webhooks → Add New Webhook">

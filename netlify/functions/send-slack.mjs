@@ -35,7 +35,7 @@ import { serverErrorBody } from './_lib.mjs';
 import { validateSlackWebhookUrl } from './_slackWebhook.mjs';
 import { slackAlertEnabled, dealSlackEvents } from '../../src/utils/slackAlerts.js';
 import { automationSlackMessage } from '../../src/utils/automationEvents.js';
-import { escapeMrkdwn, cutMrkdwn, fitSlackBlocks, fitSlackText, slackVerbatim } from '../../src/utils/escapeMarkup.js';
+import { escapeMrkdwn, cutMrkdwn, cutText, fitSlackBlocks, fitSlackText, slackVerbatim } from '../../src/utils/escapeMarkup.js';
 import { outcomeOfSend } from '../../src/utils/sendOutcome.js';   // a post known not sent, or that may have gone (state §0.344)
 import { SLACK_TIMEOUT_MS } from '../../src/utils/jobTime.js';   // a post's bound, the one the hourly alert job prices (state §0.348)
 
@@ -101,8 +101,8 @@ export async function sendSlackToOrg(orgId, { text, blocks }, alertType, said = 
         if (webhookUrl && !enabled) tell('off', 'disabled');
         if (!webhookUrl || !enabled) return false;
         // The org's own selection (state §0.96, item 29): a pipeline alert the
-        // Admin unticked in Configure Slack posts nowhere. No alertType (the
-        // digest, the test) is not gated; a config with no `alerts` posts all.
+        // Admin unticked in Configure Slack posts nowhere. No alertType (a
+        // rule's message, a report) is not gated; a config with no `alerts` posts all.
         tell('off', 'alert');
         if (!slackAlertEnabled(slackConfig, alertType)) return false;
 
@@ -110,7 +110,7 @@ export async function sendSlackToOrg(orgId, { text, blocks }, alertType, said = 
         tell('sent');
         return true;
     } catch (err) {
-        console.error('sendSlackToOrg error:', err.message);
+        console.error('sendSlackToOrg error:', faultOf(err));
         if (!read) tell('refused', 'settings');
         else tell(outcomeOfSend(err), err?.notSent === true ? 'address' : null, Number.isInteger(err?.status) ? err.status : null);
         return false;
@@ -338,7 +338,8 @@ export const slackTemplates = {
 
     // A bulk stage move — one line for the batch (state §0.106)
     bulkStageMoved: ({ mover, moved, won, total, byStage, orgId }) => {
-        const where = (byStage || []).map(s => `*${m(s.n)}* → ${m(s.to)}`).join(' · ');
+        const rest = moved - (byStage || []).reduce((n, s) => n + s.n, 0);   // the stages past the eighth (bulkStageSummary's cut)
+        const where = [...(byStage || []).map(s => `*${m(s.n)}* → ${m(s.to)}`), ...(rest > 0 ? [`*${m(rest)}* → other stages`] : [])].join(' · ');
         return {
             text: `➡️ *${m(moved)} deal${moved === 1 ? '' : 's'}* moved stage in an import by ${m(mover)}${won ? ` · 🏆 ${m(won)} closed won` : ''}`,
             blocks: [
@@ -377,7 +378,7 @@ export const slackTemplates = {
             // never inside an entity (cutMrkdwn), or Slack refuses the post and the lead goes unsaid.
             { type: 'section', text: { type: 'mrkdwn', text: `📝 *New lead from the web form*\n*${cutMrkdwn(m(name), 1000)}* — ${cutMrkdwn(m(company), 1000)}` } },
             { type: 'context', elements: [{ type: 'mrkdwn', text: `Email: *${m(email)}* · Phone: *${m(phone)}* · Unassigned — claim it in Leads` }] },
-            ...(message ? [{ type: 'section', text: { type: 'mrkdwn', text: cutMrkdwn(`> ${m(String(message).slice(0, 600)).replace(/\n/g, '\n> ')}`, 3000) } }] : []),
+            ...(message ? [{ type: 'section', text: { type: 'mrkdwn', text: cutMrkdwn(`> ${m(cutText(message, 600)).replace(/\n/g, '\n> ')}`, 3000) } }] : []),
             { type: 'actions', elements: [{ type: 'button', text: { type: 'plain_text', text: 'View leads →' }, url: APP_URL, action_id: 'view_leads' }] },
         ],
     }),
@@ -433,42 +434,9 @@ export const slackTemplates = {
         ],
     }),
 
-    // Daily/weekly digest summary
-    digest: ({ teamName, totalPipeline, repCount, atRiskCount, weekActivities, topDeals }) => ({
-        text: `📊 Pipeline digest — ${m(totalPipeline)} total pipeline across ${m(repCount)} rep${repCount !== 1 ? 's' : ''}`,
-        blocks: [
-            {
-                type: 'header',
-                text: { type: 'plain_text', text: `📊 ${teamName || 'Team'} Pipeline Digest` },
-            },
-            {
-                type: 'section',
-                fields: [
-                    { type: 'mrkdwn', text: `*Total pipeline*\n${m(totalPipeline)}` },
-                    { type: 'mrkdwn', text: `*Reps tracked*\n${m(repCount)}` },
-                    { type: 'mrkdwn', text: `*Need attention*\n${atRiskCount > 0 ? `⚠️ ${m(atRiskCount)}` : '✅ 0'}` },
-                    { type: 'mrkdwn', text: `*Activities this week*\n${m(weekActivities)}` },
-                ],
-            },
-            ...(topDeals && topDeals.length > 0 ? [{
-                type: 'section',
-                text: {
-                    type: 'mrkdwn',
-                    text: `*Top deals*\n${topDeals.slice(0, 3).map(d => `• ${m(d.name)} — ${m(d.arr)} (${m(d.stage)})`).join('\n')}`,
-                },
-            }] : []),
-            {
-                type: 'actions',
-                elements: [
-                    { type: 'button', text: { type: 'plain_text', text: 'Open Sales Manager →' }, url: APP_URL, action_id: 'view_pipeline' },
-                ],
-            },
-        ],
-    }),
-
     // Test message (used by Connected Apps → Test connection)
     test: ({ orgName }) => ({
-        text: `✅ Accelerep is connected to Slack${orgName ? ` for *${m(orgName)}*` : ''}. Pipeline alerts and digests will post here.`,
+        text: `✅ Accelerep is connected to Slack${orgName ? ` for *${m(orgName)}*` : ''}. Pipeline alerts, automations' messages and scheduled reports will post here.`,
     }),
 };
 
@@ -478,21 +446,35 @@ export const slackTemplates = {
 // words") — before, the body's `text` and `blocks` went out as given: any mrkdwn, `<!channel>`, a block saying
 // `verbatim: false`. A body naming any of TEST_BODY_FIELDS is refused naming it, and nothing is posted.
 import { verifyAuth, requireRole } from './auth.mjs';
-import { orgIdentityFor } from './_orgIdentity.mjs';
+import { identityOfRow } from './_orgIdentity.mjs';
+import { faultOf } from './_faults.mjs';
 
 export const TEST_BODY_FIELDS = Object.freeze(['text', 'blocks', 'type']);
 export const testFieldRefused = (field) => `The Slack test posts its own message, so a request may not name "${field}".`;
 export const TEST_BODY_NOT_OBJECT = 'A Slack test takes an object, naming at most a webhook URL.';
 
 // The org's name on the test (Jeff, 7 Dec: "Name the org"): the org-identity rule — the Company profile's name, else the
-// org's own name in Clerk — read by the caller's org, never a body's. A label, so a read that fails posts the test
-// without the name (said in the log), never another org's.
-async function testOrgName(orgId) {
+// org's own name in Clerk — off the caller's org's row. A label: one that cannot be read posts the test without it.
+async function testOrgName(orgId, readRow) {
     try {
-        return (await orgIdentityFor(orgId)).name;
+        return (await identityOfRow(orgId, await readRow())).name;
     } catch (e) {
-        console.warn('send-slack: the test posts without the org name; it could not be read:', e.message);
+        console.warn('send-slack: the test posts without the org name; it could not be read:', faultOf(e));
         return '';
+    }
+}
+
+// Why a test did not post, or may have (state §0.428): a refusal is a 4xx in words; anything else may have reached Slack.
+const answer = (statusCode, error) => ({ statusCode, headers: HEADERS, body: JSON.stringify({ error }) });
+async function postTest(webhookUrl, orgName) {
+    try {
+        await sendSlack({ webhookUrl, ...slackTemplates.test({ orgName }) });
+        return null;
+    } catch (e) {
+        console.error('send-slack: the test was not confirmed:', e.message);
+        if (e?.status === 429) return answer(424, 'Slack is taking no more messages for the moment (429). Wait a minute and send the test again.');
+        if (outcomeOfSend(e) === 'refused') return answer(424, `Slack refused the message (${e.status}). Check that the webhook is still active in Slack.`);
+        return answer(504, 'Slack did not confirm the message.');
     }
 }
 
@@ -523,23 +505,26 @@ export const handler = async (event) => {
         const named = TEST_BODY_FIELDS.find((field) => Object.hasOwn(body, field));
         if (named) return { statusCode: 400, headers: HEADERS, body: JSON.stringify({ error: testFieldRefused(named), field: named }) };
 
+        const readRow = async () => (await db.select().from(settings).where(eq(settings.orgId, orgId)))[0] || null;
         // A webhook URL typed in the dialog (tested before Save) is used directly — a Slack Incoming Webhook only.
-        const url = body.webhookUrl || null;
-        if (url) {
-            const checked = validateSlackWebhookUrl(url);
-            if (!checked.ok) return { statusCode: 400, headers: HEADERS, body: JSON.stringify({ error: checked.error }) };
-            const orgName = await testOrgName(orgId);
-            await sendSlack({ webhookUrl: url, ...slackTemplates.test({ orgName }) });
-        } else {
-            // Otherwise the org's stored webhook.
-            const orgName = await testOrgName(orgId);
-            const sent = await sendSlackToOrg(orgId, slackTemplates.test({ orgName }));
-            if (!sent) return { statusCode: 400, headers: HEADERS, body: JSON.stringify({ error: 'Slack is not configured for this workspace' }) };
+        const typed = body.webhookUrl || null;
+        let row = null, url = typed;
+        if (!typed) {
+            // Otherwise the org's stored webhook, by one read (state §0.428): one that fails is a 500, never "not connected".
+            row = await readRow();
+            const config = row?.extra?.slackConfig || {};
+            if (!config.webhookUrl) return answer(400, 'Slack is not connected for this workspace.');
+            if (config.enabled === false) return answer(400, 'Slack is switched off for this workspace.');
+            url = config.webhookUrl;
         }
+        const checked = validateSlackWebhookUrl(url);
+        if (!checked.ok) return answer(400, checked.error);
+        const failed = await postTest(url, await testOrgName(orgId, typed ? readRow : async () => row));
+        if (failed) return failed;
 
         return { statusCode: 200, headers: HEADERS, body: JSON.stringify({ success: true }) };
     } catch (err) {
-        console.error('send-slack handler error:', err.message);
+        console.error('send-slack handler error:', faultOf(err));
         return { statusCode: 500, headers: HEADERS, body: serverErrorBody(err, 'send-slack') };
     }
 };

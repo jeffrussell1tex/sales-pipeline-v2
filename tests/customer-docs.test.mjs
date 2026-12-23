@@ -176,7 +176,7 @@ test('WIRING: the server reads who the org is by the caller\'s org, never from t
     assert.ok(!email.includes('APP_URL'), 'REGRESSION (§0.234): a link into the app in the customer\'s email');
     const notify = code(read('netlify/functions/_customerNotify.mjs'));
     assert.ok(notify.includes('const identity = await identityOfRow(orgId, srow);'), 'the visit emails: the job\'s org\'s row');
-    assert.ok(notify.includes('await sendEmail({ to, ...tpl, fromName: identity.name, replyTo });') && notify.includes('const replyTo = emailOrNull(identity.email);'),
+    assert.ok(notify.includes('await sendEmail({ to, ...tpl, fromName: identity.name, replyTo });') && notify.includes('const replyTo = oneAddress(identity.email);'),
         'sent as the org, the reply to its support email (Q3)');
     const id = code(read('netlify/functions/_orgIdentity.mjs'));
     assert.ok(id.includes('await db.select().from(settings).where(eq(settings.orgId, orgId))'), 'the settings row by org');

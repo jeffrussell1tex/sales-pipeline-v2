@@ -19,7 +19,7 @@
 // "clock.hour === d.hour" had that property by accident; the window keeps it
 // on purpose). A schedule stored before §0.140 has no minute and reads as :00.
 import { chartData, formatMetric, formatKey, REPORT_PERIODS, groupsOf, cutRows } from './reportQuery.js';
-import { escapeHtml as escHtml, escapeMrkdwn } from './escapeMarkup.js';
+import { escapeHtml as escHtml, escapeMrkdwn, cutMrkdwn, cutText } from './escapeMarkup.js';
 import { dayInZone, parseLocalDate } from './dateLocal.js';
 
 export const DELIVERY_CADENCES = Object.freeze([
@@ -264,6 +264,9 @@ export function slackTableText(text, max) {
         kept.push(l);
         len += add;
     }
+    // Not even the header line fits: as much of it as does, and no more than the words where nothing can (state §0.428).
+    const room = max - SLACK_TABLE_CUT.length - 1;
+    if (!kept.length) return room > 0 ? `${cutMrkdwn(lines[0], room)}\n${SLACK_TABLE_CUT}` : cutMrkdwn(SLACK_TABLE_CUT, max);
     return [...kept, SLACK_TABLE_CUT].join('\n');
 }
 
@@ -277,7 +280,7 @@ export function slackBlocksForReport({ name, source, period, from = '', to = '',
     const text = deliveryText(table);
     const label = periodLabel(period, from, to);
     const blocks = [
-        { type: 'header', text: { type: 'plain_text', text: String(name || 'Report').slice(0, 150), emoji: false } },
+        { type: 'header', text: { type: 'plain_text', text: cutText(name || 'Report', 150), emoji: false } },
         { type: 'context', elements: [{ type: 'mrkdwn', text: `${escapeMrkdwn(source || 'Opportunities')} · ${escapeMrkdwn(label)}${ownerName ? ` · saved by ${escapeMrkdwn(ownerName)}` : ''} · ${escapeMrkdwn(table?.count ?? 0)} row${table?.count === 1 ? '' : 's'} in the period` }] },
         // A section's text is 3,000 at most: the code block's fences are six of them.
         { type: 'section', text: { type: 'mrkdwn', text: '```' + slackTableText(text, 2994) + '```' } },

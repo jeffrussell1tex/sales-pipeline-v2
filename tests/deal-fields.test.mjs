@@ -163,7 +163,6 @@ function dealReads(src) {
 // The deal window's AI read and AI Score tab read opportunity.cachedScore and
 // .scoreHistory — §0.187's found (b) — until §0.188 read the deal's aiScore.
 const KNOWN = new Map([
-    ['netlify/functions/send-slack.mjs d.name', "the Slack digest's top deals — its payload's shape, which no caller sends (§0.187's found (d))"],
 ]);
 
 const files = (() => {

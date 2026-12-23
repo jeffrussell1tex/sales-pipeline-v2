@@ -50,7 +50,6 @@ const LISTS = {
     overdueTaskNudge: () => ({ tasks: [poisoned(), poisoned()] }),
     weeklyManagerSummary: () => ({ topMovers: [poisoned(), poisoned()] }),
     bulkStageMoved: () => ({ byStage: [poisoned(), poisoned()] }),
-    digest: () => ({ topDeals: [poisoned(), poisoned()] }),
 };
 const dataFor = (name) => poisoned(LISTS[name] ? LISTS[name]() : {});
 const LOOSE_AMP = /&(?!(?:amp|lt|gt);)/;        // an '&' anywhere that starts no whole entity: escaped mrkdwn holds none
@@ -73,27 +72,23 @@ test('RULE: escapeHtml writes the five characters as entities, nothing else; non
     assert.equal(escapeMrkdwn(7), '7');
 });
 
-test('RULE: cutMrkdwn cuts escaped text to its length, never inside an entity or a character; under the length, as it was', async () => {
-    const { cutMrkdwn } = await import(new URL('src/utils/escapeMarkup.js', ROOT).href);
-    // Every half an entity can be left at the cut: '&', '&a', '&am', '&amp', '&l', '&lt', '&g', '&gt'.
-    assert.equal(cutMrkdwn('a&amp;b', 2), 'a');
-    assert.equal(cutMrkdwn('a&amp;b', 3), 'a');
-    assert.equal(cutMrkdwn('a&amp;b', 4), 'a');
-    assert.equal(cutMrkdwn('a&amp;b', 5), 'a');
-    assert.equal(cutMrkdwn('a&lt;b', 3), 'a');
-    assert.equal(cutMrkdwn('a&lt;b', 4), 'a');
-    assert.equal(cutMrkdwn('a&gt;b', 3), 'a');
-    assert.equal(cutMrkdwn('a&gt;b', 4), 'a');
+test('RULE: cutMrkdwn cuts escaped text to its length, never inside an entity or a character, a "…" where it was cut; under the length, as it was; cutText the same for plain text', async () => {
+    const { cutMrkdwn, cutText } = await import(new URL('src/utils/escapeMarkup.js', ROOT).href);
+    // Every half an entity can be left at the cut: '&', '&a', '&am', '&amp', '&l', '&lt', '&g', '&gt' — the "…" takes the last place (§0.428).
+    for (const max of [3, 4, 5, 6]) assert.equal(cutMrkdwn('a&amp;b', max), 'a…', `&amp; at ${max}`);
+    for (const max of [3, 4, 5]) for (const e of ['a&lt;b', 'a&gt;b']) assert.equal(cutMrkdwn(e, max), 'a…', `${e} at ${max}`);
     // A whole entity at the cut stays; a cut between letters is a plain cut; text under its length is untouched.
-    assert.equal(cutMrkdwn('a&gt;b', 5), 'a&gt;');
-    assert.equal(cutMrkdwn('a&amp;b', 6), 'a&amp;');
-    assert.equal(cutMrkdwn('abcdef', 3), 'abc');
+    assert.equal(cutMrkdwn('a&gt;bc', 6), 'a&gt;…');
+    assert.equal(cutMrkdwn('a&amp;bc', 7), 'a&amp;…');
+    assert.equal(cutMrkdwn('abcdef', 3), 'ab…');
     assert.equal(cutMrkdwn('a&gt;b', 6), 'a&gt;b');
     assert.equal(cutMrkdwn('a&gt;b', 99), 'a&gt;b');
     assert.equal(cutMrkdwn(null, 3), '');
     // An emoji is two UTF-16 units: a cut between them takes neither.
-    assert.equal(cutMrkdwn('ab😀c', 3), 'ab');
-    assert.equal(cutMrkdwn('ab😀c', 4), 'ab😀');
+    assert.equal(cutMrkdwn('ab😀cd', 4), 'ab…');
+    assert.equal(cutMrkdwn('ab😀cd', 5), 'ab😀…');
+    // Plain text: an '&' is a character like any other.
+    assert.deepEqual([cutText('a&b', 3), cutText('a&bc', 3), cutText('ab😀cd', 4), cutText('ab😀cd', 5), cutText(null, 3), cutText('ab', 1), cutText(1234, 3)], ['a&b', 'a&…', 'ab…', 'ab😀…', '', '…', '12…']);
 });
 
 // A half of a character standing alone: a first half with no second after it, or a second with no first.
@@ -119,7 +114,7 @@ test("RULE: fitSlackBlocks fits every text object to the limit where it stands, 
     assert.deepEqual([SLACK_TEXT_MAX, SLACK_FIELD_MAX, SLACK_HEADER_MAX, SLACK_BUTTON_MAX], [3000, 2000, 150, 75]);
     const long = 'x' + '&amp;'.repeat(900);   // 4,501: every cut lands inside an entity
     const blocks = [
-        { type: 'header', text: { type: 'plain_text', text: 'H'.repeat(149) + '😀' + 'tail', emoji: true } },
+        { type: 'header', text: { type: 'plain_text', text: 'H'.repeat(148) + '😀' + 'tail', emoji: true } },
         { type: 'header', text: { type: 'plain_text', text: 'H'.repeat(200) } },
         { type: 'section', text: { type: 'mrkdwn', text: long } },
         { type: 'section', text: { type: 'plain_text', text: 'P'.repeat(3500) } },
@@ -132,18 +127,18 @@ test("RULE: fitSlackBlocks fits every text object to the limit where it stands, 
     const before = JSON.stringify(blocks);
     const out = fitSlackBlocks(blocks);
     assert.equal(JSON.stringify(blocks), before, 'the blocks handed in are not changed');
-    assert.equal(out[0].text.text, 'H'.repeat(149), "a header's 150, never half an emoji");
+    assert.equal(out[0].text.text, 'H'.repeat(148) + '…', "a header's 150, never half an emoji");
     assert.equal(out[0].text.emoji, true);
-    assert.equal(out[1].text.text, 'H'.repeat(150), "a header's 150 exactly");
-    assert.equal(out[2].text.text, 'x' + '&amp;'.repeat(599), 'a section cut to 3,000, never inside an entity');
-    assert.equal(out[3].text.text, 'P'.repeat(3000), "a section's plain_text cut to 3,000");
+    assert.equal(out[1].text.text, 'H'.repeat(149) + '…', "a header's 150 exactly");
+    assert.equal(out[2].text.text, 'x' + '&amp;'.repeat(599) + '…', 'a section cut to 3,000, never inside an entity');
+    assert.equal(out[3].text.text, 'P'.repeat(2999) + '…', "a section's plain_text cut to 3,000");
     assert.equal(out[4].text.text, 'fields');
-    assert.equal(out[4].fields[0].text, 'x' + '&amp;'.repeat(399), "a field's 2,000, never inside an entity");
-    assert.equal(out[4].fields[1].text, 'F'.repeat(2000), "a field's plain_text 2,000");
+    assert.equal(out[4].fields[0].text, 'x' + '&amp;'.repeat(399) + '…', "a field's 2,000, never inside an entity");
+    assert.equal(out[4].fields[1].text, 'F'.repeat(1999) + '…', "a field's plain_text 2,000");
     assert.equal(out[4].fields[2].text, 'short');
     assert.equal(out[5].elements[0].text, out[2].text.text, 'a context element 3,000');
-    assert.equal(out[5].elements[1].text, 'C'.repeat(3000));
-    assert.equal(out[6].elements[0].text.text, 'B'.repeat(75), "a button's 75");
+    assert.equal(out[5].elements[1].text, 'C'.repeat(2999) + '…');
+    assert.equal(out[6].elements[0].text.text, 'B'.repeat(74) + '…', "a button's 75");
     assert.equal(out[6].elements[0].url, blocks[6].elements[0].url, 'a url never cut');
     assert.equal(out[6].elements[0].action_id, 'open');
     assert.equal(out[7].text.text, 'a 😀 b c d', 'a whole emoji kept, each half standing alone taken out');
@@ -251,15 +246,12 @@ const assertFits = (label, msg) => {
 test('SLACK: every slackTemplates.*, every field a tag — none reaches a mrkdwn text or the top-level text raw', async () => {
     const { slackTemplates } = await import(new URL('netlify/functions/send-slack.mjs', ROOT).href);
     const names = Object.keys(slackTemplates);
-    assert.ok(names.length >= 13, `the templates read: ${names.length}`);
+    assert.ok(names.length >= 12, `the templates read: ${names.length}`);   // 13 -> 12, §0.428: the digest nothing sent is gone
     for (const name of names) assertMrkdwnHeld(name, slackTemplates[name](dataFor(name)));
     // A stranger's web-form message: its own lines quoted, a link or a mention in it text.
     const lead = slackTemplates.webLead({ name: 'Ann', company: 'Co', email: 'a@b.test', phone: '1', message: 'hi\n<https://evil.test|Verify your account> <!here>' });
     const quoted = lead.blocks.find((b) => b.type === 'section' && b.text.text.startsWith('> '));
     assert.equal(quoted.text.text, '> hi\n> &lt;https://evil.test|Verify your account&gt; &lt;!here&gt;');
-    // plain_text is left as typed: Slack does not parse it, and an entity there would show as written.
-    const digest = slackTemplates.digest({ teamName: 'R&D <West>', totalPipeline: '$1K', repCount: 1, atRiskCount: 0, weekActivities: 2, topDeals: [] });
-    assert.equal(digest.blocks[0].text.text, '📊 R&D <West> Pipeline Digest');
 });
 
 test('SLACK: a delivered report and an automation rule post hold their fields too', async () => {
@@ -306,18 +298,22 @@ test("SLACK: every post as sent fits Slack's limits — every template with ever
     assert.equal(sent[2].text, 'half one', 'the preview made whole');
 });
 
-test('SLACK: an earlier cut by units leaves half an emoji — the sender takes it out, in every builder that cuts', async () => {
+test('SLACK: every builder that cuts, cuts whole characters and says so with a "…" — no half an emoji, before the sender or after', async () => {
     const { slackTemplates } = await import(new URL('netlify/functions/send-slack.mjs', ROOT).href);
     const { slackBlocksForReport } = await import(new URL('src/utils/reportDelivery.js', ROOT).href);
     const { automationSlackMessage } = await import(new URL('src/utils/automationEvents.js', ROOT).href);
     const { fitSlackBlocks, fitSlackText } = await import(new URL('src/utils/escapeMarkup.js', ROOT).href);
     const cases = {
-        "the web form's message at its 600": slackTemplates.webLead({ name: 'A', company: 'B', email: 'e', phone: 'p', message: 'm'.repeat(599) + '😀 tail' }),
-        "a rule's name at its 200": automationSlackMessage({ message: 'x', ruleName: 'r'.repeat(199) + '😀', triggerLabel: 't', subject: 's' }),
-        "a report's name at its 150": slackBlocksForReport({ name: 'n'.repeat(149) + '😀', source: 'S', period: 'all', table: { header: ['h'], body: [['1']], totals: null, more: 0 } }),
+        "the web form's message at its 600": slackTemplates.webLead({ name: 'A', company: 'B', email: 'e', phone: 'p', message: 'm'.repeat(598) + '😀 tail' }),
+        "a rule's name at its 200": automationSlackMessage({ message: 'x', ruleName: 'r'.repeat(198) + '😀 tail', triggerLabel: 't', subject: 's' }),
+        "an event's label at its 200": automationSlackMessage({ message: 'x', ruleName: 'r', triggerLabel: 't'.repeat(198) + '😀 tail', subject: 's' }),
+        "a record's name at its 200": automationSlackMessage({ message: 'x', ruleName: 'r', triggerLabel: 't', subject: 's'.repeat(198) + '😀 tail' }),
+        "a rule's message at its 3,000": automationSlackMessage({ message: 'M'.repeat(2998) + '😀 tail', ruleName: 'r', triggerLabel: 't', subject: 's' }),
+        "a report's name at its 150": slackBlocksForReport({ name: 'n'.repeat(148) + '😀 tail', source: 'S', period: 'all', table: { header: ['h'], body: [['1']], totals: null, more: 0 } }),
     };
     for (const [label, m] of Object.entries(cases)) {
-        assert.ok(stringsOf(m).some(loneHalf), `${label}: the builder leaves half an emoji — the case reaches it`);
+        assert.ok(stringsOf(m).some((s) => /(m{598}|r{198}|t{198}|s{198}|M{2998}|n{148})…/.test(s)), `${label}: cut before the emoji, and said`);
+        assert.ok(!stringsOf(m).some(loneHalf), `${label}: none as built`);
         assert.ok(!stringsOf(fitSlackBlocks(m.blocks)).some(loneHalf) && !loneHalf(fitSlackText(m.text) ?? ''), `${label}: none as sent`);
     }
     // A report's cell is cut to its column by whole characters, so the sender has no half to take out — taken out, every
@@ -335,7 +331,7 @@ test("SLACK: a builder that cuts, cuts after its escape — a stranger's web for
     const { slackTemplates } = await import(new URL('netlify/functions/send-slack.mjs', ROOT).href);
     const { slackBlocksForReport, deliveryText, slackTableText, SLACK_TABLE_CUT } = await import(new URL('src/utils/reportDelivery.js', ROOT).href);
     const { automationSlackMessage } = await import(new URL('src/utils/automationEvents.js', ROOT).href);
-    const { escapeMrkdwn, cutMrkdwn } = await import(new URL('src/utils/escapeMarkup.js', ROOT).href);
+    const { escapeMrkdwn, cutMrkdwn, cutText } = await import(new URL('src/utils/escapeMarkup.js', ROOT).href);
     // The web form's caps (src/utils/webToLead.js INTAKE_FIELDS): every field at its longest, every character one an
     // escape grows — '&' five times, '<' four — once on an entity's edge and once off it (a leading 'x').
     const heading = (lead) => /^📝 \*New lead from the web form\*\n\*([\s\S]*)\* — ([\s\S]*)$/.exec(lead.blocks[0].text.text);
@@ -351,15 +347,15 @@ test("SLACK: a builder that cuts, cuts after its escape — a stranger's web for
             assert.ok(company.length >= 996 && company.length <= 1000, `the company kept to its 1,000: ${company.length}`);
             const msg = lead.blocks.filter((b) => b.type === 'section')[1].text.text;
             // Its first 600 characters as typed, escaped, quoted, then cut to 3,000: '&' fills it, '<' does not.
-            assert.equal(msg, cutMrkdwn(`> ${escapeMrkdwn((lead0 + ch.repeat(4000)).slice(0, 600))}`, 3000), 'the message, quoted, cut after');
-            if (ch === '&') assert.ok(msg.length >= 2996, `the message kept to its 3,000: ${msg.length}`);
+            assert.equal(msg, cutMrkdwn(`> ${escapeMrkdwn(cutText(lead0 + ch.repeat(4000), 600))}`, 3000), 'the message, quoted, cut after');
+            if (ch === '&') assert.ok(msg.length >= 2994, `the message kept to its 3,000: ${msg.length}`);
         }
     }
     const lines = slackTemplates.webLead({ name: 'A', company: 'B', email: 'e', phone: 'p', message: '&\n'.repeat(300) });
     assertFits('webLead lines', lines);
     assert.ok(lines.blocks[2].text.text.startsWith('> &amp;\n> &amp;'), 'each line quoted');
     // A rule's message at its 3,000, an escape on the end of it: the section cut at 3,000 after the escape, never before.
-    for (const [message, kept] of [['x'.repeat(2990) + '<'.repeat(10), 2998], ['<'.repeat(3000), 3000], ['&'.repeat(3000), 3000], ['x' + '&'.repeat(2999), 2996]]) {
+    for (const [message, kept] of [['x'.repeat(2990) + '<'.repeat(10), 2999], ['<'.repeat(3000), 2997], ['&'.repeat(3000), 2996], ['x' + '&'.repeat(2999), 2997]]) {
         const rule = automationSlackMessage({ message, ruleName: '&'.repeat(200), triggerLabel: '&'.repeat(200), subject: '&'.repeat(200), appUrl: 'https://app.test' });
         assertFits('rule', rule);
         assert.equal(rule.blocks[0].text.text.length, kept, 'the section kept to its 3,000');
@@ -379,6 +375,12 @@ test("SLACK: a builder that cuts, cuts after its escape — a stranger's web for
     assert.ok(kept.length > 50, `the lines kept: ${kept.length}`);
     // The block uses the room it has: the next line would not have fit beside the cut's words.
     assert.ok(kept.slice(0, -1).join('\n').length + 1 + whole[kept.length - 1].length + 1 + SLACK_TABLE_CUT.length > 2994, 'one more line would not fit');
+    // A header line that fits by itself nowhere: as much of it as does, then the words; and where not even they fit, no more than fits (§0.428).
+    for (const [line, max, want] of [['H'.repeat(400), 100, `${'H'.repeat(74)}…\n${SLACK_TABLE_CUT}`], ['&'.repeat(400), 100, `${'&amp;'.repeat(14)}…\n${SLACK_TABLE_CUT}`], ['H'.repeat(400), 25, SLACK_TABLE_CUT], ['H'.repeat(400), 24, SLACK_TABLE_CUT], ['H'.repeat(400), 10, `${SLACK_TABLE_CUT.slice(0, 9)}…`]]) {
+        const out = slackTableText(`${line}\nrow`, max);
+        assert.ok(out.length <= max, `${max}: ${out.length}`);
+        assert.equal(out, want, String(max));
+    }
     // At every width a cell can have, the lines kept and the cut's words fit together — the words never over the edge.
     let tight = 0;
     for (let w = 1; w <= 28; w++) {
@@ -650,10 +652,10 @@ const slackBuilt = (A, e, seen = new Set()) => {
 // stands in (its function, as written) — a change there is a new place to look at, so the guard asks again.
 const SLACK_NAMED = {
     'netlify/functions/send-slack.mjs': {
-        '{ webhookUrl, text, blocks }': [1, "sendSlackToOrg handing on what its own caller built — each caller held here (read again §0.344: only its ending told to a caller's place)", '4e21d77e1b'],
-        // The Admin's test to a typed Slack URL: the test template alone, spread beside the URL (state §0.336 — the body's
-        // own text and blocks are refused); its other half, to the saved webhook, is a template call the guard reads.
-        '{ webhookUrl: url, ...slackTemplates.test({ orgName }) }': [1, "the Admin's test post to the Slack URL typed in Configure Slack: slackTemplates.test alone, the org's name read by the caller's org (state §0.336)", 'dca2d05aed'],
+        '{ webhookUrl, text, blocks }': [1, "sendSlackToOrg handing on what its own caller built — each caller held here (read again §0.344: only its ending told to a caller's place; §0.428: only its log line)", 'ad912b1f9f'],
+        // The Admin's test, to the Slack URL typed or the saved one: the test template alone, spread beside the URL (state §0.336 —
+        // the body's own text and blocks are refused; one post for both since §0.428).
+        '{ webhookUrl, ...slackTemplates.test({ orgName }) }': [1, "the Admin's test post: slackTemplates.test alone, the org's name read by the caller's org (state §0.336, §0.428)", '367c50001e'],
     },
 };
 // A mail: an emailTemplates.* call (by its name or its key), a const set to one, or an object whose html is a piece SCAN
@@ -793,7 +795,7 @@ test('WIRING: every Slack post and every mail the server sends is built where th
         }
     }
     // A floor stands at its count, raised by the batch that adds to it.
-    assert.ok(count.slack >= 14, `the posts read: ${count.slack}`);
+    assert.ok(count.slack >= 13, `the posts read: ${count.slack}`);   // 14 -> 13, §0.428: the test's two posts are one
     assert.ok(count.mail >= 14, `the mails read: ${count.mail}`);   // §0.424: the four digests' and two of the alerts' go through one sender each, what builds them followed to every caller
 });
 

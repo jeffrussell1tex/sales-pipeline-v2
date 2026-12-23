@@ -35,7 +35,7 @@ const TYPED = 'see https://evil.test @here #general';
 const typed = (over = {}) => new Proxy({}, {
     get: (_, k) => (typeof k !== 'string' ? undefined : Object.prototype.hasOwnProperty.call(over, k) ? over[k] : TYPED),
 });
-const LISTS = { bulkStageMoved: () => ({ byStage: [typed(), typed()] }), digest: () => ({ topDeals: [typed(), typed()] }) };
+const LISTS = { bulkStageMoved: () => ({ byStage: [typed(), typed()] }) };
 const dataFor = (name) => typed(LISTS[name] ? LISTS[name]() : {});
 
 // Every text object of a post's blocks, with where it stands.
@@ -98,7 +98,7 @@ test('SENDER: every post as sent — every template, the report and the rule pos
     const { slackBlocksForReport } = await import(new URL('src/utils/reportDelivery.js', ROOT).href);
     const { automationSlackMessage } = await import(new URL('src/utils/automationEvents.js', ROOT).href);
     const names = Object.keys(slackTemplates);
-    assert.ok(names.length >= 13, `the templates read: ${names.length}`);
+    assert.ok(names.length >= 12, `the templates read: ${names.length}`);   // 13 -> 12, §0.428: the digest nothing sent is gone
     const table = { header: ['Rep'], body: [[TYPED]], totals: null, count: 1, more: 0 };
     const posts = [
         ...names.map((n) => [n, slackTemplates[n](dataFor(n))]),
@@ -119,7 +119,7 @@ test('SENDER: every post as sent — every template, the report and the rule pos
             marked += 1;
         }
     });
-    assert.ok(marked >= 34, `mrkdwn objects marked: ${marked} — the check reads the posts`);
+    assert.ok(marked >= 29, `mrkdwn objects marked: ${marked} — the check reads the posts`);
     // The preview is a string: verbatim cannot reach it. Jeff, 4 Dec: "Keep their name in it" — escaped, as §0.329 left it.
     const lead = sent[names.indexOf('webLead')];
     assert.ok(lead.text.includes(TYPED), `the web lead's preview keeps the visitor's name: ${lead.text}`);

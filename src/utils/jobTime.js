@@ -8,3 +8,4 @@ export const DB_STEP_MS = 1_000;
 export const MAIL_TIMEOUT_MS = 5_000;
 export const SMS_TIMEOUT_MS = 5_000;
 export const SLACK_TIMEOUT_MS = 4_000;
+export const IDENTITY_MS = 2_000;   // the org's name and reply address for a rule's mail (_orgIdentity.mjs orgIdentityWithin): none after this (state §0.428)
