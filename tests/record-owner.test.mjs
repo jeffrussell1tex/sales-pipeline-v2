@@ -1040,7 +1040,7 @@ const BATCHES = new Set(['B2', 'B3', 'B4', 'B5', 'B6', 'B7', 'B8', 'B9', 'B10', 
 // both by as many. The sites are pinned as well as the entries (§0.349's review): a new site whose text matches a held
 // entry would otherwise pass by raising that entry's n. Raising it — a new decision keyed on a name — is Jeff's call,
 // said here with his words.
-const CEILING = { entries: 43, sites: 48 };   // §0.408: the Territories page's rename and delete compare by one function; §0.407: the member's audit card asks by app id; B13 (§0.367): five SPIFF sites moved onto the rule, one kept site added for the claims filed before rep_id
+const CEILING = { entries: 42, sites: 47 };   // §0.435: a restore clears the owners no member holds in SQL, by id; §0.408: the Territories page's rename and delete compare by one function; §0.407: the member's audit card asks by app id; B13 (§0.367): five SPIFF sites moved onto the rule, one kept site added for the claims filed before rep_id
 
 // The ledger: '<file> <shape> <expression as the scan prints it>' → { n: times it occurs, until, why }.
 const HELD = new Map([
@@ -1064,7 +1064,6 @@ const HELD = new Map([
     ['src/Tabs/settings/people/memberPickers.js D4 u.name === name', { n: 1, until: 'kept', why: 'a held manager stored by name only, said as itself (§0.320) — kept' }],
     ['src/Tabs/settings/people/TerritoriesDetail.jsx D4 u.territory !== allUsers[i].territory', { n: 1, until: 'kept', why: 'a member\'s territory is held by name: the rename and delete carry it — not a record\'s owner; kept' }],
     ['src/Tabs/settings/people/UsersDetail.jsx D4 u.team===t', { n: 1, until: 'kept', why: 'Settings\' team counts by the member\'s team name — not a record\'s owner; kept' }],
-    ['src/utils/backupRestore.js D8 .has(r.ownerId)', { n: 1, until: 'kept', why: 'a restore counts owner ids no member holds — a census of ids, not a member\'s records; kept' }],
     ['src/utils/dealNotes.js D1 note.author === me.name', { n: 1, until: 'kept', why: 'a note written before §0.236 has no authorId — its author\'s name decides who may change it; kept' }],
     ['src/utils/quoteRecipient.js D8 r.ownerId === callerId', { n: 1, until: 'kept', why: 'contactsReadable is the server\'s contacts read scope for the quote email (quote-email.mjs), mirroring contacts.mjs — a caller with no row reads the unassigned alone, which isMineOrOpen would not; ids compared on the server — kept' }],
     ['src/utils/roles.js D2 .includes(deal.salesRep)', { n: 1, until: 'kept', why: 'the server\'s Manager narrowing by managedReps names — kept (Q11 A: no row holds managedReps)' }],

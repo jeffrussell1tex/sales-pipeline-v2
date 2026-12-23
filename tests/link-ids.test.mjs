@@ -253,7 +253,7 @@ test('THE GUARD: each endpoint names its links — the fields batch 4 lists and 
     assert.equal(count(l, '    if (asked.error) return asked;\n'), 3, 'a value that names no record is refused before any read — one write, a batch, and since §0.221 a settings save');
     assert.ok(l.includes("const listed = await db.select({ pipelines: sql`${settings.extra}->'pipelines'` }).from(settings)\n        .where(eq(settings.orgId, orgId));"), 'the org\'s pipelines: the list alone, in this org (§0.297)');
     assert.ok(l.includes("const [row] = await db.select({ funnelStages: sql`${settings.extra}->'funnelStages'`, stages: settings.stages, asRead: STAGES_TEXT }).from(settings)\n        .where(eq(settings.orgId, orgId));"), "the org's deal stages: the list and its old column alone, in this org (§0.299)");
-    assert.equal(count(l, 'db.select('), 16, 'one account of a name, its twin read in this org (§0.378); the read; the clean-up\'s count of a mirror, of a list\'s strays and of a required link, and a login\'s member (§0.201); a member and the org\'s SPIFF list, each read apart in idsReadApart (§0.204); the restore\'s quote lines and members\' profiles, each read in clearLineProducts and clearMemberLinks (§0.205); the restored settings row, read in clearSettingsLinks (§0.221); the org\'s team names (teamNamesInOrg) and the lists a removal cleans (removeWithLists), each read in this org (§0.222); the org\'s pipelines (pipelinesInOrg, §0.297); the org\'s time-off types (blockTypesInOrg, §0.322) — nothing reads around them');
+    assert.equal(count(l, 'db.select('), 22, 'the restore\'s owners asked of this org\'s members, a settings list\'s Clerk ids, and what followMerged reads of this org — four (§0.435; tests/restore-merged.test.mjs); one account of a name, its twin read in this org (§0.378); the read; the clean-up\'s count of a mirror, of a list\'s strays and of a required link, and a login\'s member (§0.201); a member and the org\'s SPIFF list, each read apart in idsReadApart (§0.204); the restore\'s quote lines and members\' profiles, each read in clearLineProducts and clearMemberLinks (§0.205); the restored settings row, read in clearSettingsLinks (§0.221); the org\'s team names (teamNamesInOrg) and the lists a removal cleans (removeWithLists), each read in this org (§0.222); the org\'s pipelines (pipelinesInOrg, §0.297); the org\'s time-off types (blockTypesInOrg, §0.322) — nothing reads around them');
     assert.ok(l.includes("const [row] = await db.select({ dispatchBlockTypes: sql`${settings.extra}->'dispatchBlockTypes'` }).from(settings)\n        .where(eq(settings.orgId, orgId));"), "the org's time-off types: the list alone, in this org (§0.322)");
     assert.ok(l.includes("const listed = await db.select({ teams: sql`${settings.extra}->'teams'` }).from(settings)\n        .where(eq(settings.orgId, orgId));"), 'the team names: the teams list alone, in this org (§0.222)');
     assert.ok(l.includes("const [row] = await db.select({ id: settings.id, extra: settings.extra, asRead: sql`${settings.extra}::text` }).from(settings)\n            .where(eq(settings.orgId, orgId));"), 'the lists a removal cleans, in this org (§0.222)');
@@ -395,7 +395,7 @@ test('THE GUARD: each single create answers 409 for an id another org holds — 
 
 test("THE GUARD: an Admin's restore clears, on the rows it inserted, every link that names no row of this org, and says how many — in the answer and the log (E4)", () => {
     const b = fn('backup');
-    assert.ok(b.includes("import { clearStrayLinks, funnelInOrg, pipelinesInOrg } from './_links.mjs';"));   // the readers beside it since §0.340
+    assert.ok(b.includes("import { clearOwners, clearStrayLinks, followMerged, funnelInOrg, pipelinesInOrg } from './_links.mjs';"));   // the readers beside it since §0.340
     assert.equal(count(b, 'keepRestored(table, await db.insert(table).values('), 2, "a chunk and a row alike — the ids it inserted, not the file's");
     assert.equal(count(b, '.onConflictDoNothing().returning({ id: table.id })'), 2);
     assert.ok(b.includes('for (const r of rows || []) if (r && r.id) ids.push(r.id);'), 'the ids each insert answered — the rows it restored');
@@ -420,7 +420,7 @@ test("THE GUARD: an Admin's restore clears, on the rows it inserted, every link 
     const l = fn('_links');
     const sweep = l.slice(l.indexOf('const RESTORE_LINKS = ['));
     assert.ok(sweep.length > 1000, 'the clean-up is there');
-    assert.equal(count(sweep, 'eq(table.orgId, orgId), inArray(table.id, ids)'), 5, "this org's inserted rows only — a mirror's count, a scalar's update, a list's count and its update, a required link's count");
+    assert.equal(count(sweep, 'eq(table.orgId, orgId), inArray(table.id, ids)'), 7, "this org's inserted rows only — an owner's and a mirror made again (§0.435), a mirror's count, a scalar's update, a list's count and its update, a required link's count");
     assert.ok(sweep.includes('            const done = await clearField(orgId, table, ids, key, kind, shape, mirrorOf);\n            cleared += done.cleared;\n            carried = done.mirrored;\n'), 'field by field — a mirror\'s ids its list holds carried to the list');
     assert.ok(sweep.includes('        } catch (e) {\n            cleared += carried;\n            carried = 0;\n            failed.push(`${getTableName(table)}.${key}`);\n'),
         'a field that fails is named and the rest go on; a mirror its failed list held is counted here (the fix review, server F4)');
@@ -460,6 +460,8 @@ test("THE GUARD: an Admin's restore clears, on the rows it inserted, every link 
         "    [tasks, 'contactId', 'contact', 'one', 'contacts'],",
         "    [tasks, 'contacts', 'contact', 'chips'],",
         "    [accounts, 'parentAccountId', 'account', 'one'],",
+        "    [accounts, 'mergedIntoId', 'account', 'one'],",
+        "    [contacts, 'mergedIntoId', 'contact', 'one'],",
         "    [opportunities, 'accountId', 'account', 'one'],",
         "    [opportunities, 'contactIds', 'contact', 'many'],",
         "    [dispatchCustomers, 'accountId', 'account', 'one'],",

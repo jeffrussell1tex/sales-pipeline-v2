@@ -25,7 +25,8 @@ import { verifyState, peekState, stateSecret, cookieFrom, clearNonceCookie } fro
 
 // Use raw SQL to avoid Drizzle ORM cold-start issues in redirect callbacks
 function getDb() {
-    return neon(process.env.NETLIFY_DATABASE_URL || process.env.DATABASE_URL);
+    // One a request, its statements ended together inside it (state §0.434): the member is sent back in words, never left on a blank page.
+    return neon(process.env.NETLIFY_DATABASE_URL || process.env.DATABASE_URL, { fetchOptions: { signal: AbortSignal.timeout(20_000) } });
 }
 
 const APP_URL = process.env.URL || 'https://salespipelinetracker.com';

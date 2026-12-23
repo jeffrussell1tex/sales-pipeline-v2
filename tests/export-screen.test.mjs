@@ -330,9 +330,9 @@ test('WIRING: the panel waits for the team; an export\'s email opens it for an A
     assert.ok(av.includes("if (id === 'export')   return <PanelGate id=\"export\" onBack={onBack}><ExportDetail   onBack={onBack}/></PanelGate>;"));
     assert.ok(read('src/utils/listLoads.js').includes("    export: ['users'],"));
     const app = read('src/App.jsx');
-    const opener = between(app, "        if (link.kind === 'exports') {", '\n        }');
-    assert.ok(opener.includes("if (userRole !== 'Admin') { setUndoToast({ error: APP_LINK_WORDS.exports }); return; }") && opener.includes("userRole !== 'Admin'") && opener.indexOf("userRole !== 'Admin'") < opener.indexOf("setSettingsOpenPanel('export');"), 'REGRESSION: the export page opened for a member who is no Admin');
-    assert.ok(app.includes('doneWithAppLink();') && app.indexOf("if (link.kind === 'exports') {") > app.indexOf('doneWithAppLink();'), 'after the org check');
+    const opener = between(app, "        if (link.kind === 'exports' || link.kind === 'backups') {", '\n        }');
+    assert.ok(opener.includes("if (userRole !== 'Admin') { setUndoToast({ error: APP_LINK_WORDS[link.kind] }); return; }") && opener.includes("userRole !== 'Admin'") && opener.indexOf("userRole !== 'Admin'") < opener.indexOf("setSettingsOpenPanel(link.kind === 'backups' ? 'backup' : 'export');"), 'REGRESSION: the export page opened for a member who is no Admin');
+    assert.ok(app.includes('doneWithAppLink();') && app.indexOf("if (link.kind === 'exports' || link.kind === 'backups') {") > app.indexOf('doneWithAppLink();'), 'after the org check');
     assert.ok(EX.includes('const { settings, currentUserId, showConfirm, setPressNotices } = useApp();') && EX.includes('const roster = settings?.users || [];') && EX.includes('const me = currentUserId || null;'), 'the context read by key');
     const suites = read('scripts/mutate-import.mjs').match(/^const SUITES = '([^'\n]*)';$/m)?.[1].split(' ') ?? [];
     assert.ok(suites.includes('tests/export-screen.test.mjs'), 'SUITES runs this file');

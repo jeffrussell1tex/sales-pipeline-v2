@@ -13,10 +13,10 @@
 //
 // Pure: the server's senders, App.jsx and tests/app-links.test.mjs run the same rules.
 
-// What a link can open. `id` is a record's (deal, task, quote); `tasks`, `pipeline`, `notifications` and `exports`
+// What a link can open. `id` is a record's (deal, task, quote); `tasks`, `pipeline`, `notifications`, `exports` and `backups`
 // open a place (the Tasks tab, the Pipeline tab, the profile panel's Notifications tab, Settings → Data → Export — an
-// export's email, state §0.342).
-export const APP_LINK_KINDS = Object.freeze(['deal', 'task', 'quote', 'tasks', 'pipeline', 'notifications', 'exports']);
+// export's email, state §0.342 — and Settings → Data → Backup & restore, a failed backup's, §0.434).
+export const APP_LINK_KINDS = Object.freeze(['deal', 'task', 'quote', 'tasks', 'pipeline', 'notifications', 'exports', 'backups']);
 export const RECORD_KINDS = Object.freeze(['deal', 'task', 'quote']);
 
 // An id or an org id as a link may carry one: letters, digits, '_' and '-' (a deal's 'id_<uuid>' or 'opp_qa_01', a
@@ -113,6 +113,7 @@ export const APP_LINK_WORDS = Object.freeze({
     org:     'That link is for an organization you\'re not a member of.',
     // An export's email opens Settings → Data → Export, an Admin's (state §0.342).
     exports: 'Exports are in Settings, which only an Admin of this workspace can open — ask one for the file.',
+    backups: 'Backups are in Settings, which only an Admin of this workspace can open.',
     // Not a refusal (state §0.240): the list did not answer; the link is kept, and a reload tries it again.
     unread:  'That link couldn\'t be opened just now — reload the page to try again.',
 });

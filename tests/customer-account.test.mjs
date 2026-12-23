@@ -285,7 +285,7 @@ test('§0.318 the source: the index in the schema; the create and the edit say i
     const b = read('netlify/functions/backup.mjs');
     assert.ok(b.includes('const linked = restoredCustomerLinks(rows, held, orgAccountIds);'), 'the restore claims only this org\'s accounts');
     const said = b.indexOf('if (n) notes.push(restoredUnlinkedWords(n));');
-    const INSERTED = 'try { imported += await upsertChunked(table, rows); }';
+    const INSERTED = 'try { imported += await landRows(table, rows); }';
     assert.ok(b.includes(INSERTED) && b.includes('if (n) notes.push(restoredUnlinkedWords(n));') && b.indexOf(INSERTED) < said, 'said once the insert wrote them');
     const lib = read('netlify/functions/_lib.mjs');
     assert.ok(lib.includes('            if (!isUniqueViolation(err) || violatesIndex(err, CUSTOMER_ACCOUNT_INDEX)) throw err;\n'), 'the number retry never retries it');

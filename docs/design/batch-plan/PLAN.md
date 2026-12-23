@@ -1686,7 +1686,7 @@ After: Webhooks screen, events and outbound edges.
 
 ### 87. Backup and export background jobs
 
-*jobs · L · medium*
+*jobs · L · medium* · **BUILT 23 Dec 2026 (§0.434; harness deferred; not pushed)**
 
 Backup/export jobs; the audit index moved to the index step.
 
@@ -1701,7 +1701,7 @@ After: Settings Data: export and the Backup page.
 
 ### 88. Restore: a deal's values, links and ids
 
-*restore · L · medium*
+*restore · L · medium* · **BUILT 23 Dec 2026 (§0.435; harness deferred; not pushed)**
 
 backup.mjs restore of deal values and links.
 

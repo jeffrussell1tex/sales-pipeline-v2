@@ -225,6 +225,16 @@ const backup = [
     { what: 'a restore under a completed erasure reads what it leaves out first', method: 'PATCH', qs: {},
         body: { orgId: 'org_a', entities: { contacts: [{ id: 'c_g', firstName: 'Gail', lastName: 'Gone', email: "o'brien@x.com" }], activities: [{ id: 'a_g', contactId: 'c_g' }] } },
         rows: { dsr_queue: [{ subject: "o'brien@x.com", type: 'erasure', status: 'completed' }] } },
+    // A restore of rows naming records merged away since (state §0.435): the org's accounts and contacts, the rows restored, each
+    // link moved and an account placed again.
+    { what: 'a restore of rows naming records merged away since', method: 'PATCH', qs: {},
+        body: { orgId: 'org_a', entities: { accounts: [{ id: 'a_kid', name: 'Kid', accountTier: 'site', parentAccountId: 'a_old' }], opportunities: [{ id: 'd_r', opportunityName: 'D', stage: 'Discovery', accountId: 'a_old' }] } },
+        rows: (op) => ({ settings: [{ orgId: 'org_a', extra: {} }], accounts: op.kind === 'insert' ? [{ id: 'a_kid' }] : [{ id: 'a_kept', name: 'Kept', accountTier: 'account' }, { id: 'a_old', name: 'Old', accountTier: 'account', mergeArchived: true, mergedIntoId: 'a_kept' }, { id: 'a_kid', name: 'Kid', accountTier: 'site', parentAccountId: 'a_old' }],
+            opportunities: [{ id: 'd_r', accountId: 'a_old', account: 'Old', contactIds: null, contacts: null }] })[op.table] || [] },
+    // A restored settings list naming a member by their Clerk id: asked of this org's members before it is a stray (§0.435).
+    { what: 'a restore of a settings list naming a member by their Clerk id', method: 'PATCH', qs: {},
+        body: { orgId: 'org_a', entities: { settings: [{ id: 's', extra: { teams: [{ id: 't1', name: 'East', repIds: ['user_ann'] }] } }] } },
+        rows: (op) => ({ settings: [{ id: 'settings_org_a', orgId: 'org_a', extra: { teams: [{ id: 't1', name: 'East', repIds: ['user_ann'] }] }, asRead: '{}' }] })[op.table] || [] },
     // A file from another workspace, or one naming none, is refused before anything is read (state §0.341 C5; Jeff, 8 Dec:
     // "Refuse it"): each a 400, no import row, no erasure read.
     { what: 'a restore of another workspace\'s file is refused', method: 'PATCH', qs: {}, body: { orgId: 'org_b', entities: { products: [{ id: 'p9', name: 'Widget' }] } } },

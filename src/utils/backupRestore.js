@@ -606,14 +606,4 @@ export const membersOffWords = (names) => {
 export const datesFellBackWords = (n) => `${n} date${n === 1 ? '' : 's'} in the file could not be read — ${n === 1 ? 'it took its' : 'each took its'} field's default (the time of the restore, or none).`;
 export const stagesOffWords = (n) => `${n} restored deal${n === 1 ? ' is' : 's are'} in a stage this organization no longer has — ${n === 1 ? 'it shows' : 'they show'} under that name until moved.`;
 export const pipelinesOffWords = (n) => `${n} restored deal${n === 1 ? ' names' : 's name'} a pipeline this organization no longer has — ${n === 1 ? 'it counts' : 'each counts'} in the default pipeline until moved.`;
-export const ownersOffWords = (n) => `${n} restored record${n === 1 ? ' names' : 's name'} an owner who is not a member of this organization — give ${n === 1 ? 'it' : 'each'} an owner.`;
-
-// The file's entity keys whose rows carry an owner id (the six Tier 1 tables, _ownership.mjs OWNER_ID_COLUMNS).
-export const OWNED_KEYS = Object.freeze(['opportunities', 'accounts', 'contacts', 'leads', 'tasks', 'activities']);
-
-/** The landed rows naming an owner (ownerId) no member here holds: a count. */
-export function ownersOff(landedByKey, memberIds) {
-    let n = 0;
-    for (const key of OWNED_KEYS) for (const r of landedByKey.get(key) || []) if (isObj(r) && r.ownerId && !memberIds.has(r.ownerId)) n++;
-    return n;
-}
+export const ownersOffWords = (n) => `${n} restored record${n === 1 ? '' : 's'} named an owner who is not a member of this organization — ${n === 1 ? 'it has' : 'each has'} no owner now. Give ${n === 1 ? 'it' : 'each'} one.`;

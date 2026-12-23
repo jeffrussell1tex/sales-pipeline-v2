@@ -539,10 +539,9 @@ test('BS11 a member a restore brings back: restorableMembers first; a login a me
         "REGRESSION: a member whose profile is text lands with no 'Deactivated' — a first sign-in by its address turns it on");
 });
 
-test('BS12 what the org no longer has: owners named by no member counted over the six owned tables', () => {
-    const landed = new Map([['opportunities', [{ ownerId: 'usr_1' }, { ownerId: 'usr_x' }, { ownerId: null }]], ['contacts', [{ ownerId: 'usr_y' }]], ['users', [{ ownerId: 'usr_z' }]]]);
-    assert.equal(R.ownersOff(landed, new Set(['usr_1'])), 2);
-    assert.deepEqual([...R.OWNED_KEYS], ['opportunities', 'accounts', 'contacts', 'leads', 'tasks', 'activities']);
+test('BS12 what the org no longer has, in words (an owner is cleared since §0.435: tests/restore-merged.test.mjs)', () => {
+    assert.match(R.ownersOffWords(1), /^1 restored record named an owner who is not a member of this organization — it has no owner now\. Give it one\.$/);
+    assert.match(R.ownersOffWords(2), /each has no owner now\. Give each one\.$/);
     assert.match(R.stagesOffWords(1), /^1 restored deal is in a stage/);
     assert.match(R.pipelinesOffWords(3), /^3 restored deals name a pipeline/);
     assert.match(R.datesFellBackWords(2), /^2 dates in the file could not be read/);
@@ -1208,6 +1207,7 @@ test('BS20 the failure mail: the slot in UTC, else when the try started; tried a
     assert.equal(first.subject, 'Backup failed — Acme <b>Co</b>', 'the subject is text');
     assert.ok(first.html.includes('The backup of <strong>Acme &lt;b&gt;Co&lt;/b&gt;</strong> due at <strong>2026-12-08 03:00 UTC</strong> did not finish.'), first.html);
     assert.ok(first.html.includes('It is tried again on a later run (this was try 1 of 3).'));
+    assert.ok(/\/\?open=backups&amp;org=org_a">Open the backups →<\/a>/.test(first.html), 'its button opens the Backup page, in the org');
     const last = t({ orgName: 'Acme', slotWhen: '2026-12-08 03:00 UTC', startedWhen: '2026-12-08 03:30 UTC', attempt: 3, maxAttempts: 3, orgId: 'org_a' });
     assert.ok(last.html.includes('That was its last try (3 of 3) — it is not tried again; the next backup is at the next scheduled time.'), 'REGRESSION: the last try promises another');
     assert.ok(!last.html.includes('tried again on a later run'));
@@ -1502,7 +1502,7 @@ function slowOrg({ pending = 0, stale = 0, old: oldCount = 0, failDeletes = fals
             }
             return [];
         }
-        // A mail's org name: its read takes its whole bound (orgNameBounded's IDENTITY_TIMEOUT_MS), charged apart from
+        // A mail's org name: its read takes its whole bound (orgNameWithin's IDENTITY_TIMEOUT_MS), charged apart from
         // MAIL_MS (review5 #5).
         if (op.table === 'settings') { t += B.IDENTITY_TIMEOUT_MS; return []; }
         if (!BIG.has(op.table)) return [];   // the audit destinations: inside the record's allowance

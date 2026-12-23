@@ -44,8 +44,8 @@
 // which Netlify ends at 30 s. The deadline is `budgetMs` from `started` — BUDGET_MS (25 s) from the run's own start when
 // none is given; since §0.341 D the background run hands it the signed tick and BACKGROUND_BUDGET_MS (below). After the
 // deadline only the finish stamp runs (HEARTBEAT_MS, 2 s): in 30 s, 25 + 2 = 27 s, 3 s to spare, and a start stamp of
-// DB_STEP_MS before the run's start still ends by 1 + 25 + 2 = 28 s. The allowances: a statement DB_STEP_MS (no statement has a timeout of its own, so this is an
-// allowance, not a bound), an audit row RECORD_MS (its insert, the destinations' read, their delivery bounded by
+// DB_STEP_MS before the run's start still ends by 1 + 25 + 2 = 28 s. The allowances: a statement DB_STEP_MS (an allowance: one that
+// hangs is dropped at jobTime.js DB_STATEMENT_MS, state §0.434), an audit row RECORD_MS (its insert, the destinations' read, their delivery bounded by
 // DELIVERY_TIMEOUT_MS, its record), a mail MAIL_MS (the org's name, then the send, each bounded), a snapshot SNAPSHOT_MS,
 // a retention row RETENTION_ROW_MS (two store calls, each bounded by STORE_TIMEOUT_MS, and the row's delete). An org is
 // started only while ORG_CEILING_MS is left; its schedule read is the one statement it makes whatever the time. Every
@@ -83,12 +83,12 @@ import { stampTriggerError } from './_heartbeat.mjs';
 import { dispatchJob } from './_jobDispatch.mjs';
 import { signTrigger, TRIGGER_HEADER } from './_jobTrigger.mjs';
 import { jobsEnabled, siteKey } from '../../src/utils/jobHealth.js';
-import { writeAudit } from './_lib.mjs';
+import { writeAudit, auditValues, recordAudit as record } from './_lib.mjs';
 import { streamAudit } from './_auditStream.mjs';
 import { randomUUID } from 'node:crypto';
 import { DELIVERY_TIMEOUT_MS } from './_auditPayload.mjs';
 import { sendEmail, emailTemplates } from './send-email.mjs';
-import { orgIdentityFor } from './_orgIdentity.mjs';
+import { orgNameWithin } from './_orgIdentity.mjs';
 import { takeSnapshot, slotBackupId, keyOf, storeRemove, SNAPSHOT_TABLES, JOB_MAKER, STORE_TIMEOUT_MS } from './_backupStore.mjs';
 import { readSchedule, dueSlot, slotIsDue, notifyAddressOk, RETENTION_CEILING_DAYS, retentionHeldWords } from '../../src/utils/backupSchedule.js';
 import { instantOfText } from '../../src/utils/backupRestore.js';
@@ -96,27 +96,24 @@ import { dayInZone } from '../../src/utils/dateLocal.js';
 import { plural } from '../../src/utils/plural.js';
 // A statement's allowance and a mail's bound, shared with the hourly alert job and the rules engine since §0.348 (jobTime.js),
 // re-exported here by the same names for every importer.
-import { DB_STEP_MS, MAIL_TIMEOUT_MS } from '../../src/utils/jobTime.js';
-export { DB_STEP_MS, MAIL_TIMEOUT_MS };
+import { DB_STEP_MS, MAIL_TIMEOUT_MS, BACKGROUND_BUDGET_MS, DISPATCH_TIMEOUT_MS } from '../../src/utils/jobTime.js';
+export { DB_STEP_MS, MAIL_TIMEOUT_MS, BACKGROUND_BUDGET_MS, DISPATCH_TIMEOUT_MS };
 
 export const HARD_LIMIT_MS = 30_000;    // Netlify ends a scheduled function at 30 s
 export const HEARTBEAT_MS = 2_000;      // the heartbeat's finish stamp, after the run (_heartbeat.mjs stampFinish)
 export const BUDGET_MS = 25_000;        // from the run's start (`started`) in a 30 s function; the background's is BACKGROUND_BUDGET_MS
 export const ORG_CEILING_MS = 10_000;   // an org is started only with this much left: its schedule, the sweep's read, the due read
-export const IDENTITY_TIMEOUT_MS = 2_000;   // the mail's org name (orgIdentityFor — Clerk unbounded): none after this
+export const IDENTITY_TIMEOUT_MS = 2_000;   // the mail's org name (orgNameWithin): what the org's row said after this, else none
 export const MAX_ATTEMPTS = 3;
-// Each step's worst case (the review's #4). DB_STEP_MS: one statement's allowance (no statement has a timeout of its own) — jobTime.js.
+// Each step's worst case (the review's #4). DB_STEP_MS: one statement's allowance — jobTime.js.
 export const RECORD_MS = 3 * DB_STEP_MS + DELIVERY_TIMEOUT_MS;          // writeAudit: its insert, the destinations' read, their delivery and its record
 export const MAIL_MS = IDENTITY_TIMEOUT_MS + MAIL_TIMEOUT_MS;           // the org's name, then the send
 export const snapshotMs = (putMs) => 4 * DB_STEP_MS + putMs;           // the claim, the read, the put, the settle (or the failed one)
 export const SNAPSHOT_MS = snapshotMs(STORE_TIMEOUT_MS);
-// The background run (§0.341 D4): its budget counted from the signed tick, settled before the next */15 tick; a
-// snapshot's put waits up to a minute there; Netlify ends a background function 15 minutes after its entry, and the
+// The background run (§0.341 D4; its budget: jobTime.js): a snapshot's put waits up to a minute there; Netlify ends a background function 15 minutes after its entry, and the
 // entry is at most the trigger's window (2 minutes) after the tick.
-export const BACKGROUND_BUDGET_MS = 720_000;
 export const BACKGROUND_HARD_LIMIT_MS = 900_000;
 export const STORE_PUT_TIMEOUT_MS = 60_000;
-export const DISPATCH_TIMEOUT_MS = 8_000;   // the trigger's call to the background function: Netlify answers 202 at once
 export const BACKGROUND_PATH = '/.netlify/functions/backup-runs-background';
 export const RETENTION_ROW_MS = 2 * STORE_TIMEOUT_MS + DB_STEP_MS;     // storeRemove's delete and its check, then the row's delete
 export const SWEEP_CAP = 5;             // stale rows set failed a pass
@@ -209,24 +206,13 @@ export function slotOfRow(orgId, stored, startedIso, id) {
     try { return slotBackupId(orgId, slot) === id ? slot : null; } catch { return null; }
 }
 
-// The org's name for the mail, bounded (IDENTITY_TIMEOUT_MS): a label — none on a failure or a slow read.
-async function orgNameBounded(orgId) {
-    let timer;
-    try {
-        return await Promise.race([
-            orgIdentityFor(orgId).then((x) => x?.name || '', () => ''),
-            new Promise((done) => { timer = setTimeout(() => done(''), IDENTITY_TIMEOUT_MS); }),
-        ]);
-    } finally { clearTimeout(timer); }
-}
-
 // The failure mail (revision 16): the org named by its identity, the slot in UTC — else when the try started — and
 // whether it is tried again; no error text. Only to one address that reaches someone (readSchedule left none otherwise).
 // Bounded by MAIL_MS. A mail that fails is logged — never the org's failure: the audit row is the record.
 async function mailFailure(orgId, schedule, { slotWhen, startedWhen, attempt }) {
     const to = schedule.notifyOnFailure;
     if (!to || !notifyAddressOk(to)) return false;
-    const orgName = await orgNameBounded(orgId);
+    const orgName = await orgNameWithin(orgId, IDENTITY_TIMEOUT_MS);
     try {
         await sendEmail({ to, ...emailTemplates.backupFailed({ orgName, slotWhen, startedWhen, attempt, maxAttempts: MAX_ATTEMPTS, orgId }), signal: AbortSignal.timeout(MAIL_TIMEOUT_MS) });
         return true;
@@ -239,16 +225,10 @@ async function mailFailure(orgId, schedule, { slotWhen, startedWhen, attempt }) 
 // An audit row a later run reads as its record (the third review's #3) — a failure's row (the mail's queue) and a mail's
 // mark: its insert throws, so the org fails — never writeAudit's swallow. Its delivery to the org's destinations stays
 // best-effort (streamAudit's own catch). Within RECORD_MS, as writeAudit.
-async function recordAudit(orgId, fields) {
-    const [row] = await auditInsert(auditRow(orgId, fields));
-    await streamAudit(orgId, row);
-}
-// The job's one audit_log insert (each row then streamed by its caller), and the row it writes.
+const recordAudit = (orgId, fields) => record(orgId, { ...fields, userName: JOB_NAME });
+// The insert of the job's batches (each row then streamed by its caller), and the row it writes.
 const auditInsert = (values) => db.insert(auditLog).values(values).returning();
-const auditRow = (orgId, { action, entityType, entityId, entityName, detail }) => ({
-    id: 'audit_' + randomUUID(), orgId, action, entityType, entityId: String(entityId || ''), entityName, detail,
-    userId: null, userName: JOB_NAME, timestamp: new Date(),
-});
+const auditRow = (orgId, fields) => auditValues(orgId, { ...fields, userName: JOB_NAME });
 
 /**
  * What a failed row's audit row says (failureRecord's own words, the second review's #2): when it started, the slot a

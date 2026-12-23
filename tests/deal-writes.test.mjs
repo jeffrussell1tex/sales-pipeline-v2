@@ -285,6 +285,30 @@ test('DW19 a Sales Rep\'s blank Sales Rep keeps the owner pair as stored in the 
 
 // ── The screens ──────────────────────────────────────────────────────────────────────────────────────────────────────
 
+test('DW20 a forecast category named anew is one of the four, in any spelling, or none — at every write, single or import; one the deal holds is never asked again; refused in words, nothing written — RUN', async () => {
+    const held = { ...DEAL, forecastCategory: 'gut feel' };
+    const rows = (op) => ({ settings: STAGES, opportunities: op.kind === 'insert' ? [].concat(op.given) : [held] }[op.table]);
+    const NEW = { id: 'd9', opportunityName: 'New', stage: 'Bid sent', pipelineId: 'default' };
+    const stored = (r) => r.ops.filter((o) => o.table === 'opportunities' && (o.kind === 'insert' || o.kind === 'update') && o.given && (Array.isArray(o.given) || 'forecastCategory' in o.given)).map((o) => [].concat(o.given)[0].forecastCategory)[0];
+    const wrote = (r) => r.ops.some((o) => o.table === 'opportunities' && (o.kind === 'insert' || o.kind === 'update'));
+    for (const [method, body, one] of [['POST', NEW, true], ['POST', [NEW], false], ['PUT', { id: 'd1' }, true], ['PUT', [{ id: 'd1' }], false]]) {
+        const say = `${method} ${one ? 'one' : 'many'}`;
+        const send = (forecastCategory) => run('opportunities', method, one ? { ...body, forecastCategory } : body.map((b) => ({ ...b, forecastCategory })), method === 'POST' ? (op) => (op.table === 'opportunities' && op.kind !== 'insert' ? [] : rows(op)) : rows);
+        const bad = await send('someday');
+        assert.deepEqual([bad.status, bad.body.error, bad.body.field, wrote(bad)], [400, "A deal's forecast category is commit, best case, pipeline or omit, or none.", 'forecastCategory', false], `REGRESSION: ${say}: any word was stored, and counted as Pipeline`);
+        if (!one) assert.deepEqual(bad.body.ids, [body[0].id], say);
+        const good = await send('Best Case');
+        assert.ok(good.status < 300, `${say}: ${good.status} ${JSON.stringify(good.body)}`);
+        assert.equal(stored(good), 'best_case', `${say}: as the app stores it`);
+        assert.equal(stored(await send('')), null, `${say}: none`);
+        if (method === 'PUT') assert.ok((await send('gut feel')).status < 300, `${say}: the stored word is not asked again`);
+    }
+    // Another rep's deal is asked of nothing: a refusal naming it would say it exists.
+    const hers = await run('opportunities', 'PUT', [{ id: 'd1', forecastCategory: 'someday' }], { settings: STAGES, opportunities: [{ ...held, ownerId: 'usr_olive', salesRep: 'Olive' }], users: [{ ...users[0], role: 'User' }, users[1]] }, { auth: { ...ADMIN, userRole: 'User' } });
+    assert.ok(!JSON.stringify(hers.body).includes('forecast category'), JSON.stringify(hers.body));
+    assert.equal(wrote(hers), false);
+});
+
 test('DW13 the screens take what these answers say: the deal an earlier press made, the one a quote wrote on, the deals scored again', () => {
     const hook = read('src/hooks/useOpportunities.js'), quotes = read('src/hooks/useQuotes.js'), app = read('src/App.jsx'), page = read('src/Tabs/settings/salesProcess/FunnelStagesDetail.jsx');
     assert.ok(hook.includes('stored = body?.opportunity || null;') && hook.includes('if (data || stored) deps.onDealElsewhere?.(stored || data.opportunity || keptNew);'));

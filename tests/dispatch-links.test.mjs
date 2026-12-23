@@ -317,10 +317,7 @@ test("THE GUARD: an Admin's restore clears Dispatch's strays on the rows it rest
     ]) assert.ok(l.includes(line), `${name}: required, counted`);
 
     const b = code(read('netlify/functions/backup.mjs'));
-    assert.ok(b.includes("const ID_LISTS = new Set(['coTechIds', 'assignedEquipmentIds', 'co_tech_ids', 'assigned_equipment_ids']);"));
-    assert.ok(!/JSONB_KEYS = new Set\(\[[^\]]*coTechIds/.test(b), 'a co-tech list is never stringified: the clean-up reads lists');
-    assert.ok(inOrder(b, '                ID_LISTS.forEach(k => {', "                    if (typeof out[k] !== 'string') return;", '                    try { const list = JSON.parse(out[k]); if (Array.isArray(list)) out[k] = list; } catch { /* kept as the file has it */ }'),
-        'a list a file carries as a string is read back to its list');
+    assert.ok(!b.includes('JSON.stringify(out[k])'), 'a list is never stringified: the clean-up reads lists — one a file carries as text is read back (state §0.435; run in tests/restore-merged.test.mjs)');
     for (const k of ['locationsWithoutCustomer', 'lineItemsWithoutJob', 'historyWithoutJob']) {
         assert.ok(b.includes(`if (swept.${k}) notes.push(`), `${k}: said in the answer`);
         assert.ok(b.includes(`swept.${k} ? \`\${swept.${k}} `), `${k}: and in the log`);

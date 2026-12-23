@@ -18,20 +18,22 @@ export function probabilityOf(sent) {
 // The rows of a write, each with the probability it stores: { rows }, or { status, error, field, ids } — every row refused,
 // nothing written. A row that leaves it out is as it was; what the stored row holds (priors) is never asked again; one of a row
 // the caller may not write (mayAsk) refuses nothing — the write answers that row forbidden or not found.
-export function decideProbabilities(rows, { priors = null, mayAsk = () => true } = {}) {
+export const decideProbabilities = (rows, asked) => decideValues(rows, 'probability', probabilityOf, asked);
+// The same for any one field: `read` answers { value } or { refused } (a forecast category's: stages.js, state §0.435).
+export function decideValues(rows, field, read, { priors = null, mayAsk = () => true } = {}) {
     const decided = rows.map((row) => {
-        if (!row || typeof row !== 'object' || row.probability === undefined) return { row, left: true };
-        const held = priors?.get(row.id)?.probability ?? null;
-        if (held !== null && row.probability === held) return { row, left: true };
-        const asked = probabilityOf(row.probability);
+        if (!row || typeof row !== 'object' || row[field] === undefined) return { row, left: true };
+        const held = priors?.get(row.id)?.[field] ?? null;
+        if (held !== null && row[field] === held) return { row, left: true };
+        const asked = read(row[field]);
         return asked.refused && !mayAsk(row) ? { row, drop: true } : { row, ...asked };
     });
     const bad = decided.filter((d) => d.refused);
-    if (bad.length) return { status: 400, error: bad[0].refused, field: 'probability', ids: bad.map((d) => d.row.id) };
+    if (bad.length) return { status: 400, error: bad[0].refused, field, ids: bad.map((d) => d.row.id) };
     return { rows: decided.map((d) => {
         if (d.left) return d.row;
-        if (!d.drop) return { ...d.row, probability: d.value };
-        const { probability: _refused, ...rest } = d.row;
+        if (!d.drop) return { ...d.row, [field]: d.value };
+        const { [field]: _refused, ...rest } = d.row;
         return rest;
     }) };
 }

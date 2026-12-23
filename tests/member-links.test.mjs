@@ -63,6 +63,7 @@ import { NOUNS, MERGES, notInOrg, NOT_AN_ID, linksAsked, linksDecided, productId
 import { PAGE_FIELDS } from '../src/utils/memberSave.js';
 import { refusalWords, heardRefusal, maybeSaid } from '../src/utils/refusalWords.js';
 import { restoredDateOf } from '../src/utils/backupRestore.js';
+import { isRecordId } from '../netlify/functions/_inputs.mjs';
 
 const ROOT = new URL('../', import.meta.url);
 const read = (p) => readFileSync(new URL(p, ROOT), 'utf8').replace(/\r\n/g, '\n');
@@ -317,7 +318,7 @@ test("T7 — the restore's dates, by the table's own columns, run against drizzl
         "exactly the columns whose write calls toISOString — a text column holding a date (a job's invoice paid date), a string-mode timestamp and a plain date() are text to the driver");
     assert.ok(!b.includes('TIMESTAMP_KEYS'), 'no list of names');
     once(b, "import { eq, and, desc, getTableColumns, inArray, sql } from 'drizzle-orm';");   // inArray: the restored levels' read (state §0.326); sql: the dates' least() (§0.340)
-    const src = between(b, '            const JSONB_KEYS = new Set([', '\n            });');
+    const src = between(b, '            const stamp = (table, rows) => ', '\n            });');
     // sql as a made-up tag: what the insert is handed, its text and its one value.
     const tag = (strings, ...values) => ({ least: strings.join('?'), values });
     const run = new Function('orgId', 'dateKeysOf', 'restoredDateOf', 'sql', `let datesFellBack = 0;\n${src}\nreturn { stamp, fell: () => datesFellBack };`)('org_A', dateKeysOf, restoredDateOf, tag);
@@ -350,7 +351,7 @@ test("T7 — the restore's dates, by the table's own columns, run against drizzl
     once(b, ind(20, 'if (d.text) out[k] = sql`least(${d.text}::timestamp, localtimestamp)`;'));
     once(b, ind(20, 'else if (d.fellBack) { out[k] = undefined; datesFellBack++; }'));
     assert.ok(!b.includes('out[k] = isNaN(d.getTime()) ? undefined : d;'), 'REGRESSION (revision 5): a restored date made a Date');
-    once(b, ind(16, 'const stamped = stamp(table, rows);'));
+    once(b, ind(16, 'const all = stamp(table, rows);'));
 });
 
 test("T8 — the restore says what it did not write (state §0.205 — Jeff, 15 Oct: \"Fix both in 4b-2\"; 16 Oct: \"Fix both\"): a table's refused rows, by the table, counted — never the rows sent, the driver's words to the log only; a row not reached — the database did not answer for it, or did not take it for a reason of its own — counted apart, never refused, never already here (the review and the re-check — T13 runs it); the file's rows already here said apart, never which org holds one; \"records restored\", the snapshot's count and the log count only the rows written; a 500 only for a restore that wrote nothing, found nothing already here and met an error; once members land, this function's own roster and caller caches are dropped (_lib.mjs: after any write of users in a request — another warm function's 30-second roster still misses them until it expires)", () => {
@@ -367,13 +368,13 @@ test("T8 — the restore says what it did not write (state §0.205 — Jeff, 15 
         ind(16, 'for (const r of rows || []) if (r && r.id) ids.push(r.id);'), ind(16, 'restored.set(table, ids);'), ind(16, 'return (rows || []).length;'));
     // A row the database never answered for is counted apart (isRefusal — the review): never refused, never already here.
     order(between(b, '            async function upsertChunked(table, rows) {', '\n            }\n'),
-        ind(16, 'const stamped = stamp(table, rows);'), ind(16, 'let refused = 0;'), ind(16, 'let unreached = 0;'),
+        ind(16, 'const all = stamp(table, rows);'), ind(16, 'const stamped = all.filter((r) => isRecordId(r.id));'), ind(16, 'let refused = all.length - stamped.length;'), ind(16, 'let unreached = 0;'),
         ind(24, 'count += keepRestored(table, await db.insert(table).values(chunk).onConflictDoNothing().returning({ id: table.id }));'),
         ind(32, 'count += keepRestored(table, await db.insert(table).values(row).onConflictDoNothing().returning({ id: table.id }));'),
         ind(28, '} catch (e) {'), ind(32, 'if (!isRefusal(e)) {'), ind(36, 'unreached++;'),
         ind(36, 'if (!firstMiss.has(table)) firstMiss.set(table, e?.cause?.message || e?.message);'), ind(36, 'continue;'), ind(32, '}'),
         ind(32, 'refused++;'), ind(32, 'if (!firstCause.has(table)) firstCause.set(table, e?.cause?.message || e?.message);'),
-        ind(16, 'tally.set(table, { sent: stamped.length, written: count, refused, unreached });'), ind(16, 'return count;'));
+        ind(16, 'tally.set(table, { sent: all.length, written: count, refused, unreached });'), ind(16, 'return count;'));
     assert.ok(!b.includes('count += chunk.length;') && !b.includes('count++;'), 'REGRESSION: the rows sent counted — a re-run read "N records restored"');
     // Said after every table, before the clean-up: each CRM and Dispatch table's refused rows, the roster, the rows the
     // database never answered for, the rows already here.
@@ -572,7 +573,7 @@ test("T13 — the restore's rows not reached — the database did not answer for
         return found[0];
     };
     const IR = lineOf('const isRefusal = ');
-    assert.equal(IR, "const isRefusal = (e) => e instanceof TypeError || ['22', '23'].includes(String(e?.cause?.code || e?.code || '').slice(0, 2));");
+    assert.equal(IR, "const isRefusal = (e) => e instanceof TypeError || /^2[23][0-9A-Z]{3}$/.test(String(e?.cause?.code || e?.code || ''));");
     const isRefusal = new Function(`${IR}\nreturn isRefusal;`)();
     const unreachedWords = new Function(`${lineOf('const unreachedWords = ')}\nreturn unreachedWords;`)();
     // Not known to be unwritten (the second fix round): an insert that landed while its answer was lost wrote its row.
@@ -640,8 +641,8 @@ test("T13 — the restore's rows not reached — the database did not answer for
 
     // backup.mjs's own stamp, keepRestored and upsertChunked, as written, on the driver's answers
     const dateKeysOf = new Function('getTableColumns', `${lineOf('const dateKeysOf = ')}\nreturn dateKeysOf;`)(getTableColumns);
-    const restoreOf = () => new Function('orgId', 'dateKeysOf', 'isRefusal', 'db', 'restoredDateOf', 'sql',
-        `let datesFellBack = 0;\n${between(b, '            const JSONB_KEYS = new Set([', '\n                return count;\n            }\n')}\nreturn { upsertChunked, tally, restored, firstCause, firstMiss, fell: () => datesFellBack };`)('org_A', dateKeysOf, isRefusal, db, restoredDateOf, sql);
+    const restoreOf = () => new Function('orgId', 'dateKeysOf', 'isRefusal', 'db', 'restoredDateOf', 'sql', 'isRecordId',
+        `let datesFellBack = 0;\n${between(b, '            const stamp = (table, rows) => ', '\n                return count;\n            }\n')}\nreturn { upsertChunked, unanswered, tally, restored, firstCause, firstMiss, fell: () => datesFellBack };`)('org_A', dateKeysOf, isRefusal, db, restoredDateOf, sql, isRecordId);
     const [TA, TB, TC, TD] = ['made_a', 'made_b', 'made_c', 'made_d'].map(made);
     const r1 = restoreOf();
     answers.push('fetch', '400', 'fetch', 'ok');   // the chunk not answered; then, row by row: refused, not answered, written

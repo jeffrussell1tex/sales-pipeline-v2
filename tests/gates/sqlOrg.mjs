@@ -110,7 +110,7 @@ export function orgGaps(text, params, tenants, org) {
                 return [{ name: a || '', table: '', held: true }, n];
             }
             if (!k || !plain(k) || is(kids[i + 1], '.')) { gaps.push('(not read)'); return [null, i + 1]; }
-            if (kids[i + 1]?.t === 'group') { const [a, n] = aliasAt(i + 2); return [{ name: a || k.v, table: '', held: true }, n]; }   // a function's rows
+            if (kids[i + 1]?.t === 'group') { const [a, n] = aliasAt(is(kids[i + 2], 'with') && is(kids[i + 3], 'ordinality') ? i + 4 : i + 2); return [{ name: a || k.v, table: '', held: true }, n]; }   // a function's rows
             const [a, n] = aliasAt(i + 1);
             const table = !target && ctes.has(k.v) ? '' : k.v;
             return [{ name: a || k.v, table, held: !tenants.has(table) }, n];

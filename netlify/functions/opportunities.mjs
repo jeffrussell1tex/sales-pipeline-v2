@@ -47,6 +47,7 @@ import { checkLinks, checkBulkLinks, defaultPipelineIn, pipelinesInOrg, checkSta
 import { openDealsIn } from '../../src/utils/pipelines.js';
 import { isOpenDeal } from '../../src/utils/contactDeals.js';
 import { decideProbabilities, probabilityAfterMove } from '../../src/utils/dealProbability.js';
+import { decideCategories } from '../../src/utils/stages.js';
 // A deal's score, kept on the deal by the server after each write that can move it (AI scoring batch 2A).
 import { rescoreDeals, withDealScore } from './_dealScore.mjs';
 // Who a deal's email goes to: its owner, by app id (state §0.304).
@@ -444,6 +445,9 @@ export const handler = async (event) => {
                 const likely = decideProbabilities(people.rows);   // each row's probability, a whole 0-100 or none (state §0.300)
                 if (likely.error) return { statusCode: likely.status, headers, body: JSON.stringify({ error: likely.error, field: likely.field, ids: likely.ids }) };
                 people.rows = likely.rows;
+                const lanes = decideCategories(people.rows);   // each row's forecast category, one of the four or none (state §0.435)
+                if (lanes.error) return { statusCode: lanes.status, headers, body: JSON.stringify({ error: lanes.error, field: lanes.field, ids: lanes.ids }) };
+                people.rows = lanes.rows;
                 // Every row's owner by the single saves' rule (state §0.369; PLAN step 31; Jeff, 18 Dec: "All four imports",
                 // "Refuse whole file"): a Sales Rep named is an active, joined member of this org, by id or by a name one
                 // member holds; a Sales Rep's rows name only herself. A blank Sales Rep is the importer's by id — or, where the
@@ -486,6 +490,9 @@ export const handler = async (event) => {
             const likely = decideProbabilities([data]);   // its probability, a whole 0-100 or none (state §0.300)
             if (likely.error) return { statusCode: likely.status, headers, body: JSON.stringify({ error: likely.error, field: likely.field }) };
             data.probability = likely.rows[0].probability ?? null;
+            const lane = decideCategories([data]);   // its forecast category, one of the four or none (state §0.435)
+            if (lane.error) return { statusCode: lane.status, headers, body: JSON.stringify({ error: lane.error, field: lane.field }) };
+            data.forecastCategory = lane.rows[0].forecastCategory ?? null;
             const named = { ...data, ...people.set };
             const dated = { ...named, createdDate: createdDayOf(named) };
             // Its owner by the one rule (state §0.365; Q12 A, Q13 A): an id or a name named is an active member of this org,
@@ -641,6 +648,9 @@ export const handler = async (event) => {
                 const likely = decideProbabilities(data, { priors, mayAsk: mayNameSeen });
                 if (likely.error) return { statusCode: likely.status, headers, body: JSON.stringify({ error: likely.error, field: likely.field, ids: likely.ids }) };
                 data.splice(0, data.length, ...likely.rows);
+                const lanes = decideCategories(data, { priors, mayAsk: mayNameSeen });   // each forecast category named anew (state §0.435)
+                if (lanes.error) return { statusCode: lanes.status, headers, body: JSON.stringify({ error: lanes.error, field: lanes.field, ids: lanes.ids }) };
+                data.splice(0, data.length, ...lanes.rows);
                 // Each row's account by the single save's rule (bulkDealLinks, above); one a deal already holds is not
                 // asked again. Only a deal the caller may save is asked: one she may not is answered forbidden by
                 // bulkUpsert whatever it names, so a refusal never tells her of an account she can't open.
@@ -914,6 +924,9 @@ export const handler = async (event) => {
             const likely = decideProbabilities([data], { priors: new Map([[data.id, existing]]) });
             if (likely.error) return { statusCode: likely.status, headers, body: JSON.stringify({ error: likely.error, field: likely.field }) };
             if (likely.rows[0].probability !== undefined) data.probability = likely.rows[0].probability; else delete data.probability;
+            const lane = decideCategories([data], { priors: new Map([[data.id, existing]]) });   // its forecast category, named anew (state §0.435)
+            if (lane.error) return { statusCode: lane.status, headers, body: JSON.stringify({ error: lane.error, field: lane.field }) };
+            if (lane.rows[0].forecastCategory !== undefined) data.forecastCategory = lane.rows[0].forecastCategory; else delete data.forecastCategory;
             const me = await resolveCaller(userId, orgId, { fresh: true });   // the mover stored in the histories (§0.365)
             const now = new Date().toISOString();
             const serverDay = requestDay(event);

@@ -63,6 +63,9 @@ const NAMED = [
     { file: 'tests/rule-runs.test.mjs',
       text: 'globalThis.setTimeout',
       why: "the real one saved and put back: RR6 records the wait orgIdentityWithin asks for, and runs the one it is to run out of at once in place of 1.2 s (state §0.428)" },
+    { file: 'tests/job-shared.test.mjs',
+      text: 'AbortSignal.timeout',
+      why: "the real one saved and put back: JS1 records the bound each statement asks for, and ends each by hand (state §0.434)" },
 ];
 
 const CLOCK = new Set(['setTimeout', 'setInterval']);

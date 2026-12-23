@@ -631,7 +631,7 @@ test("a restore clears, on the rows it restored, every link that names no row of
     const a = await one(activities, R('a1'));
     assert.deepEqual([a.contactIds, a.contactId, a.leadId, a.accountId, a.opportunityId], [[C1], C1, null, ACCT, null]);
     const t = await one(tasks, R('t1'));
-    assert.deepEqual([t.contacts, t.contactId, t.accountId], [[{ id: C2, name: 'Cy Two', primary: true }], null, null]);
+    assert.deepEqual([t.contacts, t.contactId, t.accountId], [[{ id: C2, name: 'Cy Two', primary: true }], C2, null], "its one contact cleared: its list's primary again (§0.435)");
     const a2 = await one(activities, R('a2'));
     assert.deepEqual([a2.contactIds, a2.contactId], [[], null]);
     const t2 = await one(tasks, R('t2'));

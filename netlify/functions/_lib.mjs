@@ -131,8 +131,8 @@ export function auditValues(orgId, { action, entityType, entityId, entityName = 
     };
 }
 
-// An audit row a write depends on (state §0.342 — an export's record before its file or its mail; backup-runs.mjs keeps
-// its own): its insert THROWS, so the write it records does not go on unrecorded — never writeAudit's swallow. Its
+// An audit row a write depends on (state §0.342 — an export's record before its file or its mail; a backup job's mark
+// before its mail): its insert THROWS, so the write it records does not go on unrecorded — never writeAudit's swallow. Its
 // delivery to the org's destinations stays best-effort (streamAudit's own catch). Answers the row as stored.
 export async function recordAudit(orgId, fields) {
     const [row] = await db.insert(auditLog).values(auditValues(orgId, fields)).returning();

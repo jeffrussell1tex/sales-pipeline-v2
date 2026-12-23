@@ -888,7 +888,7 @@ export const UNREACHED = {
     '_exportRun.mjs': 1,   // §0.342: the retention sweep's update of the files it removed — the gate's store never removes one (its head always finds the file), so no request lands a remove; read as SQL, held to its org, by tests/export-schedule-runs.test.mjs
     // '_heartbeat.mjs': every statement reached since §0.341 D — the backup job's trigger stamps its error, its background takes and gives back the lease
     '_lib.mjs': 2,
-    '_links.mjs': 8,   // §0.318: the restore's request reaches one more; §0.326: its technician-and-job restore three more; §0.340: its member restore one more; §0.341: its erasure restore one more
+    '_links.mjs': 6,   // §0.435: a restore naming merged records, and a settings list's Clerk id, two fewer; §0.318: the restore's request reaches one more; §0.326: its technician-and-job restore three more; §0.340: its member restore one more; §0.341: its erasure restore one more
     'accounts.mjs': 6,
     'ai-score.mjs': 4,
     'api-keys.mjs': 1,

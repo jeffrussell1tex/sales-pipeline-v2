@@ -45,7 +45,7 @@ import { sendSms, smsTemplates, normalizePhone } from './send-sms.mjs';
 import { sendSlackToOrg, slackTemplates }             from './send-slack.mjs';
 // The hour in the background (state §0.348): the tick handed on, the run's budget and its bounds.
 import { dispatchJob }                                from './_jobDispatch.mjs';
-import { BACKGROUND_BUDGET_MS, DISPATCH_TIMEOUT_MS }  from './backup-runs.mjs';
+import { BACKGROUND_BUDGET_MS, DISPATCH_TIMEOUT_MS }  from '../../src/utils/jobTime.js';
 import { DB_STEP_MS, MAIL_TIMEOUT_MS, SMS_TIMEOUT_MS } from '../../src/utils/jobTime.js';
 import { rulesMs, itemCostMs, followMs, alertShareOf, orgOrder, byRank, PERISHABLE, outOfTimeWords } from '../../src/utils/alertShare.js';
 import { outcomeOfSend }                              from '../../src/utils/sendOutcome.js';   // a manager's copy or a text that may have gone (state §0.348)

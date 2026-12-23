@@ -13,7 +13,7 @@
 import { withHeartbeat, takeLease, releaseLease } from './_heartbeat.mjs';
 import { verifyTrigger } from './_jobTrigger.mjs';
 import { runPipelineAlerts, ALERTS_JOB } from './pipeline-alerts.mjs';
-import { BACKGROUND_BUDGET_MS } from './backup-runs.mjs';
+import { BACKGROUND_BUDGET_MS } from '../../src/utils/jobTime.js';
 import { jobsEnabled, siteKey } from '../../src/utils/jobHealth.js';
 
 const JOB = ALERTS_JOB;

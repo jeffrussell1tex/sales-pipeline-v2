@@ -222,7 +222,7 @@ test('every audit write site streams the inserted rows after the insert', () => 
     assert.ok(runs.includes("import { streamAudit } from './_auditStream.mjs';"));
     // Its one insert (review6 #1, #2): recordAudit, the failure batch and retention's batch each write through it.
     assert.ok(runs.includes('const auditInsert = (values) => db.insert(auditLog).values(values).returning();'), 'backup-runs.mjs auditInsert');
-    assert.ok(runs.includes('const [row] = await auditInsert(auditRow(orgId, fields));\n    await streamAudit(orgId, row);'), 'backup-runs.mjs recordAudit');
+    assert.ok(runs.includes('const recordAudit = (orgId, fields) => record(orgId, { ...fields, userName: JOB_NAME });') && runs.includes("recordAudit as record } from './_lib.mjs';"), 'backup-runs.mjs recordAudit');
     assert.ok(runs.includes('await streamAudit(orgId, results.slice(2).map(([row]) => row));'), 'backup-runs.mjs failWithRecords');
     assert.ok(runs.includes('auditInsert(auditRow(orgId, { action: \'backup.expired\'') && runs.includes(']);\n        } catch (e) {') && runs.includes('        await streamAudit(orgId, said);'), 'backup-runs.mjs retention\'s record');
     const bk = code(read('netlify/functions/backup.mjs'));

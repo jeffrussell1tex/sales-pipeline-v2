@@ -8,6 +8,7 @@
 import { openStagesOf, funnelRowsOf, CLOSED_STAGES, commitFallbackStages, bestCaseFallbackStages } from './stageOrder.js';
 import { nameKey } from './memberName.js';
 import { DEFAULT_SETTINGS } from './settingsDefaults.js';
+import { decideValues } from './dealProbability.js';
 
 // The org's stages as the screens draw them: the open ones in order, then the two closes — always there, by these names:
 // what is won and lost is told by them everywhere.
@@ -86,6 +87,10 @@ export const categoryToStore = (v) => {
     const one = listed(categoryKey(v));
     return one ? { value: one.value } : {};
 };
+export const CATEGORY_REFUSED = "A deal's forecast category is commit, best case, pipeline or omit, or none.";
+// The rows of a deals write, each with the category it stores, as decideProbabilities decides a probability (state §0.435): a
+// word that is none of the four was stored, and counted as Pipeline. What the stored deal holds is never asked again.
+export const decideCategories = (rows, asked) => decideValues(rows, 'forecastCategory', (v) => { const c = categoryToStore(v); return 'value' in c ? c : { refused: CATEGORY_REFUSED }; }, asked);
 
 // Where an open deal stands in the forecast — Home, the Pipeline tab, its List and Reports read this one rule (state §0.301;
 // Jeff, 25 Nov: "yes"): its own forecast category; with none, its stage — the last two open ones are commit, the one before

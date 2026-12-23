@@ -158,8 +158,8 @@ test('WIRING: the screens — dealBody strips the list; the window leaves an unt
 
 test('WIRING: a restore lands a deal\'s histories entry by entry (Q4)', () => {
     const b = code(read('netlify/functions/backup.mjs'));
-    assert.ok(b.includes("import { restoredHistories } from '../../src/utils/dealHistory.js';"));
-    assert.ok(b.includes("key === 'settings' ? ownSettings(rows) : key === 'opportunities' ? rows.map(restoredHistories) : rows"));
+    assert.ok(b.includes("import { restoredDeal, dealLeftOut, dealsLeftOutWords } from '../../src/utils/restoredDeal.js';"));   // restoredHistories within it since §0.435 (tests/restore-merged.test.mjs)
+    assert.ok(b.includes("key === 'settings' ? ownSettings(rows) : key === 'opportunities' ? rows.map(restoredDeal) : rows"));
 });
 
 test('SCHEMA: one nullable jsonb column, no default, added by a script that only adds — the test database guarded by host', () => {

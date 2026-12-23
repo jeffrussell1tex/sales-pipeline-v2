@@ -29,8 +29,8 @@ const ORG = { funnelStages: LIST };
 // condition asks for; a report's filter; the momentum alert's last two open stages (pipeline-alerts.mjs, state §0.303); the public
 // API's answer; the column.
 const CATEGORY_READS = {
-    'netlify/functions/opportunities.mjs': 2, 'netlify/functions/pipeline-alerts.mjs': 2, 'netlify/functions/public-api.mjs': 1, 'src/Tabs/PipelineTab.jsx': 2, 'src/components/ListView.jsx': 2,
-    'src/components/modals/OpportunityModal.jsx': 4, 'src/utils/automationEvents.js': 5, 'src/utils/ruleChoices.js': 3 /* a rule's own values, no deal's (§0.429) */, 'src/utils/dealForm.js': 1 /* left to the window (§0.372) */, 'src/utils/reportQuery.js': 1, 'src/utils/stageOrder.js': 2, 'src/utils/stages.js': 9,
+    'netlify/functions/opportunities.mjs': 8 /* one named anew, decided at each write (§0.435) */, 'netlify/functions/pipeline-alerts.mjs': 2, 'netlify/functions/public-api.mjs': 1, 'src/Tabs/PipelineTab.jsx': 2, 'src/components/ListView.jsx': 2,
+    'src/components/modals/OpportunityModal.jsx': 4, 'src/utils/automationEvents.js': 5, 'src/utils/restoredDeal.js': 3 /* a restore reads a file's as the endpoint does (§0.435) */, 'src/utils/ruleChoices.js': 3 /* a rule's own values, no deal's (§0.429) */, 'src/utils/dealForm.js': 1 /* left to the window (§0.372) */, 'src/utils/reportQuery.js': 1, 'src/utils/stageOrder.js': 2, 'src/utils/stages.js': 10,
 };
 const APP = ['Qualification', 'Discovery', 'Evaluation (Demo)', 'Proposal', 'Negotiation/Review', 'Contracts', 'Closed Won', 'Closed Lost'];
 

@@ -1138,10 +1138,10 @@ loadMyProfile(organization?.id || null);
         if (link.kind === 'tasks') { setActiveTab('tasks'); return; }
         if (link.kind === 'pipeline') { setActiveTab('pipeline'); return; }
         if (link.kind === 'notifications') { setProfileTabAsk('notifications'); setShowProfilePanel(true); return; }
-        // An export's email (state §0.342): Settings → Data → Export, an Admin's — anyone else is told so, nothing opened.
-        if (link.kind === 'exports') {
-            if (userRole !== 'Admin') { setUndoToast({ error: APP_LINK_WORDS.exports }); return; }
-            setSettingsOpenPanel('export'); setActiveTab('settings'); return;
+        // An export's email (state §0.342) and a failed backup's (§0.434): their page in Settings → Data, an Admin's — anyone else is told so, nothing opened.
+        if (link.kind === 'exports' || link.kind === 'backups') {
+            if (userRole !== 'Admin') { setUndoToast({ error: APP_LINK_WORDS[link.kind] }); return; }
+            setSettingsOpenPanel(link.kind === 'backups' ? 'backup' : 'export'); setActiveTab('settings'); return;
         }
         const askedOrg = requestOrg();   // an answer for an org switched away from opens nothing (state §0.175)
         (async () => {

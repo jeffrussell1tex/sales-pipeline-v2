@@ -716,8 +716,8 @@ export const emailTemplates = {
         const html = layout(subject, `
             <h2>A scheduled backup did not finish</h2>
             <p>${what} ${escHtml(next)}</p>
-            <p>See Settings → Data → Backup &amp; restore for the backups taken, or run one there by hand.</p>
-            <a class="btn" href="${escHtml(appLink(appUrl, { org: orgId }))}">Open Accelerep →</a>
+            <p>An Admin can see the backups taken, or run one by hand, in Settings → Data → Backup &amp; restore.</p>
+            <a class="btn" href="${escHtml(appLink(appUrl, { kind: 'backups', org: orgId }))}">Open the backups →</a>
         `, { org: orgId, notice: "You're receiving this because this address is the backup failure contact of a workspace on Accelerep." });
         return { subject, html };
     },

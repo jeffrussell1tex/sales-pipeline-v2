@@ -367,7 +367,7 @@ test('backup.mjs: a member the file brings in under a taken name is restored num
         '                try { const own = membersLanding(await memberNamesOf(orgId), ents.users, { erased, teamNames }); ents.users = own.rows; renamedMembers = own.renamed; heldByLogin = own.heldByLogin; erasedSkipped += own.erased; errs.push(...droppedErrors(own.dropped)); }',   // §0.340
         '                catch (e) { ents.users = []; ',
         '            for (const { key, table } of crmEntities) {',
-        "                try { imported += await upsertChunked(table, key === 'settings' ? ownSettings(rows) : key === 'opportunities' ? rows.map(restoredHistories) : rows); }",   // a deal's histories kept entry by entry since §0.239
+        "                try { imported += await landRows(table, key === 'settings' ? ownSettings(rows) : key === 'opportunities' ? rows.map(restoredDeal) : rows); }",   // a deal's histories kept entry by entry since §0.239
         '                    const landed = new Set((await memberNamesOf(orgId)).map((u) => u.id));',
         '                    notes.push(...restoreNotes(renamedMembers.filter((m) => landed.has(m.id))));',
         '                body: JSON.stringify({ ok: imported > 0, imported, unreached: missed, errors: errs, notes, snapId }),');
@@ -509,7 +509,7 @@ const LISTED = ['_backupStore.mjs (top) value',   // the snapshot reads the tabl
     '_exportRun.mjs (top) value',   // an export's person tables, read for a completed erasure's plan (PERSON_ENTRY, state §0.342) — it writes none
     '_lib.mjs ensureRosterRow .values', '_links.mjs clearMemberLinks value',
     'backup.mjs (top) value',   // the tables an erasure's plan touches (TOUCHED_TABLES, review §0.341 #2): asked which rows this org holds, and read back by the table (restored.get) — it writes none
-    'backup.mjs restoreEntities value', 'backup.mjs restoreEntities value',   // the restore's table list, and its landed members read back by the table (restored.get) — since §0.340 in restoreEntities
+    'backup.mjs restoreEntities value', 'backup.mjs restoreEntities value', 'backup.mjs restoreEntities value', 'backup.mjs restoreEntities value',   // the restore's table list, its landed members read back by the table (restored.get), and those it did not reach (unanswered.get), asked whether they are here (idsHeld, §0.435) — since §0.340 in restoreEntities
     'lead-requests.mjs handler value',   // an approve claims its requester's row (ownerClaim — a select for update, it writes nothing; state §0.279)
     'users-sync.mjs handler .set', 'users-sync.mjs handler .values',
     'users.mjs handler value', 'users.mjs handler value',   // each write's values asked of the table's columns first (fitRefusal, state §0.419) — it reads nothing and writes none

@@ -25,7 +25,7 @@ import {
     dispatchCustomers, dispatchServiceLocations, dispatchJobs, dispatchJobLineItems, dispatchJobStatusHistory,
     dispatchTechnicians, dispatchVehicles, dispatchEquipment, dispatchServicePlans,
 } from '../../db/schema.js';
-import { and, eq, getTableName, inArray, isNotNull, sql } from 'drizzle-orm';
+import { and, eq, getTableName, inArray, isNotNull, isNull, notInArray, sql } from 'drizzle-orm';
 import { MERGES, liveIds, linksAsked, linksDecided, bulkLinksAsked, bulkLinksDecided } from '../../src/utils/linkIds.js';
 import { listEntryIds } from '../../src/utils/linkIds.js';
 import { productIdsOf, lineProductsCleared, memberLinksCleared } from '../../src/utils/linkIds.js';
@@ -40,6 +40,8 @@ import { blockTypesOf } from '../../src/utils/blockTypes.js';
 import { revsMinted } from '../../src/utils/settingsRevs.js';
 import { mintRev, extraPatched } from './_settingsRevs.mjs';
 import { profileWith } from './_lib.mjs';
+import { linksFollowed, parentsFollowed } from '../../src/utils/restoredLinks.js';
+import { placeRests } from '../../src/utils/accountParent.js';
 
 // The table each kind of link names — Dispatch's since §0.201; a quote line's product since §0.204 (any of the
 // org's, an inactive one too: a product is only ever deactivated); a member's pinned report since §0.205 — a saved
@@ -287,6 +289,9 @@ const RESTORE_LINKS = [
     [tasks, 'contactId', 'contact', 'one', 'contacts'],
     [tasks, 'contacts', 'contact', 'chips'],
     [accounts, 'parentAccountId', 'account', 'one'],
+    // The record one merged away was merged into (state §0.435; Jeff, 15 Dec, Q83: "A").
+    [accounts, 'mergedIntoId', 'account', 'one'],
+    [contacts, 'mergedIntoId', 'contact', 'one'],
     [opportunities, 'accountId', 'account', 'one'],
     [opportunities, 'contactIds', 'contact', 'many'],
     [dispatchCustomers, 'accountId', 'account', 'one'],
@@ -331,6 +336,7 @@ export async function clearStrayLinks(orgId, restored) {
     const failed = [];
     const unheld = new Set();   // the equipment units whose holder was cleared
     let shelfFailed = false;    // and could not be put back on the shelf
+    const mirrors = [];         // the rows whose one contact was cleared, its list beside it
     for (const [table, key, kind, shape, mirrorOf] of RESTORE_LINKS) {
         const ids = (restored && restored.get(table)) || [];
         if (!ids.length) continue;
@@ -339,6 +345,7 @@ export async function clearStrayLinks(orgId, restored) {
             cleared += done.cleared;
             carried = done.mirrored;
             if (table === dispatchEquipment) for (const id of done.ids || []) unheld.add(id);
+            if (mirrorOf && done.ids.length) mirrors.push([table, key, mirrorOf, done.ids]);
         } catch (e) {
             cleared += carried;
             carried = 0;
@@ -356,6 +363,18 @@ export async function clearStrayLinks(orgId, restored) {
             console.warn('clearStrayLinks: dispatch_equipment status', e?.cause?.message || e?.message);
         }
     }
+    // An activity's or a task's one contact is its list's: the primary, else the first left in it, once both are cleared (§0.435).
+    for (const [table, key, listKey, ids] of mirrors) {
+        if (failed.includes(`${getTableName(table)}.${listKey}`)) continue;   // a list not cleaned may hold the id just cleared
+        const list = table[listKey];
+        try {
+            await db.update(table).set({ [key]: sql`(SELECT nullif(CASE WHEN jsonb_typeof(x.e) = 'object' THEN x.e ->> 'id' ELSE x.e #>> '{}' END, '') FROM jsonb_array_elements(${list}) WITH ORDINALITY AS x(e, i) ORDER BY coalesce(x.e ->> 'primary', '') = 'true' DESC, x.i LIMIT 1)` })
+                .where(and(eq(table.orgId, orgId), inArray(table.id, ids), sql`jsonb_typeof(${list}) = 'array'`));
+        } catch (e) {
+            failed.push(`${getTableName(table)}.${key}`);
+            console.warn('clearStrayLinks:', getTableName(table), key, 'from its list', e?.cause?.message || e?.message);
+        }
+    }
     // A quote line's product and a member's team, manager and pins (state §0.205; the manager since §0.212): links inside a
     // jsonb value, which clearField
     // cannot read as a column — read apart, below; counted with the links cleared, a field that fails named.
@@ -368,6 +387,77 @@ export async function clearStrayLinks(orgId, restored) {
     const lineItemsWithoutJob = await countRequired(orgId, restored, dispatchJobLineItems, 'jobId', dispatchJobs, failed);
     const historyWithoutJob = await countRequired(orgId, restored, dispatchJobStatusHistory, 'jobId', dispatchJobs, failed);
     return { cleared, jobsWithoutCustomer, quotesWithoutDeal, locationsWithoutCustomer, lineItemsWithoutJob, historyWithoutJob, shelfFailed, failed };
+}
+
+// The rows a write inserted that name an owner no member of this org is: unassigned, how many (state §0.435; Jeff, 15 Dec, Q83:
+// "A"). The name typed beside it stays, as filed. A member the restore brought back, inactive, is one; one of the file's it did
+// not reach (waiting: ids) keeps what is theirs, so the file restored again finds them. { cleared, failed: the tables not done }.
+export async function clearOwners(orgId, restored, waiting = []) {
+    let cleared = 0;
+    const failed = [];
+    for (const table of [opportunities, accounts, contacts, leads, tasks, activities]) {
+        const ids = restored.get(table) || [];
+        if (!ids.length) continue;
+        try {
+            cleared += (await db.update(table).set({ ownerId: null })
+            .where(and(eq(table.orgId, orgId), inArray(table.id, ids), isNotNull(table.ownerId), waiting.length ? notInArray(table.ownerId, waiting) : undefined,
+                sql`NOT EXISTS (${db.select({ one: sql`1` }).from(users).where(and(eq(users.orgId, orgId), sql`${users.id} = ${table.ownerId}`))})`))
+            .returning({ id: table.id })).length;
+        } catch (e) {
+            failed.push(getTableName(table));
+            console.warn('clearOwners:', getTableName(table), e?.cause?.message || e?.message);
+        }
+    }
+    return { cleared, failed };
+}
+
+// The rows a write inserted that name an account or a contact merged into another since (state §0.435): each link moved to the
+// record it was merged into, an account under a merged-away parent placed again (src/utils/restoredLinks.js decides) — each
+// row written only while it stands as read, the accounts under the org's tree lock. { followed, atTop, failed } — what was
+// done stands and is counted where a later write fails; a read that fails throws. The accounts first: which are sites, and what
+// stands above one, is asked of the tree as they leave it. hadAccount: linksFollowed's.
+const FOLLOWED = [
+    ['contacts', contacts, ['accountId', 'company', 'managers', 'directReports']],
+    ['opportunities', opportunities, ['accountId', 'account', 'site', 'contactIds', 'contacts']],
+    ['tasks', tasks, ['accountId', 'contactId', 'contacts']],
+    ['activities', activities, ['accountId', 'contactId', 'contactIds']],
+    ['jobs', dispatchJobs, ['accountId']],
+];
+const colsOf = (table, keys) => Object.fromEntries(['id', ...keys].map((k) => [k, table[k]]));
+const heldAs = (table, values) => Object.entries(values).map(([k, v]) => (table[k].getSQLType() === 'jsonb'
+    ? sql`coalesce(${table[k]}, 'null'::jsonb) = ${JSON.stringify(v ?? null)}::jsonb`
+    : v == null ? isNull(table[k]) : eq(table[k], v)));
+export async function followMerged(orgId, restored, hadAccount) {
+    const landedIds = (table) => restored.get(table) || [];
+    if (![accounts, ...FOLLOWED.map(([, table]) => table)].some((t) => landedIds(t).length)) return { followed: 0, atTop: 0, failed: false };
+    const merged = await Promise.all([accounts, contacts].map((t) => db.select({ id: t.id }).from(t).where(and(eq(t.orgId, orgId), eq(t.mergeArchived, true))).limit(1)));
+    if (!merged.some((rows) => rows.length)) return { followed: 0, atTop: 0, failed: false };
+    const orgAccounts = await db.select(colsOf(accounts, ['name', 'parentAccountId', 'accountTier', 'mergeArchived', 'mergedIntoId'])).from(accounts).where(eq(accounts.orgId, orgId));
+    const orgContacts = await db.select(colsOf(contacts, ['firstName', 'lastName', 'title', 'email', 'mergeArchived', 'mergedIntoId'])).from(contacts).where(eq(contacts.orgId, orgId));
+    const landed = {};
+    for (const [key, table, cols] of FOLLOWED) {
+        landed[key] = landedIds(table).length ? await db.select(colsOf(table, cols)).from(table).where(and(eq(table.orgId, orgId), inArray(table.id, landedIds(table)))) : [];
+    }
+    const write = (table, { id, old, new: now }) => db.update(table).set(now).where(and(eq(table.orgId, orgId), eq(table.id, id), ...heldAs(table, old))).returning({ id: table.id });
+    let followed = 0, atTop = 0, failed = false, tree = orgAccounts;
+    const missed = (e) => { failed = true; console.warn('followMerged:', e?.cause?.message || e?.message); };
+    const parents = parentsFollowed(orgAccounts, landedIds(accounts));
+    if (parents.writes.length) {
+        const rests = parents.writes.map((w) => placeRests(orgAccounts, { selfId: w.id, parentIds: [w.new.parentAccountId] }));
+        const rows = [...new Map(rests.flatMap((r) => r.rows).map((r) => [r.id, r])).values()];
+        try {
+            await db.batch([...placeStill(orgId, { rows, branch: [...new Set(rests.flatMap((r) => r.branch))] }), ...parents.writes.map((w) => write(accounts, w))]);
+            followed += parents.under; atTop = parents.atTop;
+            const placed = new Map(parents.writes.map((w) => [w.id, w.new]));
+            tree = orgAccounts.map((a) => ({ ...a, ...placed.get(a.id) }));
+        } catch (e) { missed(e); }
+    }
+    const moves = linksFollowed({ landed, accounts: tree, contacts: orgContacts, hadAccount });
+    const writes = FOLLOWED.flatMap(([key, table]) => moves[key].map((m) => write(table, m)));
+    for (let i = 0; i < writes.length; i += 50) {
+        try { followed += (await db.batch(writes.slice(i, i + 50))).filter((r) => r.length).length; } catch (e) { missed(e); }
+    }
+    return { followed, atTop, failed };
 }
 
 // One field of the rows inserted, cleared of what names no row of this org: { cleared, mirrored, ids } — the
@@ -516,6 +606,10 @@ async function clearSettingsLinks(orgId, restored, failed) {
             const byKind = settingsLinkIdsByKind(row.extra);
             const live = new Map();
             for (const [kind, named] of byKind) live.set(kind, await liveIdsInOrg(kind, named, orgId, { follow: false }));
+            // A list stored before members had app ids holds a member's Clerk id, read as that member (state §0.222, Jeff's J1):
+            // it names one of this org, so it is no stray (state §0.435).
+            const named = (byKind.get('member') || []).filter((id) => typeof id === 'string' && id && !live.get('member').has(id));
+            if (named.length) for (const u of await db.select({ login: users.clerkUserId }).from(users).where(and(eq(users.orgId, orgId), inArray(users.clerkUserId, named)))) live.get('member').set(u.login, u.login);
             const done = settingsLinksCleared(row.extra, (kind) => live.get(kind) || new Map());
             if (!done.cleared) continue;
             counts.push(done.cleared);

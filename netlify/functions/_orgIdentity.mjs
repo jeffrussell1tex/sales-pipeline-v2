@@ -47,7 +47,7 @@ export async function orgIdentityWithin(orgId, ms) {
     } finally { clearTimeout(timer); }
 }
 
-// The org's name for a job's mail (state §0.342; backup-runs.mjs orgNameBounded keeps its own): '' on a failure or after `ms`.
+// The org's name for a job's mail (state §0.342): '' on a failure or after `ms`.
 export const orgNameWithin = async (orgId, ms) => (await orgIdentityWithin(orgId, ms))?.name || '';
 
 // The org's own settings row.

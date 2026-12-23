@@ -21,8 +21,8 @@ export function isDay(v) {
     return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d;
 }
 const isTime = (v) => typeof v === 'string' && v !== '' && Number.isFinite(Date.parse(v));
-const isMemberId = (v) => v === null || (typeof v === 'string' && /^usr_[A-Za-z0-9-]{1,80}$/.test(v));
-const isText = (v, max = 200) => typeof v === 'string' && v.length <= max;
+export const isMemberId = (v) => v === null || (typeof v === 'string' && /^usr_[A-Za-z0-9-]{1,80}$/.test(v));
+export const isText = (v, max = 200) => typeof v === 'string' && v.length <= max;
 
 // Where a move was made: the deal's own save, or an import's Overwrite.
 export const HISTORY_SOURCES = Object.freeze(['deal', 'import']);
