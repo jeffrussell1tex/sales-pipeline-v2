@@ -2,7 +2,8 @@
 //
 // The small security closes (state §0.191; OPEN_ITEMS §1, item 1):
 //
-//   AUDIT    audit-log.mjs's POST takes only the app's own entries — the pairs
+//   AUDIT    audit-log.mjs's POST takes only Dispatch's own entries (a CRM save's
+//            row is the server's since state §0.416) — the pairs
 //            App.jsx's addAudit is called with — each behind the gate of the work
 //            it records. Before, any action and entity type a member sent was
 //            written (only quote events were refused, §0.156). THE GUARD: every
@@ -63,7 +64,7 @@ test('AUDIT: the app\'s own entries are taken, by kind; anything else is not', (
     const refused = [
         ['quote.approved', 'quote'], ['update', 'quote'], ['quote.sentback', 'account'],
         ['user.role', 'user'], ['settings.updated', 'settings'], ['update', 'user'],
-        ['delete', 'opportunity'], ['create', 'lead'], ['merge', 'opportunity'], ['merge', 'account'], ['merge', 'contact'],
+        ['delete', 'opportunity'], ['create', 'lead'], ['create', 'opportunity'], ['update', 'account'], ['update', 'contact'], ['create', 'task'], ['merge', 'opportunity'], ['merge', 'account'], ['merge', 'contact'],
         ['Update', 'account'], [' update', 'account'], ['update', 'Account'],
         ['dispatch.schedule', 'opportunity'], ['dispatch.timeoff.unassign', 'dispatch_job'],
         ['dispatch.anything', 'dispatch_job'], ['__proto__', 'account'], ['hasOwnProperty', 'account'],
@@ -114,8 +115,8 @@ test('AUDIT: every addAudit call under src/ names a pair the endpoint takes (the
             }
         });
     }
-    // Not vacuous: the call sites read on 9 Oct (the hooks, the merges, Dispatch).
-    for (const pair of ['create opportunity', 'update task', 'update account', 'create contact', 'dispatch.crew.hold dispatch_job', 'dispatch.timeoff.unassign dispatch_technician']) {
+    // Not vacuous: the call sites read on 9 Oct (Dispatch's).
+    for (const pair of ['dispatch.schedule.bulk dispatch_job', 'dispatch.crew.hold dispatch_job', 'dispatch.timeoff.unassign dispatch_technician']) {
         assert.ok(seen.includes(pair), `the scan found ${pair}`);
     }
     // And nothing on the list that no call site sends.
@@ -130,10 +131,9 @@ test('AUDIT: audit-log.mjs refuses an entry not on the list before anything is w
     const insertAt = post.indexOf('await db.insert(auditLog)');
     assert.ok(kindAt > 0 && kindAt < insertAt, 'the list is read first');
     assert.ok(post.includes("if (!kind) {\n                return { statusCode: 403,"), 'not on the list: 403');
-    const gates = between(post, "if (kind === 'crm') {", 'const callerName');
-    assert.ok(gates.includes('const forbidden = requireWrite(auth, event, headers);\n                if (forbidden) return forbidden;'), 'a CRM entry: the CRM write roles');
-    assert.ok(gates.includes('const gate = await dispatchGate(auth, event, headers);\n                if (gate.response) return gate.response;'), 'a Dispatch entry: the Dispatch gate');
-    assert.equal(s.split('requireWrite(').length - 1, 1, 'requireWrite once, inside the CRM branch');
+    const gates = between(post, 'if (!kind) {', 'const callerName');
+    assert.ok(gates.includes('const gate = await dispatchGate(auth, event, headers);\n            if (gate.response) return gate.response;'), 'a Dispatch entry: the Dispatch gate');
+    assert.ok(gates.includes('gate.response') && gates.indexOf('const about = await recordOf(data, orgId);') > gates.indexOf('gate.response'), 'the record read after the gate (run in tests/audit-saves.test.mjs)');
     assert.ok(!s.includes('isQuoteEvent'), 'the list covers quote events (§0.156)');
 });
 

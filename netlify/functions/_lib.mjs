@@ -78,11 +78,19 @@ export const profileWith = (keys) => sql`(case when jsonb_typeof(${users.profile
     when jsonb_typeof(${users.profile}) = 'string' and (${users.profile} #>> '{}') is json object then (${users.profile} #>> '{}')::jsonb
     else '{}'::jsonb end || ${JSON.stringify(keys)}::jsonb)`;
 
+// The name an audit row carries: as handed in (null is an answer), else the member's here, by their Clerk id (state §0.416:
+// eighteen calls left the log to draw the id). None on a failed read — the row is written all the same.
+const auditName = async (orgId, { userId = null, userName }) => (userName !== undefined ? userName : userId ? await getCallerName(userId, orgId) : null);
+
+// A failed statement's message lists its parameters, a person's address among them: its code alone is logged (state §0.416).
+const codeOf = (e) => e?.cause?.code ?? e?.code ?? '';
+
 // Best-effort audit-log writer shared by entity endpoints. Never throws —
 // an audit failure must not fail (or roll back the visibility of) the
 // operation being audited; it is logged server-side instead.
-export async function writeAudit(orgId, { action, entityType, entityId, entityName = null, detail = null, userId = null, userName = null }) {
+export async function writeAudit(orgId, { action, entityType, entityId, entityName = null, detail = null, userId = null, userName }) {
     try {
+        const named = await auditName(orgId, { userId, userName });
         const [row] = await db.insert(auditLog).values({
             id: 'audit_' + randomUUID(),
             orgId,
@@ -92,12 +100,26 @@ export async function writeAudit(orgId, { action, entityType, entityId, entityNa
             entityName,
             detail,
             userId,
-            userName,
+            userName: named,
             timestamp: new Date(),
         }).returning();
         await streamAudit(orgId, row);
     } catch (e) {
-        console.warn('writeAudit error:', e.message);
+        console.warn('writeAudit error:', codeOf(e));
+    }
+}
+
+// The rows of one save, together (state §0.416): one insert and one delivery, within one STREAM_MS — a save that wrote its rows
+// one after another could outlast the function. An entry that is null is none. Never throws, as writeAudit.
+export async function writeAudits(orgId, userId, list) {
+    const due = list.filter(Boolean);
+    if (!due.length) return;
+    try {
+        const userName = await auditName(orgId, { userId });
+        const rows = await db.insert(auditLog).values(due.map((f) => auditValues(orgId, { ...f, userId, userName }))).returning();
+        await streamAudit(orgId, rows);
+    } catch (e) {
+        console.warn('writeAudits error:', codeOf(e));
     }
 }
 

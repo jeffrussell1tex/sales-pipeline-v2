@@ -11,7 +11,7 @@ import { postDealEvents, postBulkStageMove } from './send-slack.mjs';
 import { dispatchAutomations } from './dispatch-automations.mjs';
 import { dealEventData } from '../../src/utils/automationEvents.js';
 import {
-    serverErrorBody, writeAudit, auditAs, getCallerName, getCallerId, bulkInsert, bulkUpsert, assertOwnership,
+    serverErrorBody, writeAudit, writeAudits, getCallerName, getCallerId, bulkInsert, bulkUpsert, assertOwnership,
     ambiguousOwnerResponse,
     ownerDecided, ownersDecided, ownerAnswer,   // the owner a save names, one rule (state §0.365)
     resolveCaller, memberNamesOf,
@@ -20,7 +20,7 @@ import {
 import { amongRows } from './_bulk.mjs';
 import { ownerColumnOf, mayMutate } from './_ownership.mjs';
 import { rowsWithOwners } from '../../src/utils/ownerDecide.js';
-import { deletionAudit } from './_audit.mjs';
+import { deletionAudit, updateAudit, createAudit, bulkAudit } from './_audit.mjs';
 import { partialRows } from './_sanitize.mjs';
 import { applyStageChanges, moveDayOf, stageMoveOf, resolveStageChange } from './_stage.mjs';
 // A deal's team notes, one operation at a time (state §0.236): the rules, shared with the deal window.
@@ -461,6 +461,7 @@ export const handler = async (event) => {
                 const result = await bulkInsert({ table: opportunities, rows: owned.rows, orgId, claim: () => stagesStill(orgId, inStages.asRead) });
                 // Each deal written scored (AI scoring batch 2A); the screens reload the deals after an import.
                 await rescoreDeals(orgId, result.insertedIds);
+                await writeAudits(orgId, userId, [bulkAudit('opportunity', { created: result.inserted, asked: data.length, role: userRole, userId })]);   // state §0.416
                 return { statusCode: 201, headers, body: JSON.stringify(result) };
             }
             // Single insert
@@ -512,6 +513,8 @@ export const handler = async (event) => {
             // Its lead, where it was made from one (state §0.373) — beside the deal's own mail and rules, awaited with them: each
             // one's rules may take EVENT_RULES_MS, and the request has 60 s.
             const marking = leadMarkedConverted(event, data.fromLeadId);
+            // Its audit row, started beside them and awaited below (state §0.416): a slow audit destination never holds the lead's.
+            const logged = writeAudit(orgId, createAudit('opportunity', inserted, { role: userRole, userId }));   // never throws
 
             // Email: new opportunity created — notify the assigned rep only if
             // SOMEONE ELSE created it.
@@ -547,6 +550,7 @@ export const handler = async (event) => {
             // Waited for (state §0.358; guide §18b182): a run left behind is frozen with the function. Never throws; bounded.
             await dispatchAutomations(orgId, 'opportunity.created', dealEventData(inserted));
             const lead = await marking;
+            await logged;
 
             // The new deal scored, and handed back with its score (AI scoring batch 2A).
             const scores = await rescoreDeals(orgId, [inserted.id]);
@@ -710,9 +714,10 @@ export const handler = async (event) => {
                 // one read — a row refused or not found is not counted.
                 const unwritten = new Set([...(result.notFound || []), ...(result.forbidden || [])].map(x => (x && typeof x === 'object' ? x.id : x)));
                 const movedIn = (key) => keyed.rows.filter(r => key in r && priors.has(r.id) && !unwritten.has(r.id) && (priors.get(r.id)[key] ?? null) !== (r[key] ?? null)).length;
+                const said = [];   // the batch's audit rows, written together below (state §0.416)
                 const closeMoved = movedIn('forecastedCloseDate');
                 if (closeMoved > 0) {
-                    await auditAs(orgId, userId, {
+                    said.push({
                         action: 'opportunity.close_dates_moved_bulk', entityType: 'opportunity', entityId: 'BATCH',
                         entityName: `${closeMoved} deals`,
                         detail: `CSV import moved the close date of ${closeMoved} of ${data.length} deals`,
@@ -721,24 +726,30 @@ export const handler = async (event) => {
                 // One for the batch's moves to another pipeline too (Settings → Pipelines' "Move its open deals", state §0.375).
                 const pipeMoved = movedIn('pipelineId');
                 if (pipeMoved > 0) {
-                    await auditAs(orgId, userId, {
+                    said.push({
                         action: 'opportunity.pipeline_moved_bulk', entityType: 'opportunity', entityId: 'BATCH',
                         entityName: `${pipeMoved} deal${pipeMoved === 1 ? '' : 's'}`,
                         detail: `Moved ${pipeMoved} of ${data.length} deal${data.length === 1 ? '' : 's'} to another pipeline`,
                     });
                 }
+                // The other columns the file filled: the two above and the stage, below, have rows of their own. Only a key its rows
+                // name and the write wrote — never a body's own words.
+                said.push(bulkAudit('opportunity', { updated: result.updated, asked: data.length, keys: data.flatMap((d) => Object.keys(d)).filter((k) => sentKeys.has(k)),
+                    skip: ['stage', 'pipelineId', 'forecastedCloseDate', 'closeQuarter'], role: userRole, userId }));
                 // One audit record for the batch, not one per deal. A 500-row
                 // import moving 200 deals is one action by one person. Its moves are the rows written (state §0.275, the
                 // review): a row refused or not found — one reassigned since its read among them — moved nothing, and
                 // is neither counted nor posted, by the import's own rule (resolveStageChange).
                 const movedRows = staged.rows.filter(r => !unwritten.has(r.id) && resolveStageChange(r, priors.get(r.id), importDate).changed);
                 if (movedRows.length > 0) {
-                    await writeAudit(orgId, {
+                    said.push({
                         action: 'opportunity.stage_changed_bulk', entityType: 'opportunity', entityId: 'BATCH',
                         entityName: `${movedRows.length} deals`,
                         detail: `CSV import moved ${movedRows.length} of ${data.length} deals to a new stage`,
-                        userId,
                     });
+                }
+                await writeAudits(orgId, userId, said);
+                if (movedRows.length > 0) {
                     // One Slack post for the batch too (state §0.106) — under the org's
                     // 'stageChanged' switch, never one post per deal. Never throws.
                     await postBulkStageMove(orgId, { summary: bulkStageSummary(movedRows, priors), total: data.length, mover: await getCallerName(userId, orgId) });
@@ -792,6 +803,8 @@ export const handler = async (event) => {
                         .where(and(eq(opportunities.id, data.id), eq(opportunities.orgId, orgId), notesStill(stored.comments), mine))
                         .returning();
                     if (written) {
+                        // A note taken off is the one change of the notes that leaves no trace (state §0.416): said, never its words.
+                        if (op.op === 'delete') await writeAudit(orgId, updateAudit('opportunity', stored, written, { more: ['team note deleted'], role: userRole, userId }));
                         // The deal's rep hears of a note by someone else (the "new note" email, as before §0.236).
                         // By its author's app id (state §0.304): a name was compared with the name the deal carries.
                         if (op.op === 'add') {
@@ -844,6 +857,7 @@ export const handler = async (event) => {
                         .where(and(eq(opportunities.id, data.id), eq(opportunities.orgId, orgId), peopleStill(stored), mine))
                         .returning();
                     if (written) {
+                        await writeAudits(orgId, userId, [updateAudit('opportunity', stored, written, { keys: ['contactIds', 'contacts'], role: userRole, userId })]);
                         // The "updated" email, as this change sent it before §0.364 (to the deal's owner, never of their own act).
                         await maybeEmail(written, me.id, 'opportunityUpdated', {
                             dealName:      written.opportunityName || 'Deal',
@@ -978,15 +992,21 @@ export const handler = async (event) => {
             // owner taken off where she may not read it, not found (§0.365).
             if (!upserted) return await missedDealWrite({ auth, id: data.id, headers, gone: { statusCode: 404, headers, body: JSON.stringify({ error: 'Opportunity not found' }) } });
             // The move this write made, by its time (Jeff's Q4): one audit row, from → to.
+            const said = [];
             const closeMoves = Array.isArray(upserted?.closeDateHistory) ? upserted.closeDateHistory : [];
             const closeMove = closeNamed ? closeMoves[closeMoves.length - 1] : null;
             if (closeMove && closeMove.timestamp === now) {
-                await auditAs(orgId, userId, {
+                said.push({
                     action: 'opportunity.close_date_moved', entityType: 'opportunity', entityId: upserted.id,
                     entityName: upserted.opportunityName || upserted.account || upserted.id,
                     detail: moveWords(closeMove),
                 });
             }
+            // The other fields it changed, beside it (state §0.416): one insert and one delivery for the save, before the mail and the
+            // rules, so neither can lose it. Only what this save wrote: a stage it named as stored, moved by another since, is theirs.
+            said.push(updateAudit('opportunity', existing, upserted, { keys: [...Object.keys(data), ...Object.keys(owner.write || {})].filter((k) => k in updateData),
+                skip: said.length ? ['forecastedCloseDate', 'closeQuarter'] : [], role: userRole, userId }));
+            await writeAudits(orgId, userId, said);
 
             const stageChanged = !!move && upserted.stage !== previousStage;   // this save's own move: one renamed, or moved by another, since the read is not (state §0.302)
             // Who acted, by their member name — never the Clerk id, which the emails printed (state §0.240, finding 3);

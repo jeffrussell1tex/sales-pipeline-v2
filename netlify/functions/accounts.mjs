@@ -6,13 +6,13 @@ import { crmReadScope } from '../../src/utils/roles.js';
 import { dealVisibleTo } from '../../src/utils/roles.js';   // the deals read rule, as the deals GET reads it (state §0.384)
 import { dealReadContext } from './_dealAccess.mjs';   // what a move answers, by the deals read rule (state §0.384)
 import {
-    serverErrorBody, writeAudit, getCallerId, bulkUpsert, bulkInsert, assertOwnership,
+    serverErrorBody, writeAudit, writeAudits, getCallerId, bulkUpsert, bulkInsert, assertOwnership,
     rekeyBulkOwners, ambiguousOwnerResponse,
     ownerDecided, ownersDecided, ownerAnswer,   // the owner a save names, one rule (state §0.365; an import's rows §0.369)
     ownIdTaken, ownerWriteFilter, missedWrite, ownerClaim, claimRefused, batchLost, stampAsRead, stampStill,
 } from './_lib.mjs';
 import { ownerColumnOf, mayMutate } from './_ownership.mjs';
-import { deletionAudit } from './_audit.mjs';
+import { deletionAudit, updateAudit, createAudit, bulkAudit } from './_audit.mjs';
 import { openDealOfAccount, openDealOfAnyAccount, openDealRefusal, dealLabel, tiesStill, tieRefusal, noOpenDealOn } from './_openDeals.mjs';
 import { notMerged, mergedDeleteRefusal, mergedPutRefusal, survivorSeenBy, mergedAwayIds, mergedApart, mergeMarkBack } from './_mergedDelete.mjs';   // a merged-away account is never deleted (state §0.282), nor saved over (§0.389)
 import { partialRows, cellsStanding } from './_sanitize.mjs';
@@ -356,6 +356,7 @@ export const handler = async (event) => {
                     result.linksCleared = swept.cleared;
                     if (swept.failed.length) result.linksNotChecked = swept.failed;   // said, not left silent
                 }
+                await writeAudits(orgId, userId, [bulkAudit('account', { created: result.inserted, asked: data.length, role: userRole, userId })]);   // state §0.416
                 return { statusCode: 201, headers, body: JSON.stringify(result) };
             }
             // Single insert
@@ -436,6 +437,7 @@ export const handler = async (event) => {
             // with code 'idInUse', which the screen reads as landed. Another org's id: the words alone, below.
             if (!inserted && await ownIdTaken(accounts, newRow.id, orgId)) return { statusCode: 409, headers, body: JSON.stringify({ error: 'That account id is already in use.', code: 'idInUse' }) };
             if (!inserted) return { statusCode: 409, headers, body: JSON.stringify({ error: 'That account id is already in use.' }) };
+            await writeAudit(orgId, createAudit('account', inserted, { restored: data.restore === true && mayRestore, role: userRole, userId }));   // state §0.416
             return { statusCode: 201, headers, body: JSON.stringify({ account: inserted }) };
         }
         if (event.httpMethod === 'PUT') {
@@ -511,6 +513,8 @@ export const handler = async (event) => {
                     // The cells a row does not name stand as stored (state §0.395), and its name whatever it says: an import renames nothing.
                     stands: { ...cellsStanding(data, { ownerName: 'accountOwner', ownerId: 'ownerId' }), name: data.map(d => d.id) },
                 });
+                await writeAudits(orgId, userId, [bulkAudit('account', { updated: result.updated, asked: data.length, keys: keyed.rows.flatMap((r) => Object.keys(r)),
+                    skip: ['name', 'parentAccountId', 'accountTier'], role: userRole, userId })]);   // it writes none of the three (state §0.416)
                 return { statusCode: 200, headers, body: JSON.stringify({ ...(await mergedApart('account', result, merged, orgId, may)), ambiguousOwners: keyed.ambiguousOwners, unmatchedOwners: keyed.unmatchedOwners }) };
             }
             if (!data.id) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id is required' }) };
@@ -673,6 +677,12 @@ export const handler = async (event) => {
                     .where(and(eq(contacts.accountId, upserted.id), eq(contacts.orgId, orgId)));
                 renamed = true;
             }
+            // What it changed (state §0.416). What a move wrote beside the account is a count, never a name: the log's readers are an
+            // Admin and a Manager, and each account's own row is its own.
+            const count = (n, one, many) => (n ? `${n} ${n === 1 ? one : many}` : null);
+            await writeAudits(orgId, userId, [updateAudit('account', prior, upserted, { keys: Object.keys(updateDataMerged), role: userRole, userId, more: [
+                count(retiered.length, 'account under it changed level', 'accounts under it changed level'),
+                count(lifts.slice(0, made.length).flat().length, 'deal moved up', 'deals moved up')] })]);
             return { statusCode: 200, headers, body: JSON.stringify({ account: upserted, renamed, retiered: retiered.filter((r) => seen?.account(r)), liftedDeals }) };
         }
         if (event.httpMethod === 'DELETE') {

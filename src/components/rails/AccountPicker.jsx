@@ -32,7 +32,7 @@ export default function AccountPicker({ value, onChange, onSelectAccount, onSele
     // accounts + setAccounts come from context so this drops into any component under
     // AppProvider (rails AND prop-driven modals) with no prop-threading, and stays a
     // single source of truth — a newly created account appears everywhere at once.
-    const { accounts, setAccounts, loadAccounts, addAudit } = useApp();
+    const { accounts, setAccounts, loadAccounts } = useApp();
     // The new account's id per name typed (state §0.261, the unknown-save rule's Part 6): a second press for the same name
     // after an answer that proved nothing is the same account — answered already stored if the first landed.
     const madeIds = React.useRef({});
@@ -100,7 +100,7 @@ export default function AccountPicker({ value, onChange, onSelectAccount, onSele
             if (!res.ok) {
                 const body = await res.json().catch(() => null);
                 if (!stillOrg(askedOrg)) return;
-                if (landedBefore(res.status, body)) { loadAccounts && loadAccounts(); addAudit && addAudit('create', 'account', newAccount.id, name, ''); made(newAccount, name); return; }
+                if (landedBefore(res.status, body)) { loadAccounts && loadAccounts(); made(newAccount, name); return; }
                 // A name another live account has (state §0.378): refused in the server's words below — and the list read again,
                 // so one the caller may open is offered as a row in place of Create.
                 if (res.status === 409 && body?.code === NAME_TAKEN) loadAccounts && loadAccounts();
@@ -114,7 +114,6 @@ export default function AccountPicker({ value, onChange, onSelectAccount, onSele
             if (!stillOrg(askedOrg)) return;
             const saved = data.account || { ...newAccount, orgId: askedOrg };   // the org it was sent to: Mine reads it (§0.356)
             setAccounts && setAccounts(prev => [...prev, saved]);
-            addAudit && addAudit('create', 'account', saved.id, name, '');   // the audit row the rail's create writes (state §0.378)
             made(saved, name);
         } catch (e) {
             if (!stillOrg(askedOrg)) return;

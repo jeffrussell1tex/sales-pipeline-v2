@@ -1,13 +1,35 @@
 import { db } from '../../db/index.js';
-import { auditLog } from '../../db/schema.js';
+import { auditLog, dispatchJobs, dispatchTechnicians } from '../../db/schema.js';
 import { desc, and, eq } from 'drizzle-orm';
-import { verifyAuth, requireWrite, requireRole } from './auth.mjs';
+import { verifyAuth, requireRole } from './auth.mjs';
 import { serverErrorBody, getCallerName } from './_lib.mjs';
 import { streamAudit } from './_auditStream.mjs';
 import { dispatchGate } from './_dispatchGate.mjs';
-import { clientAuditKind } from './_auditClientEntries.mjs';
+import { clientAuditKind, MANY_JOBS } from './_auditClientEntries.mjs';
+import { fitText, charCount } from '../../src/utils/columnFit.js';
 import { exportRecordRefusal, mayExport, exportEntryOf } from './_exportAudit.mjs';
 import { randomUUID } from 'crypto';
+
+// What a Dispatch entry is about: the job or the technician, by id in this org, named from its row (state §0.416). null: this org
+// holds none — the entry named any id, and any name, of any record.
+async function recordOf({ action, entityType, entityId }, orgId) {
+    if (action === MANY_JOBS) return { id: 'BATCH', name: 'Mass schedule' };
+    if (entityType === 'dispatch_technician') {
+        const [t] = await db.select({ id: dispatchTechnicians.id, firstName: dispatchTechnicians.firstName, lastName: dispatchTechnicians.lastName })
+            .from(dispatchTechnicians).where(and(eq(dispatchTechnicians.id, String(entityId)), eq(dispatchTechnicians.orgId, orgId)));
+        return t ? { id: t.id, name: [t.firstName, t.lastName].filter(Boolean).join(' ') } : null;
+    }
+    const [j] = await db.select({ id: dispatchJobs.id, jobNumber: dispatchJobs.jobNumber, title: dispatchJobs.title })
+        .from(dispatchJobs).where(and(eq(dispatchJobs.id, String(entityId)), eq(dispatchJobs.orgId, orgId)));
+    return j ? { id: j.id, name: [j.jobNumber, j.title].filter(Boolean).join(' · ') } : null;   // as dispatch-jobs.mjs names it
+}
+
+// The entry's words, the screen's own: one line. They are the only record of the checks a dispatcher overrode, so a cut shows.
+const WORDS_MAX = 2000;
+const wordsOf = (detail) => {
+    const said = typeof detail === 'string' ? detail.replace(/\s+/g, ' ').trim() : '';
+    return charCount(said) > WORDS_MAX ? `${fitText(said, WORDS_MAX - 1)}…` : said || null;
+};
 
 export const handler = async (event) => {
     const headers = { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type, Authorization' };
@@ -55,10 +77,11 @@ export const handler = async (event) => {
         }
         if (event.httpMethod === 'POST') {
             const data = JSON.parse(event.body);
-            if (!data.id || !data.action || !data.entityType || !data.entityId) {
-                return { statusCode: 400, headers, body: JSON.stringify({ error: 'Missing required fields: id, action, entityType, entityId' }) };
+            if (!data.action || !data.entityType || !data.entityId) {
+                return { statusCode: 400, headers, body: JSON.stringify({ error: 'Missing required fields: action, entityType, entityId' }) };
             }
-            // Only the app's own entries (_auditClientEntries.mjs). Every other event
+            // Only Dispatch's own entries (_auditClientEntries.mjs): what a screen knows and its
+            // save does not say — the crew held, the checks overridden. Every other event
             // is the server's to write as the work happens: a member could post
             // "quote.approved" for their own quote (§0.156), or "user.role" — the actor
             // is the caller's, but the event is invented — so none is taken.
@@ -66,29 +89,24 @@ export const handler = async (event) => {
             if (!kind) {
                 return { statusCode: 403, headers, body: JSON.stringify({ error: 'Forbidden: only the app\'s own entries are recorded here; the server records the rest as the work happens' }) };
             }
-            // The gate of the work the entry records: a CRM entry the CRM write
-            // roles; a Dispatch entry the Dispatch module's gate (a Dispatcher
-            // schedules crews, and writes no CRM record).
-            if (kind === 'crm') {
-                const forbidden = requireWrite(auth, event, headers);
-                if (forbidden) return forbidden;
-            } else {
-                const gate = await dispatchGate(auth, event, headers);
-                if (gate.response) return gate.response;
-            }
-            // Actor and time are derived server-side and the client's values are
+            // The gate of the work the entry records: the Dispatch module's.
+            const gate = await dispatchGate(auth, event, headers);
+            if (gate.response) return gate.response;
+            const about = await recordOf(data, orgId);
+            if (!about) return { statusCode: 404, headers, body: JSON.stringify({ error: 'That record was not found, so nothing was recorded.' }) };
+            // Actor, time and the row's own id are derived server-side and the client's values are
             // ignored. Previously these were taken straight from the request body
             // (App.jsx sends a display name as userId), which let any authenticated
             // member forge entries attributing arbitrary actions to another user at
             // an arbitrary timestamp — and a log anyone can write to is not evidence.
             const callerName = await getCallerName(userId, orgId);
             const [inserted] = await db.insert(auditLog).values({ orgId,
-                id:         data.id,
+                id:         'audit_' + randomUUID(),
                 action:     data.action,
                 entityType: data.entityType,
-                entityId:   data.entityId,
-                entityName: data.entityName || null,
-                detail:     data.detail     || null,
+                entityId:   about.id,
+                entityName: about.name || null,
+                detail:     wordsOf(data.detail),
                 userId,
                 userName:   callerName || null,
                 timestamp:  new Date(),

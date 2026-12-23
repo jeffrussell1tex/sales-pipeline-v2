@@ -134,6 +134,7 @@ export const loadCut = async (f, range) => {
 };
 // _lib.mjs keeps who a caller is, and the org's roster, for 30 s: cleared before each ask, so no request answers another.
 const { invalidateRoster } = await import(new URL('netlify/functions/_lib.mjs', ROOT).href);
+const { invalidateAuditStream } = await import(new URL('netlify/functions/_auditStream.mjs', ROOT).href);   // and the audit destinations (§0.416)
 
 // What a request that names no rows finds: an org with Dispatch on, and nothing else.
 const PLAIN_ROWS = { settings: [{ orgId: 'org_a', extra: { dispatchEnabled: true } }] };
@@ -142,7 +143,7 @@ const WRITES = new Set(['insert', 'update', 'delete', 'batch', 'execute', 'store
 const made = (v) => (typeof v === 'function' ? v() : v);
 // One request as one role (null: signed out; TURNED_OFF: refused by sign-in as a deactivated member is): { refused, status, said, wrote, asked } — asked: the statements it made.
 export async function ask(handler, f, r, role) {
-    invalidateRoster();
+    invalidateRoster(); invalidateAuditStream();
     G.ops = [];
     G.rows = r.rows || PLAIN_ROWS;
     G.clerk = r.clerk || {};

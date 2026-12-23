@@ -208,7 +208,7 @@ test('WIRING: both creates keep the lead id out of the deal and mark the lead af
     assert.ok(save.indexOf('                    setShowModal(false); setOppModalError(null);', at) >= 0 && after > save.indexOf('                    setShowModal(false); setOppModalError(null);', at), 'after the landed deal closes the window');
     const lostFn = between(HOOK, '    const completeLostSave = async (', '\n    };\n');
     const la = lostFn.indexOf('            if (fromLeadId) deps.onLeadConverted?.(fromLeadId, r.data?.lead);');
-    assert.ok(lostFn.includes("addAudit('create', 'opportunity', newId") && la > lostFn.indexOf("addAudit('create', 'opportunity', newId"), 'after the create is stored');
+    assert.ok(lostFn.includes('if (r.data && r.data.opportunity) setOpportunities(prev => prev.map(o => (o.id === newId') && la > lostFn.indexOf('if (r.data && r.data.opportunity) setOpportunities(prev => prev.map(o => (o.id === newId'), 'after the create is stored');
     assert.equal(HOOK.split('deps.onLeadConverted?.(fromLeadId, ').length - 1, 2, 'the two creates, never an edit');
     const app = code(read('src/App.jsx'));
     assert.ok(app.includes('        get onLeadConverted()     { return _onLeadConvertedRef.current; },') && app.includes('    _onLeadConvertedRef.current = markLeadConverted;'));

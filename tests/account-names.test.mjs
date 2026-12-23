@@ -171,7 +171,7 @@ const picker = ({ value, accounts = [{ id: 'a1', name: 'Pane Shell Chemical', or
     return { screen, did, create: () => screen.press(screen.one((n) => n.props?.onClick && /as a new account/.test(screen.textOf(n)) && !n.children.some((c) => typeof c !== 'string' && c.props?.onClick), 'Create')) };
 };
 
-test('AN8 the picker\'s Create: a name another rep\'s account has is refused in the server\'s words, nothing picked, the list read again; a create that lands writes its audit row', async () => {
+test('AN8 the picker\'s Create: a name another rep\'s account has is refused in the server\'s words, nothing picked, the list read again; a create that lands sends no audit entry of its own (the server writes the row, state §0.416)', async () => {
     const words = "An account of this name exists that you can't open — ask an Admin.";
     const refused = picker({ value: 'Ineos', reply: () => answer(409, { error: words, code: NAME_TAKEN, field: 'name' }) });
     refused.create();
@@ -184,8 +184,7 @@ test('AN8 the picker\'s Create: a name another rep\'s account has is refused in 
     const landed = picker({ value: 'Lane Co', reply: (b) => answer(201, { account: { ...b, orgId: 'org_a' } }) });
     landed.create();
     await settled(landed.screen.turns());
-    assert.deepEqual([landed.did.picked, landed.did.audits.map((a) => [a[0], a[1], a[3], a[4]])], [['Lane Co'], [['create', 'account', 'Lane Co', '']]]);
-    assert.equal(landed.did.audits[0][2], landed.did.sent[0].id, 'the id it sent');
+    assert.deepEqual([landed.did.picked, landed.did.audits], [['Lane Co'], []]);
 });
 
 test('AN9 with Create off, a name a listed row matches shows the row and no refusal beside it; a name nothing matches says it is no saved account', () => {

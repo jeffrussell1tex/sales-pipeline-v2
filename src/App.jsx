@@ -349,8 +349,7 @@ function App() {
     // The org's deal stages (state §0.299; src/utils/stages.js): the Pipeline tab drew a list written into the app.
     const stages = useMemo(() => orgStages(settings), [settings?.funnelStages]);   // eslint-disable-line react-hooks/exhaustive-deps
 
-    // Dependency refs — populated after showConfirm/softDelete/addAudit are defined below
-    const _addAuditRef    = useRef(null);
+    // Dependency refs — populated after showConfirm/softDelete are defined below
     const _showConfirmRef = useRef(null);
     const _softDeleteRef  = useRef(null);
     const _setUndoRef     = useRef(null);
@@ -364,7 +363,6 @@ function App() {
     const _adoptDealRef = useRef(null);
     const _reloadDealsRef = useRef(null);
     const _deps = {
-        get addAudit()            { return _addAuditRef.current; },
         get showConfirm()         { return _showConfirmRef.current; },
         get softDelete()          { return _softDeleteRef.current; },
         get setUndoToast()        { return _setUndoRef.current; },
@@ -522,23 +520,19 @@ function App() {
         setBlockedDeleteModal({ title, message });
     };
 
-    const addAudit = (action, entity, entityId, label, detail = '') => {
+    // Dispatch's own entries (state §0.416: a CRM save's row is the server's). The server reads the record by its id and takes its
+    // name, the actor, the time and the row's id itself; `_label`, the name on screen, is not sent.
+    const addAudit = (action, entity, entityId, _label, detail = '') => {
         // Fire-and-forget POST to Neon — never blocks the UI
-        const id = 'audit_' + crypto.randomUUID();
         // dbfetch-ignore: mirrors the server's writeAudit, which is best-effort by
         // design — an audit failure must never roll back the operation it records.
         dbFetch('/.netlify/functions/audit-log', {
             method: 'POST',
             body: JSON.stringify({
-                id,
                 action,
                 entityType: entity,
                 entityId:   String(entityId || ''),
-                entityName: label  || null,
                 detail:     detail || null,
-                userId:     currentUser || null,
-                userName:   currentUser || null,
-                timestamp:  new Date().toISOString(),
             }),
         }).catch(err => console.warn('addAudit write failed:', err.message));
     };
@@ -568,7 +562,6 @@ function App() {
         useMerge({ setAccounts, setContacts, loadAccounts, loadContacts, loadOpportunities, loadTasks, loadActivities, offerUndo, setUndoToast, currentUser: { name: currentUser } });
 
     // Populate refs so data hooks can call these safely
-    _addAuditRef.current    = addAudit;
     _showConfirmRef.current = showConfirm;
     _softDeleteRef.current  = softDelete;
     _setUndoRef.current     = setUndoToast;

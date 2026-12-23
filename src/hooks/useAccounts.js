@@ -12,7 +12,7 @@ import { refusalWords, failureWords, heardRefusal, landedBefore, maybeSaid } fro
 const byIdOf = (list) => new Map((list || []).map(a => [a.id, a]));
 
 export function useAccounts(deps) {
-    const { addAudit, showConfirm, softDelete, setUndoToast, showBlockedDelete } = deps;
+    const { showConfirm, softDelete, setUndoToast, showBlockedDelete } = deps;
 
     const [accounts, setAccounts] = useState([]);
     const [accountModalError, setAccountModalError] = useState(null);
@@ -229,7 +229,7 @@ export function useAccounts(deps) {
         setAccountModalError(null);
         setAccountModalSaving(true);
         try {
-            let payload, method, auditAction, auditId, auditName, auditDetail;
+            let payload, method;
             if (editingAccount) {
                 payload = { ...formData, id: editingAccount.id };
                 // Moved under another parent, or its parent cleared (state §0.198; D3, D21): it
@@ -248,12 +248,10 @@ export function useAccounts(deps) {
                     }
                     payload.accountTier = moved.tiers.get(editingAccount.id);
                 }
-                method = 'PUT'; auditAction = 'update'; auditId = editingAccount.id;
-                auditName = formData.name || editingAccount.id; auditDetail = formData.industry || '';
+                method = 'PUT';
             } else if (editingSubAccount) {
                 payload = { ...formData, id: editingSubAccount.id, parentAccountId: editingSubAccount.parentAccountId || editingSubAccount.parentId };
-                method = 'PUT'; auditAction = 'update'; auditId = editingSubAccount.id;
-                auditName = formData.name || editingSubAccount.id; auditDetail = '';
+                method = 'PUT';
             } else if (parentAccountForSub) {
                 // The rail's id, given when it opened (state §0.261, Part 6): a second press after an answer that proved
                 // nothing is the same account — the server answers 'idInUse' if the first landed.
@@ -262,13 +260,11 @@ export function useAccounts(deps) {
                 // account, a site under a business unit — the rule accounts.mjs applies too.
                 const tier = tierUnder(parentAccountForSub.id, byIdOf(accounts));
                 payload = { ...formData, id: newId, parentAccountId: parentAccountForSub.id, accountTier: tier };
-                method = 'POST'; auditAction = 'create'; auditId = newId;
-                auditName = formData.name || newId; auditDetail = 'Sub-account of ' + parentAccountForSub.name;
+                method = 'POST';
             } else {
                 const newId = formData.id || ('id_' + crypto.randomUUID());   // as a sub-account's (§0.261)
                 payload = { ...formData, id: newId };
-                method = 'POST'; auditAction = 'create'; auditId = newId;
-                auditName = formData.name || newId; auditDetail = formData.industry || '';
+                method = 'POST';
             }
             // An Owner nobody touched is left out (§0.368, A2; utils/leaveOut.js): the account's owner stands as stored.
             const res = await dbFetch('/.netlify/functions/accounts', { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(sentBody(payload)) });
@@ -283,7 +279,6 @@ export function useAccounts(deps) {
                 if (!stillOrg(askedOrg)) return;
                 if (method === 'POST' && landedBefore(res.status, body)) {
                     loadAccounts();
-                    addAudit(auditAction, 'account', auditId, auditName, auditDetail);
                     setShowAccountModal(false); setAccountModalError(null);
                     return;
                 }
@@ -291,7 +286,7 @@ export function useAccounts(deps) {
                 // Read again (§0.378): a twin the list lacked, so the rail's own check knows it; one merged away since (§0.389), so the
                 // rail says so and leads to the account it was merged into.
                 if (res.status === 409 && [NAME_TAKEN, 'merged'].includes(body?.code)) loadAccounts();
-                setAccountModalError(heardRefusal(res.status, body) ? why : maybeSaid(`"${auditName}"`, 'saved', why)); setAccountModalSaving(false);
+                setAccountModalError(heardRefusal(res.status, body) ? why : maybeSaid(`"${formData.name || payload.id}"`, 'saved', why)); setAccountModalSaving(false);
                 const current = currentOwnerOf(res.status, body);   // who has it now (§0.368, as a contact's, Q1): the rail adopts it
                 // An answer that proved nothing (§0.379): the rail sends what it sent again, even typed back.
                 return current ? { current } : heardRefusal(res.status, body) ? undefined : { unproven: true };
@@ -319,7 +314,6 @@ export function useAccounts(deps) {
             } else {
                 setAccounts(prev => [...prev, saved]);
             }
-            addAudit(auditAction, 'account', auditId, auditName, auditDetail);
             setShowAccountModal(false); setAccountModalError(null);
         } catch (err) {
             if (!stillOrg(askedOrg)) return;

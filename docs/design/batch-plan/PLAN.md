@@ -1356,7 +1356,7 @@ After: Sales-process settings panels.
 
 ### 68. Audit log, server audit rows and Security health
 
-*audit/security · L · medium*
+*audit/security · L · medium* · **its first half, the server's rows, built 22 Dec (§0.416; harness deferred; not pushed)**
 
 Audit log screens and the server rows they read.
 

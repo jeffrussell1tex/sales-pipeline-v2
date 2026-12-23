@@ -551,7 +551,7 @@ test('THE CLOSED LOST SAVE: the list takes the deal as stored, not the copy sent
     const edit = 'if (r.data && r.data.opportunity) setOpportunities(prev => prev.map(o => (o.id === editingOppRef.id ? r.data.opportunity : o)));';
     const made = 'if (r.data && r.data.opportunity) setOpportunities(prev => prev.map(o => (o.id === newId ? r.data.opportunity : o)));';
     assert.ok(fn.includes(edit), 'an edit');
-    assert.ok(fn.includes('if (!r.ok) {') && fn.indexOf(edit) > fn.indexOf('if (!r.ok) {') && fn.indexOf(edit) < fn.indexOf("addAudit('update', 'opportunity', editingOppRef.id"), 'once stored, before the audit');
+    assert.ok(fn.includes('if (!r.ok) {') && fn.indexOf(edit) > fn.indexOf('if (!r.ok) {'), 'once stored');
     const post = fn.slice(fn.indexOf("const newId = formData.id || ('id_' + crypto.randomUUID());"));
     // Moved in §0.287: the create's refusal reads `if (!r.ok && !r.landed) {` since the unknown-save rule (§0.261) — this pin
     // read `if (!r.ok) {`, gone from the create, and passed on its -1 (an order pin with its earlier line missing).

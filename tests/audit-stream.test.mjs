@@ -199,6 +199,10 @@ test('every audit write site streams the inserted rows after the insert', () => 
     const lib = code(read('netlify/functions/_lib.mjs'));
     assert.ok(lib.includes("import { streamAudit } from './_auditStream.mjs';"));
     assert.ok(lib.includes('}).returning();\n        await streamAudit(orgId, row);'), '_lib.writeAudit');
+    // The rows of one save together (state §0.416): one insert, one delivery.
+    assert.ok(lib.includes('auditValues(orgId, { ...f, userId, userName }))).returning();\n        await streamAudit(orgId, rows);'), '_lib.writeAudits');
+    // A destination's own pause, said to the org's others (state §0.416; run in tests/audit-saves.test.mjs).
+    assert.ok(code(read('netlify/functions/_auditStream.mjs')).includes('if (row && Date.now() - started + DELIVERY_TIMEOUT_MS <= STREAM_MS) await streamAudit(orgId, row, { started, except: dest.id });'), '_auditStream.mjs sayPaused');
     const users = code(read('netlify/functions/users.mjs'));
     assert.ok(users.includes("import { streamAudit } from './_auditStream.mjs';"));
     assert.ok(users.includes('}).returning();\n        if (later) later.push(row); else await streamAudit(orgId, row);'), 'users.mjs writer');
@@ -237,7 +241,7 @@ test('every audit write site streams the inserted rows after the insert', () => 
     // Every audit_log insert in the functions directory, walked (review5 #4): each file named here with its count — a
     // new one fails until it is named, and its row streamed above. Since §0.342 _lib.mjs's two (writeAudit, recordAudit)
     // and _exportRun.mjs's markRun.
-    const inserts = { '_lib.mjs': 2, 'users.mjs': 2, 'audit-log.mjs': 2, 'users-sync.mjs': 1, 'backup-runs.mjs': 1, 'backup.mjs': 1, '_exportRun.mjs': 1 };
+    const inserts = { '_lib.mjs': 3, '_auditStream.mjs': 1, 'users.mjs': 2, 'audit-log.mjs': 2, 'users-sync.mjs': 1, 'backup-runs.mjs': 1, 'backup.mjs': 1, '_exportRun.mjs': 1 };
     const found = {};
     for (const f of readdirSync(new URL('../netlify/functions/', import.meta.url), { recursive: true }).map((x) => String(x).replace(/\\/g, '/'))) {
         if (!/\.m?[jt]s$/.test(f)) continue;
@@ -250,7 +254,7 @@ test('every audit write site streams the inserted rows after the insert', () => 
 test('the delivery module never throws, filters paused destinations, posts through the one sender, and does not import _lib', () => {
     const s = code(read('netlify/functions/_auditStream.mjs'));
     assert.ok(!s.includes("from './_lib.mjs'"), 'a cycle: _lib imports this file');
-    assert.ok(s.includes(".filter(d => !d.paused)"));
+    assert.ok(s.includes(".filter(d => !d.paused && d.id !== except)"));
     assert.ok(s.includes('const sent = await postOutbound(dest.url, { headers, body });') && !/\bfetch\(/.test(s), 'REGRESSION: the stream posts around the one sender (§0.345)');
     assert.ok(s.includes('counted: outboundCounted(sent)') && s.includes('error: outboundDelivered(sent) ? null : outboundSentence(sent)'), 'fixed words, never the network\'s');
     assert.ok(s.includes('eq(auditStreamDestinations.url, dest.url)'), 'a delivery in flight across an edit records nothing on the edited row');

@@ -342,7 +342,7 @@ export default function PipelineTab() {
         accounts, contacts, activities, settings,
         myIdHere, userRole, canSeeAll,
         stages, exportToCSV, exportingCSV,
-        showConfirm, softDelete, addAudit,
+        showConfirm, softDelete,
         getStageColor, getQuarter, getQuarterLabel,
         dealScoreOf,
         visibleOpportunities: allVisibleOpportunities, visibleAllPipelines, getKpiColor,

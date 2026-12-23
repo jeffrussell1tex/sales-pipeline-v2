@@ -2,19 +2,19 @@ import { db } from '../../db/index.js';
 import { activities, leads, settings as settingsTable } from '../../db/schema.js';
 import { eq, asc, and, getTableColumns } from 'drizzle-orm';
 import { verifyAuth, requireRole, canSeeAll, isReadOnly, requireWrite } from './auth.mjs';
-import { crmReadScope } from '../../src/utils/roles.js';
+import { crmReadScope, roleLabelOf } from '../../src/utils/roles.js';
 import { restoredCreated } from '../../src/utils/restoredCreated.js';
 import { emailEnvelopeOf } from '../../src/utils/activityView.js';
 import { createdAtTextOf, createdAtWrite } from './_restoredAt.mjs';   // a delete's Undo puts the created date back (state §0.317)
 import {
-    serverErrorBody, writeAudit, getCallerId, assertOwnership,
+    serverErrorBody, writeAudit, writeAudits, getCallerId, assertOwnership,
     ambiguousOwnerResponse, resolveCaller, rosterUserById,
     ownIdTaken, ownerWriteFilter, missedWrite,
 } from './_lib.mjs';
 // Who an activity is by: the member who logs it, by app id (state §0.369; BRIEF item 14).
 import { activityOwnerOf } from '../../src/utils/activityOwner.js';
 import { ownerColumnOf, ownerKeyFor } from './_ownership.mjs';
-import { deletionAudit } from './_audit.mjs';
+import { deletionAudit, updateAudit, createAudit } from './_audit.mjs';
 import { scoreLead, DEFAULT_LEAD_SCORING } from './score-lead.mjs';
 import { checkLinks } from './_links.mjs';
 // A deal's score moves with the activities on it (AI scoring batch 2A): the deal an activity names is scored again
@@ -162,6 +162,8 @@ export const handler = async (event) => {
             // with code 'idInUse', which the screen reads as landed. Another org's id: the words alone, below.
             if (!inserted && await ownIdTaken(activities, newRow.id, orgId)) return { statusCode: 409, headers, body: JSON.stringify({ error: 'That activity id is already in use.', code: 'idInUse' }) };
             if (!inserted) return { statusCode: 409, headers, body: JSON.stringify({ error: 'That activity id is already in use.' }) };
+            // One put back is said (state §0.416); one logged is not — it is itself a dated, authored record, the most written of all.
+            if (restoring) await writeAudit(orgId, createAudit('activity', inserted, { restored: true, role: userRole, userId }));
             if (inserted.leadId) { try { await rescoreLead(orgId, inserted.leadId); } catch (e) { console.warn('lead rescore (post) failed:', e.message); } }
             return { statusCode: 201, headers, body: JSON.stringify({ activity: inserted, dealScores: await scoresSeen(auth, await rescoreDeals(orgId, [inserted.opportunityId])) }) };
         }
@@ -210,6 +212,7 @@ export const handler = async (event) => {
             const [upserted] = await db.update(activities).set({ ...fields, updatedAt: new Date() })
                 .where(and(eq(activities.id, data.id), eq(activities.orgId, orgId), mine)).returning();
             if (!upserted) return await missedWrite({ table: activities, id: data.id, orgId, headers, gone: { statusCode: 404, headers, body: JSON.stringify({ error: 'Activity not found in your organization' }) } });
+            await writeAudits(orgId, userId, [updateAudit('activity', target, upserted, { keys: Object.keys(fields), role: userRole, userId })]);   // what it changed (state §0.416)
             if (upserted.leadId) { try { await rescoreLead(orgId, upserted.leadId); } catch (e) { console.warn('lead rescore (put) failed:', e.message); } }
             // The deal it names now, and the one it named before when the edit moved it.
             return { statusCode: 200, headers, body: JSON.stringify({ activity: upserted, dealScores: await scoresSeen(auth, await rescoreDeals(orgId, [upserted.opportunityId, target.opportunityId])) }) };
@@ -249,7 +252,7 @@ export const handler = async (event) => {
             // An unknown id used to return success:true. It deleted nothing. Nor, since §0.275, a row reassigned since the
             // check: still here, the ownership refusal (missedWrite); gone, the 404.
             if (!deletedRow) return await missedWrite({ table: activities, id, orgId, headers, gone: { statusCode: 404, headers, body: JSON.stringify({ error: 'Not found', code: 'gone' }) } });   // none of this id in this org: a Delete pressed after one that landed reads it as done (state §0.273)
-            await writeAudit(orgId, deletionAudit('activity', deletedRow, { userId }));
+            await writeAudit(orgId, deletionAudit('activity', deletedRow, { userId, byRole: roleLabelOf(userRole) }));
             if (delActy?.leadId) { try { await rescoreLead(orgId, delActy.leadId); } catch (e) { console.warn('lead rescore (del) failed:', e.message); } }
             return { statusCode: 200, headers, body: JSON.stringify({ success: true, createdAtText: deletedRow.createdAtText, dealScores: await scoresSeen(auth, await rescoreDeals(orgId, [deletedRow.opportunityId])) }) };   // the Undo re-sends createdAtText (state §0.317)
         }

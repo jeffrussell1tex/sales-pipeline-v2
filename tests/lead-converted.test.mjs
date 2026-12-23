@@ -175,8 +175,8 @@ test('WIRING §0.343: both lead.converted dispatches stand under the one first-c
 test('THE GUARD §0.343: every function naming a lead\'s converted date is named; lead.converted fired by leads.mjs alone', () => {
     const dir = new URL('netlify/functions/', ROOT);
     const files = readdirSync(dir).filter((n) => n.endsWith('.mjs'));
-    assert.deepEqual(files.filter((f) => /convertedAt|converted_at/.test(read(`netlify/functions/${f}`))).sort(), ['leads.mjs', 'public-api.mjs'],
-        'leads.mjs writes it (the server\'s alone); public-api.mjs reads it');
+    assert.deepEqual(files.filter((f) => /convertedAt|converted_at/.test(read(`netlify/functions/${f}`))).sort(), ['_audit.mjs', 'leads.mjs', 'public-api.mjs'],
+        'leads.mjs writes it (the server\'s alone); public-api.mjs reads it; _audit.mjs leaves it out of a save\'s words (§0.416)');
     // Moved in §0.347: the event list lives in src/utils/webhookSubs.js (the endpoint, its screen and the API page read it).
     assert.deepEqual(files.filter((f) => read(`netlify/functions/${f}`).includes("'lead.converted'")).sort(), ['leads.mjs'],
         'fired by leads.mjs alone');

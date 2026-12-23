@@ -631,9 +631,9 @@ const answerOf = (status, body) => ({ ok: status < 300, status, json: async () =
 const boom = () => { throw new Error('boom'); };
 
 test('DW10 a throw after a landed save is logged and the window closes — an edit, a create, and a lead marked after its deal', async () => {
-    const edit = await save(leaveOut({ ...DEAL, notes: 'x' }, ['stage']), { id: 'd1' }, answerOf(200, { opportunity: DEAL }), { addAudit: boom });
+    const edit = await save(leaveOut({ ...DEAL, notes: 'x' }, ['stage']), { id: 'd1' }, answerOf(200, { opportunity: { ...DEAL, stage: 'Closed Won' } }), { deps: { onDealWon: boom } });
     assert.deepEqual([edit.open, edit.errors, edit.logged, edit.saving.at(-1)], [[false], [null, null], ['The deal was saved; what follows it failed:'], false], 'REGRESSION: a stored deal said as one that may have been saved');
-    const made = await save({ ...DEAL, id: 'd9' }, null, answerOf(201, { opportunity: DEAL }), { opportunities: [], addAudit: boom });
+    const made = await save({ ...DEAL, id: 'd9' }, null, answerOf(201, { opportunity: DEAL }), { opportunities: [], deps: { onDealElsewhere: boom } });
     assert.deepEqual([made.open, made.errors.at(-1), made.logged.length], [[false], null, 1]);
     const lead = await save({ ...DEAL, id: 'd9', fromLeadId: 'lead_1' }, null, answerOf(201, { opportunity: DEAL }), { opportunities: [], deps: { onLeadConverted: boom } });
     assert.deepEqual([lead.open, lead.errors.at(-1), lead.logged.length], [[false], null, 1]);

@@ -2,10 +2,11 @@
 // The small security closes (state §0.191) against the real test database.
 // Proves, on audit-log.mjs and recommendation-log.mjs:
 //   AUDIT   a member's invented entry ("user.role", "settings.updated") is refused
-//           and not written; the app's own CRM entry posts for a CRM writer and
-//           is refused to a ReadOnly user and a Dispatcher; the app's own Dispatch
-//           entry posts for a Dispatcher where Dispatch is on, and is refused
-//           where it is off and to a rep whose org keeps reps out of Dispatch
+//           and not written; a CRM entry is refused to everyone — the server writes
+//           the CRM's rows beside each save (§0.416), read here from the table; the
+//           app's own Dispatch entry posts for a Dispatcher where Dispatch is on,
+//           about a job of this org, and is refused where it is off, to a rep whose
+//           org keeps reps out of Dispatch, and about another org's job
 //   RECLOG  a rep reads only their own log whatever `?rep=` names, writes only in
 //           their own name, and sweeps only their own pending rows; a Manager
 //           reads any rep's, or the org's; a caller with no roster row reads,
@@ -46,7 +47,8 @@ mock.module(new URL('../../netlify/functions/auth.mjs', import.meta.url).href, {
 const { handler: auditFn } = await import('../../netlify/functions/audit-log.mjs');
 const { handler: recFn }   = await import('../../netlify/functions/recommendation-log.mjs');
 const { db } = await import('../../db/index.js');
-const { users, auditLog, settings, recommendationLog } = await import('../../db/schema.js');
+const { handler: accountsFn } = await import('../../netlify/functions/accounts.mjs');
+const { users, auditLog, settings, recommendationLog, dispatchJobs, accounts } = await import('../../db/schema.js');
 const { eq, and } = await import('drizzle-orm');
 const { invalidateRoster } = await import('../../netlify/functions/_lib.mjs');
 
@@ -77,6 +79,8 @@ const cleanup = async () => {
     for (const o of [A, B, C]) {
         await db.delete(recommendationLog).where(eq(recommendationLog.orgId, o));
         await db.delete(auditLog).where(eq(auditLog.orgId, o));
+        await db.delete(dispatchJobs).where(eq(dispatchJobs.orgId, o));
+        await db.delete(accounts).where(eq(accounts.orgId, o));
         await db.delete(settings).where(eq(settings.orgId, o));
         await db.delete(users).where(eq(users.orgId, o));
     }
@@ -95,6 +99,7 @@ before(async () => {
         { id: 'settings_' + B, orgId: B, extra: { dispatchEnabled: true } },
         { id: 'settings_' + C, orgId: C, extra: { dispatchEnabled: false } },
     ]);
+    await db.insert(dispatchJobs).values([{ id: 'job_itest_secc_a', orgId: A, jobNumber: 'JOB-7', customerId: 'cust_itest_secc', title: 'Itest boiler' }, { id: 'job_itest_secc_b', orgId: B, customerId: 'cust_itest_secc_b', title: 'Itest B job' }]);
     const r = (id, org, repName, daysAgo) => ({ id, orgId: org, repName, actionType: 'stale', opportunityId: null, dealName: id, outcome: 'pending', dismissedAt: new Date(Date.now() - daysAgo * DAY) });
     await db.insert(recommendationLog).values([
         r('rec_itest_secc_rep1', A, NAME.rep, 1), r('rec_itest_secc_rep2', A, NAME.rep, 2),
@@ -118,24 +123,34 @@ test('AUDIT: an invented entry is refused and not written — for a rep and a Ma
     }
 });
 
-test('AUDIT: the app\'s CRM entry posts for a CRM writer, as that caller; a ReadOnly user and a Dispatcher are refused', async () => {
-    const ok = await audit(A, 'User', CLERK.rep, { id: 'audit_itest_secc_crm', action: 'update', entityType: 'account', entityId: 'acct_x', userId: 'someone else' });
-    assert.equal(ok.status, 201, JSON.stringify(ok.body));
-    const row = await auditRow('audit_itest_secc_crm');
-    assert.equal(row.orgId, A);
-    assert.equal(row.userId, CLERK.rep, 'the actor is the caller, never the body');
-    assert.equal(row.userName, NAME.rep);
-    for (const [id, role, user] of [['audit_itest_secc_crm_ro', 'ReadOnly', CLERK.ro], ['audit_itest_secc_crm_disp', 'Dispatcher', CLERK.disp]]) {
+test('AUDIT: a CRM entry is refused to everyone; an account\'s create and edit write their own rows, by the caller\'s name, in this org alone', async () => {
+    const call = (method, body) => accountsFn(ev(A, 'User', CLERK.rep, method, body)).then(parse);
+    const made = await call('POST', { id: 'acct_itest_secc', name: 'Itest Secc account', industry: 'Itest industry' });
+    assert.equal(made.status, 201, JSON.stringify(made.body));
+    const edited = await call('PUT', { id: 'acct_itest_secc', phone: '555 0100', city: 'Itest City' });
+    assert.equal(edited.status, 200, JSON.stringify(edited.body));
+    const same = await call('PUT', { id: 'acct_itest_secc', phone: '555 0100' });
+    assert.equal(same.status, 200, JSON.stringify(same.body));
+    const rows = (await db.select().from(auditLog).where(and(eq(auditLog.orgId, A), eq(auditLog.entityId, 'acct_itest_secc')))).sort((a, b) => a.action.localeCompare(b.action));
+    assert.deepEqual(rows.map((r) => [r.action, r.entityName, r.detail, r.userId, r.userName]), [
+        ['account.created', 'Itest Secc account', 'Created by Sales Rep: Itest industry', CLERK.rep, NAME.rep],
+        ['account.updated', 'Itest Secc account', 'Updated by Sales Rep: city, phone', CLERK.rep, NAME.rep]], 'the fields, never their values; a save that changed nothing writes none');
+    assert.equal((await db.select().from(auditLog).where(eq(auditLog.orgId, B))).length, 0);
+    for (const [id, role, user] of [['audit_itest_secc_crm', 'User', CLERK.rep], ['audit_itest_secc_crm_ro', 'ReadOnly', CLERK.ro], ['audit_itest_secc_crm_disp', 'Dispatcher', CLERK.disp]]) {
         const res = await audit(A, role, user, { id, action: 'create', entityType: 'opportunity', entityId: 'opp_x' });
         assert.equal(res.status, 403, `${role}: ${JSON.stringify(res.body)}`);
         assert.equal(await auditRow(id), undefined);
     }
 });
 
-test('AUDIT: the app\'s Dispatch entry posts for a Dispatcher where Dispatch is on; refused where it is off, and to a rep kept out', async () => {
-    const ok = await audit(A, 'Dispatcher', CLERK.disp, { id: 'audit_itest_secc_disp', action: 'dispatch.crew.hold', entityType: 'dispatch_job', entityId: 'job_x' });
+test('AUDIT: the app\'s Dispatch entry posts for a Dispatcher where Dispatch is on, about a job of this org, named from it; refused where it is off, and to a rep kept out', async () => {
+    const ok = await audit(A, 'Dispatcher', CLERK.disp, { id: 'audit_itest_secc_disp', action: 'dispatch.crew.hold', entityType: 'dispatch_job', entityId: 'job_itest_secc_a', entityName: 'Made up', userId: 'someone else', detail: 'Held\n for the week' });
     assert.equal(ok.status, 201, JSON.stringify(ok.body));
-    assert.equal((await auditRow('audit_itest_secc_disp')).userId, CLERK.disp);
+    assert.equal(await auditRow('audit_itest_secc_disp'), undefined, 'the id is the server\'s');
+    const [held, ...more] = await db.select().from(auditLog).where(and(eq(auditLog.orgId, A), eq(auditLog.action, 'dispatch.crew.hold')));
+    assert.deepEqual([more.length, held.entityId, held.entityName, held.detail, held.userId], [0, 'job_itest_secc_a', 'JOB-7 · Itest boiler', 'Held for the week', CLERK.disp]);
+    const theirs = await audit(A, 'Dispatcher', CLERK.disp, { action: 'dispatch.crew.hold', entityType: 'dispatch_job', entityId: 'job_itest_secc_b' });
+    assert.equal(theirs.status, 404, 'org B\'s job');
     const off = await audit(C, 'Dispatcher', CLERK.dispC, { id: 'audit_itest_secc_disp_off', action: 'dispatch.crew.hold', entityType: 'dispatch_job', entityId: 'job_x' });
     assert.equal(off.status, 403, JSON.stringify(off.body));
     assert.equal(await auditRow('audit_itest_secc_disp_off'), undefined);

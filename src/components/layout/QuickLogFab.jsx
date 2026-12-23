@@ -30,7 +30,7 @@ export const quickLogDealLabel = (o, pipelines) => quickLogDealLabeller(pipeline
 
 export default function QuickLogFab() {
     const {
-        activeTab, accounts, contacts, opportunities, visibleAllPipelines, allPipelines, currentUser, addAudit, activities, setActivities,
+        activeTab, accounts, contacts, opportunities, visibleAllPipelines, allPipelines, currentUser, activities, setActivities,
         quickLogOpen, setQuickLogOpen,
         quickLogForm, setQuickLogForm,
         quickLogContactResults, setQuickLogContactResults,

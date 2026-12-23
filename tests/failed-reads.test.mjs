@@ -159,10 +159,12 @@ const EXPECT_THREW = [
     'spiff-claims GET POST PUT', 'tasks DELETE GET POST PUT', 'users PUT',
 ];
 const EXPECT_NAMED = [
+    // §0.416: every audit row carries its member's name — read, and none on a failure.
+    'accounts DELETE POST', 'activities DELETE POST', 'coaching-notes DELETE POST', 'contacts DELETE POST PUT', 'leads DELETE POST', 'tasks DELETE POST',
     'api-keys POST', 'audit-log POST', 'automations POST PUT', 'backup PATCH POST PUT', 'quote-pdf POST', 'calendar-connections DELETE', 'dispatch-customers DELETE POST PUT',
     'dispatch-equipment DELETE POST PUT', 'dispatch-jobs DELETE POST PUT', 'dispatch-plan-visits DELETE',
     'dispatch-schedule-blocks DELETE POST PUT', 'dispatch-service-plans DELETE POST PUT', 'dispatch-technicians DELETE POST PUT',
-    'dispatch-vehicles DELETE POST PUT', 'export-runs GET POST', 'export-schedules POST PUT', 'invoices DELETE POST PUT', 'merge POST', 'opportunities POST', 'quote-to-job POST',
+    'dispatch-vehicles DELETE POST PUT', 'export-runs GET POST', 'export-schedules POST PUT', 'invoices DELETE POST PUT', 'merge POST', 'opportunities DELETE POST', 'quote-to-job POST',
     'quotes POST PUT', 'recommendation-log POST', 'saved-reports DELETE POST PUT', 'settings PUT', 'spiff-claims POST PUT',
     'train-deal-model POST', 'train-lead-model POST', 'user-role PUT', 'users DELETE POST PUT',
 ];

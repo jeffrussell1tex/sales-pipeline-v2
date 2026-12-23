@@ -2,17 +2,17 @@ import { db } from '../../db/index.js';
 import { contacts } from '../../db/schema.js';
 import { eq, asc, and, inArray, getTableColumns } from 'drizzle-orm';
 import { verifyAuth, requireRole, canSeeAll, isReadOnly, requireWrite } from './auth.mjs';
-import { crmReadScope } from '../../src/utils/roles.js';
+import { crmReadScope, roleLabelOf } from '../../src/utils/roles.js';
 import { restoredCreated } from '../../src/utils/restoredCreated.js';
 import { createdAtTextOf, createdAtWrite } from './_restoredAt.mjs';   // a delete's Undo puts the created date back (state §0.317)
 import {
-    serverErrorBody, writeAudit, getCallerId, bulkUpsert, bulkInsert, assertOwnership,
+    serverErrorBody, writeAudit, writeAudits, getCallerId, bulkUpsert, bulkInsert, assertOwnership,
     rekeyBulkOwners, ambiguousOwnerResponse,
     ownerDecided, ownersDecided, ownerAnswer,   // the owner a save names, one rule (state §0.365; an import's rows §0.369)
     ownIdTaken, ownerWriteFilter, missedWrite, ownerClaim, batchLost, stampAsRead, stampStill,
 } from './_lib.mjs';
 import { ownerColumnOf, mayMutate } from './_ownership.mjs';
-import { deletionAudit } from './_audit.mjs';
+import { deletionAudit, updateAudit, createAudit, bulkAudit } from './_audit.mjs';
 import { openDealNamingContact, openDealNamingAnyContact, openDealRefusal, noOpenDealNaming } from './_openDeals.mjs';
 import { notMerged, mergedDeleteRefusal, mergedPutRefusal, survivorSeenBy, mergedAwayIds, mergedApart, mergeMarkBack } from './_mergedDelete.mjs';   // a merged-away contact is never deleted (state §0.282), nor saved over (§0.389)
 import { renameOnDeals, renameFromFile } from './_contactNames.mjs';   // a new name on the deals they are on (state §0.391)
@@ -153,6 +153,7 @@ export const handler = async (event) => {
                     result.linksCleared = swept.cleared;
                     if (swept.failed.length) result.linksNotChecked = swept.failed;   // said, not left silent
                 }
+                await writeAudits(orgId, userId, [bulkAudit('contact', { created: result.inserted, asked: data.length, role: userRole, userId })]);   // state §0.416
                 return { statusCode: 201, headers, body: JSON.stringify(result) };
             }
             // Single insert
@@ -183,6 +184,7 @@ export const handler = async (event) => {
             // with code 'idInUse', which the screen reads as landed. Another org's id: the words alone, below.
             if (!inserted && await ownIdTaken(contacts, newRow.id, orgId)) return { statusCode: 409, headers, body: JSON.stringify({ error: 'That contact id is already in use.', code: 'idInUse' }) };
             if (!inserted) return { statusCode: 409, headers, body: JSON.stringify({ error: 'That contact id is already in use.' }) };
+            await writeAudit(orgId, createAudit('contact', inserted, { restored: data.restore === true, role: userRole, userId }));   // state §0.416
             return { statusCode: 201, headers, body: JSON.stringify({ contact: inserted }) };
         }
         if (event.httpMethod === 'PUT') {
@@ -241,6 +243,7 @@ export const handler = async (event) => {
                 // A name or title the file fills, on their deals too (state §0.391).
                 const refilled = new Set(data.filter(d => ['firstName', 'lastName', 'title'].some(k => k in d)).map(d => d.id));
                 await renameFromFile(orgId, stored.filter(r => refilled.has(r.id)));
+                await writeAudits(orgId, userId, [bulkAudit('contact', { updated: result.updated, asked: data.length, keys: keyed.rows.flatMap((r) => Object.keys(r)), role: userRole, userId })]);   // state §0.416
                 return { statusCode: 200, headers, body: JSON.stringify({ ...(await mergedApart('contact', result, merged, orgId, may)), ambiguousOwners: keyed.ambiguousOwners, unmatchedOwners: keyed.unmatchedOwners }) };
             }
             if (!data.id) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id is required' }) };
@@ -292,6 +295,7 @@ export const handler = async (event) => {
             if (!upserted) return (await mergedAway()) || await missedWrite({ table: contacts, id: data.id, orgId, headers, gone: { statusCode: 404, headers, body: JSON.stringify({ error: 'Contact not found' }) } });
             // Their new name or title on every deal they are on (state §0.391), as an account's rename: the screen reads its deals again.
             const renamed = await renameOnDeals(orgId, [{ before: target, after: upserted }]);
+            await writeAudits(orgId, userId, [updateAudit('contact', target, upserted, { keys: Object.keys(updateData), role: userRole, userId })]);   // what it changed (state §0.416)
             return { statusCode: 200, headers, body: JSON.stringify({ contact: upserted, renamed }) };
         }
         if (event.httpMethod === 'DELETE') {
@@ -362,7 +366,7 @@ export const handler = async (event) => {
             // An unknown id used to return success:true. It deleted nothing. Nor, since §0.275, a row reassigned since the
             // check: still here, the ownership refusal (missedWrite); gone, the 404.
             if (!deletedRow) return (await mergedDeleteRefusal({ kind: 'contact', id, orgId, headers, nameable })) || await missedWrite({ table: contacts, id, orgId, headers, gone: { statusCode: 404, headers, body: JSON.stringify({ error: 'Not found', code: 'gone' }) } });   // merged since the check (state §0.282): refused as merged   // none of this id in this org: a Delete pressed after one that landed reads it as done (state §0.273)
-            await writeAudit(orgId, deletionAudit('contact', deletedRow, { userId }));
+            await writeAudit(orgId, deletionAudit('contact', deletedRow, { userId, byRole: roleLabelOf(userRole) }));
             return { statusCode: 200, headers, body: JSON.stringify({ success: true, createdAtText: deletedRow.createdAtText, mergeArchived: deletedRow.mergeArchived, mergedIntoId: deletedRow.mergedIntoId }) };   // the Undo re-sends them (state §0.317, §0.389)
         }
         return { statusCode: 405, headers, body: JSON.stringify({ error: 'Method not allowed' }) };

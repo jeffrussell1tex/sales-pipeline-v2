@@ -94,7 +94,7 @@ test('dealVisibleTo: a Technician none; a rep her own by owner id, the unassigne
 test('the six CRM GETs read through the read scope — none → nothing, own → the rep filter, all → the org', () => {
     for (const [file, key] of CRM) {
         const s = code(read(`netlify/functions/${file}.mjs`));
-        assert.ok(s.includes("import { crmReadScope } from '../../src/utils/roles.js';"), `${file}: imports the rule directly (a suite that mocks auth.mjs still runs it)`);
+        assert.match(s, /import \{ crmReadScope(, roleLabelOf)? \} from '..\/..\/src\/utils\/roles\.js';/, `${file}: imports the rule directly (a suite that mocks auth.mjs still runs it)`);
         const get = s.slice(s.indexOf("if (event.httpMethod === 'GET') {"), s.indexOf(`JSON.stringify({ ${key}: results })`));
         assert.ok(get.length > 100, `${file}: the GET branch was found`);
         assert.ok(get.includes('const readScope = crmReadScope(userRole);'), file);

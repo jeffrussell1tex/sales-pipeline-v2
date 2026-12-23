@@ -51,7 +51,7 @@ test('THE GUARD: the contacts DELETE refuses a merged-away contact — after the
         // moved in §0.317: the delete answers its columns and the created date as text, on its next line
         'const erase = db.delete(contacts).where(and(eq(contacts.id, id), eq(contacts.orgId, orgId), mine, notMerged(contacts)))',
         "if (!deletedRow) return (await mergedDeleteRefusal({ kind: 'contact', id, orgId, headers, nameable })) || await missedWrite({ table: contacts, id, orgId, headers,",
-        "await writeAudit(orgId, deletionAudit('contact', deletedRow, { userId }));");
+        "await writeAudit(orgId, deletionAudit('contact', deletedRow, { userId, byRole: roleLabelOf(userRole) }));");
 });
 
 test('THE GUARD: the accounts DELETE refuses a merged-away account — after the Admin gate, before the open-deal check; its batch opens with a claim on it not merged (the lift with it), and a refused claim is asked as merged, else gone', () => {

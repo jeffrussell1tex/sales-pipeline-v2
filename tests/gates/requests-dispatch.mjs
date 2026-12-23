@@ -152,9 +152,11 @@ export const REQUESTS = {
     ],
     'audit-log': [
         { what: 'the trail: Admin and Manager read it', method: 'GET', qs: {}, rows: { ...AUDIT } },
-        { what: 'a CRM entry: the CRM write roles', method: 'POST', qs: {}, body: { id: 'aud_1', action: 'update', entityType: 'account', entityId: 'x1' }, rows: { ...ON, ...AUDIT } },
-        { what: 'a Dispatch entry: the Dispatch gate (a Dispatcher in, a rep out)', method: 'POST', qs: {}, body: { id: 'aud_1', action: 'dispatch.schedule', entityType: 'dispatch_job', entityId: 'x1' }, rows: { ...ON, ...AUDIT } },
-        { what: 'a Dispatch entry: Dispatch open to reps', method: 'POST', qs: {}, body: { id: 'aud_1', action: 'dispatch.schedule', entityType: 'dispatch_job', entityId: 'x1' }, rows: { ...OPEN, ...AUDIT } },
+        { what: "a CRM entry: the server's own, refused everyone (§0.416)", method: 'POST', qs: {}, body: { id: 'aud_1', action: 'update', entityType: 'account', entityId: 'x1' }, rows: { ...ON, ...AUDIT } },
+        { what: 'a Dispatch entry: the Dispatch gate (a Dispatcher in, a rep out)', method: 'POST', qs: {}, body: { id: 'aud_1', action: 'dispatch.schedule', entityType: 'dispatch_job', entityId: 'x1' }, rows: { ...ON, dispatch_jobs: [{ id: 'x1', orgId: 'org_a', jobNumber: 'J-1', title: 'Boiler' }], ...AUDIT } },
+        { what: 'a Dispatch entry: Dispatch open to reps', method: 'POST', qs: {}, body: { id: 'aud_1', action: 'dispatch.schedule', entityType: 'dispatch_job', entityId: 'x1' }, rows: { ...OPEN, dispatch_jobs: [{ id: 'x1', orgId: 'org_a', jobNumber: 'J-1', title: 'Boiler' }], ...AUDIT } },
+        { what: 'a Dispatch entry about a technician, the tenth failure of a stream destination: paused, and said (§0.416)', method: 'POST', qs: {}, body: { action: 'dispatch.timeoff.unassign', entityType: 'dispatch_technician', entityId: 'x1' },
+            rows: { ...ON, dispatch_technicians: [{ id: 'x1', orgId: 'org_a', firstName: 'Tia', lastName: 'Moss' }], audit_stream_destinations: [{ id: 'asd_1', orgId: 'org_a', name: 'SIEM', url: 'https://siem.example.com/in', fmt: 'JSON', secret: 'x', paused: false, failures: 9 }], ...AUDIT } },
         { what: 'an entry of no screen of the app: refused everyone', method: 'POST', qs: {}, body: { id: 'aud_1', action: 'user.role', entityType: 'user', entityId: 'x1' }, rows: { ...ON, ...AUDIT } },
         // An export the browser builds, recorded first (§0.337): each kind behind the gate of the screen that makes it.
         { what: 'an export record of the Accounts tab: every role that reads the CRM', method: 'POST', qs: { export: 'true' }, body: { kind: 'accounts', format: 'CSV', rows: 1 }, rows: { ...AUDIT } },

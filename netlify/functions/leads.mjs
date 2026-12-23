@@ -11,12 +11,12 @@ import { convertedAtRefused, firstConversion } from '../../src/utils/leadConvers
 import { leadScoreRefused, leadScoreToStore } from '../../src/utils/leadScoreValue.js';   // a score is a whole number 0-100, or none (state §0.409)
 import { checkOf, checkPassedOf, checkNotListOf } from '../../src/utils/importCheck.js';   // the import's whole-file check (state §0.369)
 import {
-    serverErrorBody, writeAudit, getCallerId, bulkInsert, assertOwnership,
+    serverErrorBody, writeAudit, writeAudits, getCallerId, bulkInsert, assertOwnership,
     ambiguousOwnerResponse,
     ownerDecided, ownersDecided, ownerAnswer,   // the owner a save names, one rule (state §0.365; an import's rows §0.369)
     ownIdTaken, ownerWriteFilter, missedWrite,
 } from './_lib.mjs';
-import { deletionAudit } from './_audit.mjs';
+import { deletionAudit, updateAudit, createAudit, bulkAudit } from './_audit.mjs';
 import { settings as settingsTable, activities as activitiesTable } from '../../db/schema.js';
 import { scoreLead, DEFAULT_LEAD_SCORING } from './score-lead.mjs';
 import { getUnassignedLeadsVisible } from './_leadAccess.mjs';   // the org's switch, shared with the claim requests (state §0.373)
@@ -165,6 +165,7 @@ export const handler = async (event) => {
                 // budget bulkInsert is bounded by. The single-insert branch below
                 // still dispatches. Bulk-import notification is a separate job —
                 // see the note in ACCELEREP_CURRENT_STATE.
+                await writeAudits(orgId, userId, [bulkAudit('lead', { created: result.inserted, asked: data.length, role: userRole, userId })]);   // state §0.416
                 return { statusCode: 201, headers, body: JSON.stringify(result) };
             }
 
@@ -193,6 +194,8 @@ export const handler = async (event) => {
             // 500. Held in THIS org — an earlier press of this create landed — it says code 'idInUse', read by the screen as landed.
             const [inserted] = await db.insert(leads).values({ ...newRow, orgId }).onConflictDoNothing({ target: leads.id }).returning();
             if (!inserted) return { statusCode: 409, headers, body: JSON.stringify({ error: 'That lead id is already in use.', ...(await ownIdTaken(leads, newRow.id, orgId) ? { code: 'idInUse' } : {}) }) };
+
+            await writeAudit(orgId, createAudit('lead', inserted, { role: userRole, userId }));   // before the rules, so they never lose it (state §0.416)
 
             // Webhook: lead.created
             await dispatchWebhook(orgId, 'lead.created', {
@@ -316,6 +319,9 @@ export const handler = async (event) => {
             // (e.g. a cross-tenant id) — treat as not-found instead of crashing. Nor, since §0.275, for a rep's
             // write on a lead reassigned since the check: still here, the ownership refusal.
             if (!upserted) return await missedWrite({ table: leads, id: data.id, orgId, headers, gone: { statusCode: 404, headers, body: JSON.stringify({ error: 'Lead not found in your organization' }) } });
+
+            // What it changed (state §0.416), before the rules, so they never lose it.
+            await writeAudits(orgId, userId, [updateAudit('lead', existing, upserted, { keys: [...Object.keys(data), ...Object.keys(owner.write || {})], role: userRole, userId })]);
 
             // lead.converted — the webhook and the rules — on the lead's first conversion only (state §0.343; Jeff, 8 Dec: "File
             // all, fix re-convert now"): the save that claimed it. A lead moved out of Converted and back keeps its date and fires

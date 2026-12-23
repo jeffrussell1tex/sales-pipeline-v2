@@ -10,7 +10,7 @@ import { restoreBody, mergeMarkOf } from '../utils/restoredCreated.js';
 import { parentsFirst, withRows } from '../utils/accountParent.js';   // a contact merged away put back after the one it was merged into (§0.389)
 
 export function useContacts(deps) {
-    const { addAudit, showConfirm, softDelete, setUndoToast, showBlockedDelete } = deps;
+    const { showConfirm, softDelete, setUndoToast, showBlockedDelete } = deps;
 
     const [contacts, setContacts] = useState([]);
     const [contactModalError, setContactModalError] = useState(null);
@@ -196,7 +196,6 @@ export function useContacts(deps) {
                 // A landed edit that cannot be read: the row as listed, what was sent over it — never the rail's whole copy (§0.381).
                 setContacts(prev => prev.map(c => c.id === editingContact.id ? (data.contact || { ...c, ...sentBody(payload) }) : c));
                 if (data.renamed || !data.contact) deps.reloadDeals?.();   // their new name is on their deals (state §0.391)
-                addAudit('update', 'contact', editingContact.id, fullName || editingContact.id, contactData.company || '');
                 setShowContactModal(false); setContactModalError(null);
             } catch (err) {
                 if (!stillOrg(askedOrg)) return;
@@ -220,7 +219,6 @@ export function useContacts(deps) {
                 } else data = await res.json().catch(() => ({}));
                 if (!stillOrg(askedOrg)) return;
                 if (data) setContacts(prev => [...prev, data.contact || { ...newContact, orgId: askedOrg }]);   // the org it was sent to: Mine reads it (§0.356)
-                addAudit('create', 'contact', newId, fullName || newId, contactData.company || '');
                 setShowContactModal(false); setContactModalError(null);
                 return { made: data?.contact || newContact };   // for the deal '+ New Contact' was pressed on (state §0.372)
             } catch (err) {

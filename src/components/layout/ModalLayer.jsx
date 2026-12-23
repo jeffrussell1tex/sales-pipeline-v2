@@ -149,7 +149,7 @@ export default function ModalLayer() {
         spiffClaims, setSpiffClaims,
         handleSave, handleSaveAccount, handleSaveContact, handleSaveTask, handleSaveActivity,
         handleDeleteActivity, handleDeleteTask, handleLogActivity, saveDealNote,
-        addAudit, softDelete, showConfirm, loadOpportunities, loadAccounts,
+        softDelete, showConfirm, loadOpportunities, loadAccounts,
         loadContacts, loadTasks, loadActivities, loadLeads,
         setActiveTab, activeTab,
         setViewingContact, setViewingAccount,

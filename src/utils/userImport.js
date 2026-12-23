@@ -38,11 +38,8 @@ export function roleValueOf(cell) {
     return hit ? hit.value : String(cell).trim();
 }
 
-// What a stored role reads as — blank is a rep, the server's default.
-export function roleLabelOf(value) {
-    const v = value || 'User';
-    return ROLE_OPTIONS.find((o) => o.value === v)?.label || v;
-}
+// What a stored role reads as: roles.js's rule.
+export { roleLabelOf } from './roles.js';
 
 // Teams and territories are objects with a name, or (older rows) plain strings —
 // the Invite page reads them the same way.

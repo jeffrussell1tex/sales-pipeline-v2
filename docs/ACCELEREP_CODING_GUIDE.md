@@ -1,6 +1,6 @@
 # Accelerep — Claude Coding Guide
 
-**Updated:** December 21, 2026 · rules current through **§18b229** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
+**Updated:** December 21, 2026 · rules current through **§18b230** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
 A missing date line here is why a reader once judged this file stale from its
 header while the body was current — check the highest §18b number, not the date.
 
@@ -4940,6 +4940,20 @@ THE GUARD: tests/gate-matrix.test.mjs.
 6. **A dedupe is the one read whose failure is an answer, by Jeff's choice** (§0.293, 23 Nov: "Send alert again"): an alert or a reminder not known to have gone goes again, the org's rules with it (pipeline-alerts.mjs `wasRecentlyAlerted`, task-reminders.mjs `wasReminderSent`; held by tests/own-key.test.mjs) — never skipped on a failed read, and no other read takes this shape without his word.
 
 THE GUARD: tests/failed-reads.test.mjs (every function as every role, the caller's read rejected; each other read rejected alone); tests/integration/failed-reads.itest.mjs.
+
+## 18b230. The Write Writes Its Own Audit Row (hard rule)
+
+**Origin (§0.416, 22 Dec 2026; the batch plan's step 68).** The browser posted the CRM's audit entries after the save's answer: lost with the tab, blank on what changed, and open to an entry about nothing.
+
+1. **An endpoint that writes a record writes its row**, from the row as it was read and as it was returned — `updateAudit` / `createAudit` / `bulkAudit`, never by hand. A new endpoint takes them.
+2. **Fields are named, never their values**; a stage, a status and an owner alone are from → to. A save that changed nothing writes nothing.
+3. **Only what this save wrote is said as this save's**: `keys` are the columns the write set, not the body's.
+4. **Several rows of one save go through `writeAudits`** — one insert, one delivery, awaited, before the automations.
+5. **No row is lost for its actor's name**, and none is written without the actor's id where there is a person.
+6. **The browser posts Dispatch's entries alone** (_auditClientEntries.mjs), of a record this org holds, named by the server. A new CRM action never goes there.
+7. **A warning about a failed statement logs its code**, never `e.message`: drizzle's lists the parameters.
+
+THE GUARD: tests/audit-saves.test.mjs; tests/security-closes.test.mjs holds the list.
 
 ## 18b229. An Answer Belongs To The Control That Asked (hard rule)
 

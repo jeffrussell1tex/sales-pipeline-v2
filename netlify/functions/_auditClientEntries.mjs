@@ -11,15 +11,9 @@
 // An export the browser builds is not one of these: its row is built by the server
 // from a checked kind, format and count (_exportAudit.mjs, POST ?export=true; §0.337).
 //
-// Two gates: a CRM entry needs the CRM write roles (requireWrite), as before; a
-// Dispatch entry needs the Dispatch module's own gate (dispatchGate) — the
-// Dispatcher who schedules a crew may record it, though requireWrite refuses a
-// Dispatcher every CRM write.
+// A Dispatch entry needs the Dispatch module's own gate (dispatchGate). The CRM's
+// entries are the server's, written beside each save (state §0.416; _audit.mjs updateAudit).
 export const CLIENT_AUDIT_ENTRIES = Object.freeze({
-    crm: Object.freeze({
-        create: Object.freeze(['opportunity', 'account', 'contact', 'task']),
-        update: Object.freeze(['opportunity', 'account', 'contact', 'task']),
-    }),
     dispatch: Object.freeze({
         'dispatch.schedule':            Object.freeze(['dispatch_job']),
         'dispatch.schedule.override':   Object.freeze(['dispatch_job']),
@@ -32,10 +26,13 @@ export const CLIENT_AUDIT_ENTRIES = Object.freeze({
     }),
 });
 
-// 'crm' | 'dispatch' | null. Exact strings: the app sends them exactly so, and a
+// The one entry about many jobs at once: it names no record.
+export const MANY_JOBS = 'dispatch.schedule.bulk';
+
+// 'dispatch' | null. Exact strings: the app sends them exactly so, and a
 // near-miss ("Update", " update") is not the app's entry.
 export function clientAuditKind(action, entityType) {
-    for (const kind of ['crm', 'dispatch']) {
+    for (const kind of ['dispatch']) {
         const types = Object.hasOwn(CLIENT_AUDIT_ENTRIES[kind], action) ? CLIENT_AUDIT_ENTRIES[kind][action] : null;
         if (types && types.includes(entityType)) return kind;
     }

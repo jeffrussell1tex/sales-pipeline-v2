@@ -185,9 +185,10 @@ export const ANSWERS = {
         plain: { GET: ". . role role role role role out", POST: ". . . . . . . out", PUT: "x x x x x x x out", PATCH: "x x x x x x x out", DELETE: "x x x x x x x out", HEAD: "x x x x x x x out" },
         aimed: [
             ["the trail: Admin and Manager read it", "200 200 role role role role role out"],
-            ["a CRM entry: the CRM write roles", "201 201 201 disp tech ro unk out"],
+            ["a CRM entry: the server's own, refused everyone (§0.416)", "entry entry entry entry entry entry entry out"],
             ["a Dispatch entry: the Dispatch gate (a Dispatcher in, a rep out)", "201 201 reps 201 tech ro dunk out"],
             ["a Dispatch entry: Dispatch open to reps", "201 201 201 201 tech ro dunk out"],
+            ["a Dispatch entry about a technician, the tenth failure of a stream destination: paused, and said (§0.416)", "201 201 reps 201 tech ro dunk out"],
             ["an entry of no screen of the app: refused everyone", "entry entry entry entry entry entry entry out"],
             ["an export record of the Accounts tab: every role that reads the CRM", "201 201 201 201 role 201 role out"],
             ["an export record of the Pipeline tab: an Admin or a Manager (§0.338)", "201 201 role role role role role out"],

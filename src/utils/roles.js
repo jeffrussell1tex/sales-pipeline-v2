@@ -32,6 +32,12 @@ export const ROLE_OPTIONS = Object.freeze([
     Object.freeze({ value: 'ReadOnly',   label: 'Read only',  desc: 'View only, no changes' }),
 ]);
 
+// What a stored role reads as — blank is a rep, the server's default.
+export function roleLabelOf(value) {
+    const v = value || 'User';
+    return ROLE_OPTIONS.find((o) => o.value === v)?.label || v;
+}
+
 export const isAdmin      = (role) => role === 'Admin';
 export const isManager    = (role) => role === 'Manager';
 export const isReadOnly   = (role) => role === 'ReadOnly';

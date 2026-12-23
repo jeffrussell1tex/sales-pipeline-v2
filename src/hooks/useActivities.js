@@ -12,7 +12,7 @@ import { restoreBody } from '../utils/restoredCreated.js';
 const QUIET_RAIL = { setActivityModalError: () => {}, setActivityModalSaving: () => {} };
 
 export function useActivities(deps) {
-    const { addAudit, showConfirm, softDelete, setUndoToast } = deps;
+    const { showConfirm, softDelete, setUndoToast } = deps;
     // A write's answer names the deal scores it moved (AI scoring batch 2A): the deals on screen take them.
     const adoptScores = (data) => { if (data?.dealScores && typeof deps.adoptDealScores === 'function') deps.adoptDealScores(data.dealScores); };
 

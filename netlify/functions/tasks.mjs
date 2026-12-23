@@ -2,7 +2,7 @@ import { db } from '../../db/index.js';
 import { tasks } from '../../db/schema.js';
 import { eq, asc, and, sql, getTableColumns } from 'drizzle-orm';
 import { verifyAuth, requireRole, canSeeAll, isReadOnly, requireWrite } from './auth.mjs';
-import { crmReadScope } from '../../src/utils/roles.js';
+import { crmReadScope, roleLabelOf } from '../../src/utils/roles.js';
 import { restoredCreated } from '../../src/utils/restoredCreated.js';
 import { createdAtTextOf, createdAtWrite } from './_restoredAt.mjs';   // a delete's Undo puts the created date back (state §0.317)
 import { dispatchWebhook } from './webhooks.mjs';
@@ -10,12 +10,12 @@ import { dispatchAutomations } from './dispatch-automations.mjs';
 import { taskEventData } from '../../src/utils/automationEvents.js';
 import { statusOf } from '../../src/utils/taskStatus.js';
 import {
-    serverErrorBody, writeAudit, getCallerId, assertOwnership,
+    serverErrorBody, writeAudit, writeAudits, getCallerId, assertOwnership,
     ambiguousOwnerResponse,
     ownerDecided, ownerAnswer,   // the owner a save names, one rule (state §0.365)
     ownIdTaken, ownerWriteFilter, missedWrite,
 } from './_lib.mjs';
-import { deletionAudit } from './_audit.mjs';
+import { deletionAudit, updateAudit, createAudit } from './_audit.mjs';
 import { checkLinks } from './_links.mjs';
 import { asItStands } from './_afterRules.mjs';   // the task as it stands once its rules ran (state §0.358)
 
@@ -139,6 +139,7 @@ export const handler = async (event) => {
             // with code 'idInUse', which the screen reads as landed. Another org's id: the words alone, below.
             if (!inserted && await ownIdTaken(tasks, newRow.id, orgId)) return { statusCode: 409, headers, body: JSON.stringify({ error: 'That task id is already in use.', code: 'idInUse' }) };
             if (!inserted) return { statusCode: 409, headers, body: JSON.stringify({ error: 'That task id is already in use.' }) };
+            await writeAudit(orgId, createAudit('task', inserted, { restored: data.restore === true, role: userRole, userId }));   // before the rules (state §0.416)
             // A task made already done is done for the first time (state §0.339): logged after the work, it runs what a
             // tick of Complete runs. Never a delete's Undo (`restore`: it ran when the task was done) nor a press that
             // landed before (answered above, nothing inserted); a task a rule makes is dispatch-automations', not here.
@@ -211,6 +212,8 @@ export const handler = async (event) => {
             const firstDone = claimed.length > 0;
             if (!upserted) return await missedWrite({ table: tasks, id: data.id, orgId, headers, gone: { statusCode: 404, headers, body: JSON.stringify({ error: 'Task not found' }) } });
 
+            // What it changed (state §0.416), before the rules.
+            await writeAudits(orgId, userId, [updateAudit('task', existing, upserted, { keys: Object.keys(fields), role: userRole, userId })]);
             // Webhook: task.completed — only fires the first time completed flips to true
             if (firstDone) await taskCompleted(orgId, upserted);
 
@@ -252,7 +255,7 @@ export const handler = async (event) => {
             // An unknown id used to return success:true. It deleted nothing. Nor, since §0.275, a row reassigned since the
             // check: still here, the ownership refusal (missedWrite); gone, the 404.
             if (!deletedRow) return await missedWrite({ table: tasks, id, orgId, headers, gone: { statusCode: 404, headers, body: JSON.stringify({ error: 'Not found', code: 'gone' }) } });   // none of this id in this org: a Delete pressed after one that landed reads it as done (state §0.273)
-            await writeAudit(orgId, deletionAudit('task', deletedRow, { userId }));
+            await writeAudit(orgId, deletionAudit('task', deletedRow, { userId, byRole: roleLabelOf(userRole) }));
             return { statusCode: 200, headers, body: JSON.stringify({ success: true, createdAtText: deletedRow.createdAtText }) };   // the Undo re-sends it (state §0.317)
         }
         return { statusCode: 405, headers, body: JSON.stringify({ error: 'Method not allowed' }) };

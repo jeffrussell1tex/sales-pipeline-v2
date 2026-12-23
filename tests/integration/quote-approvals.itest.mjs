@@ -263,7 +263,7 @@ test('RECORD: the approval flow of 90 days, and one quote\'s history, reach a ca
     assert.equal((await as.rep('GET', undefined, { activity: 'true', quoteId: 'q_itest_qappr_nope' })).status, 404);
 });
 
-test('FORGERY: a member cannot post a quote event to the audit log — not even an Admin; the app\'s own entries still post', async () => {
+test('FORGERY: a member cannot post a quote event to the audit log — not even an Admin', async () => {
     const post = (body, role = 'User', user = CLERK.rep) => auditFn(ev(A, role, user, 'POST', body)).then(parse);
     const forged = [
         { id: 'audit_itest_qappr_forge1', action: 'quote.approved', entityType: 'quote', entityId: Q.lost },
@@ -275,8 +275,6 @@ test('FORGERY: a member cannot post a quote event to the audit log — not even 
     for (const id of ['audit_itest_qappr_forge1', 'audit_itest_qappr_forge2', 'audit_itest_qappr_forge3', 'audit_itest_qappr_forge4']) {
         assert.equal((await db.select().from(auditLog).where(eq(auditLog.id, id))).length, 0, `${id} not written`);
     }
-    const fine = await post({ id: 'audit_itest_qappr_ok', action: 'update', entityType: 'account', entityId: 'acct_itest_qappr', entityName: 'Itest account' });
-    assert.equal(fine.status, 201, JSON.stringify(fine.body));
 });
 
 test('STATS: the tier statistics are the record\'s — the decisions of 90 days and the quotes waiting now; for the roles that approve', async () => {

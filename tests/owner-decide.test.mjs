@@ -523,7 +523,7 @@ test('THE GUARD (graft 3): every stored maker or rep name is read past the calle
     // A read left on the cache: a label shown or logged beside an id that is the record (an audit row's userName is
     // beside its userId; a Slack post's mover), an id alone (an id never changes), or a gate on the caller's own row.
     const CACHED = {
-        '_lib.mjs': [3, 'auditAs and recordAuditAs: the audit row\'s userName, a label beside its userId; getCallerId: an id'],
+        '_lib.mjs': [4, 'auditAs, recordAuditAs and auditName (writeAudit, writeAudits — §0.416): the audit row\'s userName, a label beside its userId; getCallerId: an id'],
         'audit-log.mjs': [2, 'the audit rows\' userName, a label beside the userId'],
         'audit-stream.mjs': [3, 'the audit rows\' userName'],
         'backup.mjs': [2, 'the audit row\'s userName; the answer\'s "by", shown once'],

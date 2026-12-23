@@ -25,7 +25,7 @@ async function fireMentionSms(payload) {
 }
 
 export function useOpportunities(deps) {
-    const { addAudit, showConfirm, softDelete, setUndoToast } = deps;
+    const { showConfirm, softDelete, setUndoToast } = deps;
 
     const [opportunities, setOpportunities] = useState([]);
     const [oppModalError, setOppModalError] = useState(null);
@@ -174,7 +174,6 @@ export function useOpportunities(deps) {
                     afterLanded(() => {
                         setOpportunities(prev => prev.map(opp => opp.id === editingOpp.id ? (data.opportunity || shownRow(updatedOpp)) : opp));
                         if ('pipelineId' in sentBody(updatedOpp)) deps.onDealElsewhere?.(data.opportunity || shownRow(updatedOpp));   // a pipeline picked in this save (state §0.297)
-                        addAudit('update', 'opportunity', editingOpp.id, enrichedData.opportunityName || enrichedData.account || editingOpp.id, enrichedData.account || '');
                         const landed = data.opportunity || shownRow(updatedOpp);   // the deal as stored: its stage, not this window's copy (state §0.300)
                         // SMS: rep reassigned — by id (state §0.366, CRITIQUE G8): a save that sent the owner, landing on another
                         // member than the copy held.
@@ -229,7 +228,6 @@ export function useOpportunities(deps) {
                         // Made in a pipeline that is not on screen: said (state §0.297). One an earlier press made, by where it is
                         // stored (state §0.376) — this press's pill may have moved since.
                         if (data || stored) deps.onDealElsewhere?.(stored || data.opportunity || keptNew);
-                        addAudit('create', 'opportunity', newId, enrichedData.opportunityName || enrichedData.account || newId, enrichedData.account || '');
                         // SMS: deal assigned to rep on creation — the owner it landed with, by id (§0.366)
                         if ((data?.opportunity || keptNew).ownerId) {
                             fireMentionSms({ type: 'dealAssigned', recordId: newId });
@@ -269,7 +267,7 @@ export function useOpportunities(deps) {
         }, (formData[LEFT_OUT] || []).filter(k => !['lostReason', 'lostCategory', 'lostDate'].includes(k)));
         // The write is awaited and checked before anything else happens. Previously
         // both branches fired .catch(console.error) — which only sees a network
-        // failure, never a 403/500 — and then called addAudit() unconditionally.
+        // failure, never a 403/500 — and then wrote its audit entry unconditionally (the server's since state §0.416).
         // A rejected save therefore left the pipeline showing Closed Lost, the
         // AUDIT LOG ASSERTING it was lost, and the row in the database still open.
         // Closed Lost feeds revenue reporting, so a silent divergence there is the
@@ -300,7 +298,6 @@ export function useOpportunities(deps) {
             // link is named after its account) — never the copy sent (state §0.198).
             if (r.data && r.data.opportunity) setOpportunities(prev => prev.map(o => (o.id === editingOppRef.id ? r.data.opportunity : o)));
             if ('pipelineId' in sentBody(updatedOpp)) deps.onDealElsewhere?.(r.data?.opportunity || shown);
-            addAudit('update', 'opportunity', editingOppRef.id, enriched.opportunityName || enriched.account || editingOppRef.id, `Closed Lost: ${lostCategory || lostReason || ''}`);
         } else {
             const newId = formData.id || ('id_' + crypto.randomUUID());   // given when the dialog opened: a retry is the same deal
             const { fromLeadId, ...enrichedNew } = enriched;   // as the window's create (state §0.253)
@@ -318,7 +315,6 @@ export function useOpportunities(deps) {
             if (r.landed) { setOpportunities(prev => prev.filter(o => o.id !== newId)); loadOpportunities(); }
             if (r.data && r.data.opportunity) setOpportunities(prev => prev.map(o => (o.id === newId ? r.data.opportunity : o)));
             if (!r.landed || r.stored) deps.onDealElsewhere?.(r.stored || r.data?.opportunity || newOpp);   // as the window's (state §0.297, §0.376)
-            addAudit('create', 'opportunity', newId, enriched.opportunityName || enriched.account || newId, `Closed Lost: ${lostCategory || lostReason || ''}`);
             if (fromLeadId) deps.onLeadConverted?.(fromLeadId, r.data?.lead);
         }
         setLostReasonModal(null);

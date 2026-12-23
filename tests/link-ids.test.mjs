@@ -536,7 +536,6 @@ test('THE GUARD: a screen that copies a link onto a new record leaves off one th
     assert.ok(inOrder(k, '        if (!stillOrg(askedOrg)) return;\n',
         '        if (!answer.ok && answer.unknown) return { ok: false, error: answer.error, unknown: true };\n        if (!answer.ok) {\n',
         '            setTasks(prev => prev.map(t => (t === next ? current : t)));\n            return { ok: false, error: answer.error };\n        }\n',
-        "addAudit('update', 'task', taskId, next.title || taskId, next.status === 'Completed' ? 'Completed' : 'Reopened');",
         '        return { ok: true };\n    };'),
         'and answers whether it landed (the re-check, code R2)');
     // Moved in §0.261: the last notes' activity id let go with them (the unknown-save rule's Part 6).

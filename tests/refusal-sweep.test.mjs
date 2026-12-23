@@ -637,19 +637,18 @@ test('Part 2b: put back by identity — a row a load brought in since stands —
     assert.deepEqual(r.said, { ok: false, error: FORBIDDEN }, 'still answered');
 });
 
-test('Part 2b: a landed completion takes the task as stored, writes its audit row and answers ok — RUN', async () => {
+test('Part 2b: a landed completion takes the task as stored and answers ok, its audit row the server\'s (§0.416) — RUN', async () => {
     const stored = { ...TASK, status: 'Completed', completed: true, completedDate: '2026-11-11', updatedAt: 'now' };
     const r = await complete({ answer: answerOf(200, { task: stored }) });
     assert.deepEqual(r.said, { ok: true });
     assert.equal(r.list[0], stored);
     assert.equal(r.list[1], TASK_2);
-    assert.deepEqual(r.audits, [['update', 'task', 't1', 'Call Dana', 'Completed']]);
-    // A landed answer that is not JSON: landed — the copy sent stays, the audit is written, never rolled back.
+    assert.deepEqual(r.audits, [], 'REGRESSION: the browser writes a second audit row');
+    // A landed answer that is not JSON: landed — the copy sent stays, never rolled back.
     const unread = await complete({ answer: answerOf(200, new SyntaxError('Unexpected end of JSON input')) });
     assert.deepEqual(unread.said, { ok: true }, 'REGRESSION: a completion the server saved said as not completed');
     assert.equal(unread.list[0], unread.shown[0]);
     assert.equal(unread.list[0].status, 'Completed');
-    assert.equal(unread.audits.length, 1);
 });
 
 test('Part 2b: an answer after an org switch puts nothing back, writes nothing and answers undefined — RUN', async () => {
@@ -4441,11 +4440,11 @@ test('Part 10: handleSaveAccount — the five answers: each refusal in the house
     }
 });
 
-test('§0.261 Part 6: handleSaveAccount — a new account sends the id its rail gave it; a second press answered that the id is already stored here landed: the list read again, the window closed, the audit once — RUN', async () => {
+test('§0.261 Part 6: handleSaveAccount — a new account sends the id its rail gave it; a second press answered that the id is already stored here landed: the list read again, the window closed — RUN', async () => {
     const sent = await saveAccount({ answer: answerOf(201, { account: { id: 'id_rail', name: 'Acme' } }), create: true, formId: 'id_rail' });
     assert.equal(sent.bodies[0].id, 'id_rail', 'REGRESSION: a fresh id per press — a second press after a lost answer made a second account');
     const again = await saveAccount({ answer: answerOf(409, { error: 'That account id is already in use.', code: 'idInUse' }), create: true, formId: 'id_rail' });
-    assert.deepEqual([again.said, again.closed, again.audits.length, again.reloads.length], [null, [false], 1, 1], 'REGRESSION: an earlier press that landed said "Not saved"');
+    assert.deepEqual([again.said, again.closed, again.audits.length, again.reloads.length], [null, [false], 0, 1], 'REGRESSION: an earlier press that landed said "Not saved"');
     assert.ok(again.same, 'the list as read again, never the copy sent');
     const other = await saveAccount({ answer: answerOf(409, { error: 'That account id is already in use.' }), create: true, formId: 'id_rail' });
     assert.deepEqual([other.said, other.closed, other.reloads.length], ['That account id is already in use.', [], 0], 'another org\'s id: refused, in its words');
@@ -4463,7 +4462,7 @@ test('§0.261 Part 6: handleSaveAccount — a new account sends the id its rail 
 test('Part 10: handleSaveAccount — landed, the account as stored; a landed answer that cannot be read, the copy sent — RUN', async () => {
     const landed = await saveAccount({ answer: answerOf(200, { account: { ...ACME, industry: 'Glass', updatedAt: 'x' } }) });
     assert.deepEqual(landed.list, [{ ...ACME, industry: 'Glass', updatedAt: 'x' }], 'the account as stored');
-    assert.deepEqual([landed.said, landed.closed, landed.audits.length], [null, [false], 1]);
+    assert.deepEqual([landed.said, landed.closed, landed.audits.length], [null, [false], 0], 'its audit row is the server\'s (§0.416)');
     const unread = await saveAccount({ answer: answerOf(200, new SyntaxError('Unexpected end of JSON input')) });
     assert.deepEqual(unread.list, [{ ...ACME, industry: 'Glass' }], 'saved: the copy sent shown over the list\'s row (§0.379), never a parse error');
     assert.deepEqual([unread.said, unread.closed], [null, [false]]);
@@ -4740,7 +4739,7 @@ test('Part 10: the account picker\'s Create — a refusal in the house words, ne
     }
     const landed = await createPicked({ answer: answerOf(201, { account: { id: 'a9', name: 'Beta Corp', stored: true } }) });
     assert.deepEqual([landed.said, landed.picked.map((a) => a.id), landed.list.length], [[null], ['a9'], 2]);
-    assert.deepEqual(landed.audits, [['create', 'account', 'a9', 'Beta Corp', '']], 'the create\'s audit row, as the rail\'s create writes (§0.378)');
+    assert.deepEqual(landed.audits, [], 'its audit row is the server\'s (§0.416)');
     for (const answer of [answerOf(403, { error: 'Forbidden' }), PAGE_502(), UNSENT(), answerOf(201, { account: { id: 'a9', name: 'Beta Corp' } })]) {
         const r = await createPicked({ answer, switchOrg: true });
         assert.deepEqual([r.said, r.picked, r.list.length], [[null], [], 1], 'REGRESSION: the last org\'s answer said, picked or listed after a switch');

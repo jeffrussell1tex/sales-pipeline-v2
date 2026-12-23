@@ -5,7 +5,7 @@
 // _lib.mjs (which imports this one).
 import { randomUUID } from 'crypto';
 import { db } from '../../db/index.js';
-import { auditStreamDestinations } from '../../db/schema.js';
+import { auditLog, auditStreamDestinations } from '../../db/schema.js';
 import { eq, and } from 'drizzle-orm';
 import { decrypt } from './crypto.mjs';
 import {
@@ -13,6 +13,7 @@ import {
     nextDeliveryState, isDelivered,
 } from './_auditPayload.mjs';
 import { postOutbound } from './_outbound.mjs';
+import { hostOf } from '../../src/utils/outboundUrl.js';
 import { DELIVERY_TIMEOUT_MS, MAX_CONSECUTIVE_FAILURES, outboundDelivered, outboundSentence, outboundCounted } from '../../src/utils/outboundOutcome.js';
 
 // ── per-org cache of the destinations, so an audited write adds no SELECT ────
@@ -55,14 +56,39 @@ async function attempt(dest, payload, type) {
     return { status: sent.outcome === 'answered' ? sent.status : 0, error: outboundDelivered(sent) ? null : outboundSentence(sent), counted: outboundCounted(sent), at };
 }
 
-async function record(orgId, dest, patch) {
+// A failed statement's message lists its parameters, the address among them (it can hold a key): its code alone is logged.
+const codeOf = (e) => e?.cause?.code ?? e?.code ?? '';
+
+async function record(orgId, dest, patch, started = Date.now()) {
+    // One paused already is not paused again: a failing test event of it is recorded as any other.
+    const pausing = patch.paused && !dest.paused;
+    let crossed = null;
     try {
-        await db.update(auditStreamDestinations).set(patch)
-            .where(and(eq(auditStreamDestinations.id, dest.id), eq(auditStreamDestinations.orgId, orgId), eq(auditStreamDestinations.url, dest.url)));
+        // A pause is written only over a destination not paused yet (state §0.416): of two deliveries that both count the tenth
+        // failure, one says it.
+        [crossed = null] = await db.update(auditStreamDestinations).set(patch)
+            .where(and(eq(auditStreamDestinations.id, dest.id), eq(auditStreamDestinations.orgId, orgId), eq(auditStreamDestinations.url, dest.url),
+                pausing ? eq(auditStreamDestinations.paused, false) : undefined))
+            .returning({ id: auditStreamDestinations.id });
     } catch (e) {
-        console.warn('audit-stream: could not record delivery state:', e.message);
+        console.warn('audit-stream: could not record delivery state:', codeOf(e));
     }
     invalidateAuditStream(orgId);
+    if (pausing && crossed) await sayPaused(orgId, dest, patch, started);
+}
+
+// The pause in the log itself, as a webhook subscription's is (state §0.347): the host and why, never the path or its key. Sent on to
+// the org's other destinations while this save's time lasts — never to the paused one, whatever the next read says. Never throws.
+async function sayPaused(orgId, dest, patch, started) {
+    try {
+        const [row] = await db.insert(auditLog).values({
+            id: 'audit_' + randomUUID(), orgId, action: 'audit_stream.paused', entityType: 'audit_stream', entityId: dest.id,
+            entityName: dest.name || hostOf(dest.url), detail: `${hostOf(dest.url)} · ${patch.lastError}`, userId: null, userName: null, timestamp: new Date(),
+        }).returning();
+        if (row && Date.now() - started + DELIVERY_TIMEOUT_MS <= STREAM_MS) await streamAudit(orgId, row, { started, except: dest.id });
+    } catch (e) {
+        console.warn('audit-stream: the pause was not recorded:', codeOf(e));
+    }
 }
 
 // Several rows at once (state §0.406): a post each, as one row's — ten at a time, a round started only while it can end
@@ -96,7 +122,7 @@ async function deliverAll(orgId, dest, payloads, started) {
         wait = busy.length ? BUSY_WAIT_MS : 0;
     }
     if (left.length && !patch.paused && !off) patch.lastError = `${left.length} of ${payloads.length} events of one save were not sent — the time ran out`;
-    await record(orgId, dest, patch);
+    await record(orgId, dest, patch, started);
     return results;
 }
 
@@ -105,12 +131,11 @@ async function deliverAll(orgId, dest, payloads, started) {
  * of its org, in parallel, within STREAM_MS, recording how they ended. Returns
  * { attempted, delivered } — posts — for callers that want to know; never throws.
  */
-export async function streamAudit(orgId, rows) {
+export async function streamAudit(orgId, rows, { started = Date.now(), except = null } = {}) {
     try {
         const sending = [].concat(rows).filter(Boolean);
         if (!orgId || !sending.length) return { attempted: 0, delivered: 0 };
-        const started = Date.now();
-        const dests = (await destinationsOf(orgId)).filter(d => !d.paused);
+        const dests = (await destinationsOf(orgId)).filter(d => !d.paused && d.id !== except);
         if (!dests.length) return { attempted: 0, delivered: 0 };
         const payloads = sending.map((row) => auditPayloadOf(row, { deliveryId: randomUUID(), sentAt: new Date().toISOString() }));
         const settled = await Promise.allSettled(dests.map((dest) => deliverAll(orgId, dest, payloads, started)));

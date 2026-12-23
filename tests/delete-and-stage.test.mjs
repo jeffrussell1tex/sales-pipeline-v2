@@ -59,6 +59,9 @@ test('a row with nothing populated says so instead of producing an empty detail'
 test('each entity gets a sensible name', () => {
     assert.equal(entityName('contact', { firstName: 'Ada', lastName: 'Lovelace' }), 'Ada Lovelace');
     assert.equal(entityName('contact', { email: 'ada@x.com' }), 'ada@x.com');
+    assert.equal(entityName('lead', { firstName: 'Ada', lastName: 'Lovelace', company: 'Acme' }), 'Ada Lovelace', 'a lead is a person (§0.416)');
+    assert.equal(entityName('lead', { company: 'Acme', email: 'ada@x.com' }), 'Acme');
+    assert.equal(entityName('lead', { email: 'ada@x.com' }), 'ada@x.com');
     assert.equal(entityName('account', { name: 'Acme' }), 'Acme');
     assert.equal(entityName('task', { title: 'Call back' }), 'Call back');
     assert.equal(entityName('opportunity', { account: 'Acme' }), 'Acme', 'falls back to the account');

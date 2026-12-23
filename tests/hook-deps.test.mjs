@@ -26,7 +26,6 @@ const isFn = (n) => n && /^(ArrowFunctionExpression|FunctionExpression|FunctionD
 
 // What a hook may copy from deps at its top, and why it is the same from any render.
 const RENDER_SAFE = {
-    addAudit: 'the server names the caller from the token and ignores the body\'s names (audit-log.mjs)',
     showConfirm: 'sets the confirm dialog\'s state — a setter call, the same every render',
     showBlockedDelete: 'sets the blocked-delete dialog\'s state — a setter call',
     setUndoToast: 'a state setter',
@@ -108,7 +107,7 @@ test('the one hook handed a fresh object is handed one: useMerge, its names read
 
 test('the deals load takes nothing from App: each deal lands as the server stores it, no quarter made for one with none — RUN', async () => {
     const src = read('src/hooks/useOpportunities.js');
-    assert.ok(src.includes('    const { addAudit, showConfirm, softDelete, setUndoToast } = deps;'), 'the hook\'s top copies no quarter helper');
+    assert.ok(src.includes('    const { showConfirm, softDelete, setUndoToast } = deps;'), 'the hook\'s top copies no quarter helper');
     const load = src.slice(src.indexOf("const loadOpportunities = () => readList('opportunities', {"), src.indexOf('// Deleting deals (state §0.178)'));
     const sets = [];
     const loadDeals = new Function('readList', 'dbFetch', 'loadGen', 'deps', 'setOpportunities', `${load}\nreturn loadOpportunities;`)((_n, o) => o.take([{ id: 'd1', arr: '5', forecastedCloseDate: '2026-11-10', closeQuarter: null, probability: null }, { id: 'd2', closeQuarter: 'FY2026 Q2' }]), null, { current: 0 }, {}, (v) => sets.push(v));

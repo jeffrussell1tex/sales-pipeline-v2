@@ -25,7 +25,7 @@ async function fireMentionSms(payload) {
 }
 
 export function useTasks(deps) {
-    const { addAudit, showConfirm, softDelete, setUndoToast } = deps;
+    const { showConfirm, softDelete, setUndoToast } = deps;
 
     const [tasks, setTasks] = useState([]);
     const [taskModalError, setTaskModalError] = useState(null);
@@ -122,7 +122,6 @@ export function useTasks(deps) {
                 // A landed edit that cannot be read: the row as listed, what was sent over it — never the rail's whole copy (state §0.397).
                 setTasks(prev => prev.map(t => t.id === editingTask.id ? (data.task || { ...t, ...sentBody(payload) }) : t));
                 const landed = data.task || shownRow(payload);   // the task as stored: whose it is now (§0.366)
-                addAudit('update', 'task', editingTask.id, taskData.title || editingTask.id, taskData.type || '');
                 // SMS: task reassigned to a different person — by id (state §0.366, CRITIQUE G8): a save that sent the owner,
                 // landing on another member than the copy held.
                 if ('ownerId' in sentBody(payload) && landed.ownerId && landed.ownerId !== (editingTask.ownerId ?? null)) {
@@ -157,7 +156,6 @@ export function useTasks(deps) {
                 // Stored by an earlier press: the copy sent stands until the list is read again (state §0.397) — the rail said the task
                 // just made was deleted.
                 else setTasks(prev => (prev.some(t => t.id === newId) ? prev : [...prev, { ...newTask, orgId: askedOrg }]));
-                addAudit('create', 'task', newId, taskData.title || newId, taskData.type || '');
                 // SMS: task assigned to someone on creation — the owner it landed with, by id (§0.366)
                 if ((data?.task || newTask).ownerId) {
                     fireMentionSms({ type: 'taskAssigned', recordId: newId });
@@ -214,7 +212,6 @@ export function useTasks(deps) {
             return { ok: false, error: answer.error };
         }
         setTasks(prev => prev.map(t => t.id === taskId ? (answer.task || next) : t));
-        addAudit('update', 'task', taskId, next.title || taskId, next.status === 'Completed' ? 'Completed' : 'Reopened');
         return { ok: true };
     };
 
