@@ -66,6 +66,8 @@ test('AUDIT: the app\'s own entries are taken, by kind; anything else is not', (
         ['user.role', 'user'], ['settings.updated', 'settings'], ['update', 'user'],
         ['delete', 'opportunity'], ['create', 'lead'], ['create', 'opportunity'], ['update', 'account'], ['update', 'contact'], ['create', 'task'], ['merge', 'opportunity'], ['merge', 'account'], ['merge', 'contact'],
         ['Update', 'account'], [' update', 'account'], ['update', 'Account'],
+        // A near-miss of a pair the list holds: exact strings alone (§0.442's long run found the type's half held by nothing).
+        ['Dispatch.schedule', 'dispatch_job'], ['dispatch.schedule', 'Dispatch_Job'], ['dispatch.schedule', ' dispatch_job'],
         ['dispatch.schedule', 'opportunity'], ['dispatch.timeoff.unassign', 'dispatch_job'],
         ['dispatch.anything', 'dispatch_job'], ['__proto__', 'account'], ['hasOwnProperty', 'account'],
         ['toString', 'account'], [undefined, 'account'], ['update', undefined], [null, null],
