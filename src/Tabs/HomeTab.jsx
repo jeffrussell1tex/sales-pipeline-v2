@@ -4,6 +4,7 @@ import { canEditCrm } from '../utils/roles.js';
 import { useAuth } from '@clerk/clerk-react';
 import { quarterOf, quarterStartDate, currentQuarter, fiscalStartOf } from '../utils/quarters';
 import { isoLocal, daysSince, parseLocalDate } from '../utils/dateLocal';
+import { dayOf } from '../utils/reportPeriod.js';
 import { quarterAttainment } from '../utils/pipelineReport';
 // Which records are the member's (state §0.350, guide §18b179): their owner id, checked against this org.
 import { recordsOf, isMineOrOpen, rosterById, ownerShownOf, ownerWords } from '../utils/recordOwner.js';
@@ -565,7 +566,7 @@ export default function HomeTab() {
 
     const weekCompletedTasks = myTasks.filter(t => {
         const done = t.status === 'Completed' || t.completed;
-        const comp = t.completedDate || t.updatedAt || '';
+        const comp = dayOf(t.completedDate || t.updatedAt);   // an instant by the member's day, not UTC's (state §0.427)
         return done && comp >= weekStartStr;
     });
     const stillOpenTasks = openTasks.length;

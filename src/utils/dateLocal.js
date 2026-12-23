@@ -158,6 +158,32 @@ export function daysSince(day, today = todayLocal()) {
     return n == null ? null : Math.max(0, n);
 }
 
+// How long ago an instant was, as every list says it (state §0.427): minutes, then hours for its first 24, then calendar
+// days -- "yesterday" is yesterday, whatever the hour. Ten screens each worked the days out from the hours, so an event of
+// Monday 11 pm read "yesterday" all Wednesday morning. A week off, its date, with its year when that is not this one. `long`
+// spells it out. A time still ahead (a clock a little off) is just now; one that cannot be read is a dash.
+export function agoWords(at, now = new Date(), { long = false } = {}) {
+    const d = parseLocalDate(at);
+    if (!d) return '—';
+    const min = Math.floor((now - d) / 60000), days = calendarDays(d, now);
+    const ago = (n, short, word) => (long ? `${n} ${word}${n === 1 ? '' : 's'} ago` : `${n}${short} ago`);
+    if (min < 1) return 'just now';
+    if (min < 60) return ago(min, 'm', 'minute');
+    if (min < 1440 || days < 1) return ago(Math.floor(min / 60), 'h', 'hour');
+    if (days === 1) return 'yesterday';
+    if (days < 7) return ago(days, 'd', 'day');
+    return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...(d.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) });
+}
+
+// Two stored days in order, either way, one that is missing or cannot be read last (state §0.427). Never through
+// `new Date(day)`: that is UTC midnight, the evening before in the Americas, right only while both sides are read so.
+const inOrder = (a, b, way) => {
+    const x = dayNumber(a), y = dayNumber(b);
+    return x == null || y == null ? (x == null) - (y == null) : (x - y) * way;
+};
+export const earliestFirst = (a, b) => inOrder(a, b, 1);
+export const latestFirst = (a, b) => inOrder(a, b, -1);
+
 // The words for a count of days ahead -- "today", "in 1 day", "in N days" (state §0.240, §0.244): the close day
 // itself reads "today", never "in 0 days". The bell's close reminder and the deal health's say it here, where a test
 // runs it.

@@ -1,6 +1,6 @@
 # Accelerep — Claude Coding Guide
 
-**Updated:** December 21, 2026 · rules current through **§18b239** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
+**Updated:** December 21, 2026 · rules current through **§18b240** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
 A missing date line here is why a reader once judged this file stale from its
 header while the body was current — check the highest §18b number, not the date.
 
@@ -4942,6 +4942,18 @@ THE GUARD: tests/gate-matrix.test.mjs.
 6. **A dedupe is the one read whose failure is an answer, by Jeff's choice** (§0.293, 23 Nov: "Send alert again"): an alert or a reminder not known to have gone goes again, the org's rules with it (pipeline-alerts.mjs `wasRecentlyAlerted`, task-reminders.mjs `wasReminderSent`; held by tests/own-key.test.mjs) — never skipped on a failed read, and no other read takes this shape without his word.
 
 THE GUARD: tests/failed-reads.test.mjs (every function as every role, the caller's read rejected; each other read rejected alone); tests/integration/failed-reads.itest.mjs.
+
+## 18b240. A Day On A Screen Is A Calendar Day (hard rule)
+
+**Origin (§0.427, Dec 2026; the batch plan's step 80).** Ten lists rounded hours into days, each its own way, and a dozen sorts read a stored day through `new Date`.
+
+1. **How long ago an instant was is `agoWords(at)`** (src/utils/dateLocal.js), `{ long: true }` to spell it out. No screen works a day out of minutes or hours.
+2. **A count of days since a stored day is `daysSince` or `calendarDays`** (§18b123).
+3. **Two stored days are ordered by `earliestFirst` or `latestFirst`**, compared by `calendarDays`. A stored day never goes to `new Date` or `Date.parse`: that is midnight UTC, the evening before in the Americas.
+4. **What expires on a day is good through it.**
+5. **On the server a helper that falls back to the clock is handed its day** (§18b239).
+
+THE GUARD: tests/day-reads.test.mjs (DR1-DR10), tests/date-local.test.mjs.
 
 ## 18b239. The Server Dates By The Screen That Asked (hard rule)
 

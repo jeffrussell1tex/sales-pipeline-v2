@@ -14,6 +14,7 @@
 // it hangs). It is FAILING when its last run errored. A job with no row yet
 // has never run since the table existed: "not yet" — reported, not failing.
 
+import { calendarDays } from './dateLocal.js';
 export const SCHEDULED_JOBS = Object.freeze([
     Object.freeze({ job: 'pipeline-alerts',   label: 'Pipeline alerts',  cron: '*/15 * * * *', cadenceMs: 900000 }),   // four passes an hour since §0.348
     Object.freeze({ job: 'digest',            label: 'Daily digest',     cron: '*/15 * * * *', cadenceMs: 900000 }),   // each member's own quarter hour, §0.424
@@ -108,15 +109,15 @@ export function jobHealth(rows, now = Date.now(), { enabled = true } = {}) {
     });
 }
 
-/** "2h ago", "just now", "never". */
-export function agoLabel(ageMs) {
+/** "2h ago", "just now", "never"; past 48 hours, calendar days (state §0.427): 60 hours read "3d ago" of a run two days back. */
+export function agoLabel(ageMs, now = Date.now()) {
     if (ageMs == null) return 'never';
     const m = Math.round(ageMs / 60000);
     if (m < 1) return 'just now';
     if (m < 60) return `${m}m ago`;
     const h = Math.round(m / 60);
     if (h < 48) return `${h}h ago`;
-    return `${Math.round(h / 24)}d ago`;
+    return `${calendarDays(new Date(now - ageMs), new Date(now))}d ago`;
 }
 
 /** One line for a card: "Last ran 12m ago · ok" / "Last run failed 3h ago — <error>" / "Stalled — last finished 3d ago" / "Has not run yet". */

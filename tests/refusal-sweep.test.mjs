@@ -3653,9 +3653,9 @@ const recentFeed = async (answer, { switchOrg = false } = {}) => {
     const chain = between(av, "        dbFetch('/.netlify/functions/audit-log')\n            .then(", '\n        return () => { cancelled = true; };');
     const unread = between(av, "const RECENT_UNREAD = '", "';").slice("const RECENT_UNREAD = '".length);
     const feed = stateOf([]), err = stateOf('');
-    const h = new Function('dbFetch', 'setRecentFeed', 'setRecentError', 'RECENT_UNREAD', 'actorOf',
+    const h = new Function('dbFetch', 'setRecentFeed', 'setRecentError', 'RECENT_UNREAD', 'actorOf', 'agoWords',
         `let cancelled = false; return { cancel: () => { cancelled = true; }, go: () => ${chain.trim().replace(/;$/, '')} };`)(
-        async () => { if (switchOrg) h.cancel(); if (answer instanceof Error) throw answer; return answer; }, feed.set, err.set, unread, auditTrail.actorOf);
+        async () => { if (switchOrg) h.cancel(); if (answer instanceof Error) throw answer; return answer; }, feed.set, err.set, unread, auditTrail.actorOf, () => 'just now');
     await h.go();
     await settle();
     return { feed: feed.value, error: err.value, unread };
@@ -7741,7 +7741,7 @@ test('Part 12a: the Audit log\'s Pause / Rotate and Add — offline said in plai
 
 // The page's reads: the audit log (in the effect) and the destinations (loadDests).
 // Moved in §0.417: each entry is drawn by the module's eventOf (its older pages too), and the answer says whether older ones stand.
-const AUDIT_EVENT_OF = new Function('fmtEventAge', 'mapEntityTypeToCat', 'actorOf', 'severityOf', `return ${between(code(read(P12A_AUDIT)), 'const eventOf = ', ';\n').slice('const eventOf = '.length)};`)(() => 'now', () => 'admin', auditTrail.actorOf, auditTrail.severityOf);
+const AUDIT_EVENT_OF = new Function('agoWords', 'mapEntityTypeToCat', 'actorOf', 'severityOf', `return ${between(code(read(P12A_AUDIT)), 'const eventOf = ', ';\n').slice('const eventOf = '.length)};`)(() => 'now', () => 'admin', auditTrail.actorOf, auditTrail.severityOf);
 const auditLoad = async ({ answer, dests = async () => {} }) => {
     const did = { events: [], more: [], errors: [], loading: [], destErrors: [], destsLoading: [], loads: 0 };
     const h = p12aFn(P12A_AUDIT, "        (async () => {\n            try {\n                const auditRes", '\n        })();', '\n        });',

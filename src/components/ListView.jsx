@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useApp } from '../AppContext';
 import { quarterRange, fiscalStartOf } from '../utils/quarters';
-import { todayLocal, calendarDays } from '../utils/dateLocal';
+import { todayLocal, calendarDays, earliestFirst } from '../utils/dateLocal';
 import { weightedOf, totalOf, quarterShown, shownParts } from '../utils/pipelineViews.js';
 import { T } from '../tokens.js';
 import { commitStagesOf, laneReader } from '../utils/stages.js';
@@ -389,7 +389,7 @@ export default function ListView({ pipelineFilteredOpps, handleEdit, quarter = n
                     {activeGroup && activeGroup.opps.length > 0 ? (
                         activeGroup.opps
                             .slice()
-                            .sort((a, b) => new Date(a.forecastedCloseDate || '9999') - new Date(b.forecastedCloseDate || '9999'))
+                            .sort((a, b) => earliestFirst(a.forecastedCloseDate, b.forecastedCloseDate))
                             .map(opp => (
                                 <TableRow
                                     key={opp.id}

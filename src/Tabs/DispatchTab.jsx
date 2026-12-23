@@ -4,6 +4,7 @@ import { useLocalLayer } from '../hooks/useLocalLayer';
 import AnchoredMenu from '../components/ui/AnchoredMenu.jsx';
 import { useListKeys } from '../hooks/useListKeys';
 import { DISCARD_LABELS } from '../utils/tabLayers';
+import { calendarDays, todayLocal } from '../utils/dateLocal';
 import { saveDroppingRefused } from '../utils/linkIds.js';
 import { dbFetch, dbWrite, waitForToken, requestOrg, stillOrg } from '../utils/storage';
 // A refusal in the server's words, a failure in plain words (guide §18b125 rule 5); time off's jobs not freed (§0.246).
@@ -648,15 +649,13 @@ const scoreTech = (tech, job, allJobs, skills, avail = {}) => {
     }
 
     // Cert currency (15pts)
-    const now = new Date();
     const certs = tech.dispatchCerts || [];
     if (certs.length > 0) {
-        const validCerts = certs.filter(c => !c.expiresAt || new Date(c.expiresAt) > now);
-        if (validCerts.length === certs.length) {
+        const expired = certs.filter(c => calendarDays(todayLocal(), c?.expiresAt) < 0);   // good through its last day (state §0.427)
+        if (expired.length === 0) {
             score += 15;
-            why.push(`${validCerts.length} cert${validCerts.length > 1 ? 's' : ''} current`);
+            why.push(`${certs.length} cert${certs.length > 1 ? 's' : ''} current`);
         } else {
-            const expired = certs.filter(c => c.expiresAt && new Date(c.expiresAt) <= now);
             blockers.push(`Expired cert · ${expired.length} need renewal`);
             score += 8;
         }

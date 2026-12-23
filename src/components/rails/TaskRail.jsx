@@ -18,7 +18,7 @@ import { outOfList } from '../../utils/railLinks.js';
 import { NO_TASK_SEED, taskSeed, taskLinks, contactChip, chipLabel, contactName } from '../../utils/taskLinks.js';
 import { taskSaveOf, untouchedTaskFields, reminderRefusal, TASK_GONE_SAVE_WORDS, TASK_GONE_WORDS } from '../../utils/taskForm.js';   // send only what changed (§0.397)
 import { leaveOut } from '../../utils/leaveOut.js';
-import { todayLocal } from '../../utils/dateLocal.js';
+import { todayLocal, latestFirst } from '../../utils/dateLocal.js';
 // Assigned To by id (state §0.366; Q17 A): every member who may own a task, the held one drawn as itself; a save sends the
 // member's id and the owner the rail opened on, never a name.
 import { taskOwnerOptionsOf, heldOwnerOption, openedOwnerOf, ownerSaveOf, adoptedOwnerOf, ownerBlankOf, seedOwnerOf } from '../../utils/ownerPicks.js';
@@ -316,7 +316,7 @@ export default function TaskRail() {
         if (a.opportunityId && task.opportunityId && a.opportunityId === task.opportunityId) return true;
         if (withThem.some((of) => of(a))) return true;
         return false;
-    }).sort((a, b) => new Date(b.date || '2000') - new Date(a.date || '2000'));
+    }).sort((a, b) => latestFirst(a.date, b.date));
 
     // Related records
     const relOpp     = task?.opportunityId ? (opportunities || []).find(o => o.id === task.opportunityId) : null;

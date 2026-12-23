@@ -28,6 +28,7 @@ import { ownerOptionsOf, heldOwnerOption, openedOwnerOf, ownerSaveOf, adoptedOwn
 import { ownerIdOf, ownerShownOf, ownerWords, rosterById } from '../../utils/recordOwner.js';
 import { unarchived } from '../../utils/pickLink.js';
 import OwnerSelect from '../ui/OwnerSelect.jsx';
+import { latestFirst } from '../../utils/dateLocal.js';
 
 // ── Design tokens ─────────────────────────────────────────────────────────────
 
@@ -341,7 +342,7 @@ export default function ContactRail() {
         if (Array.isArray(a.contactIds) && a.contactIds.some(id => ownIds.has(id))) return true;
         const involvedOppIds = openOpps.map(o => o.id);
         return a.opportunityId && involvedOppIds.includes(a.opportunityId);
-    }).sort((a, b) => new Date(b.date || '2000') - new Date(a.date || '2000'));
+    }).sort((a, b) => latestFirst(a.date, b.date));
 
     // ── Handlers ──────────────────────────────────────────────────────────────
     const hc = useCallback((field, value) => {

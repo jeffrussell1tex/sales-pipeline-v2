@@ -38,6 +38,7 @@
 // an empty box for a near spelling of a merged-away name (step A's defect).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { latestFirst } from '../src/utils/dateLocal.js';
 import { readFileSync } from 'node:fs';
 import { parse } from '@babel/parser';
 import {
@@ -626,10 +627,10 @@ test("C11 — a contact's rail: the contact a merge kept lists the activity stil
         S(8) + 'if (Array.isArray(a.contactIds) && a.contactIds.some(id => ownIds.has(id))) return true;',
         S(8) + 'const involvedOppIds = openOpps.map(o => o.id);',
         S(8) + 'return a.opportunityId && involvedOppIds.includes(a.opportunityId);',
-        S(4) + "}).sort((a, b) => new Date(b.date || '2000') - new Date(a.date || '2000'));",
+        S(4) + '}).sort((a, b) => latestFirst(a.date, b.date));',
     ];
     order(c, ...LINES);
-    const listed = (contact, contacts = CONTACTS) => ids(run(LINES, ['standsFor', 'contact', 'contacts', 'activities', 'openOpps'], [standsFor, contact, contacts, ACTIVITIES, []], 'contactActivities'));
+    const listed = (contact, contacts = CONTACTS) => ids(run(LINES, ['standsFor', 'contact', 'contacts', 'activities', 'openOpps', 'latestFirst'], [standsFor, contact, contacts, ACTIVITIES, [], latestFirst], 'contactActivities'));
     assert.deepEqual(listed(LEE), ['act_lee', 'act_orphan'], "REGRESSION: the survivor's Activity History misses the call still naming the Lee merged into it");
     assert.deepEqual(listed(LEE, undone(CONTACTS, 'con_lee_dup')), ['act_lee'], 'Undo: off again');
     assert.deepEqual(listed(CONTACTS[2]), ['act_orphan'], "Ana's own, as before");

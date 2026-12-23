@@ -7,6 +7,7 @@ import { T } from '../shared/tokens.js';
 import AnchoredMenu from '../../../components/ui/AnchoredMenu.jsx';
 import { IntCrumb, IntTitle, IntBtn, IntModal, IntModalHeader, IntModalFooter, MenuRow, useRowMenu } from './shared.jsx';
 import { COLUMN_MAX } from '../../../utils/columnFit.js';
+import { daysSince } from '../../../utils/dateLocal';
 
 const NewApiKeyModal = ({ onClose, onCreated, heldWords = '', onHeld }) => {
     const [step,    setStep]    = React.useState('form'); // form | creating | reveal
@@ -489,7 +490,7 @@ export const ApiKeysDetail = ({ onBack }) => {
     const fmtDate = (iso) => {
         if (!iso) return '—';
         const d = new Date(iso);
-        const diffD = Math.round((Date.now() - d) / 86400000);
+        const diffD = daysSince(iso);   // calendar days (state §0.427): a key used last night read "today" this morning
         if (diffD < 1) return 'today';
         if (diffD < 7) return diffD + 'd ago';
         if (diffD < 30) return Math.round(diffD/7) + 'w ago';

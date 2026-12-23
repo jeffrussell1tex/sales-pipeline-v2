@@ -19,6 +19,7 @@
 // — it becomes 'none'; a card whose detail comes from a live fetch takes its
 // status and attention from the same fetch; a health check that cannot be READ
 // is not in the denominator.
+import { agoWords } from './dateLocal.js';
 import { mfaCardOf } from './fetchStatus.js';
 import { jobHealth, jobsCheck } from './jobHealth.js';
 import { APP_ROLES } from './roles.js';
@@ -321,7 +322,7 @@ export async function liveCountsOf([keysRes, webhooksRes, autosRes, auditRes, ba
     if (snapshots) counts.backupHealthy = backupsHealthy(d.schedule && typeof d.schedule === 'object' ? d.schedule : null, last ? last.createdAt : null, new Date());
     if (last) {
         const diffH = Math.round((Date.now() - new Date(last.createdAt)) / 3600000);
-        counts.backupLastLabel = diffH < 1 ? 'just now' : diffH < 24 ? diffH + 'h ago' : Math.round(diffH/24) + 'd ago';
+        counts.backupLastLabel = agoWords(last.createdAt);
         counts.backupFreq = d.schedule?.frequency || 'Daily';
         counts.backupLastHours = diffH;
     }

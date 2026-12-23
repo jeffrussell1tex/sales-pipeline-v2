@@ -4,7 +4,7 @@ import { dbWrite, requestOrg, stillOrg } from '../utils/storage';
 import { pressNoticeOf } from '../utils/pressNotice.js';
 import { maybeSaid } from '../utils/refusalWords.js';
 import { T } from '../tokens.js';
-import { todayLocal, daysSince, calendarDays } from '../utils/dateLocal';
+import { todayLocal, daysSince, calendarDays, latestFirst } from '../utils/dateLocal';
 import { stagesDrawn } from '../utils/stages.js';
 import { dropStageAtPoint } from '../utils/boardDrop.js';
 import { columnsOf, dropStagesOf, standsOpen } from '../utils/pipelineViews.js';
@@ -71,7 +71,7 @@ function KanbanCard({ opp, isSelected, onSelect, onOpen, isDragging, activities,
     // Last activity date
     const oppActivities = (activities || []).filter(a => a.opportunityId === opp.id);
     const lastAct = oppActivities.length > 0
-        ? oppActivities.reduce((latest, a) => (!latest || new Date(a.date) > new Date(latest.date)) ? a : latest, null)
+        ? oppActivities.reduce((latest, a) => (!latest || latestFirst(a.date, latest.date) < 0) ? a : latest, null)
         : null;
 
     return (

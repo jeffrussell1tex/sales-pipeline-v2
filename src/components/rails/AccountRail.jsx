@@ -8,7 +8,7 @@ import { matchSearch } from '../../utils/searchMatch.js';
 import { useListKeys } from '../../hooks/useListKeys';
 import { NON_REP_ROLES } from '../../utils/roles.js';
 import DealPrepPicker from './DealPrepPicker';
-import { parseLocalDate } from '../../utils/dateLocal.js';
+import { parseLocalDate, latestFirst } from '../../utils/dateLocal.js';
 import AccountPicker from './AccountPicker';
 import HiddenLink from './HiddenLink';
 import { parentChoices, parentNote, parentLeftOut, typedParentRefusal } from '../../utils/accountParent.js';
@@ -363,7 +363,7 @@ export default function AccountRail() {
     const accountActivities = (() => {
         if (!account) return [];
         return (activities || []).filter(a => belongsToAccount(a, account.id, links))
-            .sort((a, b) => new Date(b.date || '2000') - new Date(a.date || '2000'));
+            .sort((a, b) => latestFirst(a.date, b.date));
     })();
 
     // ── Handlers ──────────────────────────────────────────────────────────────

@@ -9,7 +9,7 @@ import { doneWhen } from '../utils/taskStatus.js';
 import { dayOf } from '../utils/reportPeriod.js';
 import { maybeSaid } from '../utils/refusalWords.js';
 import { pressNoticeOf } from '../utils/pressNotice.js';
-import { isoLocal, shortDayLabel } from '../utils/dateLocal';
+import { isoLocal, shortDayLabel, agoWords } from '../utils/dateLocal';
 import { T } from '../tokens.js';
 import { isMineOrOpen } from '../utils/recordOwner.js';
 import { slicedTo, viewingNameOf, MEMBER_NOT_READ, sliceSeedOf } from '../utils/viewingSlice.js';
@@ -48,19 +48,7 @@ const fmtClock = iso => {
     return h + (m === 0 ? '' : ':' + String(m).padStart(2, '0')) + ampm;
 };
 
-const fmtAgo = iso => {
-    if (!iso) return '—';
-    const now  = new Date();
-    const then = new Date(iso);
-    const diffMin = Math.round((now - then) / 60000);
-    if (diffMin < 1)       return 'just now';
-    if (diffMin < 60)      return diffMin + 'm ago';
-    if (diffMin < 60 * 24) return Math.round(diffMin / 60) + 'h ago';
-    const diffDay = Math.round(diffMin / 60 / 24);
-    if (diffDay === 1)     return 'yesterday';
-    if (diffDay < 7)       return diffDay + 'd ago';
-    return then.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-};
+const fmtAgo = iso => agoWords(iso);
 
 // A row's account, for its line and the account filter and search, is accountRecords.js logAccountName (state
 // §0.339): its own account by id (one merged away named as the one it was merged into), else its deal's account by

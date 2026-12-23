@@ -26,7 +26,7 @@ import AnchoredMenu from '../../../components/ui/AnchoredMenu.jsx';
 import { matchSearch } from '../../../utils/searchMatch.js';
 import { dbFetch, requestOrg, stillOrg } from '../../../utils/storage';
 import { readRefusal, refusalWords, failureWords } from '../../../utils/refusalWords.js';
-import { todayLocal } from '../../../utils/dateLocal';
+import { todayLocal, agoWords } from '../../../utils/dateLocal';
 import { csvFile } from '../../../utils/csvCells.js';   // the one CSV rule (state §0.332), the file's mark (§0.337)
 import { recordExport } from '../../../utils/exportRecord.js';   // an export recorded before its file is saved (state §0.337)
 import { checkDestination, sameDestination, DESTINATION_HELP } from '../../../utils/outboundUrl.js';   // the one address rule (state §0.345)
@@ -316,19 +316,6 @@ const SecretRevealModal = ({ dest, secret, rotated, onClose }) => {
     );
 };
 
-const fmtEventAge = (iso) => {
-    if (!iso) return '—';
-    const d = new Date(iso), now = new Date();
-    const diffMin = Math.round((now - d) / 60000);
-    if (diffMin < 1)     return 'just now';
-    if (diffMin < 60)    return diffMin + ' minutes ago';
-    if (diffMin < 120)   return '1 hour ago';
-    if (diffMin < 1440)  return Math.round(diffMin/60) + ' hours ago';
-    if (diffMin < 2880)  return 'yesterday';
-    if (diffMin < 10080) return Math.round(diffMin/1440) + ' days ago';
-    return d.toLocaleDateString('en-US', { month:'short', day:'numeric' });
-};
-
 const mapEntityTypeToCat = (entityType) => {
     const map = {
         user:'admin', role:'admin', territory:'admin', team:'admin',
@@ -349,7 +336,7 @@ const mapEntityTypeToCat = (entityType) => {
 // An entry as the screen draws it: the first read's and each older page's.
 const eventOf = (e) => ({
     id:     e.id,
-    when:   fmtEventAge(e.timestamp),
+    when:   agoWords(e.timestamp, undefined, { long: true }),
     rawTs:  e.timestamp,
     actor:  actorOf(e),
     action: e.action,

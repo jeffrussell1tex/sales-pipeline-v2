@@ -68,6 +68,7 @@ import PanelGate from '../components/ui/PanelGate.jsx';
 import { useApp } from '../AppContext';
 import { areRead, failedOf } from '../utils/listLoads.js';
 import { actorOf } from '../utils/auditTrail.js';
+import { agoWords } from '../utils/dateLocal';
 
 // "Recently changed" when the audit log could not be read (state §0.247, Q18): never an empty card, as though nothing changed.
 const RECENT_UNREAD = 'The recent changes could not be read.';
@@ -396,24 +397,13 @@ export const AdminView = ({ activeOrgId = null, settings, setSettings, currentUs
                 // An answer without its list is none read, never a day with no change (state §0.411).
                 if (!Array.isArray(data?.entries)) { setRecentError(RECENT_UNREAD); return; }
                 const entries = data.entries;
-                const fmtAge = (iso) => {
-                    if (!iso) return '—';
-                    const d = new Date(iso);
-                    const diffMin = Math.round((Date.now() - d) / 60000);
-                    if (diffMin < 1)    return 'just now';
-                    if (diffMin < 60)   return diffMin + 'm ago';
-                    if (diffMin < 1440) return Math.round(diffMin/60) + 'h ago';
-                    if (diffMin < 2880) return 'yesterday';
-                    if (diffMin < 10080) return Math.round(diffMin/1440) + 'd ago';
-                    return d.toLocaleDateString('en-US', { month:'short', day:'numeric' });
-                };
                 const mapped = entries.slice(0, 4).map(e => ({
                     who:  actorOf(e),
                     // A job or a form is the actor (no signed-in user) — its whole name
                     // prints; "Report delivery job" read as "Report" (Jeff, 16 Sep).
                     system: !e.userId || !e.userName,   // "A member", with no name on record, prints whole too (state §0.417)
                     what: (e.action || '').replace(/[._]/g, ' '),
-                    when: fmtAge(e.timestamp),
+                    when: agoWords(e.timestamp),
                 }));
                 if (mapped.length > 0) setRecentFeed(mapped);
             })

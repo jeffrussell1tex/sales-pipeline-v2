@@ -610,11 +610,6 @@ const isCountShape = (prev, line) => DAY_SPAN.test(line) && DAY_READ.test(prev +
 const COUNT_EXCEPTIONS = [
     // A lead's updatedAt is an instant (the row's last write); "not updated in 7+ days" is 7 x 24 h.
     { file: /[\\/]ReportsTab\.jsx$/, line: /new Date\(l\.updatedAt\)/ },
-    // A team note's timestamp is an instant; "Nd ago" follows "Nh ago" in the same ladder of 24-hour spans.
-    { file: /[\\/]OpportunityModal\.jsx$/, line: /diffDays = Math\.floor\(diffMs \/ 86400000\)/ },
-    // An API key's createdAt / lastUsedAt is an instant; "today" there is "within 24 hours". Outside
-    // the 0.240 batch's sites (Settings -> API keys), named here so the round scan can stand.
-    { file: /[\\/]ApiKeysDetail\.jsx$/, line: /diffD = Math\.round\(\(Date\.now\(\) - d\) \/ 86400000\)/ },
 ];
 
 test('every floored day count in src/ is a calendar count or a named instant age', () => {

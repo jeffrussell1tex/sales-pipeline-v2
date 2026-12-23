@@ -5,7 +5,7 @@ import { useTabScope } from '../hooks/useTabScope.js';
 import { canEditCrm } from '../utils/roles.js';
 import { dbFetch, requestOrg, stillOrg } from '../utils/storage';
 // "Score all deals": who may ask Claude, and what a deal keeps of an answer (state §0.238).
-import { isoLocal, todayLocal, daysSince, calendarDays } from '../utils/dateLocal';
+import { isoLocal, todayLocal, daysSince, calendarDays, earliestFirst } from '../utils/dateLocal';
 import { defaultPipelineOf, pipelineChipsOf } from '../utils/pipelines.js';
 import { stagesDrawn, laneReader } from '../utils/stages.js';
 import { fiscalStartOf, currentQuarter } from '../utils/quarters';
@@ -915,10 +915,10 @@ export default function PipelineTab() {
                 {/* ── FORECAST VIEW ─────────────────────────────────── */}
                 {pipelineView === 'forecast' && (() => {
                     const open        = smartFilteredOpps.filter(standsOpen);
-                    const commitDeals = open.filter(o => laneOf(o) === 'commit').sort((a,b) => new Date(a.forecastedCloseDate||'9999') - new Date(b.forecastedCloseDate||'9999'));
-                    const bestDeals   = open.filter(o => laneOf(o) === 'best').sort((a,b) => new Date(a.forecastedCloseDate||'9999') - new Date(b.forecastedCloseDate||'9999'));
-                    const pipeDeals   = open.filter(o => laneOf(o) === 'pipeline').sort((a,b) => new Date(a.forecastedCloseDate||'9999') - new Date(b.forecastedCloseDate||'9999'));   // every other open deal but the omitted: one in no stage of the org's list too
-                    const omitDeals   = open.filter(o => laneOf(o) === 'omit').sort((a,b) => new Date(a.forecastedCloseDate||'9999') - new Date(b.forecastedCloseDate||'9999'));   // in the total too: drawn, never left off
+                    const commitDeals = open.filter(o => laneOf(o) === 'commit').sort((a,b) => earliestFirst(a.forecastedCloseDate, b.forecastedCloseDate));
+                    const bestDeals   = open.filter(o => laneOf(o) === 'best').sort((a,b) => earliestFirst(a.forecastedCloseDate, b.forecastedCloseDate));
+                    const pipeDeals   = open.filter(o => laneOf(o) === 'pipeline').sort((a,b) => earliestFirst(a.forecastedCloseDate, b.forecastedCloseDate));   // every other open deal but the omitted: one in no stage of the org's list too
+                    const omitDeals   = open.filter(o => laneOf(o) === 'omit').sort((a,b) => earliestFirst(a.forecastedCloseDate, b.forecastedCloseDate));   // in the total too: drawn, never left off
                     const bestStage   = bestCaseFallbackStages(openStagesOf(settings))[0];
                     const sumARR      = arr => arr.reduce((s,o) => s + (parseFloat(o.arr)||0), 0);
                     const forecastTotalARR = totalOf(open);   // the lanes' own deals: a smart view's closed ones are no pipeline (state §0.374)
@@ -929,7 +929,7 @@ export default function PipelineTab() {
                     const dealsSlipped  = visibleOpportunities.filter(o => {
                         if (!o.forecastedCloseDate) return false;
                         const prev = o.stageHistory?.find(h => h.date >= weekStartStr);
-                        return prev && new Date(o.forecastedCloseDate) < new Date(prev.date);
+                        return prev && calendarDays(o.forecastedCloseDate, prev.date) > 0;
                     }).length;
 
                     const cardCtx = { dealScoreOf, setEditingOpp, setShowModal };

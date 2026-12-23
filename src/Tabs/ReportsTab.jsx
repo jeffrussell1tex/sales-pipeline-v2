@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { useLocalLayer } from '../hooks/useLocalLayer';
 import AnchoredMenu from '../components/ui/AnchoredMenu.jsx';
 import { useApp } from '../AppContext';
-import { parseLocalDate, isoLocal, todayLocal, daysSince, calendarDays, timelineBucket } from '../utils/dateLocal';
+import { parseLocalDate, isoLocal, todayLocal, daysSince, calendarDays, timelineBucket, earliestFirst, latestFirst } from '../utils/dateLocal';
 // Every read of a lost deal's reason or exit stage goes through here (0.66):
 // the reports used to read the free-text notes instead of the picked category,
 // and the closing history entry's own stage instead of the stage it came from.
@@ -5311,8 +5311,8 @@ const HistoryEventRow = ({ event }) => {
     // to `date` if it itself carries a time component — a date-only value has no
     // real time of day to display.
     const tsRaw = event.created || (/\dT\d/.test(String(event.date)) ? event.date : '');
-    const tsDate = tsRaw ? new Date(tsRaw) : null;
-    const timeStr = (tsDate && !isNaN(tsDate.getTime()))
+    const tsDate = parseLocalDate(tsRaw);
+    const timeStr = tsDate
         ? tsDate.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',hour12:true}).toLowerCase()
         : '';
     return (
@@ -6037,7 +6037,7 @@ function ActivityHistoryTab({ accounts, contacts, activities, opportunities, lin
                         value: null, delta: null,
                         rawDate: dayOf(taskDay(t)) || '1900-01-01',
                     })),
-                ].sort((a,b) => new Date(b.rawDate) - new Date(a.rawDate));
+                ].sort((a,b) => latestFirst(a.rawDate, b.rawDate));
                 // The period pills narrow the log below, its counts and the PDF (state §0.363; they coloured themselves and did nothing):
                 // what is planned stays, an event with no day stands under All time alone.
                 const oppCutoff = historyCutoff(oppPeriod);
@@ -6056,7 +6056,7 @@ function ActivityHistoryTab({ accounts, contacts, activities, opportunities, lin
                     (buckets[b] ||= []).push(e);
                 });
                 // Upcoming (future-dated) items list soonest-first; everything else stays newest-first.
-                if (buckets['Upcoming']) buckets['Upcoming'].sort((a,b) => new Date(a.rawDate+'T12:00:00') - new Date(b.rawDate+'T12:00:00'));
+                if (buckets['Upcoming']) buckets['Upcoming'].sort((a,b) => earliestFirst(a.rawDate, b.rawDate));
 
                 // Event tone map
                 const eventTone = {

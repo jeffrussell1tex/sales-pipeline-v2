@@ -1,7 +1,7 @@
 import React from 'react';
 import { useApp } from '../AppContext';
 import { T } from '../tokens.js';
-import { todayLocal, daysSince, calendarDays } from '../utils/dateLocal';
+import { todayLocal, daysSince, calendarDays, earliestFirst } from '../utils/dateLocal';
 import { stagesDrawn } from '../utils/stages.js';
 import { standsOpen, columnsOf, totalOf } from '../utils/pipelineViews.js';
 
@@ -295,7 +295,7 @@ export default function FunnelView({
         if (!o.stageChangedDate) return false;
         const days = daysSince(o.stageChangedDate, today);   // calendar days (§0.240); unreadable is null, never > 14
         return days !== null && days > 14;
-    }).sort((a, b) => new Date(a.stageChangedDate) - new Date(b.stageChangedDate));
+    }).sort((a, b) => earliestFirst(a.stageChangedDate, b.stageChangedDate));
 
     const openDeals     = pipelineFilteredOpps.filter(standsOpen);   // a closed stage's row is drawn, and is not in flight (state §0.374)
     const topStage      = inOrder[0];

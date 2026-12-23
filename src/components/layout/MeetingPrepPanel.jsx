@@ -17,6 +17,7 @@ import { accountLinks } from '../../utils/accountRecords.js';
 import { rosterById } from '../../utils/recordOwner.js';
 import { accountOwnerLineOf } from '../../utils/accountOwner.js';
 import { unreadWords } from '../../utils/listLoads.js';
+import { earliestFirst } from '../../utils/dateLocal.js';
 
 export default function MeetingPrepPanel() {
     const {
@@ -71,7 +72,7 @@ export default function MeetingPrepPanel() {
     // Get open tasks
     const openTasks = matchedOpp
         ? (tasks || []).filter(t => t.opportunityId === matchedOpp.id && (t.status || (t.completed ? 'Completed' : 'Open')) !== 'Completed')
-            .sort((a, b) => new Date(a.dueDate || '9999') - new Date(b.dueDate || '9999'))
+            .sort((a, b) => earliestFirst(a.dueDate, b.dueDate))
             .slice(0, 5)
         : [];
 

@@ -1545,7 +1545,7 @@ After: Texts, digest, alert job and the server's days.
 
 ### 80. Days on screens: calendar days and the date-local guard
 
-*days (screens) · M · low*
+*days (screens) · M · low* · **BUILT 23 Dec (§0.427; harness deferred; not pushed)**
 
 The client-side day fixes, split from the alert-job batch (n=17): Home's 'completed this week' by the member's day (HomeTab.jsx:476-479), 'yesterday' / 'N days ago' by calendar days (AdminView, AuditDetail, BackupDetail, ExportDetail, ApiKeysDetail, TasksTab), days compared through new Date(day) (FunnelView, KanbanView, PipelineTab, ReportsTab) - each added to tests/date-local.test.mjs's scans with the guard's own gaps (helpers not in HELPER_CLOCK, a stored day in a plain name).
 

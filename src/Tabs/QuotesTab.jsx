@@ -11,7 +11,7 @@ import { readRefusal, refusalWords, failureWords, heardRefusal, maybeSaid, PRINT
 import { pressNoticeOf } from '../utils/pressNotice.js';
 import { T } from '../tokens.js';
 import { rankMatches } from '../utils/searchMatch.js';
-import { todayLocal, calendarDays } from '../utils/dateLocal';
+import { todayLocal, calendarDays, earliestFirst } from '../utils/dateLocal';
 import { quoteReader } from '../utils/stages.js';
 import { probabilityText, countedProbability } from '../utils/dealProbability.js';
 import { usableQuoteTemplates, templateLineItems, NO_TEMPLATES_NOTE } from '../utils/quoteTemplates';
@@ -1648,7 +1648,7 @@ export default function QuotesTab() {
     const toQuote = useMemo(() => quoteReader(settings), [settings?.funnelStages]);   // eslint-disable-line react-hooks/exhaustive-deps
     const needsQuote   = useMemo(() => (opportunities || [])
         .filter(o => toQuote(o.stage) && !quotedOppIds.has(o.id))
-        .sort((a, b) => new Date(a.forecastedCloseDate || '9999') - new Date(b.forecastedCloseDate || '9999')),
+        .sort((a, b) => earliestFirst(a.forecastedCloseDate, b.forecastedCloseDate)),
     [opportunities, quotedOppIds, toQuote]);
 
     // ── Configurator state ────────────────────────────────────

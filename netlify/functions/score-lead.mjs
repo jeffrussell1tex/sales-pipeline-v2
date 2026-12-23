@@ -13,6 +13,7 @@
 // with op 'event' and pass them through computeEngagement's `events` arg.
 
 import { DEFAULT_LEAD_SCORING } from '../../src/utils/leadScoringDefaults.js';
+import { parseLocalDate } from '../../src/utils/dateLocal.js';
 
 const decay = (points, ageDays, halfLife) =>
     (halfLife > 0 ? points * Math.pow(0.5, ageDays / halfLife) : points);
@@ -63,7 +64,7 @@ export function computeEngagement(lead, engConfig, now = Date.now(), events = nu
     for (const r of rulesIn(engConfig?.rules)) {
         if (r.op === 'recency') {
             const dateStr = lead.firstTouchDate || lead.createdAt;
-            const t = dateStr ? new Date(dateStr).getTime() : NaN;
+            const t = parseLocalDate(dateStr)?.getTime() ?? NaN;   // a day at its noon, an instant as it is (state §0.427)
             if (!isNaN(t)) {
                 const ageDays = Math.max(0, (now - t) / 86_400_000);
                 const pts = decay(Number(r.points) || 0, ageDays, Number(r.decayHalfLifeDays) || 30);
@@ -76,7 +77,7 @@ export function computeEngagement(lead, engConfig, now = Date.now(), events = nu
             // v1.5: real behavioral events once activities carry a leadId
             for (const ev of (events || [])) {
                 if (ev.type !== r.event) continue;
-                const t = new Date(ev.at).getTime();
+                const t = parseLocalDate(ev.at)?.getTime() ?? NaN;   // its activity's day at noon, as the first touch's
                 if (isNaN(t)) continue;   // a date that is no day scored NaN, and the lead's save failed (state §0.409)
                 const ageDays = Math.max(0, (now - t) / 86_400_000);
                 const pts = decay(Number(r.points) || 0, ageDays, Number(r.decayHalfLifeDays) || 30);
@@ -153,7 +154,7 @@ export const PREDICTIVE_FEATURES = ['seniority', 'dealSize', 'recency', 'events'
 export function leadFeatures(lead, events, sourceWinRate, now = Date.now()) {
     const arr = Number(lead.estimatedARR) || 0;
     const dstr = lead.firstTouchDate || lead.createdAt;
-    const t = dstr ? new Date(dstr).getTime() : NaN;
+    const t = parseLocalDate(dstr)?.getTime() ?? NaN;
     const recency = isNaN(t) ? 0 : Math.exp(-Math.max(0, (now - t) / 86400000) / 30);
     const ec = Math.min(1, (events ? events.length : 0) / 5);
     const swr = (sourceWinRate && (sourceWinRate[lead.source] != null ? sourceWinRate[lead.source] : sourceWinRate._avg)) ?? 0.3;

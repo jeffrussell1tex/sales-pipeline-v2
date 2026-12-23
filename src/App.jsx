@@ -10,7 +10,7 @@ import { readMyProfile } from './utils/myProfileLoad.js';
 import { pipelinesOf, defaultPipelineOf, pipelineReader } from './utils/pipelines.js';
 import { useCoachingNotes } from './hooks/useCoachingNotes';
 import { unreadFor } from './utils/coachingNotes';
-import { todayLocal, daysSince, calendarDays, inDaysWords } from './utils/dateLocal';
+import { todayLocal, daysSince, calendarDays, inDaysWords, latestFirst } from './utils/dateLocal';
 import { featureOn, dealScoreView, withDealScores } from './utils/dealScore.js';
 import { quarterOf, fiscalStartOf } from './utils/quarters';
 import { reminderStep, dueStep, taskBellEntries, bellDealsOf, overdueTaskCount, dueKey, reminderKey } from './utils/taskAlerts.js';
@@ -1434,8 +1434,8 @@ loadMyProfile(organization?.id || null);
                 // Stale deal alerts
                 const oppActivities = activities.filter(a => a.opportunityId === opp.id);
                 if (oppActivities.length > 0) {
-                    const lastActivity = new Date(Math.max(...oppActivities.map(a => new Date(a.date + 'T12:00:00'))));
-                    const daysSinceActivity = daysSince(lastActivity, now);
+                    // The last with a day: one with none made it no day at all, and the alert was never said (state §0.427).
+                    const daysSinceActivity = daysSince(oppActivities.map(a => a.date).sort(latestFirst)[0], now);
 
                     if (daysSinceActivity > 14 && opp.stage !== 'Closed Won' && opp.stage !== 'Closed Lost') {
                         newNotifications.push({

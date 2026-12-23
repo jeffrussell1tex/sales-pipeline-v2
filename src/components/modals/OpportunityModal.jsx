@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { orgStages, firstStageOf, reopenStage, FORECAST_CATEGORIES, categoryOf, categoryWords } from '../../utils/stages.js';
 import { defaultOf, countedProbability, pressedProbability, probabilityOf, probabilityText } from '../../utils/dealProbability.js';
-import { parseLocalDate, daysSince } from '../../utils/dateLocal';
+import { parseLocalDate, daysSince, agoWords } from '../../utils/dateLocal';
 import { dbFetch, requestOrg, stillOrg } from '../../utils/storage';
 import { readRefusal, failureWords } from '../../utils/refusalWords.js';
 import { useApp } from '../../AppContext';
@@ -829,10 +829,7 @@ function AiScoreTab({ opportunity, aiScore, askWords = null, onScored, onClose, 
                                 <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
                                     {earlier.map((h, i) => {
                                         const hvc = verdictConfig[h.verdict] || verdictConfig['Neutral'];
-                                        const ageLabel = h.scoredAt ? (() => {
-                                            const m = Math.floor((Date.now() - new Date(h.scoredAt).getTime()) / 60000);
-                                            return m < 60 ? m + 'm ago' : m < 1440 ? Math.floor(m/60) + 'h ago' : Math.floor(m/1440) + 'd ago';
-                                        })() : null;
+                                        const ageLabel = h.scoredAt ? agoWords(h.scoredAt) : null;
                                         return (
                                             <div key={i} style={{ display: 'flex', alignItems: 'center', gap: '5px', padding: '4px 10px', background: hvc.bg, border: `0.5px solid ${hvc.border}`, borderRadius: T.r }}>
                                                 <span style={{ fontSize: '0.8125rem', fontWeight: '700', color: hvc.color, fontFamily: T.sans }}>{h.score}</span>
@@ -2378,9 +2375,7 @@ export default function OpportunityModal({
                                                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxHeight: 280, overflowY: 'auto' }}>
                                                     {comments.map(c => {
                                                         const isOwn = mayChangeNote(c, { id: currentUserId, name: currentUser });   // the server's rule (state §0.236)
-                                                        const ts = new Date(c.timestamp), now = new Date();
-                                                        const diffMs = now - ts, diffMins = Math.floor(diffMs / 60000), diffHours = Math.floor(diffMs / 3600000), diffDays = Math.floor(diffMs / 86400000);
-                                                        const timeAgo = diffMins < 1 ? 'just now' : diffMins < 60 ? `${diffMins}m ago` : diffHours < 24 ? `${diffHours}h ago` : diffDays < 7 ? `${diffDays}d ago` : ts.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: ts.getFullYear() !== now.getFullYear() ? 'numeric' : undefined });
+                                                        const ts = new Date(c.timestamp), timeAgo = agoWords(c.timestamp);
                                                         const fullDate = ts.toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
                                                         const isEditing = editingCommentId === c.id;
                                                         return (

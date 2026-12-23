@@ -5,7 +5,7 @@ import { useApp } from '../../../AppContext';
 import { dbFetch, dbWrite, requestOrg, stillOrg } from '../../../utils/storage';
 import { readRefusal, failureWords, refusalWords, heardRefusal, landedBefore, maybeSaid, writeRefusalOf, refusalError, unknownOf } from '../../../utils/refusalWords.js';
 import { T } from '../shared/tokens.js';
-import { todayLocal } from '../../../utils/dateLocal';
+import { todayLocal, agoWords } from '../../../utils/dateLocal';
 import { runByWords } from '../../../utils/runMaker.js';   // who ran an export, by member name (state §0.337)
 import { slaWordsOf } from '../../../utils/dsrSla.js';   // a GDPR request's days left, counted here (state §0.338)
 import { erasureSubjectRefusal, COMPLETE_DELETES_NOTHING } from '../../../utils/dsrRules.js';   // what a request may be saved as (state §0.341)
@@ -623,21 +623,7 @@ export const ExportDetail = ({ onBack }) => {
     };
 
     // ── format helpers ────────────────────────────────────────
-    const fmtTs = (iso) => {
-        if (!iso) return '—';
-        const d = new Date(iso);
-        const now = new Date();
-        const diffMs = now - d;
-        const diffMin = Math.round(diffMs / 60000);
-        if (diffMin < 1)   return 'just now';
-        if (diffMin < 60)  return diffMin + 'm ago';
-        const diffH = Math.round(diffMin / 60);
-        if (diffH < 24)    return diffH + 'h ago';
-        const diffD = Math.round(diffH / 24);
-        if (diffD === 1)   return 'yesterday';
-        if (diffD < 7)     return diffD + 'd ago';
-        return d.toLocaleDateString('en-US', { month:'short', day:'numeric', year:'numeric' });
-    };
+    const fmtTs = (iso) => agoWords(iso);
 
     const fmtSize = (bytes) => {
         if (!bytes || bytes === 0) return '—';

@@ -42,7 +42,7 @@ import { guardFailureOf } from '../shared/leaveGuard.js';
 // seeded with the label, so an untouched row invited someone as 'Sales Rep' —
 // which auth.mjs did not recognise, and used to wave through as a rep anyway.
 import { ROLE_OPTIONS } from '../../../utils/roles.js';
-import { todayLocal } from '../../../utils/dateLocal';
+import { todayLocal, agoWords } from '../../../utils/dateLocal';
 import { csvText, csvFile } from '../../../utils/csvCells.js';   // the one CSV rule (state §0.332), the file's mark (§0.337)
 import { recordExport } from '../../../utils/exportRecord.js';   // an export recorded before its file is saved (state §0.337)
 import { clerkMembersOf, mfaOfMember, joinedOfMember } from './clerkMembers.js';   // a member read from Clerk by their id (§0.337)
@@ -902,13 +902,6 @@ const UsersSecurityPage = ({ settings, onBack, onUsers, mfaData, mfaFailed }) =>
         })();
         return () => { cancelled = true; };
     }, []);
-    const relWhen = (ts) => {
-        if (!ts) return '—';
-        const mins = Math.floor((Date.now() - new Date(ts).getTime()) / 60000);
-        if (mins < 60)   return mins <= 1 ? 'just now' : `${mins}m ago`;
-        if (mins < 1440) return `${Math.floor(mins / 60)}h ago`;
-        return `${Math.floor(mins / 1440)}d ago`;
-    };
 
     return (
         <div style={{ fontFamily:T.sans }}>
@@ -994,7 +987,7 @@ const UsersSecurityPage = ({ settings, onBack, onUsers, mfaData, mfaFailed }) =>
                 </div>
                 {(events || []).map((e,i) => (
                     <div key={e.id || i} style={{ display:'grid', gridTemplateColumns:'80px 140px 1fr', gap:8, alignItems:'center', padding:'9px 0', borderBottom: i<events.length-1 ? `1px solid ${T.border}` : 'none' }}>
-                        <span style={{ fontSize:11.5, color:T.inkMuted }}>{relWhen(e.timestamp)}</span>
+                        <span style={{ fontSize:11.5, color:T.inkMuted }}>{agoWords(e.timestamp)}</span>
                         <span style={{ fontSize:12, color:T.inkMid, fontWeight:600, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{actorOf(e)}</span>
                         <span style={{ fontSize:12.5, color:T.ink, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{e.action}{e.entityName ? ` — ${e.entityName}` : ''}</span>
                     </div>
