@@ -1,6 +1,6 @@
 # Accelerep — Claude Coding Guide
 
-**Updated:** December 21, 2026 · rules current through **§18b252** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
+**Updated:** December 21, 2026 · rules current through **§18b253** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
 A missing date line here is why a reader once judged this file stale from its
 header while the body was current — check the highest §18b number, not the date.
 
@@ -4942,6 +4942,20 @@ THE GUARD: tests/gate-matrix.test.mjs.
 6. **A dedupe is the one read whose failure is an answer, by Jeff's choice** (§0.293, 23 Nov: "Send alert again"): an alert or a reminder not known to have gone goes again, the org's rules with it (pipeline-alerts.mjs `wasRecentlyAlerted`, task-reminders.mjs `wasReminderSent`; held by tests/own-key.test.mjs) — never skipped on a failed read, and no other read takes this shape without his word.
 
 THE GUARD: tests/failed-reads.test.mjs (every function as every role, the caller's read rejected; each other read rejected alone); tests/integration/failed-reads.itest.mjs.
+
+## 18b253. A Role Is Told A List Of Fields, And A Rule Judged On A Read Is Asked Again In The Write (hard rule)
+
+**Origin (§0.439, Dec 2026; the batch plan's step 92).** The security sweep of Dispatch, products and saved reports.
+
+1. **A Technician's answer is a list of the fields told** (_techView.mjs), never the row less some: a column added later is untold until it is named. Every answer that hands a Technician a row goes through it — the refusals that carry the job too.
+2. **What a rule was judged on is held in the write's own SQL**: an invoice as read (`stampStill`), a draft still a draft, a job with no live invoice (the job locked first). A miss is said, with the record as it stands.
+3. **A delete asks what names the record inside its own statement**, and says what keeps it. Its lines go once it is gone, in the same batch.
+4. **A write that moves a job's last change sets `endKept` beside it** (_visitEnd.mjs): the status link's two weeks are counted from the visit's end.
+5. **A public link belongs to the customer it was sent to**: a job moved to another drops it, and one is made only while the job is still theirs.
+6. **What a create requires, an edit never empties** (`blankRefusal`); a list is a list (`shapeRefusal`); a day is one the calendar holds (`isDay`).
+7. **An audit row says only what its own request wrote**: the row as read and the row as answered can differ by another member's save.
+
+THE GUARD: tests/dispatch-sweep.test.mjs, tests/integration/dispatch-sweep.itest.mjs, tests/row-matrix.test.mjs.
 
 ## 18b252. A Suite Fakes Who Is Signed In, And Nothing Else (hard rule)
 

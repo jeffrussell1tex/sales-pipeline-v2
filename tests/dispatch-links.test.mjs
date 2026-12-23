@@ -153,8 +153,9 @@ test("THE GUARD: every Dispatch write path asks the links it names anew — afte
     // §0.291: the technician answered for a taken id names its login's member too, read in this org — the screen reads the login
     // as one value (the member's app id picked, their Clerk identity stored), and an answer without it reads as another login than the one sent.
     assert.ok(inOrder(t, 'async function heldTechnician(orgId, id) {', '    const memberId = held ? await memberIdOf(orgId, held.userId) : null;', 'technician: normalise({ ...held, memberId })', '\n}'), "the held technician's member");
-    // Since §0.325 the row's licence level too: a level it holds is never asked again (tests/license-writes.test.mjs LW4).
-    assert.ok(inOrder(t, "            const [current] = await db.select({ id: dispatchTechnicians.id, userId: dispatchTechnicians.userId, assignedVehicleId: dispatchTechnicians.assignedVehicleId, licenseLevel: dispatchTechnicians.licenseLevel,", "                skills: dispatchTechnicians.skills, certifications: dispatchTechnicians.certifications })",   // §0.410: its lists too
+    // Since §0.325 the row's licence level too: a level it holds is never asked again (tests/license-writes.test.mjs LW4). Since
+    // §0.439 the row whole: the audit names what the save changed.
+    assert.ok(inOrder(t, "            const [current] = await db.select()\n                .from(dispatchTechnicians)",
         "            if (!current) return { statusCode: 404, headers, body: JSON.stringify({ error: 'Not found' }) };",
         '            const linked = await checkLinks(TECH_LINKS, data, current, orgId);', REFUSE,
         '            const login = await loginOf(orgId, id, data, current);',
@@ -163,7 +164,7 @@ test("THE GUARD: every Dispatch write path asks the links it names anew — afte
         "                'firstName','lastName','email','phone','employmentType',"), 'the update: the login only through loginOf — never the field list');
     assert.ok(!t.includes("'userId','firstName'"), 'userId is not a plain field any more');
     assert.ok(inOrder(t, "            const logins = [...new Set(rows.map((r) => r.userId).filter(Boolean))];", '.where(and(eq(users.orgId, orgId), inArray(users.clerkUserId, logins)))',
-        'body: JSON.stringify({ technicians: rows.map((r) => normalise({ ...r, memberId: memberOf.get(r.userId) || null })) }),'),
+        'body: JSON.stringify({ technicians: rows.map((r) => normalise({ ...r, memberId: memberOf.get(r.userId) || null })).map('),
         "the list says which member each login names, by their app id — read in this org — for the screen's picker");
     assert.ok(t.includes('    const [member] = await db.select({ id: users.id }).from(users).where(and(eq(users.orgId, orgId), eq(users.clerkUserId, login)));'), "a login's member, read in this org");
     // Moved in §0.268: the member is read before the write, from the login it writes — nothing is read after it.
@@ -223,8 +224,9 @@ test("THE GUARD: every Dispatch write path asks the links it names anew — afte
     // Since §0.322 its type too (tests/block-types.test.mjs runs it): an entry of the org's time-off types, asked of a create with
     // nothing held and of an edit that names one over the type the block holds.
     assert.ok(b.includes("const BLOCK_LINKS = [{ key: 'techId', kind: 'technician' }, { key: 'blockType', kind: 'blockType' }];"));
+    // Since §0.439 every edit reads the block whole, for the days and hours it will have.
     assert.ok(inOrder(b, "            if ('blockType' in data) {", '                if (noType(data.blockType)) return typeRequired();',
-        '                const [stored] = await db.select({ id: dispatchScheduleBlocks.id, blockType: dispatchScheduleBlocks.blockType }).from(dispatchScheduleBlocks)',
+        '            const [stored] = await db.select({ ...getTableColumns(dispatchScheduleBlocks), stamp: stampAsRead(dispatchScheduleBlocks) }).from(dispatchScheduleBlocks)',
         '                const linked = await checkLinks(TYPE_LINK, data, stored, orgId);', '                if (linked.error) return',
         '            const [updated] = await db.update(dispatchScheduleBlocks).set(updates)'),
         'the edit reads the type the block holds, asks one named anew, and refuses before it writes');

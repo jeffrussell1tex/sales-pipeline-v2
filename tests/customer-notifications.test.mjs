@@ -107,8 +107,8 @@ test('dispatch-jobs: every write that can schedule or start travel tells the cus
         'const [w] = await db.insert(dispatchJobs).values(r).onConflictDoNothing({ target: dispatchJobs.id }).returning();', 'if (!written) {', 'const beside = await heldJob(orgId, data.id);', 'if (beside) return beside;',
         "if (!written) return { statusCode: 409, headers, body: JSON.stringify({ error: 'That job id is already in use.' }) };",
         "await recordStatusChange(orgId, data.id, null, row.status, userId, 'Job created');",
-        'await notifyCustomer({ orgId, before: null, after: written, actorName: await getCallerName(userId, orgId) });',
-        "await auditAs(orgId, userId, { action: 'dispatch_job.created',"]) {
+        "await auditAs(orgId, userId, { action: 'dispatch_job.created',",   // before the notice since §0.439: a mail service that never answered left no audit row
+        'await notifyCustomer({ orgId, before: null, after: written, actorName: await getCallerName(userId, orgId) });']) {
         const i = post.indexOf(line, at + 1);
         assert.ok(i > at, `create, in order: ${line}`);
         at = i;

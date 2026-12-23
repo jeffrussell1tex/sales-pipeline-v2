@@ -230,8 +230,7 @@ test("the job endpoint refuses a fromStatus or a status outside the job statuses
         'if (!written) {\n                const beside = await heldJob(orgId, data.id);\n                if (beside) return beside;\n            }',
         "if (!written) return { statusCode: 409, headers, body: JSON.stringify({ error: 'That job id is already in use.' }) };",
         "await recordStatusChange(orgId, data.id, null, row.status, userId, 'Job created');",
-        'await notifyCustomer({ orgId, before: null, after: written, actorName: await getCallerName(userId, orgId) });',
-        "action: 'dispatch_job.created'"].map(at);
+        "action: 'dispatch_job.created'", 'await notifyCustomer({ orgId, before: null, after: written, actorName: await getCallerName(userId, orgId) });'].map(at);   // the audit row before the notice since §0.439
     assert.ok(p < steps[0], 'the create refuses before it reads or writes');
     for (let i = 1; i < steps.length; i++) assert.ok(steps[i - 1] < steps[i], `REGRESSION: the create's steps out of order — ${i}`);
     // Reversed in §0.290: POST was an upsert that kept the number and the maker of the job it found; a create writes neither over one.

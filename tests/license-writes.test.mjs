@@ -140,7 +140,7 @@ test("LW4 the writes: a level named anew asked before any link or write, from th
         before(s, ask, REFUSE);
         before(s, REFUSE, first, 'before any link is asked');
     }
-    assert.equal(count(tPut, 'const [current] = await db.select({ id: dispatchTechnicians.id, userId: dispatchTechnicians.userId, assignedVehicleId: dispatchTechnicians.assignedVehicleId, licenseLevel: dispatchTechnicians.licenseLevel,\n                skills: dispatchTechnicians.skills, certifications: dispatchTechnicians.certifications })'), 1, 'the edit reads the level it holds');
+    assert.equal(count(tPut, 'const [current] = await db.select()\n                .from(dispatchTechnicians)'), 1, 'the edit reads the level it holds, with the whole row (since §0.439)');
 
     const j = code('netlify/functions/dispatch-jobs.mjs');
     assert.equal(count(j, "import { licenseLevelsOf, levelRefused } from '../../src/utils/licenseRank.js';"), 1);

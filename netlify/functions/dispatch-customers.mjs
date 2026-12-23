@@ -1,13 +1,14 @@
 import { db } from '../../db/index.js';
-import { dispatchCustomers, dispatchServiceLocations } from '../../db/schema.js';
+import { dispatchCustomers, dispatchServiceLocations, dispatchJobs, invoices } from '../../db/schema.js';
 import { fitColumn } from '../../src/utils/columnFit.js';
-import { eq, and, ne, sql } from 'drizzle-orm';
+import { eq, and, ne, notExists, sql } from 'drizzle-orm';
 import { verifyAuth } from './auth.mjs';
 import { addressesRefused } from '../../src/utils/orgIdentity.js';   // an address named anew reads as one (state §0.430)
-import { isRecordId, fitRefusal } from './_inputs.mjs';   // an id that is an id, values their columns hold (state §0.419)
+import { isRecordId, fitRefusal, shapeRefusal, blankRefusal } from './_inputs.mjs';   // an id that is an id, values their columns hold (state §0.419)
 import { dispatchGate } from './_dispatchGate.mjs';
 import { serverErrorBody, withNumberRetry, auditAs, CUSTOMER_ACCOUNT_INDEX, violatesIndex } from './_lib.mjs';
 import { techScopeOf } from './_techScope.mjs';
+import { techCustomer } from './_techView.mjs';   // what a Technician is told of a customer (state §0.439)
 import { checkLinks } from './_links.mjs';
 import { accountInDispatch, accountLinkOf } from '../../src/utils/dispatchCustomer.js';
 import { listLinksDecided } from '../../src/utils/listLinks.js';
@@ -160,6 +161,20 @@ function normaliseLoc(row) {
 
 const ADDRESSES = [['contactEmail', 'Email']];
 
+// What keeps a customer, or a location, from a delete (state §0.439): a job or an invoice naming it. The delete asks it in its
+// own WHERE; what it left is counted for the words. They went, and the jobs named no one.
+const naming = (table, col, orgId, id) => db.select({ id: table.id }).from(table).where(and(eq(table.orgId, orgId), eq(col, id)));
+async function keptReply(what, orgId, id, asked) {
+    const held = [];
+    for (const [table, col, one] of asked) {
+        const [{ n } = {}] = await db.select({ n: sql`count(*)::int` }).from(table).where(and(eq(table.orgId, orgId), eq(col, id)));
+        if (n) held.push(`${n} ${one}${n === 1 ? '' : 's'}`);
+    }
+    return held.length ? { statusCode: 409, headers, body: JSON.stringify({ error: `${held.join(' and ')} ${held.length === 1 && /^1 /.test(held[0]) ? 'names' : 'name'} this ${what}, so it stays on record. Nothing was deleted.`, code: 'inUse' }) } : null;
+}
+const CUSTOMER_HELD = [[dispatchJobs, dispatchJobs.customerId, 'job'], [invoices, invoices.customerId, 'invoice']];
+const LOCATION_HELD = [[dispatchJobs, dispatchJobs.locationId, 'job']];
+
 export const handler = async (event) => {
     if (event.httpMethod === 'OPTIONS') return { statusCode: 204, headers, body: '' };
 
@@ -177,7 +192,12 @@ export const handler = async (event) => {
     // customers' service locations — no other (state §0.169): every customer and
     // location of the org was theirs to read. With no technician row linked to
     // them there is nothing of theirs to read (dispatch-jobs answers the same).
-    const techScope = gate.access === 'tech' ? await techScopeOf(orgId, auth.userId) : null;
+    // A read that fails is this handler's 500, in our words (state §0.439): it threw past it, before the try.
+    let techScope = null;
+    try { if (gate.access === 'tech') techScope = await techScopeOf(orgId, auth.userId); } catch (err) {
+        console.error('dispatch-customers error:', err.message);
+        return { statusCode: 500, headers, body: serverErrorBody(err, 'dispatch-customers') };
+    }
     if (gate.access === 'tech' && !techScope) {
         return { statusCode: 403, headers, body: JSON.stringify({ error: 'No technician record is linked to your account.' }) };
     }
@@ -255,6 +275,8 @@ export const handler = async (event) => {
                 const id = params.id;
                 if (!id) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id required' }) };
                 const data = JSON.parse(event.body || '{}');
+                const blank = blankRefusal(data, ['name', 'address', 'city'], headers);   // what a create requires (state §0.439)
+                if (blank) return blank;
                 const updates = { updatedAt: new Date() };
                 ['name','address','city','state','zip','accessNotes','locationType',
                  'squareFeet','floors','isDefault','gateCode','contactOnSite','contactPhone','notes',
@@ -275,8 +297,10 @@ export const handler = async (event) => {
                 const id = params.id;
                 if (!id) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id required' }) };
                 const [gone] = await db.delete(dispatchServiceLocations)
-                    .where(and(eq(dispatchServiceLocations.id, id), eq(dispatchServiceLocations.orgId, orgId)))
+                    .where(and(eq(dispatchServiceLocations.id, id), eq(dispatchServiceLocations.orgId, orgId), ...LOCATION_HELD.map(([t, col]) => notExists(naming(t, col, orgId, id)))))
                     .returning({ customerId: dispatchServiceLocations.customerId, name: dispatchServiceLocations.name });
+                const kept = gone ? null : await keptReply('location', orgId, id, LOCATION_HELD);
+                if (kept) return kept;
                 if (gone) await auditAs(orgId, auth.userId, { action: 'dispatch_location.deleted', entityType: 'dispatch_customer', entityId: gone.customerId, entityName: gone.name, detail: null });
                 return { statusCode: 200, headers, body: JSON.stringify({ ok: true }) };
             }
@@ -289,7 +313,7 @@ export const handler = async (event) => {
             const rows = await db.select().from(dispatchCustomers)
                 .where(eq(dispatchCustomers.orgId, orgId));
             const visible = techScope ? rows.filter((c) => techScope.customerIds.has(c.id)) : rows;
-            return { statusCode: 200, headers, body: JSON.stringify({ customers: visible.map(normaliseCust) }) };
+            return { statusCode: 200, headers, body: JSON.stringify({ customers: visible.map(normaliseCust).map((c) => (techScope ? techCustomer(c) : c)) }) };
         }
 
         if (event.httpMethod === 'POST') {
@@ -302,6 +326,8 @@ export const handler = async (event) => {
             const landed = await heldCustomer(orgId, data.id);
             if (landed) return landed;
             if ('accountId' in data) data.accountId = accountLinkOf(data.accountId);   // a blank account is no link (§0.318)
+            const shaped = shapeRefusal({ tags: 'words' }, data, headers);
+            if (shaped) return shaped;
             const stray = addressesRefused(data, ADDRESSES);
             if (stray) return { statusCode: 400, headers, body: JSON.stringify(stray) };
             const listed = listLinksDecided(CUSTOMER_LISTS, data, null, gate.extra);
@@ -381,6 +407,8 @@ export const handler = async (event) => {
             const id = params.id;
             if (!id) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id required' }) };
             const data = JSON.parse(event.body || '{}');
+            const unfit = blankRefusal(data, ['name'], headers) || shapeRefusal({ tags: 'words' }, data, headers);
+            if (unfit) return unfit;
             if ('accountId' in data) data.accountId = accountLinkOf(data.accountId);   // a blank account is no link (§0.318)
             // Its account, plan and preferred technician, named anew, are this org's; one the customer already
             // holds is not asked again (state §0.199, §0.201).
@@ -428,8 +456,10 @@ export const handler = async (event) => {
             const id = params.id;
             if (!id) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id required' }) };
             const [gone] = await db.delete(dispatchCustomers)
-                .where(and(eq(dispatchCustomers.id, id), eq(dispatchCustomers.orgId, orgId)))
+                .where(and(eq(dispatchCustomers.id, id), eq(dispatchCustomers.orgId, orgId), ...CUSTOMER_HELD.map(([t, col]) => notExists(naming(t, col, orgId, id)))))
                 .returning({ id: dispatchCustomers.id, name: dispatchCustomers.name, customerNumber: dispatchCustomers.customerNumber });
+            const kept = gone ? null : await keptReply('customer', orgId, id, CUSTOMER_HELD);
+            if (kept) return kept;
             if (gone) await auditAs(orgId, auth.userId, { action: 'dispatch_customer.deleted', entityType: 'dispatch_customer', entityId: gone.id, entityName: gone.name, detail: gone.customerNumber });
             return { statusCode: 200, headers, body: JSON.stringify({ ok: true }) };
         }

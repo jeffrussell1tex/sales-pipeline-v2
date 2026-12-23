@@ -13922,7 +13922,7 @@ test('§0.266 / §0.290 / §0.291 Dispatch: a create sent again writes nothing, 
         'const linked = await checkLinks(JOB_LINKS, data, null, orgId);', 'if (linked.error) return', 'await withNumberRetry(async () => {', 'const r = buildRow(await nextJobNumber(orgId, requestYear(event)));',
         'const [w] = await db.insert(dispatchJobs).values(r).onConflictDoNothing({ target: dispatchJobs.id }).returning();', 'return { row: r, written: w };',
         '\n            if (!written) {\n                const beside = await heldJob(orgId, data.id);\n                if (beside) return beside;\n            }', `if (!written) ${inUse('job')}`,
-        "\n            await recordStatusChange(orgId, data.id, null, row.status, userId, 'Job created');", 'await notifyCustomer({ orgId, before: null, after: written,', "await auditAs(orgId, userId, { action: 'dispatch_job.created'");
+        "\n            await recordStatusChange(orgId, data.id, null, row.status, userId, 'Job created');", "await auditAs(orgId, userId, { action: 'dispatch_job.created'", 'await notifyCustomer({ orgId, before: null, after: written,');   // the audit row before the notice since §0.439
     assert.equal(count(jobPost, 'recordStatusChange('), 1, 'REGRESSION: a status-history write the re-POST makes');
     // Who made it is the caller; nothing is taken from a row it would have written over.
     order(jobPost, 'createdBy:        userId ?? null,', 'dispatchedBy:     null,');
@@ -13948,9 +13948,8 @@ test('§0.266 / §0.290 / §0.291 Dispatch: a create sent again writes nothing, 
             ['const linked = await checkLinks(VEHICLE_LINKS, data, null, orgId);', 'if (linked.error) return'], 'auth.userId', 'vehicle: normalise(inserted)'],
         ['the unit', units, 'heldEquipment', 'dispatchEquipment', 'dispatch_equipment', 'equipment', 'item', 'normalise(held)', 'name required',
             ['const linked = await checkLinks(EQUIPMENT_LINKS, data, null, orgId);', 'if (linked.error) return'], 'auth.userId', 'item: normalise(inserted)'],
-        ['the block', blocks, 'heldBlock', 'dispatchScheduleBlocks', 'dispatch_block', 'block', 'block', 'normalise(held)', 'endDate cannot be before startDate',
-            ['const linked = await checkLinks(BLOCK_LINKS, data, null, orgId);', 'if (linked.error) return', 'const partial = data.allDay === false && !!(data.startTime && data.endTime);',
-                'allDay:    !partial,', 'startTime: partial ? data.startTime : null,', 'endTime:   partial ? data.endTime : null,'], 'userId', 'block: normalise(inserted)'],
+        ['the block', blocks, 'heldBlock', 'dispatchScheduleBlocks', 'dispatch_block', 'block', 'block', 'normalise(held)', 'startDate required',
+            ['const linked = await checkLinks(BLOCK_LINKS, data, null, orgId);', 'if (linked.error) return', '...hoursOf(data),'], 'userId', 'block: normalise(inserted)'],
         ['the plan', plans, 'heldPlan', 'dispatchServicePlans', 'dispatch_plan', 'plan', 'plan', 'normalise(held)', 'name required',
             ['const linked = await checkLinks(PLAN_LINKS, data, null, orgId);', 'if (linked.error) return', "if (percentRefused(data.discountPercent, null)) return { statusCode: 400, headers, body: JSON.stringify({ error: DISCOUNT_REFUSED, field: 'discountPercent' }) };"], 'auth.userId', 'plan: normalise(inserted)'],
     ];
@@ -14043,7 +14042,7 @@ test('§0.268 THE CLASS — no Dispatch POST or PUT reads its row again after it
             "sql`coalesce(${dispatchJobs.durationMinutes}::text, '') = ${String(a.durationMinutes)}`),",
             "c && and(textIs(dispatchJobs.assignedTechId, '', c.assignedTechId), sql`${coCrew} = ${JSON.stringify(c.coTechIds)}::jsonb`));",
             "const was = db.$with('replaced').as(db.select({", ".where(and(eq(dispatchJobs.id, id), eq(dispatchJobs.orgId, orgId), seen)).for('update'));",
-            'const [row] = await db.with(was).update(dispatchJobs).set(updates).from(was)',
+            'const [row] = await db.with(was).update(dispatchJobs).set({ ...updates, ...besideOf(updates) }).from(was)',
             '.where(and(eq(dispatchJobs.id, id), eq(dispatchJobs.orgId, orgId), eq(dispatchJobs.id, was.wasId)))',
             '.returning({ ...getTableColumns(dispatchJobs), wasStatus: was.wasStatus,', 'if (!row) return { before: null, written: null };');
     }
@@ -14102,9 +14101,10 @@ test('§0.268 THE CLASS — no Dispatch POST or PUT reads its row again after it
     // Moved in §0.278: the field update's miss is missedTechJob's — gone, off the job or changed, all before the history.
     order(fieldPut, '\n                if (!written) return await missedTechJob(orgId, id, myTechId, data);',
         "\n                if ('status' in data && data.status !== current.status) {", '\n                await notifyCustomer({ orgId, before: current, after: written,');
-    // The job's DELETE is one batch.
+    // The job's DELETE is one batch. Moved in §0.439: the job locked and deleted first, while no invoice keeps it, then its lines
+    // and history once it is gone.
     const del = jobs.slice(jobs.lastIndexOf("if (event.httpMethod === 'DELETE') {"));
-    assert.ok(/await db\.batch\(\[\s*db\.delete\(dispatchJobLineItems\)[\s\S]*?db\.delete\(dispatchJobStatusHistory\)[\s\S]*?db\.delete\(dispatchJobs\)/.test(del)
+    assert.ok(/await db\.batch\(\[\s*rowLock\(dispatchJobs, id, orgId\),\s*db\.delete\(dispatchJobs\)[\s\S]*?db\.delete\(dispatchJobLineItems\)[\s\S]*?db\.delete\(dispatchJobStatusHistory\)/.test(del)
         && !/await db\.delete\(dispatchJob/.test(del.slice(0, del.indexOf("return { statusCode: 405"))), 'REGRESSION: a job\'s lines, history and row deleted apart');
     // A technician's member is read before its write.
     const techs = code(read('netlify/functions/dispatch-technicians.mjs'));

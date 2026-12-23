@@ -2,7 +2,7 @@ import { db } from '../../db/index.js';
 import { dispatchVehicles } from '../../db/schema.js';
 import { eq, and } from 'drizzle-orm';
 import { verifyAuth } from './auth.mjs';
-import { isRecordId, fitRefusal } from './_inputs.mjs';   // an id that is an id, values their columns hold (state §0.419)
+import { isRecordId, fitRefusal, blankRefusal } from './_inputs.mjs';   // an id that is an id, values their columns hold (state §0.419)
 import { dispatchGate } from './_dispatchGate.mjs';
 import { serverErrorBody, auditAs } from './_lib.mjs';
 import { techScopeOf } from './_techScope.mjs';
@@ -142,6 +142,8 @@ export const handler = async (event) => {
             if (!id) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id required' }) };
 
             const data = JSON.parse(event.body || '{}');
+            const blank = blankRefusal(data, ['name'], headers);   // what a create requires (state §0.439)
+            if (blank) return blank;
             // Its technician, named anew, is this org's; one it holds is held (state §0.201).
             if ('assignedTechId' in data) {
                 const [held] = await db.select({ id: dispatchVehicles.id, assignedTechId: dispatchVehicles.assignedTechId })

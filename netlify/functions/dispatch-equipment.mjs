@@ -1,11 +1,12 @@
 import { db } from '../../db/index.js';
 import { dispatchEquipment } from '../../db/schema.js';
-import { eq, and } from 'drizzle-orm';
+import { eq, and, or, isNull } from 'drizzle-orm';
 import { verifyAuth } from './auth.mjs';
-import { isRecordId, fitRefusal } from './_inputs.mjs';   // an id that is an id, values their columns hold (state §0.419)
+import { isRecordId, fitRefusal, blankRefusal } from './_inputs.mjs';   // an id that is an id, values their columns hold (state §0.419)
 import { dispatchGate } from './_dispatchGate.mjs';
 import { serverErrorBody, auditAs } from './_lib.mjs';
 import { techScopeOf } from './_techScope.mjs';
+import { techUnit } from './_techView.mjs';   // what a Technician is told of a unit (state §0.439)
 import { checkLinks } from './_links.mjs';
 
 // A unit's holder — the technician it is checked out to, and the job: live rows of this org when a write
@@ -53,6 +54,9 @@ async function heldEquipment(orgId, id) {
     return held ? { statusCode: 409, headers, body: JSON.stringify({ error: 'That equipment id is already in use.', code: 'idInUse', item: normalise(held) }) } : null;
 }
 
+// A delete of a unit still out (state §0.439), as the screen says it: held in the delete's own WHERE.
+const none = (col) => or(isNull(col), eq(col, ''));
+
 export const handler = async (event) => {
     if (event.httpMethod === 'OPTIONS') return { statusCode: 204, headers, body: '' };
 
@@ -78,7 +82,7 @@ export const handler = async (event) => {
             const visible = tech
                 ? rows.filter((e) => e.checkedOutToId === tech.techId || tech.jobIds.has(e.checkedOutJobId) || tech.reservedEquipmentIds.has(e.id))
                 : rows;
-            return { statusCode: 200, headers, body: JSON.stringify({ equipment: visible.map(normalise) }) };
+            return { statusCode: 200, headers, body: JSON.stringify({ equipment: visible.map(normalise).map((e) => (tech ? techUnit(e) : e)) }) };
         }
 
         // ── POST: create ──────────────────────────────────────────────────────
@@ -139,6 +143,8 @@ export const handler = async (event) => {
             if (!id) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id required' }) };
 
             const data    = JSON.parse(event.body || '{}');
+            const blank = action ? null : blankRefusal(data, ['name'], headers);   // what a create requires (state §0.439)
+            if (blank) return blank;
             let updates   = { updatedAt: new Date() };
 
             // A holder named anew — by a check-out, or an edit — is this org's; one the unit has is held
@@ -200,8 +206,10 @@ export const handler = async (event) => {
             const id = (event.queryStringParameters || {}).id;
             if (!id) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id required' }) };
             const [gone] = await db.delete(dispatchEquipment)
-                .where(and(eq(dispatchEquipment.id, id), eq(dispatchEquipment.orgId, orgId)))
+                .where(and(eq(dispatchEquipment.id, id), eq(dispatchEquipment.orgId, orgId), none(dispatchEquipment.checkedOutToId), none(dispatchEquipment.checkedOutJobId)))
                 .returning({ id: dispatchEquipment.id, name: dispatchEquipment.name });
+            const [held] = gone ? [] : await db.select({ id: dispatchEquipment.id }).from(dispatchEquipment).where(and(eq(dispatchEquipment.id, id), eq(dispatchEquipment.orgId, orgId)));
+            if (held) return { statusCode: 409, headers, body: JSON.stringify({ error: 'Check this item in before deleting it.', code: 'inUse' }) };
             if (gone) await auditAs(orgId, auth.userId, { action: 'dispatch_equipment.deleted', entityType: 'dispatch_equipment', entityId: gone.id, entityName: gone.name, detail: null });
             return { statusCode: 200, headers, body: JSON.stringify({ ok: true }) };
         }

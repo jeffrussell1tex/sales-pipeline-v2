@@ -33,13 +33,14 @@ const NAME_FIELDS = {
     account:     ['name'],
     task:        ['title'],
     activity:    ['subject', 'type'],
+    dispatch_block: ['title', 'blockType'],
 };
 
 export function entityName(entityType, row) {
     if (!row) return '(unknown)';
     const keys = NAME_FIELDS[entityType] || ['name'];
     // A lead is a person too (state §0.416): it read a `name` no lead has, then the company — two leads of one company, one name.
-    if (entityType === 'contact' || entityType === 'lead') {
+    if (['contact', 'lead', 'dispatch_technician'].includes(entityType)) {
         const full = [row.firstName, row.lastName].filter(Boolean).join(' ').trim();
         return full || (entityType === 'lead' && row.company) || row.email || '(unnamed)';
     }
@@ -108,7 +109,7 @@ const SAME_FIELD = {
     task:        { completed: 'status', contactIds: 'contacts', contactId: 'contacts' },
     activity:    { contactIds: 'contacts', contactId: 'contacts' },
 };
-const FROM_TO = { opportunity: 'stage', lead: 'status', task: 'status' };
+const FROM_TO = { opportunity: 'stage', lead: 'status', task: 'status', dispatch_technician: 'status' };
 // What a new record is told apart by, beside its name.
 const CREATED_WITH = { opportunity: ['account', 'stage'], account: ['industry'], contact: ['company'], lead: ['company', 'source'], task: ['type'] };
 

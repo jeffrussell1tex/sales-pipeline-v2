@@ -56,6 +56,9 @@ const quoteRows = (settings, quote = QUOTE) => ({ kind, table }) => {
 // The job has no invoice yet; the insert answers the one made.
 const firstInvoice = ({ kind, table }) => (kind === 'select' && table === 'invoices' ? [] : { ...ON, ...JOB, ...DRAFT }[table] || []);
 
+// A write that finds its row not as it was judged (state §0.439): the update writes none, the read after it finds the row.
+const beaten = (kinds, rows) => ({ kind, table }) => (kinds.includes(kind) ? [] : rows[table] || []);
+
 const off = { what: 'Dispatch off: everyone refused, an Admin too', method: 'GET', rows: {} };
 
 export const REQUESTS = {
@@ -64,6 +67,8 @@ export const REQUESTS = {
         ...gate('customers', CUST, { post: { id: 'x1', name: 'Acme Plant' }, put: { name: 'Acme Plant 2' }, del: true, own: 'dispatch_customers' }),
         { what: 'locations: Dispatch on - reads', method: 'GET', qs: { resource: 'locations' }, rows: { ...ON, ...TECH, ...JOB, ...LOC } },
         unlinked('customers', CUST),
+        { what: 'customers: a delete of one a job names (409, §0.439)', method: 'DELETE', qs: { id: 'x1' }, rows: beaten(['delete'], { ...ON, ...CUST, dispatch_jobs: [{ n: 2 }] }) },
+        { what: 'locations: a delete of one a job names (409, §0.439)', method: 'DELETE', qs: { resource: 'locations', id: 'x1' }, rows: beaten(['delete'], { ...ON, ...LOC, dispatch_jobs: [{ n: 1 }] }) },
         // A create's id the org holds (state §0.290): its record before any link is asked — the account and the customer these
         // name are none of the org's, which a link asked first would answer 404; a caller the gate refuses is refused all the same.
         { what: 'customers: a create whose id the org holds (409)', method: 'POST', qs: {}, body: { id: 'x1', name: 'Acme Plant', accountId: 'acc_gone' }, rows: { ...ON, ...TECH, ...CUST } },
@@ -78,6 +83,7 @@ export const REQUESTS = {
         off,
         ...gate('equipment', EQUIP, { post: { id: 'x1', name: 'Recovery unit' }, put: { name: 'Recovery unit 2' }, del: true, own: 'dispatch_equipment' }),
         unlinked('equipment', EQUIP),
+        { what: 'equipment: a delete of a unit still out (409, §0.439)', method: 'DELETE', qs: { id: 'x1' }, rows: beaten(['delete'], { ...ON, ...EQUIP }) },
         ...heldId('equipment', { id: 'x1', name: 'Recovery unit', checkedOutToId: 'tech_gone' }, EQUIP),
     ],
     'dispatch-jobs': [
@@ -85,6 +91,9 @@ export const REQUESTS = {
         // The customer a create names is the org's: a new job's is asked (state §0.290).
         ...gate('jobs', { ...JOB, dispatch_customers: [{ id: 'c1', ...o, name: 'Acme Plant' }] }, { post: { id: 'x1', customerId: 'c1', title: 'Tune-up' }, put: { title: 'Tune-up 2' }, del: true, own: 'dispatch_jobs' }),
         unlinked('jobs', JOB),
+        { what: 'a delete of a job its invoice keeps (409, §0.439)', method: 'DELETE', qs: { id: 'x1' }, rows: { ...ON, ...JOB, invoices: [{ invoiceNumber: 'INV-2026-0001', status: 'issued' }] } },
+        { what: "a job's part asked by a method it lacks (405, §0.439)", method: 'PUT', qs: { resource: 'lineitems', id: 'x1' }, body: { title: 'Tune-up 2' }, rows: { ...ON, ...TECH, ...JOB } },
+        { what: "a Technician signs a job already finished (409, §0.439)", method: 'PUT', qs: { id: 'x1' }, body: { customerSignature: true }, rows: { ...ON, ...TECH, dispatch_jobs: [{ ...JOB.dispatch_jobs[0], status: 'completed' }] } },
         // As the customers': the account it names is none of the org's, and is never asked.
         { what: 'a create whose id the org holds (409)', method: 'POST', qs: {}, body: { id: 'x1', customerId: 'c1', title: 'Tune-up', accountId: 'acc_gone' }, rows: { ...ON, ...TECH, ...JOB } },
         { what: 'a create whose id the org holds (409), Dispatch open to reps', method: 'POST', qs: {}, body: { id: 'x1', customerId: 'c1', title: 'Tune-up', accountId: 'acc_gone' }, rows: { ...OPEN, ...TECH, ...JOB } },
@@ -117,6 +126,7 @@ export const REQUESTS = {
         off,
         ...gate('time off', BLOCK, { post: { id: 'x1', techId: 'tech_me', blockType: 'bt_pto', startDate: '2026-12-01' }, put: { title: 'Holiday' }, del: true, own: 'dispatch_schedule_blocks' }),
         unlinked('time off', BLOCK),
+        { what: 'time off: a change to a block changed meanwhile (409, §0.439)', method: 'PUT', qs: { id: 'x1' }, body: { endDate: '2026-12-02' }, rows: beaten(['update'], { ...ON, ...BLOCK }) },
         ...heldId('time off', { id: 'x1', techId: 'tech_gone', blockType: 'bt_pto', startDate: '2026-12-01' }, BLOCK),
     ],
     'dispatch-service-plans': [
@@ -140,6 +150,8 @@ export const REQUESTS = {
         off,
         ...gate('invoices', { ...DRAFT, ...JOB }, { put: { notes: 'PO to follow' } }),
         { what: 'invoices: Dispatch on - creates', method: 'POST', qs: {}, body: { jobId: 'x1', lineItems: [] }, rows: firstInvoice },
+        { what: 'invoices: a change to one changed meanwhile (409, §0.439)', method: 'PUT', qs: { id: 'x1' }, body: { notes: 'PO to follow' }, rows: beaten(['update'], { ...ON, ...JOB, ...DRAFT }) },
+        { what: 'invoices: a create beaten by another (409, §0.439)', method: 'POST', qs: {}, body: { jobId: 'x1', lineItems: [] }, rows: firstInvoice, execute: () => { throw Object.assign(new Error('division by zero'), { code: '22012' }); } },
         { what: 'invoices: only an Admin deletes a draft', method: 'DELETE', qs: { id: 'x1' }, rows: { ...ON, ...JOB, ...DRAFT } },
     ],
     'quote-to-job': [

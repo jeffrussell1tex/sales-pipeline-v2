@@ -146,12 +146,14 @@ const leadIntake = [
     { what: "past the org's limit, a press whose lead is here (§0.430)", method: 'POST', qs: { t: T(10) }, headers: json, body: { ...bot, website: '', formKey: '0'.repeat(8) + '-0000-4000-8000-' + '0'.repeat(12) }, rows: { settings: [form(T(10))], leads: [{ id: 'lead_web_1', n: 30 }] } },
 ];
 const VISIT = { id: 'job_1', orgId: 'org_a', title: 'Service visit', jobNumber: 'JOB-1', status: 'scheduled', customerId: 'cus_1', publicToken: T(1) };
+const DISPATCH_ON = { settings: [{ orgId: 'org_a', extra: { dispatchEnabled: true } }] };
 const dispatchStatus = [
-    { what: 'the page opens by its token', method: 'GET', qs: { t: T(1) }, rows: { dispatch_jobs: [VISIT] } },
+    { what: 'the page opens by its token', method: 'GET', qs: { t: T(1) }, rows: { dispatch_jobs: [VISIT], ...DISPATCH_ON } },
+    { what: 'the page of an org with Dispatch off (§0.439)', method: 'GET', qs: { t: T(1) }, rows: { dispatch_jobs: [VISIT], settings: [{ orgId: 'org_a', extra: {} }] } },
     { what: 'a token no job holds', method: 'GET', qs: { t: T(2) }, rows: { dispatch_jobs: [] } },
     { what: 'what is not a token', method: 'GET', qs: { t: 'short' }, rows: { dispatch_jobs: [VISIT] } },
-    { what: 'a visit finished more than two weeks ago', method: 'GET', qs: { t: T(1) }, rows: { dispatch_jobs: [{ ...VISIT, status: 'completed', actualEnd: '2020-01-01T12:00:00Z' }] } },
-    { what: 'a visit finished yesterday still opens', method: 'GET', qs: { t: T(1) }, rows: { dispatch_jobs: [{ ...VISIT, status: 'completed', actualEnd: new Date(Date.now() - 86400000).toISOString() }] } },
+    { what: 'a visit finished more than two weeks ago', method: 'GET', qs: { t: T(1) }, rows: { dispatch_jobs: [{ ...VISIT, status: 'completed', actualEnd: '2020-01-01T12:00:00Z' }], ...DISPATCH_ON } },
+    { what: 'a visit finished yesterday still opens', method: 'GET', qs: { t: T(1) }, rows: { dispatch_jobs: [{ ...VISIT, status: 'completed', actualEnd: new Date(Date.now() - 86400000).toISOString() }], ...DISPATCH_ON } },
 ];
 
 // ai-models: the plain GET already shows its one role gate (an Admin alone); its other 401/403 is Anthropic's answer

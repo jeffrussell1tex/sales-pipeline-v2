@@ -192,7 +192,7 @@ test('every shape a function looks at answers as its method does, or as the tabl
         const labels = new Map(all[f].shapes.map(([r]) => [r.label, r.method]));
         for (const [label, line] of Object.entries(also)) if (!labels.has(label) || line === plain[labels.get(label)]) left.push(`${f} — ${label}`);
     }
-    assert.ok(shapes >= 3361, `the shapes asked (${shapes}; 3,344 on 23 Nov; 3,340 since §0.289 — a body's fromStatus is read in seenIn, src/utils/jobChanges.js, no longer in the function's own file; 3,394 on 22 Dec, §0.419 — the recommendation log's POST and PUT went; 3,361 since §0.423 — the text endpoint went)`);
+    assert.ok(shapes >= 3360, `the shapes asked (${shapes}; 3,344 on 23 Nov; 3,340 since §0.289 — a body's fromStatus is read in seenIn, src/utils/jobChanges.js, no longer in the function's own file; 3,394 on 22 Dec, §0.419 — the recommendation log's POST and PUT went; 3,361 since §0.423 — the text endpoint went; 3,360 since §0.439 — a report's share is read off what it was and is, not off the keys sent)`);
     assert.deepEqual(wrong, [], `REGRESSION: a branch answers other roles than its method does (in order: ${ASKERS.map((r) => r || 'signed out').join(', ')}):\n   ${wrong.join('\n   ')}\n`);
     assert.deepEqual(left, [], 'a line of `also` for a shape that is gone, or that answers as its method does — take it out');
 });

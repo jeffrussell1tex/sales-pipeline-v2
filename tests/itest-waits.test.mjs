@@ -95,9 +95,10 @@ test('§0.285\'s lock test waits by a deadline, leaves the moment the database o
     for (const x of [
         '        pending.then(() => { settled = true; }, () => { settled = true; });\n',
         '        const until = Date.now() + 60000;\n        while (!waiting && !settled && Date.now() < until) {\n',
-        "const { rows } = await holder.query(`select count(*)::int as n from pg_stat_activity where pg_backend_pid() = any(pg_blocking_pids(pid))`);",
-        '            waiting = rows[0].n;\n            polls++;\n        }\n        waited = Date.now() - began;\n        await holder.query(\'commit\');\n',
-        "    assert.ok(waiting > 0, `the save reached the lock (the database shows it waiting) — ${polls} checks over ${waited} ms; the save answered ${res.statusCode}: ${String(res.body).slice(0, 300)}`);",
+        'const { rows } = await holder.query(`select count(*) filter (where pg_backend_pid() = any(pg_blocking_pids(pid)))::int as n,',   // beside it, what it saw of the save (§0.439)
+        "filter (where pid <> pg_backend_pid() and query like 'with \"replaced\" as%') as saves from pg_stat_activity`);",
+        '            waiting = rows[0].n;\n            seen = rows[0].saves || seen;\n            polls++;\n        }\n        waited = Date.now() - began;\n        await holder.query(\'commit\');\n',
+        "    assert.ok(waiting > 0, `the save reached the lock (the database shows it waiting) — ${polls} checks over ${waited} ms; the save answered ${res.statusCode}: ${String(res.body).slice(0, 300)}; office saves the database showed: ${JSON.stringify(seen)}`);",
     ]) assert.ok(s.includes(x), x);
 });
 

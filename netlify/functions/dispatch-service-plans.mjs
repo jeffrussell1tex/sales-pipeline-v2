@@ -1,11 +1,12 @@
 import { db } from '../../db/index.js';
 import { dispatchServicePlans, dispatchCustomers } from '../../db/schema.js';
-import { eq, and } from 'drizzle-orm';
+import { eq, and, notExists } from 'drizzle-orm';
 import { verifyAuth } from './auth.mjs';
-import { isRecordId, fitRefusal } from './_inputs.mjs';   // an id that is an id, values their columns hold (state §0.419)
+import { isRecordId, fitRefusal, blankRefusal } from './_inputs.mjs';   // an id that is an id, values their columns hold (state §0.419)
 import { dispatchGate } from './_dispatchGate.mjs';
 import { serverErrorBody, auditAs } from './_lib.mjs';
 import { techScopeOf } from './_techScope.mjs';
+import { techPlan } from './_techView.mjs';   // what a Technician is told of a plan (state §0.439)
 import { checkLinks } from './_links.mjs';
 import { coveredJobTypesOf, coveredToStore } from '../../src/utils/planLinks.js';
 // A plan's discount (state §0.242, guide §18b125 rule 3 — Jeff, 10 Nov: "Refuse it"): a percent a write names anew is
@@ -131,7 +132,7 @@ export const handler = async (event) => {
             const rows = await db.select().from(dispatchServicePlans)
                 .where(eq(dispatchServicePlans.orgId, orgId));
             const visible = tech ? rows.filter((p) => tech.servicePlanIds.has(p.id)) : rows;
-            return { statusCode: 200, headers, body: JSON.stringify({ plans: visible.map(normalise) }) };
+            return { statusCode: 200, headers, body: JSON.stringify({ plans: visible.map(normalise).map((p) => (tech ? techPlan(p) : p)) }) };
         }
 
         // ── POST: create — an id the org holds writes nothing (state §0.291) ──
@@ -202,6 +203,8 @@ export const handler = async (event) => {
             const linked = await checkLinks(PLAN_LINKS, data, current, orgId);
             if (linked.error) return { statusCode: linked.status, headers, body: JSON.stringify({ error: linked.error, field: linked.field }) };
             if ('discountPercent' in data && percentRefused(data.discountPercent, current.discountPercent)) return { statusCode: 400, headers, body: JSON.stringify({ error: DISCOUNT_REFUSED, field: 'discountPercent' }) };
+            const blank = blankRefusal(data, ['name'], headers);   // what a create requires (state §0.439)
+            if (blank) return blank;
             const updates = { updatedAt: new Date() };
 
             [
@@ -248,8 +251,13 @@ export const handler = async (event) => {
             const id = params.id;
             if (!id) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id required' }) };
 
-            const holders = await db.select({ id: dispatchCustomers.id }).from(dispatchCustomers)
+            const holding = db.select({ id: dispatchCustomers.id }).from(dispatchCustomers)
                 .where(and(eq(dispatchCustomers.servicePlanId, id), eq(dispatchCustomers.orgId, orgId)));
+            // Asked in the delete's own WHERE (state §0.439): a customer put on the plan after the count was left on none.
+            const [gone] = await db.delete(dispatchServicePlans)
+                .where(and(eq(dispatchServicePlans.id, id), eq(dispatchServicePlans.orgId, orgId), notExists(holding)))
+                .returning({ id: dispatchServicePlans.id, name: dispatchServicePlans.name });
+            const holders = gone ? [] : await holding;
 
             if (holders.length) {
                 return {
@@ -262,9 +270,6 @@ export const handler = async (event) => {
                 };
             }
 
-            const [gone] = await db.delete(dispatchServicePlans)
-                .where(and(eq(dispatchServicePlans.id, id), eq(dispatchServicePlans.orgId, orgId)))
-                .returning({ id: dispatchServicePlans.id, name: dispatchServicePlans.name });
             if (gone) await auditAs(orgId, auth.userId, { action: 'dispatch_plan.deleted', entityType: 'dispatch_plan', entityId: gone.id, entityName: gone.name, detail: null });
             return { statusCode: 200, headers, body: JSON.stringify({ ok: true }) };
         }

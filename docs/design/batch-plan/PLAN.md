@@ -1785,7 +1785,7 @@ After: Public API, API keys panel and API docs.
 
 ### 92. Security sweep: Dispatch, products, saved reports
 
-*security · L · high*
+*security · L · high* · **BUILT 23 Dec (§0.439; harness deferred; not pushed)**
 
 Security sweep.
 

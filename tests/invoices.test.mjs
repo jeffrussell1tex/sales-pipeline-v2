@@ -365,11 +365,11 @@ test('invoices.mjs: technician 403, every read and write by org, totals recomput
     assert.ok(f.includes('lineItems: lines, ...totalsFor(lines, taxRate),'), 'the client never sets a total');
     assert.ok(f.includes("if (editing.length && !isInvoiceEditable(current.status)) {"));
     assert.ok(f.includes('if (!canTransition(current.status, to)) {'));
-    assert.ok(f.includes("if (live) return reply(409, { error: `${live.invoiceNumber} is already open on this job. Void it to start another.`, invoice: normaliseInvoice(live) });"));
+    assert.ok(f.includes('if (live) return openOn(live);') && f.includes("const openOn = (live) => reply(409, { error: `${live.invoiceNumber} is already open on this job. Void it to start another.`, invoice: normaliseInvoice(live) });"));
     // Moved in §0.267: each write and the job's mirror are one batch (withMirror), the mirror reading the live invoice in SQL.
     assert.equal((f.match(/await withMirror\(orgId, /g) || []).length, 2, 'PUT and DELETE each re-mirror the job with their write');
     assert.ok(f.includes('return withMirror(orgId, jobId, db.insert(invoices).values({'), 'POST too, inside its number retry');
-    assert.ok(f.includes('const [rows, [job]] = await db.batch([write, mirrorStatement(orgId, jobId)]);'), 'REGRESSION: the mirror written apart from its invoice');
+    assert.ok(f.includes('const [rows, [job]] = (await db.batch([...first, write, mirrorStatement(orgId, jobId)])).slice(first.length);'), 'REGRESSION: the mirror written apart from its invoice');
     assert.ok(!f.includes('mirrorJob('), 'REGRESSION: a mirror read and written after the invoice, on its own');
     // The live invoice in SQL, as isLiveInvoice and liveInvoiceFor read it: the job's, this org's, not void, newest first;
     // no live invoice reads 'none' (mirrorForJob). tests/integration/invoices.itest.mjs runs it.
@@ -380,7 +380,7 @@ test('invoices.mjs: technician 403, every read and write by org, totals recomput
         'REGRESSION: the mirror reads a void invoice, another job\'s or another org\'s, or not the newest');
     assert.ok(f.includes("invoiceStatus: sql`coalesce(${liveInvoiceCol(orgId, jobId, invoices.status)}, 'none')`,"), 'no live invoice: none');
     assert.ok(f.includes('invoiceAmount: liveInvoiceCol(orgId, jobId, invoices.total),') && f.includes('invoicePaidAt: liveInvoiceCol(orgId, jobId, invoices.paidAt),'));
-    assert.ok(f.includes("if (!updated) return reply(404, { error: 'Not found' });"), 'a PUT whose invoice went since it was read: 404, never a crash on its row');
+    assert.ok(f.includes('if (!updated) return await missedInvoice(orgId, id);') && f.includes("if (!now) return reply(404, { error: 'Not found' });"), 'a PUT whose invoice went since it was read: 404, never a crash on its row');
     assert.ok(f.includes("const forbidden = requireRole(auth, ['Admin'], headers);\n            if (forbidden) return forbidden;"));
     assert.ok(f.includes("if (current.status !== 'draft') return reply(422, { error: `${current.invoiceNumber} is ${current.status} — void it instead of deleting it.` });"));
     for (const a of ['invoice.created', 'invoice.issued', 'invoice.paid', 'invoice.voided', 'invoice.updated', 'invoice.deleted']) assert.ok(f.includes(`'${a}'`), a);
@@ -444,6 +444,7 @@ test('DispatchTab: the invoice panel and the Invoices view at module scope; the 
     assert.ok(s.includes('                const r = await writeRefusalOf(res);'), 'a refusal\'s body read once');
     assert.ok(s.includes("setErr(r.heard ? `The invoice was not ${done} — ${r.words}` : maybeSaid('The invoice', done, r.words));"), 'a refusal is shown in the panel, in the house words (state §0.248); one that proves nothing as maybe (§0.263)');
     assert.ok(s.includes("if (options.method === 'POST' && res.status === 409 && r.body?.invoice && typeof r.body.invoice === 'object') { adopt({ invoice: r.body.invoice }); return r.body; }"), 'a create answered that the job holds an invoice shows it (§0.263)');
+    assert.ok(s.includes("if (r.body?.code === 'stale' && r.body.invoice) { adopt({ invoice: r.body.invoice }); setDraft(null); setPaying(null); }"), 'changed meanwhile: shown as it stands, the old form over it closed (§0.439)');
     assert.ok(s.includes('if (data.job && onJobMirror) onJobMirror(data.job);'), 'the server’s job is adopted');
     assert.ok(s.includes("setInvoice(list.find(isLiveInvoice) || list[0] || null);"), 'the live invoice leads');
     assert.ok(s.includes("<InvoiceTotals lines={cleanInvoiceLines(draft.lineItems)} taxRate={draft.taxRate}/>"), 'the draft’s preview runs the same arithmetic');

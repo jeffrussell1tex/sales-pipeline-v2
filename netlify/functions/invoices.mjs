@@ -22,12 +22,13 @@
 // sales rep only where the org lets reps use Dispatch.
 import { db } from '../../db/index.js';
 import { invoices, quotes, dispatchJobs, dispatchJobLineItems } from '../../db/schema.js';
-import { eq, and, desc, sql } from 'drizzle-orm';
+import { eq, and, desc, sql, getTableColumns } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { verifyAuth, isTechnician, requireRole } from './auth.mjs';
 import { isRecordId, fitRefusal } from './_inputs.mjs';   // an id that is an id, values their columns hold (state §0.419)
 import { dispatchGate } from './_dispatchGate.mjs';
-import { serverErrorBody, withNumberRetry, auditAs } from './_lib.mjs';
+import { serverErrorBody, withNumberRetry, auditAs, batchLost, rowLock, stampAsRead, stampStill } from './_lib.mjs';
+import { endKept } from './_visitEnd.mjs';
 import { requestDay, requestYear } from './_screenDay.mjs';   // the day an invoice is issued or paid, and its number's year (state §0.425)
 import { normaliseJob } from './dispatch-jobs.mjs';
 import {
@@ -95,13 +96,30 @@ const mirrorStatement = (orgId, jobId) => db.update(dispatchJobs).set({
     invoiceAmount: liveInvoiceCol(orgId, jobId, invoices.total),
     invoiceStatus: sql`coalesce(${liveInvoiceCol(orgId, jobId, invoices.status)}, 'none')`,
     invoicePaidAt: liveInvoiceCol(orgId, jobId, invoices.paidAt),
+    // A visit finished before its end was kept (state §0.439): its last change is its end, and stays so — this write moves it.
+    actualEnd: endKept,
     updatedAt: new Date(),
 }).where(and(eq(dispatchJobs.id, jobId), eq(dispatchJobs.orgId, orgId))).returning();
+// A create's first statements (state §0.439): the job locked — a second create, or the job's delete, waits — then asked to be
+// there still, with no live invoice; else the whole batch aborts (1 / 0: 22012). Two presses at once each made one.
+const jobFree = (orgId, jobId) => [
+    rowLock(dispatchJobs, jobId, orgId),
+    db.execute(sql`select 1 / (case when exists (select 1 from ${dispatchJobs} where ${dispatchJobs.id} = ${jobId} and ${dispatchJobs.orgId} = ${orgId})
+        and not exists (select 1 from ${invoices} where ${invoices.orgId} = ${orgId} and ${invoices.jobId} = ${jobId} and ${invoices.status} <> 'void') then 1 else 0 end)`),
+];
+const openOn = (live) => reply(409, { error: `${live.invoiceNumber} is already open on this job. Void it to start another.`, invoice: normaliseInvoice(live) });
+// A write that found the invoice not as its rules were judged on (state §0.439): gone, or changed meanwhile — an edit of a
+// draft landed on the invoice another member had just issued.
+async function missedInvoice(orgId, id) {
+    const [now] = await db.select().from(invoices).where(and(eq(invoices.id, id), eq(invoices.orgId, orgId)));
+    if (!now) return reply(404, { error: 'Not found' });
+    return reply(409, { error: `${now.invoiceNumber} was changed meanwhile — it is ${now.status} now. Nothing was saved.`, code: 'stale', invoice: normaliseInvoice(now) });
+}
 // An invoice write and the job's mirror, as one batch: [the write's rows, the job as the client reads it (null with no
 // job)]. An invoice with no job writes alone.
-async function withMirror(orgId, jobId, write) {
+async function withMirror(orgId, jobId, write, first = []) {
     if (!jobId) return [await write, null];
-    const [rows, [job]] = await db.batch([write, mirrorStatement(orgId, jobId)]);
+    const [rows, [job]] = (await db.batch([...first, write, mirrorStatement(orgId, jobId)])).slice(first.length);
     return [rows, job ? normaliseJob(job) : null];
 }
 
@@ -142,7 +160,7 @@ export const handler = async (event) => {
             const [job] = await db.select().from(dispatchJobs).where(and(eq(dispatchJobs.id, jobId), eq(dispatchJobs.orgId, orgId)));
             if (!job) return reply(404, { error: 'Job not found' });
             const live = await liveInvoiceFor(orgId, jobId);
-            if (live) return reply(409, { error: `${live.invoiceNumber} is already open on this job. Void it to start another.`, invoice: normaliseInvoice(live) });
+            if (live) return openOn(live);
 
             const { patch, errors } = cleanInvoicePatch(data);
             if (errors.length) return reply(400, { error: errors.join('; ') });
@@ -175,7 +193,8 @@ export const handler = async (event) => {
             if (misfit) return misfit;
             // The invoice and the job's mirror of it, one batch (state §0.267); a number another press took fails the batch
             // whole and is tried again.
-            const [[inserted], mirrored] = await withNumberRetry(async () => {
+            let made;
+            try { made = await withNumberRetry(async () => {
                 const invoiceNumber = await nextInvoiceNumber(orgId, requestYear(event));
                 return withMirror(orgId, jobId, db.insert(invoices).values({
                     id, orgId, invoiceNumber,
@@ -186,8 +205,13 @@ export const handler = async (event) => {
                     lineItems: lines, ...totalsFor(lines, taxRate),
                     amountPaid: null, paidAt: null, notes: patch.notes ?? null,
                     createdBy: userId ?? null, createdAt: now, updatedAt: now,
-                }).returning());
-            }, { label: 'invoice number' });
+                }).returning(), jobFree(orgId, jobId));
+            }, { label: 'invoice number' }); } catch (lost) {
+                if (!batchLost(lost)) throw lost;
+                const beside = await liveInvoiceFor(orgId, jobId);
+                return beside ? openOn(beside) : reply(409, { error: 'This job changed while its invoice was being made. Nothing was saved — reload to see the job.' });
+            }
+            const [[inserted], mirrored] = made;
             await auditAs(orgId, userId, { action: 'invoice.created', entityType: 'invoice', entityId: inserted.id, entityName: inserted.invoiceNumber, detail: `${detailOf(inserted)} · ${job.jobNumber || jobId} · ${lines.length} line item${lines.length === 1 ? '' : 's'}` });
             return reply(201, { invoice: normaliseInvoice(inserted), job: mirrored });
         }
@@ -197,7 +221,7 @@ export const handler = async (event) => {
             if (!id) return reply(400, { error: 'id required' });
             let data;
             try { data = JSON.parse(event.body || '{}'); } catch { return reply(400, { error: 'Invalid JSON' }); }
-            const [current] = await db.select().from(invoices).where(and(eq(invoices.id, id), eq(invoices.orgId, orgId)));
+            const [current] = await db.select({ ...getTableColumns(invoices), stamp: stampAsRead(invoices) }).from(invoices).where(and(eq(invoices.id, id), eq(invoices.orgId, orgId)));
             if (!current) return reply(404, { error: 'Not found' });
 
             const { patch, errors } = cleanInvoicePatch(data);
@@ -231,8 +255,10 @@ export const handler = async (event) => {
                 } else if (to === 'paid') {
                     const paidAt = patch.paidAt ?? requestDay(event);
                     if (!isYmd(paidAt)) return reply(400, { error: 'paidAt must be YYYY-MM-DD' });
-                    const amt = data.amountPaid == null || data.amountPaid === '' ? Number(current.total || 0) : Number(data.amountPaid);
-                    if (!Number.isFinite(amt) || amt < 0) return reply(400, { error: 'amountPaid must be a number' });
+                    // Left empty, the total; else a figure (state §0.439): spaces were stored as $0.00, and a true as $1.00.
+                    const typed = typeof data.amountPaid === 'string' ? data.amountPaid.trim() : data.amountPaid ?? '';
+                    const amt = typed === '' ? Number(current.total || 0) : ['string', 'number'].includes(typeof typed) ? Number(typed) : NaN;
+                    if (!Number.isFinite(amt) || amt < 0) return reply(400, { error: 'Amount paid must be a number, 0 or more.', field: 'amountPaid' });
                     updates.paidAt = paidAt;
                     updates.amountPaid = amt.toFixed(2);
                     action = 'invoice.paid';
@@ -246,11 +272,11 @@ export const handler = async (event) => {
             if (misfit) return misfit;
             // The change and the job's mirror of it, one batch (state §0.267). A PUT never moves the invoice's job.
             const [[updated], mirrored] = await withMirror(orgId, current.jobId, db.update(invoices).set(updates)
-                .where(and(eq(invoices.id, id), eq(invoices.orgId, orgId))).returning());
-            // Deleted since it was read: nothing changed (the mirror reads what stands).
-            if (!updated) return reply(404, { error: 'Not found' });
+                .where(and(eq(invoices.id, id), eq(invoices.orgId, orgId), stampStill(invoices, current.stamp))).returning());
+            // Changed or deleted since it was read: nothing changed (the mirror reads what stands).
+            if (!updated) return await missedInvoice(orgId, id);
             const changed = Object.keys(updates).filter(k => k !== 'updatedAt');
-            await auditAs(orgId, userId, { action, entityType: 'invoice', entityId: updated.id, entityName: updated.invoiceNumber, detail: `${detailOf(updated)}${action === 'invoice.updated' ? ' · ' + changed.join(', ') : ''}`.slice(0, 300) });
+            await auditAs(orgId, userId, { action, entityType: 'invoice', entityId: updated.id, entityName: updated.invoiceNumber, detail: `${detailOf(updated)}${action === 'invoice.updated' ? ' · ' + changed.join(', ') : action === 'invoice.paid' ? ` · $${updated.amountPaid} received ${updated.paidAt}` : ''}`.slice(0, 300) });
             return reply(200, { invoice: normaliseInvoice(updated), job: mirrored });
         }
 
@@ -263,7 +289,8 @@ export const handler = async (event) => {
             if (!current) return reply(404, { error: 'Not found' });
             if (current.status !== 'draft') return reply(422, { error: `${current.invoiceNumber} is ${current.status} — void it instead of deleting it.` });
             // The delete and the job's mirror, one batch (state §0.267).
-            const [, mirrored] = await withMirror(orgId, current.jobId, db.delete(invoices).where(and(eq(invoices.id, id), eq(invoices.orgId, orgId))).returning({ id: invoices.id }));
+            const [[gone], mirrored] = await withMirror(orgId, current.jobId, db.delete(invoices).where(and(eq(invoices.id, id), eq(invoices.orgId, orgId), eq(invoices.status, 'draft'))).returning({ id: invoices.id }));
+            if (!gone) return await missedInvoice(orgId, id);
             await auditAs(orgId, userId, { action: 'invoice.deleted', entityType: 'invoice', entityId: current.id, entityName: current.invoiceNumber, detail: detailOf(current) });
             return reply(200, { ok: true, job: mirrored });
         }

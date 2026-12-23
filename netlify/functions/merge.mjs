@@ -18,6 +18,7 @@ import { LINKEDIN_REFUSED, linkedInRefused } from '../../src/utils/linkHrefs.js'
 import { addressesRefused } from '../../src/utils/orgIdentity.js';
 import { rescoreDeals } from './_dealScore.mjs';
 import { directoryOf, renameOnDeals } from './_contactNames.mjs';
+import { endKept } from './_visitEnd.mjs';   // a merge is no visit (state §0.439)
 import { fitColumn } from '../../src/utils/columnFit.js';   // text the app builds, cut to its column (state §0.335)
 
 // ── Notes on atomicity ────────────────────────────────────────────────────────
@@ -348,7 +349,7 @@ export const handler = async (event) => {
         ops.push(db.update(tasks).set({ accountId: survivorId, updatedAt: now }).where(and(eq(tasks.orgId, orgId), onArchived(tasks, 'tasks'))));
         ops.push(db.update(activities).set({ accountId: survivorId, updatedAt: now }).where(and(eq(activities.orgId, orgId), onArchived(activities, 'activities'))));
         ops.push(db.update(dispatchCustomers).set({ accountId: survivorId, updatedAt: now }).where(and(eq(dispatchCustomers.orgId, orgId), onArchived(dispatchCustomers, 'dispatchCustomers'))));
-        ops.push(db.update(dispatchJobs).set({ accountId: survivorId, updatedAt: now }).where(and(eq(dispatchJobs.orgId, orgId), onArchived(dispatchJobs, 'dispatchJobs'))));
+        ops.push(db.update(dispatchJobs).set({ accountId: survivorId, actualEnd: endKept, updatedAt: now }).where(and(eq(dispatchJobs.orgId, orgId), onArchived(dispatchJobs, 'dispatchJobs'))));
         ops.push(db.update(invoices).set({ accountId: survivorId, updatedAt: now }).where(and(eq(invoices.orgId, orgId), onArchived(invoices, 'invoices'), isDraft)));
         // A deal moved by its id takes the survivor's name with it, in the same statement — a deal's account id and name
         // move together (state §0.218; DESIGN "the deal pairing"): one whose text was not one of the two names kept it.
@@ -640,7 +641,7 @@ const accountRestores = (log, orgId, now, ops, restores, subs) => {
         // survivor's name with its id, as the contact rail writes it, and one there at the merge is read last
         // (survivorRowsOf). One linked to another account — the other of two same-named accounts, whose contacts the merge
         // renamed by name — comes back.
-        ops.push(db.update(table).set({ [rw.column]: rw.oldValue, ...(dealId ? { account: nameNow(log.archivedId, orgId) } : {}), updatedAt: now })
+        ops.push(db.update(table).set({ [rw.column]: rw.oldValue, ...(dealId ? { account: nameNow(log.archivedId, orgId) } : {}), ...(table === dispatchJobs ? { actualEnd: endKept } : {}), updatedAt: now })
             .where(and(inArray(table.id, writes), eq(table.orgId, orgId), eq(table[rw.column], rw.newValue), ...(dealName ? [isNull(table.accountId)] : []),
                 ...(dealId || toArchivedName ? [notASite(log.archivedId, orgId)] : []),
                 ...(rw.table === 'invoices' ? [isDraft] : []),   // sent since: it stays on the account it was sent under

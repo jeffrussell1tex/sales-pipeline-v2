@@ -148,10 +148,10 @@ test('§0.322 an edit: a type named anew is one of its org\'s; the type the bloc
     r = await run({ method: 'PUT', qs: { id: 'x1' }, body: { blockType: 'bt_sick' }, rows: rows({ held: null }) });
     assert.deepEqual([r.status, r.body], [404, { error: 'Not found' }], 'no block of this org: nothing asked of the list');
     assert.deepEqual(written(r), []);
-    // an edit not naming the type reads no block first and asks nothing
+    // an edit not naming the type asks nothing of it; it reads the block once, for the days and hours it will have (since §0.439)
     r = await run({ method: 'PUT', qs: { id: 'x1' }, body: { notes: 'Back early' }, rows: rows({ held }) });
     assert.equal(r.status, 200);
-    assert.equal(r.ops.filter((o) => o.table === 'dispatch_schedule_blocks' && o.kind === 'select').length, 0);
+    assert.equal(r.ops.filter((o) => o.table === 'dispatch_schedule_blocks' && o.kind === 'select').length, 1);
     assert.ok(!('blockType' in written(r)[0]));
 });
 

@@ -119,12 +119,12 @@ test('a Technician reads a job’s line items and history only for a job they ar
 test('a Technician reads the customers and locations of their own jobs; no technician row, a 403', () => {
     const s = code(read('netlify/functions/dispatch-customers.mjs'));
     assert.ok(s.includes("import { techScopeOf } from './_techScope.mjs';"));
-    assert.ok(s.includes("const techScope = gate.access === 'tech' ? await techScopeOf(orgId, auth.userId) : null;"));
+    assert.ok(s.includes("if (gate.access === 'tech') techScope = await techScopeOf(orgId, auth.userId);"));
     assert.ok(s.includes("if (gate.access === 'tech' && !techScope) {"));
     assert.ok(s.includes('const visible = techScope ? rows.filter((l) => techScope.customerIds.has(l.customerId)) : rows;'), 'locations');
     assert.ok(s.includes("return { statusCode: 200, headers, body: JSON.stringify({ locations: visible.map(normaliseLoc) }) };"));
     assert.ok(s.includes('const visible = techScope ? rows.filter((c) => techScope.customerIds.has(c.id)) : rows;'), 'customers');
-    assert.ok(s.includes("return { statusCode: 200, headers, body: JSON.stringify({ customers: visible.map(normaliseCust) }) };"));
+    assert.ok(s.includes("return { statusCode: 200, headers, body: JSON.stringify({ customers: visible.map(normaliseCust).map((c) => (techScope ? techCustomer(c) : c)) }) };"));
 });
 
 test('a Technician reads their own time off — the clause is added before any techId the caller names', () => {

@@ -21,6 +21,7 @@ import { db }            from '../../db/index.js';
 import { savedReports, users } from '../../db/schema.js';
 import { eq, and, or, desc, sql } from 'drizzle-orm';
 import { verifyAuth, requireWrite, isAdmin } from './auth.mjs';
+import { crmReadScope, isAppRole } from '../../src/utils/roles.js';
 import { isRecordId, fitRefusal } from './_inputs.mjs';   // an id that is an id, values their columns hold (state §0.419)
 import { serverErrorBody, auditAs, getCallerName } from './_lib.mjs';
 import { ownIdTaken } from './_lib.mjs';   // a create's taken id, this org's (state §0.261)
@@ -146,6 +147,9 @@ export const handler = async (event) => {
     try {
         // GET — the caller's own reports and the shared ones; an Admin reads the org
         if (event.httpMethod === 'GET') {
+            // A role that opens no reports is told of none (state §0.439): each shared one names its filters, its recipients
+            // and its last error — a Technician has no Reports tab, and a report theirs is not delivered.
+            if (crmReadScope(userRole) === 'none' || !isAppRole(userRole)) return { statusCode: 200, headers, body: JSON.stringify({ reports: [] }) };
             const where = isAdmin(userRole)
                 ? eq(savedReports.orgId, orgId)
                 : and(eq(savedReports.orgId, orgId), or(eq(savedReports.ownerId, userId), eq(savedReports.isShared, true)));
@@ -227,10 +231,13 @@ export const handler = async (event) => {
             const updated = addressesOff(saved);
             // One event per gesture (§0.143): a schedule carries the schedule in words,
             // a share toggle is its own event, everything else is an update.
-            const action = 'delivery' in data ? 'saved_report.scheduled' : ('isShared' in data && !('name' in data) && !('dims' in data)) ? (data.isShared ? 'saved_report.shared' : 'saved_report.unshared') : 'saved_report.updated';
+            // Who may read it, moved, is always said (state §0.439): judged from what it was to what it is — it was read off the
+            // keys sent, so a share beside a new name was "updated" and a share that changed nothing was "shared".
+            const moved = updated.isShared !== (existing.isShared === true);
+            const action = 'delivery' in data ? 'saved_report.scheduled' : !moved ? 'saved_report.updated' : updated.isShared ? 'saved_report.shared' : 'saved_report.unshared';
             await auditAs(orgId, userId, {
                 action, entityType: 'saved_report', entityId: updated.id, entityName: updated.name,
-                detail: action === 'saved_report.scheduled' ? deliverySummary(updated.config?.delivery) : null,
+                detail: action === 'saved_report.scheduled' ? [moved && (updated.isShared ? 'shared with the workspace' : 'no longer shared'), deliverySummary(updated.config?.delivery)].filter(Boolean).join(' · ') : null,
             });
             return { statusCode: 200, headers, body: JSON.stringify({ report: (await makersNamed([updated], orgId))[0] }) };
         }

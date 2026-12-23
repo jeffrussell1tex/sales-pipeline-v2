@@ -4,12 +4,16 @@ import {
     dispatchJobLineItems,
     dispatchJobStatusHistory,
     dispatchTechnicians,
+    invoices,
 } from '../../db/schema.js';
-import { eq, and, desc, sql, getTableColumns } from 'drizzle-orm';
+import { eq, and, desc, ne, sql, notExists, getTableColumns } from 'drizzle-orm';
 import { verifyAuth, isTechnician } from './auth.mjs';
-import { isRecordId, fitRefusal } from './_inputs.mjs';   // an id that is an id, values their columns hold (state §0.419)
+import { isRecordId, fitRefusal, shapeRefusal, blankRefusal } from './_inputs.mjs';   // an id that is an id, values their columns hold (state §0.419), lists that are lists (§0.439)
+import { techJob, techLine } from './_techView.mjs';   // what a Technician is told of a job (state §0.439)
+import { FINISHED_STATUSES } from '../../src/utils/customerNotifications.js';
+import { endAt, endKept } from './_visitEnd.mjs';
 import { dispatchGate } from './_dispatchGate.mjs';
-import { serverErrorBody, withNumberRetry, getCallerName, auditAs, ownIdTaken } from './_lib.mjs';
+import { serverErrorBody, withNumberRetry, getCallerName, auditAs, ownIdTaken, rowLock } from './_lib.mjs';
 // Customer-facing notifications (state §0.111): decided and sent AFTER the row
 // is written, from the stored before/after rows; never changes the response.
 import { notifyCustomer } from './_customerNotify.mjs';
@@ -42,6 +46,8 @@ const JOB_LINKS = [
     { key: 'followUpJobId', kind: 'job', notSelf: true },
     { key: 'parentJobId', kind: 'job', notSelf: true },
 ];
+// The shape of its lists: none of these columns refuses another (state §0.439).
+const JOB_SHAPES = { needSkills: 'words', coTechIds: 'words', equipmentIds: 'words', assignedEquipmentIds: 'words', tags: 'words', customFields: 'record' };
 // Its category, type and required skills: entries of the org's lists when a write names them anew (state §0.410).
 const JOB_LISTS = [{ key: 'trade', kind: 'category' }, { key: 'jobType', kind: 'jobType' }, { key: 'needSkills', kind: 'skill', shape: 'many' }];
 
@@ -208,10 +214,17 @@ async function missedTechJob(orgId, id, myTechId, data) {
     const job = now ? normaliseJob(now) : null;
     if (!job || !techOnJob(job, myTechId)) return { statusCode: 404, headers, body: JSON.stringify({ error: 'This job is no longer assigned to you. Nothing was saved; reload to see your jobs.' }) };
     const status = String(job.status || 'unscheduled').replace(/_/g, ' ');
-    if (techPatchHolds(now, data)) return { statusCode: 409, headers, body: JSON.stringify({ error: 'status' in data ? `This job is ${status} already.` : 'This job holds what you sent already.', code: 'already', job }) };
+    if (techPatchHolds(now, data)) return { statusCode: 409, headers, body: JSON.stringify({ error: 'status' in data ? `This job is ${status} already.` : 'This job holds what you sent already.', code: 'already', job: techJob(job) }) };
     // With the job as stored (state §0.281), theirs to read: the card shows it — and its buttons what the job now offers.
-    return { statusCode: 409, headers, body: JSON.stringify({ error: `This job changed since you opened it — it is ${status} now. Nothing was saved.`, code: 'stale', job }) };
+    return { statusCode: 409, headers, body: JSON.stringify({ error: `This job changed since you opened it — it is ${status} now. Nothing was saved.`, code: 'stale', job: techJob(job) }) };
 }
+
+// The invoice that keeps a job (state §0.439): any not void. Its delete left an issued or paid one naming no job.
+const invoiceKeeping = async (orgId, jobId) => (await db.select({ number: invoices.invoiceNumber, status: invoices.status }).from(invoices)
+    .where(and(eq(invoices.orgId, orgId), eq(invoices.jobId, jobId), ne(invoices.status, 'void'))).limit(1))[0] || null;
+const keptReply = (inv) => ({ statusCode: 409, headers, body: JSON.stringify({ code: 'inUse', error: inv.status === 'paid'
+    ? `${inv.number} on this job is paid, so the job stays on record. Nothing was deleted.`
+    : `${inv.number} on this job is ${inv.status === 'draft' ? 'a draft' : 'issued'}. Void it before deleting the job. Nothing was deleted.` }) });
 
 // The office's write and the job it replaced, in one transaction (state §0.285; OPEN_ITEMS §4.8, §0.278's found (a)): the
 // row locked and read, then written — the history's from-status, the customer notice's `before` and the audit's move were
@@ -236,6 +249,13 @@ const coList = sql`case when jsonb_typeof(${co}) = 'array' then ${co}
     when jsonb_typeof((${co} #>> '{}')::jsonb) = 'string' then jsonb_build_array((${co} #>> '{}')::jsonb)
     else '[]'::jsonb end`;
 const coCrew = sql`coalesce((select jsonb_agg(t.e order by t.n) from jsonb_array_elements(${coList}) with ordinality as t(e, n) where jsonb_typeof(t.e) = 'string' and t.e <> '""'::jsonb), '[]'::jsonb)`;
+// What the server sets beside an office save, from the job it replaces (state §0.439): when a visit finished — the public
+// link's two weeks are counted from it, and were counted from the last write, so marking an invoice paid opened a closed
+// link again; back to work, none. A job moved to another customer drops its link: the first one's showed the second's address.
+const besideOf = (updates) => ({
+    ...('actualEnd' in updates ? {} : { actualEnd: 'status' in updates ? endAt(updates.status) : endKept }),
+    ...('customerId' in updates ? { publicToken: sql`case when ${dispatchJobs.customerId} = ${updates.customerId} then ${dispatchJobs.publicToken} end` } : {}),
+});
 async function officeWrite(orgId, id, updates, saw = {}) {
     const a = saw.appointment, c = saw.crew;
     const seen = and(
@@ -248,7 +268,7 @@ async function officeWrite(orgId, id, updates, saw = {}) {
         wasId: dispatchJobs.id, wasStatus: dispatchJobs.status, wasDate: dispatchJobs.scheduledDate,
         wasStart: dispatchJobs.scheduledStart, wasSlot: dispatchJobs.timeSlot,
     }).from(dispatchJobs).where(and(eq(dispatchJobs.id, id), eq(dispatchJobs.orgId, orgId), seen)).for('update'));
-    const [row] = await db.with(was).update(dispatchJobs).set(updates).from(was)
+    const [row] = await db.with(was).update(dispatchJobs).set({ ...updates, ...besideOf(updates) }).from(was)
         .where(and(eq(dispatchJobs.id, id), eq(dispatchJobs.orgId, orgId), eq(dispatchJobs.id, was.wasId)))
         .returning({ ...getTableColumns(dispatchJobs), wasStatus: was.wasStatus, wasDate: was.wasDate, wasStart: was.wasStart, wasSlot: was.wasSlot });
     if (!row) return { before: null, written: null };
@@ -280,6 +300,8 @@ async function heldJob(orgId, id) {
     return held ? { statusCode: 409, headers, body: JSON.stringify({ error: 'That job id is already in use.', code: 'idInUse', job: normaliseJob(held) }) } : null;
 }
 
+const PARTS = { lineitems: ['GET', 'POST', 'DELETE'], history: ['GET'] };
+
 export const handler = async (event) => {
     if (event.httpMethod === 'OPTIONS') return { statusCode: 204, headers, body: '' };
 
@@ -294,7 +316,12 @@ export const handler = async (event) => {
     const gate = await dispatchGate(auth, event, headers, { allowTechnician: true });
     if (gate.response) return gate.response;
 
-    const myTechId = tech ? await resolveTechnicianId(orgId, userId) : null;
+    // A read that fails is this handler's 500, in our words (state §0.439): it threw past it, before the try.
+    let myTechId = null;
+    try { if (tech) myTechId = await resolveTechnicianId(orgId, userId); } catch (err) {
+        console.error('dispatch-jobs error:', err.message);
+        return { statusCode: 500, headers, body: serverErrorBody(err, 'dispatch-jobs') };
+    }
     if (tech && !myTechId) {
         // Role granted but no technician record linked to this user — they own
         // nothing, so there is nothing legitimate to read or write.
@@ -325,6 +352,8 @@ export const handler = async (event) => {
             if (tech) return { statusCode: 403, headers, body: JSON.stringify({ error: 'Technicians cannot create or delete jobs.' }) };
             return { statusCode: 200, headers, body: JSON.stringify({ hold: await jobDealRefusal(orgId, String(params.dealCustomers), null) }) };
         }
+        // Each part answers its own methods (state §0.439): a PUT to a job's line items edited the job itself.
+        if (resource && !(PARTS[resource] || []).includes(event.httpMethod)) return { statusCode: 405, headers, body: JSON.stringify({ error: 'Method not allowed' }) };
 
         // ════════════════════════════════════════════════════
         // LINE ITEMS sub-resource  ?resource=lineitems&jobId=xxx
@@ -335,7 +364,7 @@ export const handler = async (event) => {
                 if (!(await techMayReadJob(params.jobId))) return { statusCode: 404, headers, body: JSON.stringify({ error: 'Not found' }) };
                 const rows = await db.select().from(dispatchJobLineItems)
                     .where(and(eq(dispatchJobLineItems.orgId, orgId), eq(dispatchJobLineItems.jobId, params.jobId)));
-                return { statusCode: 200, headers, body: JSON.stringify({ lineItems: rows.map(normaliseLineItem) }) };
+                return { statusCode: 200, headers, body: JSON.stringify({ lineItems: rows.filter((r) => !tech || r.itemType !== 'discount').map((r) => (tech ? techLine(normaliseLineItem(r)) : normaliseLineItem(r))) }) };
             }
 
             if (event.httpMethod === 'POST') {
@@ -413,7 +442,7 @@ export const handler = async (event) => {
                 if (tech && !techOnJob(one, myTechId)) {
                     return { statusCode: 404, headers, body: JSON.stringify({ error: 'Not found' }) };
                 }
-                return { statusCode: 200, headers, body: JSON.stringify({ job: one }) };
+                return { statusCode: 200, headers, body: JSON.stringify({ job: tech ? techJob(one) : one }) };
             }
             // List. Technicians see only their own assignments.
             const rows = await db.select().from(dispatchJobs)
@@ -421,7 +450,7 @@ export const handler = async (event) => {
                 .orderBy(desc(dispatchJobs.createdAt));
             const all = rows.map(normaliseJob);
             const visible = tech ? all.filter(j => techOnJob(j, myTechId)) : all;
-            return { statusCode: 200, headers, body: JSON.stringify({ jobs: visible }) };
+            return { statusCode: 200, headers, body: JSON.stringify({ jobs: tech ? visible.map(techJob) : visible }) };
         }
 
         if (event.httpMethod === 'POST') {
@@ -435,6 +464,8 @@ export const handler = async (event) => {
                 return { statusCode: 400, headers, body: JSON.stringify({ error: `status is one of: ${JOB_STATUSES.join(', ')}.`, field: 'status' }) };
             }
 
+            const shaped = shapeRefusal(JOB_SHAPES, data, headers);
+            if (shaped) return shaped;
             // A create only (state §0.290): an id this org holds is answered with its job before any link is asked — one deleted
             // since is no refusal of a create that landed.
             const landed = await heldJob(orgId, data.id);
@@ -477,7 +508,7 @@ export const handler = async (event) => {
                 scheduledEnd:     data.scheduledEnd     ?? null,
                 timeSlot:         data.timeSlot         ?? 'anytime',
                 actualStart:      null,
-                actualEnd:        null,
+                actualEnd:        FINISHED_STATUSES.has(data.status) ? new Date() : null,   // one filed as done finished now (state §0.439)
                 durationMinutes:  data.durationMinutes  ?? null,
                 crewSize:         data.crewSize         ?? null,
                 minLicense:       data.minLicense       ?? null,
@@ -494,9 +525,10 @@ export const handler = async (event) => {
                 laborCost:        data.laborCost         ?? null,
                 materialCost:     data.materialCost      ?? null,
                 totalCost:        data.totalCost         ?? null,
-                invoiceAmount:    data.invoiceAmount     ?? null,
-                invoiceStatus:    data.invoiceStatus     ?? 'none',
-                invoicePaidAt:    data.invoicePaidAt     ?? null,
+                // The mirror of its invoice, which only invoices.mjs writes (§18b44; state §0.439): a new job has none.
+                invoiceAmount:    null,
+                invoiceStatus:    'none',
+                invoicePaidAt:    null,
                 customerPoNumber: data.customerPoNumber  ?? null,
                 techNotes:        data.techNotes         ?? null,
                 completionNotes:  data.completionNotes   ?? null,
@@ -533,11 +565,12 @@ export const handler = async (event) => {
             }
             if (!written) return { statusCode: 409, headers, body: JSON.stringify({ error: 'That job id is already in use.' }) };
 
+            // The history and the audit row before the notice (state §0.439): a mail service that never answered left neither.
             await recordStatusChange(orgId, data.id, null, row.status, userId, 'Job created');
+            await auditAs(orgId, userId, { action: 'dispatch_job.created', entityType: 'dispatch_job', entityId: written.id, entityName: `${written.jobNumber} · ${written.title || 'Untitled'}`, detail: `${written.status}${written.jobType ? ' · ' + written.jobType : ''}${written.scheduledDate ? ' · ' + written.scheduledDate : ''}` });
             // A job created already scheduled confirms the appointment (§0.111).
             await notifyCustomer({ orgId, before: null, after: written, actorName: await getCallerName(userId, orgId) });
             const inserted = await jobAfterNotice(orgId, data.id, written);
-            await auditAs(orgId, userId, { action: 'dispatch_job.created', entityType: 'dispatch_job', entityId: inserted.id, entityName: `${inserted.jobNumber} · ${inserted.title || 'Untitled'}`, detail: `${inserted.status}${inserted.jobType ? ' · ' + inserted.jobType : ''}${inserted.scheduledDate ? ' · ' + inserted.scheduledDate : ''}` });
 
             return { statusCode: 201, headers, body: JSON.stringify({ job: normaliseJob(inserted) }) };
         }
@@ -582,18 +615,22 @@ export const handler = async (event) => {
                 // makes — never a cancelled, unscheduled or completed job moved on, never a step skipped. Refused with the job as
                 // stored, which the card shows: a card that had not seen a dispatcher's change offered its old moves again.
                 const moveRefused = 'status' in data ? techMoveRefusal(current.status, data.status) : null;
-                if (moveRefused) return { statusCode: 409, headers, body: JSON.stringify({ error: moveRefused, code: 'stale', job: currentJob }) };
+                if (moveRefused) return { statusCode: 409, headers, body: JSON.stringify({ error: moveRefused, code: 'stale', job: techJob(currentJob) }) };
                 // A status the job already holds (the review): a press sent again — the job holding everything it names — is
                 // done ('already'); any other is a card behind the job — a Complete over a job completed since would write its
                 // old notes over the completion. Refused with the job as stored.
                 if ('status' in data && data.status === (current.status || 'unscheduled')) {
                     const kept = String(current.status).replace(/_/g, ' ');
-                    if (techPatchHolds(current, data)) return { statusCode: 409, headers, body: JSON.stringify({ error: `This job is ${kept} already.`, code: 'already', job: currentJob }) };
-                    return { statusCode: 409, headers, body: JSON.stringify({ error: `This job is ${kept} already — it changed since you opened it. Nothing was saved.`, code: 'stale', job: currentJob }) };
+                    if (techPatchHolds(current, data)) return { statusCode: 409, headers, body: JSON.stringify({ error: `This job is ${kept} already.`, code: 'already', job: techJob(currentJob) }) };
+                    return { statusCode: 409, headers, body: JSON.stringify({ error: `This job is ${kept} already — it changed since you opened it. Nothing was saved.`, code: 'stale', job: techJob(currentJob) }) };
                 }
                 TECH_WRITABLE.forEach(f => { if (f in data) updates[f] = data[f]; });
                 const misfit = fitRefusal(dispatchJobs, updates, headers);
                 if (misfit) return misfit;
+                // A finished visit's signature and photos are its record (state §0.439).
+                if (FINISHED_STATUSES.has(currentJob.status) && ['customerSignature', 'photosCount'].some((k) => k in data)) return { statusCode: 409, headers, body: JSON.stringify({ error: 'This job is finished, so its signature and photos can no longer change. Nothing was saved.' }) };
+                if (Number(updates.photosCount) < 0) return { statusCode: 400, headers, body: JSON.stringify({ error: 'Photos count cannot be below 0.', field: 'photosCount' }) };
+                updates.actualEnd = FINISHED_STATUSES.has(updates.status) ? new Date() : endKept;   // finished now (state §0.439) — a status it holds already was answered above
 
                 // Answered from its own write (state §0.268): a read after it could fail with the write landed, a 500 over a save that
                 // took (census-D §2C). It lands only on the job as its check read it (state §0.278): that they are on it, the
@@ -606,14 +643,17 @@ export const handler = async (event) => {
                 if ('status' in data && data.status !== current.status) {
                     await recordStatusChange(orgId, id, current.status, data.status, userId, 'Updated in the field');
                 }
+                await auditAs(orgId, userId, { action: 'dispatch_job.updated', entityType: 'dispatch_job', entityId: id, entityName: `${written.jobNumber} · ${written.title || 'Untitled'}`, detail: `in the field · ${'status' in data && data.status !== current.status ? `${current.status} → ${data.status}` : attempted.join(', ')}` });
                 // "Start travel" from the truck is the on-the-way message (§0.111).
                 await notifyCustomer({ orgId, before: current, after: written, actorName: await getCallerName(userId, orgId) });
                 const updatedRow = await jobAfterNotice(orgId, id, written);
-                await auditAs(orgId, userId, { action: 'dispatch_job.updated', entityType: 'dispatch_job', entityId: id, entityName: `${updatedRow.jobNumber} · ${updatedRow.title || 'Untitled'}`, detail: `in the field · ${'status' in data && data.status !== current.status ? `${current.status} → ${data.status}` : attempted.join(', ')}` });
 
-                return { statusCode: 200, headers, body: JSON.stringify({ job: normaliseJob(updatedRow) }) };
+                return { statusCode: 200, headers, body: JSON.stringify({ job: techJob(normaliseJob(updatedRow)) }) };
             }
 
+            // What a create requires, an edit never empties, and its lists are lists (state §0.439).
+            const unfit = blankRefusal(data, ['customerId', 'title'], headers) || shapeRefusal(JOB_SHAPES, data, headers);
+            if (unfit) return unfit;
             // The status the save's screen saw the job in, when it moves the status (state §0.286): one of the job's statuses,
             // never written — a body naming none is decided as before (a save that moves no status, a screen with no copy of the job, older screens).
             // So is the appointment and the crew it saw, when it sends either (state §0.289).
@@ -693,14 +733,14 @@ export const handler = async (event) => {
                 await recordStatusChange(orgId, id, fromStatus, toStatus, userId, data.statusNote ?? null);
             }
 
-            // Scheduling (or re-scheduling) confirms; en_route announces (§0.111) — compared with the job the write replaced.
-            await notifyCustomer({ orgId, before: replaced, after: written, actorName: await getCallerName(userId, orgId) });
-            const updated = await jobAfterNotice(orgId, id, written);
             {
                 const changed = Object.keys(updates).filter(k => k !== 'updatedAt');
                 const transition = toStatus && toStatus !== fromStatus ? `${fromStatus} → ${toStatus}` : null;
-                await auditAs(orgId, userId, { action: 'dispatch_job.updated', entityType: 'dispatch_job', entityId: id, entityName: `${updated.jobNumber} · ${updated.title || 'Untitled'}`, detail: [transition, changed.join(', ')].filter(Boolean).join(' · ').slice(0, 300) || null });
+                await auditAs(orgId, userId, { action: 'dispatch_job.updated', entityType: 'dispatch_job', entityId: id, entityName: `${written.jobNumber} · ${written.title || 'Untitled'}`, detail: [transition, changed.join(', ')].filter(Boolean).join(' · ').slice(0, 300) || null });
             }
+            // Scheduling (or re-scheduling) confirms; en_route announces (§0.111) — compared with the job the write replaced.
+            await notifyCustomer({ orgId, before: replaced, after: written, actorName: await getCallerName(userId, orgId) });
+            const updated = await jobAfterNotice(orgId, id, written);
 
             return { statusCode: 200, headers, body: JSON.stringify({ job: normaliseJob(updated) }) };
         }
@@ -710,17 +750,27 @@ export const handler = async (event) => {
             if (!id) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id required' }) };
             const [doomed] = await db.select({ jobNumber: dispatchJobs.jobNumber, title: dispatchJobs.title, status: dispatchJobs.status }).from(dispatchJobs)
                 .where(and(eq(dispatchJobs.id, id), eq(dispatchJobs.orgId, orgId)));
-            // Its line items, its history and the job: one batch, all or none (state §0.268) — three statements before, a
-            // failure between them left a job with its lines or its history gone.
-            await db.batch([
-                db.delete(dispatchJobLineItems)
-                    .where(and(eq(dispatchJobLineItems.jobId, id), eq(dispatchJobLineItems.orgId, orgId))),
-                db.delete(dispatchJobStatusHistory)
-                    .where(and(eq(dispatchJobStatusHistory.jobId, id), eq(dispatchJobStatusHistory.orgId, orgId))),
+            // A job with an invoice not void stays (state §0.439) — asked again in the delete, for one raised meanwhile.
+            const keeping = doomed ? await invoiceKeeping(orgId, id) : null;
+            if (keeping) return keptReply(keeping);
+            const freed = notExists(db.select({ id: invoices.id }).from(invoices).where(and(eq(invoices.orgId, orgId), eq(invoices.jobId, id), ne(invoices.status, 'void'))));
+            // One batch, all or none (state §0.268): the job locked first, as an invoice's create locks it, then deleted while
+            // nothing keeps it, then its line items and history, only once it is gone.
+            const jobGone = notExists(db.select({ id: dispatchJobs.id }).from(dispatchJobs).where(and(eq(dispatchJobs.id, id), eq(dispatchJobs.orgId, orgId))));
+            const [, gone] = await db.batch([
+                rowLock(dispatchJobs, id, orgId),
                 db.delete(dispatchJobs)
-                    .where(and(eq(dispatchJobs.id, id), eq(dispatchJobs.orgId, orgId))),
+                    .where(and(eq(dispatchJobs.id, id), eq(dispatchJobs.orgId, orgId), freed)).returning({ id: dispatchJobs.id }),
+                db.delete(dispatchJobLineItems)
+                    .where(and(eq(dispatchJobLineItems.jobId, id), eq(dispatchJobLineItems.orgId, orgId), jobGone)),
+                db.delete(dispatchJobStatusHistory)
+                    .where(and(eq(dispatchJobStatusHistory.jobId, id), eq(dispatchJobStatusHistory.orgId, orgId), jobGone)),
             ]);
-            if (doomed) await auditAs(orgId, userId, { action: 'dispatch_job.deleted', entityType: 'dispatch_job', entityId: id, entityName: `${doomed.jobNumber} · ${doomed.title || 'Untitled'}`, detail: `was ${doomed.status}` });
+            if (doomed && !gone.length) {
+                const since = await invoiceKeeping(orgId, id);
+                if (since) return keptReply(since);
+            }
+            if (gone.length && doomed) await auditAs(orgId, userId, { action: 'dispatch_job.deleted', entityType: 'dispatch_job', entityId: id, entityName: `${doomed.jobNumber} · ${doomed.title || 'Untitled'}`, detail: `was ${doomed.status}` });
             return { statusCode: 200, headers, body: JSON.stringify({ ok: true }) };
         }
 

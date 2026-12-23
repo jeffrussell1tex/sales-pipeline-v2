@@ -199,7 +199,7 @@ test('§0.285 an office save sent while another write holds the job waits for it
     neonConfig.webSocketConstructor = globalThis.WebSocket;
     const pool = new Pool({ connectionString: process.env.DATABASE_URL_TEST });
     const holder = await pool.connect();
-    let pending = null, waiting = 0, settled = false, polls = 0, waited = 0;
+    let pending = null, waiting = 0, settled = false, polls = 0, waited = 0, seen = null;
     const began = Date.now();
     try {
         await holder.query('begin');
@@ -214,8 +214,13 @@ test('§0.285 an office save sent while another write holds the job waits for it
         while (!waiting && !settled && Date.now() < until) {
             // A session blocked by THIS one's lock, never another suite's wait (the suites run side by side; the pooler shows
             // its own reset as a waiting session's query, so the text cannot tell them apart).
-            const { rows } = await holder.query(`select count(*)::int as n from pg_stat_activity where pg_backend_pid() = any(pg_blocking_pids(pid))`);
+            // Beside it, any session running an office save (state §0.439): on 23 Dec one was sent, never seen waiting, and dropped by
+            // the app at 45 s. None here says it never reached the database; one says what it waited on.
+            const { rows } = await holder.query(`select count(*) filter (where pg_backend_pid() = any(pg_blocking_pids(pid)))::int as n,
+                jsonb_agg(jsonb_build_object('state', state, 'wait', wait_event_type || '/' || wait_event, 'blockedBy', pg_blocking_pids(pid), 'holder', pg_backend_pid()))
+                    filter (where pid <> pg_backend_pid() and query like 'with "replaced" as%') as saves from pg_stat_activity`);
             waiting = rows[0].n;
+            seen = rows[0].saves || seen;
             polls++;
         }
         waited = Date.now() - began;
@@ -226,7 +231,7 @@ test('§0.285 an office save sent while another write holds the job waits for it
     }
     // The save settled before anything is judged: a case that failed must not leave its request to land in the next one's.
     const res = await pending;
-    assert.ok(waiting > 0, `the save reached the lock (the database shows it waiting) — ${polls} checks over ${waited} ms; the save answered ${res.statusCode}: ${String(res.body).slice(0, 300)}`);
+    assert.ok(waiting > 0, `the save reached the lock (the database shows it waiting) — ${polls} checks over ${waited} ms; the save answered ${res.statusCode}: ${String(res.body).slice(0, 300)}; office saves the database showed: ${JSON.stringify(seen)}`);
     assert.equal(res.statusCode, 200, res.body);
     assert.equal((await jobOf(id)).status, 'en_route');
     assert.deepEqual(await movesOf(id), [], 'REGRESSION: the save read the job before the other write landed — a move from scheduled recorded over a job en route');

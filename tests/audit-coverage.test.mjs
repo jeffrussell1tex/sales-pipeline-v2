@@ -135,8 +135,8 @@ test('saved reports: the schedule event carries the schedule in words; a share i
     const s = code(src('saved-reports.mjs'));
     assert.ok(s.includes("import { serverErrorBody, auditAs, getCallerName } from './_lib.mjs';"));   // getCallerName since §0.250 (the maker's stamp)
     assert.ok(s.includes("import { cleanDelivery, deliverySummary } from '../../src/utils/reportDelivery.js';"));
-    assert.ok(s.includes("const action = 'delivery' in data ? 'saved_report.scheduled' : ('isShared' in data && !('name' in data) && !('dims' in data)) ? (data.isShared ? 'saved_report.shared' : 'saved_report.unshared') : 'saved_report.updated';"));
-    assert.ok(s.includes("detail: action === 'saved_report.scheduled' ? deliverySummary(updated.config?.delivery) : null"));
+    assert.ok(s.includes("const action = 'delivery' in data ? 'saved_report.scheduled' : !moved ? 'saved_report.updated' : updated.isShared ? 'saved_report.shared' : 'saved_report.unshared';"));   // since §0.439 by what it was and is (run: tests/dispatch-sweep.test.mjs)
+    assert.ok(s.includes("deliverySummary(updated.config?.delivery)].filter(Boolean).join(' · ') : null"));
     assert.ok(s.includes("action: 'saved_report.sent_now', entityType: 'saved_report', entityId: row.id, entityName: row.name,"));
 });
 

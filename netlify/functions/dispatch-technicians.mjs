@@ -2,7 +2,9 @@ import { db } from '../../db/index.js';
 import { dispatchTechnicians, users } from '../../db/schema.js';
 import { eq, and, ne, inArray } from 'drizzle-orm';
 import { verifyAuth, isTechnician } from './auth.mjs';
-import { isRecordId, fitRefusal } from './_inputs.mjs';   // an id that is an id, values their columns hold (state §0.419)
+import { isRecordId, fitRefusal, shapeRefusal, blankRefusal } from './_inputs.mjs';   // an id that is an id, values their columns hold (state §0.419), lists that are lists (§0.439)
+import { techSelf } from './_techView.mjs';   // what a Technician is told of their own row (state §0.439)
+import { updateAudit } from './_audit.mjs';
 import { dispatchGate } from './_dispatchGate.mjs';
 import { serverErrorBody, auditAs } from './_lib.mjs';
 import { checkLinks } from './_links.mjs';
@@ -18,6 +20,9 @@ const TECH_LINKS = [{ key: 'assignedVehicleId', kind: 'vehicle' }];
 // Its skills and certifications: entries of the org's lists when a write names them anew (state §0.410). A certification may
 // be an object, one from before the list with no id: it names none.
 const TECH_LISTS = [{ key: 'skills', kind: 'skill', shape: 'many' }, { key: 'certifications', kind: 'certification', shape: 'chips' }];
+
+// The shape of its lists: none of these columns refuses another (state §0.439).
+const TECH_SHAPES = { serviceZones: 'words', skills: 'words', certifications: 'list', workingHours: 'records' };
 
 // The login a write names (state §0.201): { keep } — the row keeps the one it holds — { userId } to store, or
 // a refusal. A member of THIS org, by their app id (the screen's pick) or their Clerk identity; stored as the
@@ -124,7 +129,7 @@ export const handler = async (event) => {
             return {
                 statusCode: 200,
                 headers,
-                body: JSON.stringify({ technicians: rows.map((r) => normalise({ ...r, memberId: memberOf.get(r.userId) || null })) }),
+                body: JSON.stringify({ technicians: rows.map((r) => normalise({ ...r, memberId: memberOf.get(r.userId) || null })).map((t) => (isTechnician(auth.userRole) ? techSelf(t) : t)) }),
             };
         }
 
@@ -138,6 +143,8 @@ export const handler = async (event) => {
             // A create only (state §0.291): an id this org holds is answered with its row before any link is asked.
             const landed = await heldTechnician(orgId, data.id);
             if (landed) return landed;
+            const shaped = shapeRefusal(TECH_SHAPES, data, headers);
+            if (shaped) return shaped;
             // A licence level it names is one of the org's, exactly as crew scoring ranks it (state §0.325): none is a pick; the
             // levels are the ones the gate read with the org's settings.
             const badLevel = levelRefused(data.licenseLevel, null, licenseLevelsOf(gate.extra), 'licenseLevel');
@@ -190,7 +197,7 @@ export const handler = async (event) => {
             }
             if (!inserted) return { statusCode: 409, headers, body: JSON.stringify({ error: 'That technician id is already in use.' }) };
 
-            await auditAs(orgId, userId, { action: 'dispatch_technician.created', entityType: 'dispatch_technician', entityId: inserted.id, entityName: techName(inserted), detail: `${inserted.employmentType || 'employee'} · ${inserted.status || 'active'}` });
+            await auditAs(orgId, userId, { action: 'dispatch_technician.created', entityType: 'dispatch_technician', entityId: inserted.id, entityName: techName(inserted), detail: `${inserted.employmentType || 'employee'} · ${inserted.status || 'active'}${inserted.userId ? ' · sign-in linked' : ''}` });
             return { statusCode: 201, headers, body: JSON.stringify({ technician: normalise({ ...inserted, memberId }) }) };
         }
 
@@ -201,11 +208,12 @@ export const handler = async (event) => {
             if (!id) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id query param required' }) };
 
             const data = JSON.parse(event.body || '{}');
+            const unfit = blankRefusal(data, ['firstName', 'lastName'], headers) || shapeRefusal(TECH_SHAPES, data, headers);
+            if (unfit) return unfit;
             const updates = { updatedAt: new Date() };
 
             // Its vehicle and its login, named anew, are this org's; what it holds is held (state §0.201).
-            const [current] = await db.select({ id: dispatchTechnicians.id, userId: dispatchTechnicians.userId, assignedVehicleId: dispatchTechnicians.assignedVehicleId, licenseLevel: dispatchTechnicians.licenseLevel,
-                skills: dispatchTechnicians.skills, certifications: dispatchTechnicians.certifications })
+            const [current] = await db.select()
                 .from(dispatchTechnicians).where(and(eq(dispatchTechnicians.id, id), eq(dispatchTechnicians.orgId, orgId)));
             if (!current) return { statusCode: 404, headers, body: JSON.stringify({ error: 'Not found' }) };
             // A licence level named anew is one of the org's; the one the technician holds is never asked again — a form opened
@@ -241,7 +249,13 @@ export const handler = async (event) => {
                 .where(and(eq(dispatchTechnicians.id, id), eq(dispatchTechnicians.orgId, orgId))).returning();
 
             if (!updated) return { statusCode: 404, headers, body: JSON.stringify({ error: 'Not found' }) };
-            await auditAs(orgId, userId, { action: 'dispatch_technician.updated', entityType: 'dispatch_technician', entityId: updated.id, entityName: techName(updated), detail: `${updated.employmentType || 'employee'} · ${updated.status || 'active'}` });
+            // What the save changed, by name (state §0.439): it read "employee · active" whatever moved. The sign-in in words of its
+            // own — it is whose jobs, customers and addresses a member reads.
+            const login0 = current.userId || null, login1 = updated.userId || null;
+            // Only what this save wrote: another member's, landed between the read and the write, is on their own row.
+            const said = updateAudit('dispatch_technician', current, updated, { keys: Object.keys(updates).filter((k) => k !== 'userId'), role: auth.userRole,
+                more: [!('userId' in updates) || login0 === login1 ? null : !login0 ? 'sign-in linked' : !login1 ? 'sign-in unlinked' : 'sign-in moved to another member'] });
+            if (said) await auditAs(orgId, userId, { ...said, action: 'dispatch_technician.updated' });
             // A login the save kept, moved by another save between this one's read and its write (§0.268 review): the member
             // read before is the old login's — read the one the row holds, an unread member answered as none (never a 500
             // over a save that landed).
@@ -258,8 +272,8 @@ export const handler = async (event) => {
 
             const [gone] = await db.delete(dispatchTechnicians)
                 .where(and(eq(dispatchTechnicians.id, id), eq(dispatchTechnicians.orgId, orgId)))
-                .returning({ id: dispatchTechnicians.id, firstName: dispatchTechnicians.firstName, lastName: dispatchTechnicians.lastName, email: dispatchTechnicians.email });
-            if (gone) await auditAs(orgId, userId, { action: 'dispatch_technician.deleted', entityType: 'dispatch_technician', entityId: gone.id, entityName: techName(gone), detail: null });
+                .returning({ id: dispatchTechnicians.id, firstName: dispatchTechnicians.firstName, lastName: dispatchTechnicians.lastName, email: dispatchTechnicians.email, userId: dispatchTechnicians.userId });
+            if (gone) await auditAs(orgId, userId, { action: 'dispatch_technician.deleted', entityType: 'dispatch_technician', entityId: gone.id, entityName: techName(gone), detail: gone.userId ? 'A sign-in was linked to it' : null });
 
             return { statusCode: 200, headers, body: JSON.stringify({ ok: true }) };
         }

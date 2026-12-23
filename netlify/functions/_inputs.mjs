@@ -25,6 +25,28 @@ export function unsavableRequest(event) {
  */
 export const isRecordId = (id) => typeof id === 'string' && id.trim() !== '' && id.length <= 255 && !/[\0-\x1f]/.test(id);
 
+const wordsOnly = (v) => Array.isArray(v) && v.every((x) => typeof x === 'string' || typeof x === 'number');
+const plain = (v) => typeof v === 'object' && !Array.isArray(v);
+const SHAPES = {
+    words:   [wordsOnly, 'must be a list of words.'],
+    list:    [Array.isArray, 'must be a list.'],
+    record:  [plain, 'must be named values.'],
+    records: [(v) => plain(v) && Object.values(v).every((x) => x == null || plain(x)), 'must be named values.'],
+};
+/**
+ * The 400 for a list or a named-values field sent in another shape (state §0.439), naming it: stored as jsonb, no column
+ * refuses it, and a list stored as "abc" broke every screen that draws one. `shapes`: { needSkills: 'words', … }; none is none.
+ */
+export function shapeRefusal(shapes, data, headers) {
+    const key = Object.keys(shapes).find((k) => data?.[k] != null && !SHAPES[shapes[k]][0](data[k]));
+    return key ? { statusCode: 400, headers, body: JSON.stringify({ error: `${fieldLabel(key)} ${SHAPES[shapes[key]][1]}`, field: key }) } : null;
+}
+/** The 400 for an edit naming empty a field its create requires (state §0.439); one it leaves out is not asked. */
+export function blankRefusal(data, keys, headers) {
+    const key = keys.find((k) => k in data && (data[k] == null || (typeof data[k] === 'string' && data[k].trim() === '')));
+    return key ? { statusCode: 400, headers, body: JSON.stringify({ error: `${fieldLabel(key.replace(/Id$/, ''))} cannot be blank.`, field: key }) } : null;
+}
+
 /** The 400, in words and naming the field, for a row its table cannot hold; null when it fits. */
 export function fitRefusal(table, values, headers) {
     const misfit = misfitOf(table, values);

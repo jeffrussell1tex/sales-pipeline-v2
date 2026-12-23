@@ -4,6 +4,7 @@ import { eq, asc, and, sql } from 'drizzle-orm';
 import { verifyAuth, requireRole, isAdmin } from './auth.mjs';
 import { isRecordId, fitRefusal } from './_inputs.mjs';   // an id that is an id, values their columns hold (state §0.419)
 import { serverErrorBody, auditAs, getCallerName } from './_lib.mjs';
+import { crmReadScope, isAppRole } from '../../src/utils/roles.js';
 import { ownIdTaken } from './_lib.mjs';   // a create's taken id, this org's (state §0.261)
 import { listLinksDecided } from '../../src/utils/listLinks.js';
 
@@ -87,6 +88,9 @@ export const handler = async (event) => {
     try {
         // ── GET — list all active products for this org ───────────────────────
         if (event.httpMethod === 'GET') {
+            // The price book, floor prices with it, belongs to selling (state §0.439): a Technician, who reads no deal and no
+            // quote, reads none of it — an empty list, as the CRM's own lists answer them, so their app loads.
+            if (crmReadScope(userRole) === 'none' || !isAppRole(userRole)) return { statusCode: 200, headers, body: JSON.stringify({ products: [] }) };
             const includeInactive = event.queryStringParameters?.includeInactive === 'true';
             let rows;
             if (includeInactive && isAdmin(userRole)) {

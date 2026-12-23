@@ -393,6 +393,8 @@ export const ANSWERS = {
             ["customers: Dispatch open to reps - a rep in", "201 201 201 201 tech ro dunk out"],
             ["locations: Dispatch on - reads", "200 200 reps 200 200 200 dunk out"],
             ["customers: a Technician with no technician row linked reads nothing", "200 200 reps 200 nolink 200 dunk out"],
+            ["customers: a delete of one a job names (409, §0.439)", "409 409 reps 409 tech ro dunk out"],
+            ["locations: a delete of one a job names (409, §0.439)", "409 409 reps 409 tech ro dunk out"],
             ["customers: a create whose id the org holds (409)", "409 409 reps 409 tech ro dunk out"],
             ["customers: a create whose id the org holds (409), Dispatch open to reps", "409 409 409 409 tech ro dunk out"],
             ["locations: Dispatch on - creates", "201 201 reps 201 tech ro dunk out"],
@@ -412,6 +414,7 @@ export const ANSWERS = {
             ["equipment: Dispatch on - deletes", "200 200 reps 200 tech ro dunk out"],
             ["equipment: Dispatch open to reps - a rep in", "201 201 201 201 tech ro dunk out"],
             ["equipment: a Technician with no technician row linked reads nothing", "200 200 reps 200 nolink 200 dunk out"],
+            ["equipment: a delete of a unit still out (409, §0.439)", "409 409 reps 409 tech ro dunk out"],
             ["equipment: a create whose id the org holds (409)", "409 409 reps 409 tech ro dunk out"],
             ["equipment: a create whose id the org holds (409), Dispatch open to reps", "409 409 409 409 tech ro dunk out"],
         ],
@@ -426,6 +429,9 @@ export const ANSWERS = {
             ["jobs: Dispatch on - deletes", "200 200 reps 200 tcd ro dunk out"],
             ["jobs: Dispatch open to reps - a rep in", "201 201 201 201 tcd ro dunk out"],
             ["jobs: a Technician with no technician row linked reads nothing", "200 200 reps 200 nolink 200 dunk out"],
+            ["a delete of a job its invoice keeps (409, §0.439)", "409 409 reps 409 nolink ro dunk out"],
+            ["a job's part asked by a method it lacks (405, §0.439)", "405 405 reps 405 405 ro dunk out"],
+            ["a Technician signs a job already finished (409, §0.439)", "200 200 reps 200 409 ro dunk out"],
             ["a create whose id the org holds (409)", "409 409 reps 409 tcd ro dunk out"],
             ["a create whose id the org holds (409), Dispatch open to reps", "409 409 409 409 tcd ro dunk out"],
             ["a job for a deal two customers stand for, naming neither (409)", "409 409 reps 409 tcd ro dunk out"],   // §0.319
@@ -443,7 +449,10 @@ export const ANSWERS = {
             ["a Technician not on the job: 404, before its fields are read", "200 200 reps 200 404 ro dunk out"],
         ],
         also: {
-            "PATCH ?resource=history": ". . reps . nolink ro dunk out",
+            "POST ?resource=history": "x x reps x nolink ro dunk out",   // since §0.439 a part answers its own methods alone: a PUT to its line items edited the job
+            "PUT ?resource=history": "x x reps x nolink ro dunk out",
+            "DELETE ?resource=history": "x x reps x nolink ro dunk out",
+            "PUT ?resource=lineitems": "x x reps x nolink ro dunk out",
         },
     },
     'netlify/functions/dispatch-plan-visits.mjs': {
@@ -467,6 +476,7 @@ export const ANSWERS = {
             ["time off: Dispatch on - deletes", "200 200 reps 200 tech ro dunk out"],
             ["time off: Dispatch open to reps - a rep in", "201 201 201 201 tech ro dunk out"],
             ["time off: a Technician with no technician row linked reads nothing", "200 200 reps 200 nolink 200 dunk out"],
+            ["time off: a change to a block changed meanwhile (409, §0.439)", "409 409 reps 409 tech ro dunk out"],
             ["time off: a create whose id the org holds (409)", "409 409 reps 409 tech ro dunk out"],
             ["time off: a create whose id the org holds (409), Dispatch open to reps", "409 409 409 409 tech ro dunk out"],
         ],
@@ -489,6 +499,7 @@ export const ANSWERS = {
         plain: { GET: ". . . . . . . .", POST: "x x x x x x x x", PUT: "x x x x x x x x", PATCH: "x x x x x x x x", DELETE: "x x x x x x x x", HEAD: "x x x x x x x x" },
         aimed: [
             ["the page opens by its token", "200 200 200 200 200 200 200 200"],
+            ["the page of an org with Dispatch off (§0.439)", "404 404 404 404 404 404 404 404"],
             ["a token no job holds", "404 404 404 404 404 404 404 404"],
             ["what is not a token", "404 404 404 404 404 404 404 404"],
             ["a visit finished more than two weeks ago", "404 404 404 404 404 404 404 404"],
@@ -632,6 +643,8 @@ export const ANSWERS = {
             ["invoices: Dispatch on - changes", "200 200 reps 200 tinv ro dunk out"],
             ["invoices: Dispatch open to reps - a rep in", "200 200 200 200 tinv 200 dunk out"],
             ["invoices: Dispatch on - creates", "201 201 reps 201 tinv ro dunk out"],
+            ["invoices: a change to one changed meanwhile (409, §0.439)", "409 409 reps 409 tinv ro dunk out"],
+            ["invoices: a create beaten by another (409, §0.439)", "409 409 reps 409 tinv ro dunk out"],
             ["invoices: only an Admin deletes a draft", "200 role reps role tinv ro dunk out"],
         ],
     },

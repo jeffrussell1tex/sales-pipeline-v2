@@ -28,6 +28,7 @@ const lib = await fn('_lib');
 const isCaller = (op) => op.kind === 'select' && op.table === 'users' && Object.keys(op.fields || {}).sort().join() === 'id,name';
 const down = () => { throw new Error('TEST lookup down'); };
 const answer = (rows, op) => (typeof rows === 'function' ? rows(op) : (rows || PLAIN)[op.table]) || [];
+const changing = (table, row) => (op) => (op.table !== table ? PLAIN[op.table] || [] : op.kind === 'update' ? [{ ...row, ...op.given }] : [row]);   // its update answers the row as written
 const written = () => G.ops.filter((o) => WRITES.has(o.kind)).map((o) => `${o.kind} ${o.table}`).join(', ');
 
 // One request; `fails(op)` says which statement is rejected. { status, body, wrote, hits }
@@ -91,6 +92,9 @@ const MORE = {
         { method: 'PUT', what: 'its probability', body: { id: 'd1', probability: 50 }, rows: { opportunities: [DEAL], users: [ME] } }],
     // Which claims a rep is answered turns on who they are (state §0.298).
     'spiff-claims': [{ method: 'GET', what: 'claims', qs: {}, rows: { spiff_claims: [{ id: 'c1', orgId: 'org_a', opportunityId: 'd1', spiffId: 'sp', repName: ME.name }], opportunities: [DEAL], users: [ME] } }],
+    // A save that changes nothing writes no audit row, so reads no name (state §0.439): one that changes something.
+    'dispatch-technicians': [{ method: 'PUT', what: 'a new phone', body: { phone: '555-0100' }, rows: changing('dispatch_technicians', { id: 'x1', orgId: 'org_a', firstName: 'Ana', lastName: 'Field' }) }],
+    'dispatch-schedule-blocks': [{ method: 'PUT', what: 'a new title', body: { title: 'Holiday' }, rows: changing('dispatch_schedule_blocks', { id: 'x1', orgId: 'org_a', techId: 't1', blockType: 'bt_pto', startDate: '2026-12-01', endDate: '2026-12-01', allDay: true }) }],
     'email-inbound': [{ method: 'GET', what: 'my address', env: { BCC_SECRET: 'test', INBOUND_DOMAIN: 'in.test' }, rows: { users: [ME] } }],
     // A manual snapshot stored and settled (state §0.340): the maker's name is read after, for its row's label alone.
     backup: [{ method: 'POST', what: 'a snapshot stored', rows: { backups: [{ id: 'bk_0123456789abcdef01234567', orgId: 'org_a', type: 'manual', status: 'ready', recordCount: 0, sizeBytes: 10, createdAt: '2026-12-08 12:00:00', createdBy: 'user_me', objectKey: 'backups/org_a/bk_0123456789abcdef01234567.json' }] } }],

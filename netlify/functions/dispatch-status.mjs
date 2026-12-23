@@ -71,14 +71,15 @@ export const handler = async (event) => {
         if (statusLinkExpired(job)) return notFound();
 
         // Everything else is read BY THE JOB'S ORG — the token found the job, the
-        // job names the org, and nothing crosses it.
+        // job names the org, and nothing crosses it. With Dispatch off there are no visits to show (state §0.439).
+        const [srow] = await db.select().from(settings).where(eq(settings.orgId, job.orgId));
+        if (!srow?.extra?.dispatchEnabled) return notFound();
         const [cust] = await db.select().from(dispatchCustomers)
             .where(and(eq(dispatchCustomers.id, job.customerId), eq(dispatchCustomers.orgId, job.orgId)));
         const [tech] = job.assignedTechId
             ? await db.select().from(dispatchTechnicians)
                 .where(and(eq(dispatchTechnicians.id, job.assignedTechId), eq(dispatchTechnicians.orgId, job.orgId)))
             : [];
-        const [srow] = await db.select().from(settings).where(eq(settings.orgId, job.orgId));
 
         const company = srow?.extra?.companyDisplayName || srow?.companyName || 'Your service provider';
         const address = cust ? [cust.serviceAddress || cust.billingAddress, cust.serviceCity || cust.billingCity, cust.serviceState || cust.billingState]

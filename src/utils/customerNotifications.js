@@ -17,6 +17,7 @@
 // panel, the jobs function, the notifier and the public page, and reachable by
 // `node --test`.
 import { escapeHtml } from './escapeMarkup.js';
+import { outcomeOfSend } from './sendOutcome.js';
 
 export const CUSTOMER_NOTIFICATION_DEFAULTS = Object.freeze({
     enabled:           false,   // master switch — the whole feature per org
@@ -53,16 +54,26 @@ export const customerStatusLabel = (status) => CUSTOMER_STATUS_LABELS[status] ||
 // How long a finished visit's status link keeps answering (state §0.172). The
 // link lived as long as its job: a completed or cancelled visit's address, its
 // technician and its company read by whoever held an old message, for good. Two
-// weeks after the visit finished — its actual end, else its last change — the
+// weeks after the visit finished — its actual end, which the server sets as the
+// job finishes (state §0.439), else its last change — the
 // page answers as for a link that never was. A visit still open, or waiting on a
 // follow-up, keeps its link.
 export const STATUS_LINK_DAYS_AFTER_FINISH = 14;
-const FINISHED_STATUSES = new Set(['completed', 'cancelled']);
+export const FINISHED_STATUSES = new Set(['completed', 'cancelled']);
 export function statusLinkExpired(job, now = new Date()) {
     if (!job || !FINISHED_STATUSES.has(job.status)) return false;
     const ended = new Date(job.actualEnd || job.updatedAt || NaN).getTime();
     if (!Number.isFinite(ended)) return false;
     return now.getTime() - ended > STATUS_LINK_DAYS_AFTER_FINISH * 86400000;
+}
+
+// What the trail says of a notice that did not go, or may have (state §0.439): it held the mail service's own text, and a send
+// nothing answered read "not sent".
+export function noticeEnding(err, channel) {
+    const service = channel === 'sms' ? 'The text service' : 'The email service', it = channel === 'sms' ? 'text' : 'email';
+    const how = outcomeOfSend(err);
+    if (how === 'unknown') return { error: `${service} did not answer — the ${it} may have been sent`, unknown: true };
+    return { error: err.notSent ? `${service} is not set up on this site` : `${service} refused it` };
 }
 
 // ── When ─────────────────────────────────────────────────────────────────────

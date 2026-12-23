@@ -144,6 +144,9 @@ function dayNumber(v) {
     return d ? Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86400000 : null;
 }
 
+/** Whether a value is a day the calendar has, written yyyy-mm-dd (state §0.439): "2026-02-30" matched the shape alone. */
+export const isDay = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && dayNumber(v) !== null;
+
 // Signed whole calendar days from day `from` to day `to`: tomorrow is 1,
 // yesterday -1, the same day 0. null when either side is unreadable.
 export function calendarDays(from, to) {

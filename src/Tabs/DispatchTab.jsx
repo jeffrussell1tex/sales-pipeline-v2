@@ -2300,7 +2300,7 @@ const CustomerNotifyTrail = ({ job }) => {
                         <div key={i} style={{ fontSize: 11.5, color: n.ok ? T.inkMid : T.danger, fontFamily: T.sans }}>
                             <span style={{ fontWeight: 600, color: n.ok ? T.ink : T.danger }}>{NOTIFY_TYPE_LABEL[n.type] || n.type}</span>
                             {' · '}{n.channel === 'sms' ? 'text' : 'email'}{n.to ? ` to ${n.to}` : ''}
-                            {' · '}{n.ok ? 'sent' : `not sent — ${n.error || 'unknown reason'}`}
+                            {' · '}{n.ok ? 'sent' : n.unknown ? n.error : `not sent — ${n.error || 'unknown reason'}`}
                             {n.at ? <span style={{ color: T.inkMuted }}>{' · '}{when(n.at)}</span> : null}
                         </div>
                     ))}
@@ -4138,6 +4138,9 @@ const JobInvoicePanel = ({ job, showConfirm, onJobMirror }) => {
                 // A create answered that the job already holds a live invoice names it (invoices.mjs): that invoice is shown —
                 // the one an earlier press made, or another member's (census-B finding (d); state §0.263). It was said as refused.
                 if (options.method === 'POST' && res.status === 409 && r.body?.invoice && typeof r.body.invoice === 'object') { adopt({ invoice: r.body.invoice }); return r.body; }
+                // Changed by another member meanwhile (state §0.439): the invoice as it stands is shown under the words, the form
+                // over it closed — kept open, its next Save wrote the old copy over the change it had just been told of.
+                if (r.body?.code === 'stale' && r.body.invoice) { adopt({ invoice: r.body.invoice }); setDraft(null); setPaying(null); }
                 // Only the server's own refusal is "not" (state §0.263, the unknown-save rule); any other may have written it.
                 setErr(r.heard ? `The invoice was not ${done} — ${r.words}` : maybeSaid('The invoice', done, r.words));
                 return null;

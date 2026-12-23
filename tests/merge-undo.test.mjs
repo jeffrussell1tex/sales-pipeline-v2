@@ -594,7 +594,7 @@ test("T9 — merge.mjs's Undo, each pin in its own function: the merge logs each
         ind(8, "const writes = rw.table === 'accounts' ? ids.filter((id) => subs.includes(id)) : dealId ? ids.filter((id) => !lifted.has(id)) : ids;"),
         ind(8, 'restores.push({ table: rw.table, ids, at: writes.length ? ops.length : -1 });'),
         ind(8, 'if (!writes.length) continue;'),
-        ind(8, 'ops.push(db.update(table).set({ [rw.column]: rw.oldValue, ...(dealId ? { account: nameNow(log.archivedId, orgId) } : {}), updatedAt: now })'),
+        ind(8, 'ops.push(db.update(table).set({ [rw.column]: rw.oldValue, ...(dealId ? { account: nameNow(log.archivedId, orgId) } : {}), ...(table === dispatchJobs ? { actualEnd: endKept } : {}), updatedAt: now })'),
         ind(12, '.where(and(inArray(table.id, writes), eq(table.orgId, orgId), eq(table[rw.column], rw.newValue), ...(dealName ? [isNull(table.accountId)] : []),'),
         ind(16, '...(dealId || toArchivedName ? [notASite(log.archivedId, orgId)] : []),'),
         ind(16, '...(contactName ? [or(isNull(table.accountId), sql`${table.accountId} <> ${log.survivorId}`)] : []),'));

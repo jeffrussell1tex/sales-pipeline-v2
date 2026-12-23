@@ -43,18 +43,18 @@ test('THE GUARD: the server checks a technician\'s move from the job as it read 
         'if (!techOnJob(currentJob, myTechId)) {',
         "if ('status' in data && !TECH_STATUS_ALLOWED.includes(data.status)) {",
         "const moveRefused = 'status' in data ? techMoveRefusal(current.status, data.status) : null;",
-        "if (moveRefused) return { statusCode: 409, headers, body: JSON.stringify({ error: moveRefused, code: 'stale', job: currentJob }) };",
+        "if (moveRefused) return { statusCode: 409, headers, body: JSON.stringify({ error: moveRefused, code: 'stale', job: techJob(currentJob) }) };",
         'TECH_WRITABLE.forEach(f => { if (f in data) updates[f] = data[f]; });',
         'const [written] = await db.update(dispatchJobs).set(updates)');
     assert.ok(!/techMoveRefusal\([^)]*data\.(from|current)/.test(tech), 'REGRESSION: the move read from the body');
     // The review: a status the job already holds — done only when the job holds everything the body names, else stale.
     order(tech, "if (moveRefused) return",
         "if ('status' in data && data.status === (current.status || 'unscheduled')) {",
-        "if (techPatchHolds(current, data)) return { statusCode: 409, headers, body: JSON.stringify({ error: `This job is ${kept} already.`, code: 'already', job: currentJob }) };",
-        "return { statusCode: 409, headers, body: JSON.stringify({ error: `This job is ${kept} already — it changed since you opened it. Nothing was saved.`, code: 'stale', job: currentJob }) };",
+        "if (techPatchHolds(current, data)) return { statusCode: 409, headers, body: JSON.stringify({ error: `This job is ${kept} already.`, code: 'already', job: techJob(currentJob) }) };",
+        "return { statusCode: 409, headers, body: JSON.stringify({ error: `This job is ${kept} already — it changed since you opened it. Nothing was saved.`, code: 'stale', job: techJob(currentJob) }) };",
         'const [written] = await db.update(dispatchJobs).set(updates)');
     const missed = between(src, 'async function missedTechJob(orgId, id, myTechId, data) {', '\n}\n');
-    assert.ok(missed.includes("return { statusCode: 409, headers, body: JSON.stringify({ error: `This job changed since you opened it — it is ${status} now. Nothing was saved.`, code: 'stale', job }) };"));
+    assert.ok(missed.includes("return { statusCode: 409, headers, body: JSON.stringify({ error: `This job changed since you opened it — it is ${status} now. Nothing was saved.`, code: 'stale', job: techJob(job) }) };"));
 });
 
 // The card's update, RUN from its source: a stale refusal puts the job as stored on the card and says the words.

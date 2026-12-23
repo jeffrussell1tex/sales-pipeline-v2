@@ -1,10 +1,12 @@
 import { db } from '../../db/index.js';
 import { dispatchScheduleBlocks } from '../../db/schema.js';
-import { eq, and, gte, lte } from 'drizzle-orm';
+import { eq, and, gte, lte, getTableColumns } from 'drizzle-orm';
 import { verifyAuth } from './auth.mjs';
-import { isRecordId, fitRefusal } from './_inputs.mjs';   // an id that is an id, values their columns hold (state §0.419)
+import { isRecordId, fitRefusal, blankRefusal } from './_inputs.mjs';   // an id that is an id, values their columns hold (state §0.419)
 import { dispatchGate } from './_dispatchGate.mjs';
-import { serverErrorBody, getCallerName, auditAs } from './_lib.mjs';
+import { serverErrorBody, getCallerName, auditAs, stampAsRead, stampStill } from './_lib.mjs';
+import { updateAudit } from './_audit.mjs';
+import { isDay } from '../../src/utils/dateLocal.js';
 import { resolveTechnicianId } from './_techScope.mjs';
 import { checkLinks } from './_links.mjs';
 import { blockTypeTooLong, blockTypeUnstorable } from '../../src/utils/blockTypes.js';
@@ -28,6 +30,23 @@ const headers = {
     'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type, Authorization',
 };
+// The 400 for a day the calendar lacks, named anew (state §0.439): "soon" and 30 February were stored, and matched no day.
+const dayRefusal = (data, stored) => {
+    const key = ['startDate', 'endDate'].find((k) => data[k] && data[k] !== stored?.[k] && !isDay(data[k]));
+    return key ? { statusCode: 400, headers, body: JSON.stringify({ error: `${key === 'startDate' ? 'Start' : 'End'} date is not a day the calendar has.`, field: key }) } : null;
+};
+const endsFirst = () => ({ statusCode: 400, headers, body: JSON.stringify({ error: 'The end date cannot be before the start date.', field: 'endDate' }) });
+// The hours a block is stored with: a partial day needs both ends, else it is all day and has none.
+const hoursOf = (b) => {
+    const partial = b.allDay === false && !!(b.startTime && b.endTime);
+    return { allDay: !partial, startTime: partial ? b.startTime : null, endTime: partial ? b.endTime : null };
+};
+// An edit that found its block not as it was judged: gone, or changed meanwhile.
+async function missedBlock(orgId, id) {
+    const [now] = await db.select().from(dispatchScheduleBlocks).where(and(eq(dispatchScheduleBlocks.id, id), eq(dispatchScheduleBlocks.orgId, orgId)));
+    return now ? { statusCode: 409, headers, body: JSON.stringify({ error: 'This time off was changed meanwhile. Nothing was saved — reload to see it.', code: 'stale', block: normalise(now) }) }
+        : { statusCode: 404, headers, body: JSON.stringify({ error: 'Not found' }) };
+}
 const typeRequired = () => ({ statusCode: 400, headers, body: JSON.stringify({ error: 'blockType required', field: 'blockType' }) });
 // A type whose id its column cannot hold (state §0.322's review): a list a backup restore landed can still name one made
 // before short ids — refused in words before the list is read, never the database's 500.
@@ -106,10 +125,10 @@ export const handler = async (event) => {
             if (!data.techId)    return { statusCode: 400, headers, body: JSON.stringify({ error: 'techId required' }) };
             if (!data.startDate) return { statusCode: 400, headers, body: JSON.stringify({ error: 'startDate required' }) };
 
+            const noDay = dayRefusal(data, null);
+            if (noDay) return noDay;
             const endDate = data.endDate || data.startDate;
-            if (endDate < data.startDate) {
-                return { statusCode: 400, headers, body: JSON.stringify({ error: 'endDate cannot be before startDate' }) };
-            }
+            if (endDate < data.startDate) return endsFirst();
             // A create only (state §0.291): an id this org holds is answered with its row before any link is asked.
             const landed = await heldBlock(orgId, data.id);
             if (landed) return landed;
@@ -120,7 +139,6 @@ export const handler = async (event) => {
 
             // A partial-day block needs both ends; otherwise it is all day — the dialog keeps times typed before "All day" was
             // ticked again, and such a block was stored partial with no hours: it blocked nothing (§0.291's review).
-            const partial = data.allDay === false && !!(data.startTime && data.endTime);
             const row = {
                 id:        data.id,
                 orgId,
@@ -129,9 +147,7 @@ export const handler = async (event) => {
                 title:     data.title     ?? null,
                 startDate: data.startDate,
                 endDate,
-                allDay:    !partial,
-                startTime: partial ? data.startTime : null,
-                endTime:   partial ? data.endTime : null,
+                ...hoursOf(data),
                 notes:     data.notes     ?? null,
                 createdBy: await getCallerName(userId, orgId, { fresh: true }),
                 createdAt: new Date(),
@@ -166,30 +182,42 @@ export const handler = async (event) => {
             ['blockType', 'title', 'startDate', 'endDate', 'startTime', 'endTime', 'allDay', 'notes']
                 .forEach(f => { if (f in data) updates[f] = data[f]; });
 
-            if (updates.startDate && updates.endDate && updates.endDate < updates.startDate) {
-                return { statusCode: 400, headers, body: JSON.stringify({ error: 'endDate cannot be before startDate' }) };
-            }
-            // Its type, where the edit names one (state §0.322): none refused; one named anew is one of the org's, the type the
-            // block holds never asked again — read by its id in the org, none a 404 before the list is read.
+            const blank = blankRefusal(data, ['startDate'], headers);
+            if (blank) return blank;
             if ('blockType' in data) {
                 if (noType(data.blockType)) return typeRequired();
                 if (blockTypeTooLong(data.blockType)) return typeUnstorable();
-                const [stored] = await db.select({ id: dispatchScheduleBlocks.id, blockType: dispatchScheduleBlocks.blockType }).from(dispatchScheduleBlocks)
-                    .where(and(eq(dispatchScheduleBlocks.id, id), eq(dispatchScheduleBlocks.orgId, orgId)));
-                if (!stored) return { statusCode: 404, headers, body: JSON.stringify({ error: 'Not found' }) };
+            }
+            const [stored] = await db.select({ ...getTableColumns(dispatchScheduleBlocks), stamp: stampAsRead(dispatchScheduleBlocks) }).from(dispatchScheduleBlocks)
+                .where(and(eq(dispatchScheduleBlocks.id, id), eq(dispatchScheduleBlocks.orgId, orgId)));
+            if (!stored) return { statusCode: 404, headers, body: JSON.stringify({ error: 'Not found' }) };
+            // Its type, where the edit names one (state §0.322): none refused; one named anew is one of the org's, the type the
+            // block holds never asked again — read by its id in the org, none a 404 before the list is read.
+            if ('blockType' in data) {
                 const linked = await checkLinks(TYPE_LINK, data, stored, orgId);
                 if (linked.error) return { statusCode: linked.status, headers, body: JSON.stringify({ error: linked.error, field: linked.field }) };
             }
 
             // Answered from its own write (state §0.268): a read after it could fail with the write landed, a 500 over a save that
             // took (census-D §2C).
-            const misfit = fitRefusal(dispatchScheduleBlocks, updates, headers);
+            const misfit = fitRefusal(dispatchScheduleBlocks, updates, headers) || dayRefusal(data, stored);
             if (misfit) return misfit;
+            // The days and hours the block will have, by the create's rules (state §0.439): an edit naming one end alone could put
+            // it before the other, and one naming no hours made a partial day of none — both blocked nothing.
+            const days = 'startDate' in data || 'endDate' in data, hours = ['allDay', 'startTime', 'endTime'].some((k) => k in data);
+            if (days) {
+                const after = { ...stored, ...updates };
+                if ('endDate' in data && !data.endDate) updates.endDate = after.startDate;
+                else if (after.endDate < after.startDate) return endsFirst();
+            }
+            if (hours) Object.assign(updates, hoursOf({ ...stored, ...updates }));
+            // Judged on the block as read: one changed since is not written over.
             const [updated] = await db.update(dispatchScheduleBlocks).set(updates)
-                .where(and(eq(dispatchScheduleBlocks.id, id), eq(dispatchScheduleBlocks.orgId, orgId))).returning();
+                .where(and(eq(dispatchScheduleBlocks.id, id), eq(dispatchScheduleBlocks.orgId, orgId), days || hours ? stampStill(dispatchScheduleBlocks, stored.stamp) : undefined)).returning();
 
-            if (!updated) return { statusCode: 404, headers, body: JSON.stringify({ error: 'Not found' }) };
-            await auditAs(orgId, userId, { action: 'dispatch_block.updated', entityType: 'dispatch_block', entityId: updated.id, entityName: updated.title || updated.blockType, detail: `${updated.blockType} · ${updated.startDate}${updated.endDate && updated.endDate !== updated.startDate ? ' → ' + updated.endDate : ''}` });
+            if (!updated) return await missedBlock(orgId, id);
+            const said = updateAudit('dispatch_block', stored, updated, { keys: Object.keys(updates), role: auth.userRole });
+            if (said) await auditAs(orgId, userId, { ...said, action: 'dispatch_block.updated', detail: `${said.detail} · now ${updated.blockType} · ${updated.startDate}${updated.endDate && updated.endDate !== updated.startDate ? ' → ' + updated.endDate : ''}` });
             return { statusCode: 200, headers, body: JSON.stringify({ block: normalise(updated) }) };
         }
 

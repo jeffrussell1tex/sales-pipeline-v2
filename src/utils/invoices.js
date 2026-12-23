@@ -20,6 +20,7 @@
 //     invoice's rate is the quote's (0 when it is exempt) unless the request
 //     names one — still editable on the draft.
 
+import { isDay } from './dateLocal.js';
 import { lineTaxable, cleanTaxRate, roundCents, quoteTotals } from './quoteTotals.js';
 
 export const INVOICE_STATUSES = Object.freeze(['draft', 'issued', 'paid', 'void']);
@@ -135,7 +136,7 @@ const num = (v, d = 0) => { const n = Number(v); return Number.isFinite(n) ? n :
 // made from a quote, and its invoice, price every line as the quote did (state §0.241).
 const cents = (n) => roundCents(n);
 
-export const isYmd = (s) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s + 'T00:00:00Z'));
+export const isYmd = isDay;   // a real day (state §0.439): 30 February was taken, and read as 2 March
 
 // Local calendar day, never toISOString (which is UTC and shifts a day in the
 // evening on this side of Greenwich).

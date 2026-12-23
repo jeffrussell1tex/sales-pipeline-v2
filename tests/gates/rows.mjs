@@ -182,7 +182,7 @@ export const ROWS = {
     'dispatch-customers': [
         ['GET no query', [
             'Admin Manager User Dispatcher ReadOnly: customers=mine,theirs,none ; from dispatch_customers where org_id = \'org_a\'',
-            'Technician: customers=mine ; from dispatch_technicians where (org_id = \'org_a\' and user_id = \'user_me\') ; from dispatch_jobs where org_id = \'org_a\' ; from dispatch_customers where org_id = \'org_a\'',
+            'Technician: customers=mine ; from dispatch_technicians where (org_id = \'org_a\' and user_id = \'user_me\') ; from dispatch_jobs where org_id = \'org_a\' ; from dispatch_customers where org_id = \'org_a\' ; less than an Admin: customers.accountId left out, customers.taxExempt left out, customers.taxExemptId left out, customers.paymentMethod left out, customers.creditLimit left out',
             'Nonsense: 403',
         ], {
             'customers': 'accountId agreementExpiry billingAddress billingCity billingState billingZip contactEmail contactName contactPhone createdAt creditLimit customerNumber customerType doNotService doNotServiceReason id name notes orgId paymentMethod planStartDate preferredTechId serviceAddress serviceAgreement serviceCity servicePlanId serviceState serviceZip tags taxExempt taxExemptId updatedAt',
@@ -197,7 +197,7 @@ export const ROWS = {
         ['reps may not use Dispatch', [
             'Admin Manager Dispatcher ReadOnly: customers=mine,theirs,none ; from dispatch_customers where org_id = \'org_a\'',
             'User Nonsense: 403',
-            'Technician: customers=mine ; from dispatch_technicians where (org_id = \'org_a\' and user_id = \'user_me\') ; from dispatch_jobs where org_id = \'org_a\' ; from dispatch_customers where org_id = \'org_a\'',
+            'Technician: customers=mine ; from dispatch_technicians where (org_id = \'org_a\' and user_id = \'user_me\') ; from dispatch_jobs where org_id = \'org_a\' ; from dispatch_customers where org_id = \'org_a\' ; less than an Admin: customers.accountId left out, customers.taxExempt left out, customers.taxExemptId left out, customers.paymentMethod left out, customers.creditLimit left out',
         ], {
             'customers': 'accountId agreementExpiry billingAddress billingCity billingState billingZip contactEmail contactName contactPhone createdAt creditLimit customerNumber customerType doNotService doNotServiceReason id name notes orgId paymentMethod planStartDate preferredTechId serviceAddress serviceAgreement serviceCity servicePlanId serviceState serviceZip tags taxExempt taxExemptId updatedAt',
         }],
@@ -234,7 +234,7 @@ export const ROWS = {
     'dispatch-jobs': [
         ['GET no query', [
             'Admin Manager User Dispatcher ReadOnly: jobs=mine,theirs,none ; from dispatch_jobs where org_id = \'org_a\' order by created_at desc',
-            'Technician: jobs=mine ; from dispatch_technicians where (org_id = \'org_a\' and user_id = \'user_me\') ; from dispatch_jobs where org_id = \'org_a\' order by created_at desc',
+            'Technician: jobs=mine ; from dispatch_technicians where (org_id = \'org_a\' and user_id = \'user_me\') ; from dispatch_jobs where org_id = \'org_a\' order by created_at desc ; less than an Admin: jobs.quoteId left out, jobs.publicToken left out, jobs.customerNotifications left out, jobs.accountId left out, jobs.opportunityId left out, jobs.laborCost left out, jobs.materialCost left out, jobs.totalCost left out, jobs.invoiceAmount left out, jobs.invoiceStatus left out, jobs.invoicePaidAt left out, jobs.customerPoNumber left out',
             'Nonsense: 403',
         ], {
             'jobs': 'accountId actualEnd actualStart assignedEquipmentIds assignedTechId assignedVehicleId coTechIds completionNotes createdAt createdBy crewSize customFields customerId customerNotifications customerPoNumber customerSignature description dispatchedBy durationMinutes equipmentIds followUpJobId id invoiceAmount invoicePaidAt invoiceStatus jobNumber jobType laborCost laborHours locationId materialCost minLicense needSkills opportunityId orgId parentJobId photosCount planDueDate priority publicToken quoteId requiredVehicleType requiresFollowUp scheduledDate scheduledEnd scheduledStart servicePlanId status tags techNotes timeSlot title totalCost trade updatedAt',
@@ -245,7 +245,7 @@ export const ROWS = {
         ], {}],
         ['GET ?jobId=true', [
             'Admin Manager User Dispatcher ReadOnly: job=mine ; from dispatch_jobs where (id = \'x1\' and org_id = \'org_a\')',
-            'Technician: job=mine ; from dispatch_technicians where (org_id = \'org_a\' and user_id = \'user_me\') ; from dispatch_jobs where (id = \'x1\' and org_id = \'org_a\')',
+            'Technician: job=mine ; from dispatch_technicians where (org_id = \'org_a\' and user_id = \'user_me\') ; from dispatch_jobs where (id = \'x1\' and org_id = \'org_a\') ; less than an Admin: job.quoteId left out, job.publicToken left out, job.customerNotifications left out, job.accountId left out, job.opportunityId left out, job.laborCost left out, job.materialCost left out, job.totalCost left out, job.invoiceAmount left out, job.invoiceStatus left out, job.invoicePaidAt left out, job.customerPoNumber left out',
             'Nonsense: 403',
         ], {
             'job': 'accountId actualEnd actualStart assignedEquipmentIds assignedTechId assignedVehicleId coTechIds completionNotes createdAt createdBy crewSize customFields customerId customerNotifications customerPoNumber customerSignature description dispatchedBy durationMinutes equipmentIds followUpJobId id invoiceAmount invoicePaidAt invoiceStatus jobNumber jobType laborCost laborHours locationId materialCost minLicense needSkills opportunityId orgId parentJobId photosCount planDueDate priority publicToken quoteId requiredVehicleType requiresFollowUp scheduledDate scheduledEnd scheduledStart servicePlanId status tags techNotes timeSlot title totalCost trade updatedAt',
@@ -253,7 +253,7 @@ export const ROWS = {
         ['reps may not use Dispatch', [
             'Admin Manager Dispatcher ReadOnly: jobs=mine,theirs,none ; from dispatch_jobs where org_id = \'org_a\' order by created_at desc',
             'User Nonsense: 403',
-            'Technician: jobs=mine ; from dispatch_technicians where (org_id = \'org_a\' and user_id = \'user_me\') ; from dispatch_jobs where org_id = \'org_a\' order by created_at desc',
+            'Technician: jobs=mine ; from dispatch_technicians where (org_id = \'org_a\' and user_id = \'user_me\') ; from dispatch_jobs where org_id = \'org_a\' order by created_at desc ; less than an Admin: jobs.quoteId left out, jobs.publicToken left out, jobs.customerNotifications left out, jobs.accountId left out, jobs.opportunityId left out, jobs.laborCost left out, jobs.materialCost left out, jobs.totalCost left out, jobs.invoiceAmount left out, jobs.invoiceStatus left out, jobs.invoicePaidAt left out, jobs.customerPoNumber left out',
         ], {
             'jobs': 'accountId actualEnd actualStart assignedEquipmentIds assignedTechId assignedVehicleId coTechIds completionNotes createdAt createdBy crewSize customFields customerId customerNotifications customerPoNumber customerSignature description dispatchedBy durationMinutes equipmentIds followUpJobId id invoiceAmount invoicePaidAt invoiceStatus jobNumber jobType laborCost laborHours locationId materialCost minLicense needSkills opportunityId orgId parentJobId photosCount planDueDate priority publicToken quoteId requiredVehicleType requiresFollowUp scheduledDate scheduledEnd scheduledStart servicePlanId status tags techNotes timeSlot title totalCost trade updatedAt',
         }],
@@ -263,7 +263,7 @@ export const ROWS = {
         ]],
         ['lineitems of the job mine', [
             'Admin Manager User Dispatcher ReadOnly: lineItems=mine,theirs,none ; from dispatch_job_line_items where (org_id = \'org_a\' and job_id = \'dispatch_jobs:mine\')',
-            'Technician: lineItems=mine,theirs,none ; from dispatch_technicians where (org_id = \'org_a\' and user_id = \'user_me\') ; from dispatch_jobs where (id = \'dispatch_jobs:mine\' and org_id = \'org_a\') ; from dispatch_job_line_items where (org_id = \'org_a\' and job_id = \'dispatch_jobs:mine\')',
+            'Technician: lineItems=mine,theirs,none ; from dispatch_technicians where (org_id = \'org_a\' and user_id = \'user_me\') ; from dispatch_jobs where (id = \'dispatch_jobs:mine\' and org_id = \'org_a\') ; from dispatch_job_line_items where (org_id = \'org_a\' and job_id = \'dispatch_jobs:mine\') ; less than an Admin: lineItems.unitPrice left out, lineItems.totalPrice left out, lineItems.taxable left out',
             'Nonsense: 403',
         ], {
             'lineItems': 'createdAt description id itemType jobId orgId partNumber quantity sortOrder taxable totalPrice unitPrice updatedAt',
@@ -291,7 +291,7 @@ export const ROWS = {
         }],
         ['the job mine', [
             'Admin Manager User Dispatcher ReadOnly: job=mine ; from dispatch_jobs where (id = \'dispatch_jobs:mine\' and org_id = \'org_a\')',
-            'Technician: job=mine ; from dispatch_technicians where (org_id = \'org_a\' and user_id = \'user_me\') ; from dispatch_jobs where (id = \'dispatch_jobs:mine\' and org_id = \'org_a\')',
+            'Technician: job=mine ; from dispatch_technicians where (org_id = \'org_a\' and user_id = \'user_me\') ; from dispatch_jobs where (id = \'dispatch_jobs:mine\' and org_id = \'org_a\') ; less than an Admin: job.quoteId left out, job.publicToken left out, job.customerNotifications left out, job.accountId left out, job.opportunityId left out, job.laborCost left out, job.materialCost left out, job.totalCost left out, job.invoiceAmount left out, job.invoiceStatus left out, job.invoicePaidAt left out, job.customerPoNumber left out',
             'Nonsense: 403',
         ], {
             'job': 'accountId actualEnd actualStart assignedEquipmentIds assignedTechId assignedVehicleId coTechIds completionNotes createdAt createdBy crewSize customFields customerId customerNotifications customerPoNumber customerSignature description dispatchedBy durationMinutes equipmentIds followUpJobId id invoiceAmount invoicePaidAt invoiceStatus jobNumber jobType laborCost laborHours locationId materialCost minLicense needSkills opportunityId orgId parentJobId photosCount planDueDate priority publicToken quoteId requiredVehicleType requiresFollowUp scheduledDate scheduledEnd scheduledStart servicePlanId status tags techNotes timeSlot title totalCost trade updatedAt',
@@ -361,7 +361,7 @@ export const ROWS = {
     'dispatch-service-plans': [
         ['GET no query', [
             'Admin Manager User Dispatcher ReadOnly: plans=mine,theirs,none ; from dispatch_service_plans where org_id = \'org_a\'',
-            'Technician: plans=mine ; from dispatch_technicians where (org_id = \'org_a\' and user_id = \'user_me\') ; from dispatch_jobs where org_id = \'org_a\' ; from dispatch_service_plans where org_id = \'org_a\'',
+            'Technician: plans=mine ; from dispatch_technicians where (org_id = \'org_a\' and user_id = \'user_me\') ; from dispatch_jobs where org_id = \'org_a\' ; from dispatch_service_plans where org_id = \'org_a\' ; less than an Admin: plans.discountPercent left out, plans.price left out, plans.billingPeriod left out',
             'Nonsense: 403',
         ], {
             'plans': 'active anchorMode billingPeriod cadence coveredJobTypes createdAt description discountPercent id includedHours intervalDays leadDays name notes orgId price renewalLeadDays responseHours updatedAt visitTemplateId visitsPerYear',
@@ -369,7 +369,7 @@ export const ROWS = {
         ['reps may not use Dispatch', [
             'Admin Manager Dispatcher ReadOnly: plans=mine,theirs,none ; from dispatch_service_plans where org_id = \'org_a\'',
             'User Nonsense: 403',
-            'Technician: plans=mine ; from dispatch_technicians where (org_id = \'org_a\' and user_id = \'user_me\') ; from dispatch_jobs where org_id = \'org_a\' ; from dispatch_service_plans where org_id = \'org_a\'',
+            'Technician: plans=mine ; from dispatch_technicians where (org_id = \'org_a\' and user_id = \'user_me\') ; from dispatch_jobs where org_id = \'org_a\' ; from dispatch_service_plans where org_id = \'org_a\' ; less than an Admin: plans.discountPercent left out, plans.price left out, plans.billingPeriod left out',
         ]],
         ['a technician with no row here', [
             'Admin Manager User Dispatcher ReadOnly: plans=mine,theirs,none ; from dispatch_service_plans where org_id = \'org_a\'',
@@ -384,7 +384,7 @@ export const ROWS = {
     'dispatch-technicians': [
         ['GET no query', [
             'Admin Manager User Dispatcher ReadOnly: technicians=mine,theirs,none ; from dispatch_technicians where org_id = \'org_a\' ; from users where (org_id = \'org_a\' and clerk_user_id in (\'user_me\', \'user_other\'))',
-            'Technician: technicians=mine,theirs,none ; from dispatch_technicians where (org_id = \'org_a\' and user_id = \'user_me\') ; from users where (org_id = \'org_a\' and clerk_user_id in (\'user_me\', \'user_other\'))',
+            'Technician: technicians=mine,theirs,none ; from dispatch_technicians where (org_id = \'org_a\' and user_id = \'user_me\') ; from users where (org_id = \'org_a\' and clerk_user_id in (\'user_me\', \'user_other\')) ; less than an Admin: technicians.laborRate left out, technicians.overtimeRate left out, technicians.notes left out',
             'Nonsense: 403',
         ], {
             'technicians': 'assignedVehicleId avatarInitials certifications createdAt email employmentType firstName homeZip id laborRate lastName licenseLevel memberId notes orgId overtimeRate phone serviceZones skills status updatedAt userId workingHours',
@@ -392,7 +392,7 @@ export const ROWS = {
         ['reps may not use Dispatch', [
             'Admin Manager Dispatcher ReadOnly: technicians=mine,theirs,none ; from dispatch_technicians where org_id = \'org_a\' ; from users where (org_id = \'org_a\' and clerk_user_id in (\'user_me\', \'user_other\'))',
             'User Nonsense: 403',
-            'Technician: technicians=mine,theirs,none ; from dispatch_technicians where (org_id = \'org_a\' and user_id = \'user_me\') ; from users where (org_id = \'org_a\' and clerk_user_id in (\'user_me\', \'user_other\'))',
+            'Technician: technicians=mine,theirs,none ; from dispatch_technicians where (org_id = \'org_a\' and user_id = \'user_me\') ; from users where (org_id = \'org_a\' and clerk_user_id in (\'user_me\', \'user_other\')) ; less than an Admin: technicians.laborRate left out, technicians.overtimeRate left out, technicians.notes left out',
         ]],
         ['a technician with no row here', [
             'Admin Manager User Dispatcher ReadOnly: technicians= ; from dispatch_technicians where org_id = \'org_a\'',
@@ -638,13 +638,15 @@ export const ROWS = {
     ],
     'products': [
         ['GET no query', [
-            'Admin Manager User Dispatcher Technician ReadOnly Nonsense: products=mine,theirs,none ; from products where (org_id = \'org_a\' and active = true) order by sort_order asc, name asc',
+            'Admin Manager User Dispatcher ReadOnly: products=mine,theirs,none ; from products where (org_id = \'org_a\' and active = true) order by sort_order asc, name asc',
+            'Technician Nonsense: products=',
         ], {
             'products': 'active category createdAt createdBy customPrice description id listPrice minPrice name orgId productType sku sortOrder taxable unit updatedAt',
         }],
         ['GET ?includeInactive=true', [
             'Admin: products=mine,theirs,none ; from products where org_id = \'org_a\' order by sort_order asc, name asc',
-            'Manager User Dispatcher Technician ReadOnly Nonsense: products=mine,theirs,none ; from products where (org_id = \'org_a\' and active = true) order by sort_order asc, name asc',
+            'Manager User Dispatcher ReadOnly: products=mine,theirs,none ; from products where (org_id = \'org_a\' and active = true) order by sort_order asc, name asc',
+            'Technician Nonsense: products=',
         ]],
     ],
     'public-api': [
@@ -784,7 +786,8 @@ export const ROWS = {
     'saved-reports': [
         ['GET no query', [
             'Admin: reports=mine,theirs,none ; from saved_reports where org_id = \'org_a\' order by updated_at desc ; from users where org_id = \'org_a\'',
-            'Manager User Dispatcher Technician ReadOnly Nonsense: reports=mine,theirs,none ; from saved_reports where (org_id = \'org_a\' and (owner_id = \'user_me\' or is_shared = true)) order by updated_at desc ; from users where org_id = \'org_a\'',
+            'Manager User Dispatcher ReadOnly: reports=mine,theirs,none ; from saved_reports where (org_id = \'org_a\' and (owner_id = \'user_me\' or is_shared = true)) order by updated_at desc ; from users where org_id = \'org_a\'',
+            'Technician Nonsense: reports=',
         ], {
             'reports': 'chartType config createdAt description dims filters id isShared metrics name orgId ownerId ownerName source updatedAt',
         }],

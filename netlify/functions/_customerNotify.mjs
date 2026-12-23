@@ -16,9 +16,10 @@ import { randomBytes } from 'crypto';
 import { sendEmail, emailTemplates } from './send-email.mjs';
 import { sendSms } from './send-sms.mjs';
 import { identityOfRow } from './_orgIdentity.mjs';
+import { MAIL_TIMEOUT_MS, SMS_TIMEOUT_MS } from '../../src/utils/jobTime.js';   // a service that never answers holds no save (state §0.439)
 import { oneAddress, contactLineOf } from '../../src/utils/orgIdentity.js';
 import {
-    cleanCustomerNotifications, notificationPlan, channelsFor, whenText, smsText, publicStatusPath,
+    noticeEnding, cleanCustomerNotifications, notificationPlan, channelsFor, whenText, smsText, publicStatusPath,
 } from '../../src/utils/customerNotifications.js';
 
 const siteUrl = () => (process.env.APP_URL || process.env.URL || 'https://salespipelinetracker.com').replace(/\/$/, '');
@@ -52,11 +53,12 @@ export async function notifyCustomer({ orgId, before, after, actorName = null })
 
         // The status link: issued once, kept for the life of the job — minted only where the job holds none, in the write
         // itself (state §0.285): two notices at once each minted one and the second wrote over the first, so the link the
-        // first message carried stopped resolving. This notice sends the one the job holds.
+        // first message carried stopped resolving. This notice sends the one the job holds — none where the job moved to another
+        // customer meanwhile: the link would show the first one the second's address (state §0.439).
         let token = after.publicToken || null;
         if (cfg.statusLink && !token) {
             const [held] = await db.update(dispatchJobs).set({ publicToken: sql`coalesce(${dispatchJobs.publicToken}, ${newPublicToken()})` })
-                .where(and(eq(dispatchJobs.id, after.id), eq(dispatchJobs.orgId, orgId))).returning({ publicToken: dispatchJobs.publicToken });
+                .where(and(eq(dispatchJobs.id, after.id), eq(dispatchJobs.orgId, orgId), eq(dispatchJobs.customerId, after.customerId))).returning({ publicToken: dispatchJobs.publicToken });
             token = held?.publicToken || null;
         }
         const statusUrl = cfg.statusLink && token ? `${siteUrl()}${publicStatusPath(token)}` : null;
@@ -90,9 +92,9 @@ export async function notifyCustomer({ orgId, before, after, actorName = null })
                         const tpl = type === 'on_the_way'
                             ? emailTemplates.customerTechOnTheWay(detail)
                             : emailTemplates.customerAppointmentConfirmed(detail);
-                        await sendEmail({ to, ...tpl, fromName: identity.name, replyTo });
+                        await sendEmail({ to, ...tpl, fromName: identity.name, replyTo, signal: AbortSignal.timeout(MAIL_TIMEOUT_MS) });
                         entry(type, 'email', to, true);
-                    } catch (e) { entry(type, 'email', to, false, { error: String(e.message || e).slice(0, 200) }); }
+                    } catch (e) { console.error('customer-notify email:', e.message); entry(type, 'email', to, false, noticeEnding(e, 'email')); }
                 }
             }
             if (ch.sms) {
@@ -101,10 +103,10 @@ export async function notifyCustomer({ orgId, before, after, actorName = null })
                 else if (!smsConfigured()) entry(type, 'sms', to, false, { error: 'SMS not configured on this site' });
                 else {
                     try {
-                        const r = await sendSms({ to, body: smsText(type, detail) });
-                        if (r && r.success === false) entry(type, 'sms', to, false, { error: r.reason || 'not sent' });
+                        const r = await sendSms({ to, body: smsText(type, detail), signal: AbortSignal.timeout(SMS_TIMEOUT_MS) });
+                        if (r && r.success === false) entry(type, 'sms', to, false, { error: 'the customer phone on file is not a phone number' });
                         else entry(type, 'sms', to, true);
-                    } catch (e) { entry(type, 'sms', to, false, { error: String(e.message || e).slice(0, 200) }); }
+                    } catch (e) { console.error('customer-notify sms:', e.message); entry(type, 'sms', to, false, noticeEnding(e, 'sms')); }
                 }
             }
         }
