@@ -30,8 +30,10 @@
 //       a deal on a merged-away name holds none either (answered by an account pick; twin accounts, the same, in
 //       tests/job-deal.test.mjs).
 //   J2  the job's edit naming anew a customer not one of the deal's: 409, nothing written; an edit of other fields saves.
-//   J3  New Job's ask (GET ?dealCustomers): the deal's hold — its customers and the 409's words — or none; nothing
-//       written; org B asking org A's deal is answered none.
+//   J3  New Job's ask (GET ?dealCustomers): the deal's hold — its customers and the 409's words — or none, and since
+//       §0.444 who the deal's customer is; nothing written; org B asking org A's deal is answered none.
+//   J4  (state §0.444) a deal whose text is not its account's name: the customer of the account's own name, linked to
+//       nothing — by quote -> job and by New Job's create alike; each made a second one.
 //   I11 quote -> job on a deal with no account id whose name only accounts merged into two others have: 409, the
 //       accounts named, nothing written — never a customer of the merged-away name.
 //
@@ -155,6 +157,7 @@ before(async () => {
         { id: UNIT, orgId: A, name: 'Dcust Shell - Port Allen', accountTier: 'business_unit', parentAccountId: SHELL },
         { id: SITE, orgId: A, name: 'Dcust Shell - Port Allen', accountTier: 'site', parentAccountId: SHELL },
         { id: RESINALL, orgId: A, name: 'Dcust Resinall', accountTier: 'account' },
+        { id: ID('acc_plain'), orgId: A, name: 'Dcust Plain Name', accountTier: 'account' },   // §0.444: its deal's text is another
         { id: ACME, orgId: A, name: 'Dcust Acme, Inc.', accountTier: 'account' },
         { id: LONE, orgId: A, name: 'Dcust Lone Star', accountTier: 'account' },
         { id: FIELD, orgId: A, name: 'Dcust Fieldco', accountTier: 'account' },
@@ -176,11 +179,12 @@ before(async () => {
         { id: C_FIELD, orgId: A, name: 'Dcust Fieldco Service Dept', accountId: FIELD, customerNumber: 'CUST-0007' },
         { id: C_NORTH_HOLD, orgId: A, name: 'Dcust North', accountId: NORTH_HOLD, customerNumber: 'CUST-0008' },
         { id: C_SURV, orgId: A, name: 'Dcust Survivor', accountId: SURV, customerNumber: 'CUST-0009' },
+        { id: ID('c_plain'), orgId: A, name: 'Dcust Plain Name', accountId: null, customerNumber: 'CUST-0010' },
         { id: C_B, orgId: B, name: 'Dcust Resinall', accountId: B_ACCT, customerNumber: 'CUST-0001' },
     ]);
     const deal = (id, org, account, accountId) => ({ id, orgId: org, pipelineId: 'pipe_itest', stage: 'Closed Won', opportunityName: `Deal ${id}`, account, accountId });
     await db.insert(opportunities).values([
-        deal(D_RES, A, 'Dcust Resinall', RESINALL),
+        deal(D_RES, A, 'Dcust Older Text', ID('acc_plain')),
         deal(D_UNIT, A, 'Dcust Shell - Port Allen', UNIT),
         deal(D_NOID, A, 'Dcust Twin Co', null),
         deal(D_ACME, A, 'Dcust Acme, Inc.', ACME),
@@ -392,10 +396,18 @@ test('J3 — New Job\'s ask: the deal\'s hold, its customers and the 409\'s word
     assert.equal(r.status, 200, JSON.stringify(r.body));
     assert.deepEqual([r.body.hold.error, r.body.hold.code, r.body.hold.customers.map((c) => c.id).sort()], [DEAL_WORDS, 'dealCustomers', [C_TWIN1, C_TWIN2].sort()]);
     r = await call(jobFn, 'GET', { qs: { dealCustomers: D_ACME } });
-    assert.deepEqual([r.status, r.body], [200, { hold: null }], 'one customer stands for it');
+    assert.deepEqual([r.status, r.body], [200, { hold: null, deal: { customer: { id: C_ACME, name: 'Dcust Acme Inc', customerNumber: 'CUST-0004', accountId: null }, makes: null, refusal: null } }], 'one customer stands for it, and the ask says who (state §0.444)');
     r = await call(jobFn, 'GET', { qs: { dealCustomers: D_NOID }, org: B, user: CLERK_B });
     assert.deepEqual([r.status, r.body], [200, { hold: null }], 'REGRESSION: org A\'s deal read for org B');
     assert.deepEqual([(await rowsOf(dispatchJobs)).length, (await rowsOf(dispatchCustomers)).length], [jobsBefore, custBefore], 'nothing written');
     assert.deepEqual(await bRows(), bSeeded, 'org B as seeded');
+});
+
+test('J4 (state §0.444) — a deal whose text is not its account\'s name: the customer of the account\'s own name, by quote -> job and by New Job alike — none made', async () => {
+    const custBefore = (await rowsOf(dispatchCustomers)).length;
+    const quoted = await call(toJob, 'POST', { body: { quoteId: Q(D_RES) } });
+    const typed = await call(jobFn, 'POST', { body: job('j_plain', { opportunityId: D_RES, newCustomer: { name: 'Dcust Older Text', forDeal: true } }) });
+    for (const r of [quoted, typed]) assert.deepEqual([r.status, r.body.customerCreated, r.body.job?.customerId, r.body.job?.accountId], [201, false, ID('c_plain'), ID('acc_plain')], 'REGRESSION: a second customer for the deal — ' + JSON.stringify(r.body));
+    assert.equal((await rowsOf(dispatchCustomers)).length, custBefore);
 });
 

@@ -32,7 +32,7 @@ test('scoreTech: the clash check is same-day and needs a real start — no 9 AM 
 test('the crew builder hands the scorer its chosen start and re-scores when it changes; selecting a job seeds Start from the preferred time', () => {
     assert.ok(s.includes('start: scheduleTime ? hhToNum(scheduleTime) : (selectedJob.start ?? null) }) }))'));
     // The org's licence levels joined the dependencies in §0.323 (tests/license-rank.test.mjs).
-    assert.ok(s.includes('    }, [selectedJob, techs, jobs, skills, blocks, blockTypes, licenses, scheduleDate, scheduleTime]);'), 'scheduleTime is a dependency');
+    assert.ok(s.includes('    }, [selectedJob, techs, allJobs, skills, blocks, blockTypes, licenses, scheduleDate, scheduleTime]);'), 'scheduleTime is a dependency');
     assert.ok(s.includes("        setScheduleTime(sel?.scheduledStart || '');"), 'the preferred start seeds the builder');
     // The board mapping is boardJobOf at module scope since §0.286 (the load's and every adopted answer's one mapping).
     assert.ok(boardJobOf.includes('        scheduledStart: j.scheduledStart || null,'), 'the board job shape carries it');
@@ -55,7 +55,7 @@ test('a queue card shows a time only for a SCHEDULED job; an unscheduled job sho
     assert.ok(boardJobOf.includes('        window:         queueWindow(j),'), 'the board mapping');
     // Since §0.286 the editor's save is put through that same mapping (adoptJob → boardJobOf), not a copy of its own.
     assert.ok(s.includes('onSaved={saved => { adoptJob(saved); '), 'and the editor-save mapping — the same one, so a saved preferred time updates the card');
-    assert.ok(s.includes('setJobs(prev => prev.map(j => (j.id === row.id ? { ...j, ...boardJobOf(row, customers) } : j)));'), 'adoptJob maps the answer by boardJobOf');
+    assert.ok(s.includes('prev.map(j => (j.id === row.id ? { ...j, ...boardJobOf(row, customers) } : j))'), 'adoptJob maps the answer by boardJobOf');
     assert.ok(s.includes('<span>◷ {j.window}</span>'));
 });
 
@@ -140,7 +140,12 @@ test('the job editor names the appointment it saw as STORED, with one it sends a
 });
 
 test('the queue lists only jobs still to schedule; a scheduled job clicked on the board opens its record, never the queue (Jeff, 11 Sep)', () => {
-    assert.ok(s.includes("const isUnscheduled = (j) => !j.start || (j.assignedTechIds || []).length === 0;"), 'no placed start, or no crew — a held crew and a won opportunity both count');
+    // Moved in §0.444: the rule is run, not pinned — a start at midnight is a start, and a job done or cancelled is not to schedule.
+    const isUnscheduled = new Function(`${s.match(/^const isUnscheduled = .*$/m)[0]}\nreturn isUnscheduled;`)();
+    const at = (start, crew, status) => isUnscheduled({ start, assignedTechIds: crew, status });
+    for (const status of ['en_route', 'on_site', 'paused']) assert.deepEqual([at(null, ['t1'], status), at(null, [], status), at(9, [], status)], [false, true, true], `${status}: with its crew it is under way, without one it still needs one (state §0.444)`);
+    assert.deepEqual([at(null, ['t1'], 'unscheduled'), at(9, [], 'scheduled'), at(9, undefined, 'scheduled'), at(undefined, ['t1'])], [true, true, true, true], 'no placed start, or no crew — a held crew and a won opportunity both count');
+    assert.deepEqual([at(9, ['t1'], 'scheduled'), at(0, ['t1'], 'scheduled'), at(null, [], 'completed'), at(null, [], 'cancelled')], [false, false, false, false]);
     assert.ok(s.includes("    const sortedQueue = useMemo(() => jobs.filter(isUnscheduled).sort(QUEUE_SORTS[queueSort] || QUEUE_SORTS.Priority), [jobs, queueSort]);"), 'unscheduled only — Jeff saw a scheduled job join the list and called it a bug');
     assert.ok(s.includes("    const selectedJob = (chosen && isUnscheduled(chosen)) ? chosen : (jobs.find(isUnscheduled) || null);"), 'a selection pointing at a scheduled job is ignored; the default is the first job to schedule');
     assert.ok(s.includes("        if (!isUnscheduled(job)) { openJobRecord(job.id); return; }"), 'the board sends a scheduled job to its record in Jobs');

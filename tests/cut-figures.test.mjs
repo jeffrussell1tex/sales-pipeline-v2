@@ -241,7 +241,6 @@ const HELD = [
     ['src/Tabs/LeadsTab.jsx', 'loadByRep.length', 'const loadHeld = loadAll.length - loadByRep.length;', 'the reps the rail leaves out: every rep less the rows drawn'],
     ['src/components/documents/atoms.jsx', 'shown.length', 'const extra = links.length - shown.length;', 'the "+N" chip: every link less the chips drawn'],
     ['src/Tabs/DispatchTab.jsx', 'candidates.some', 'did not reach the shortlist', 'asks whether the preferred technician is on the shortlist drawn — the cut is what it is about'],
-    ['src/Tabs/DispatchTab.jsx', 'candidates.filter', 'const overridden = candidates', 'the shortlist\'s blockers a dispatcher pressed past, for the audit row; a held crew off the shortlist is OPEN_ITEMS §4.8'],
     ['src/Tabs/ReportsTab.jsx', 'actRows.length', '<CutNote shown={actRows.length} all={actRowsAll.length}', 'says how many rows the activity mix draws, beside the count of all'],
     ['src/Tabs/ReportsTab.jsx', 'lossReasons.length', '<CutNote shown={lossReasons.length} all={lossReasonsAll.length}', 'says how many rows Why we lost draws, beside the count of all'],
     ['src/Tabs/ReportsTab.jsx', 'lostTo.length', '<CutNote shown={lostTo.length} all={lostToAll.length}', 'says how many names Who we lost to draws, beside the count of all'],

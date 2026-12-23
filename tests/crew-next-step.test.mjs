@@ -114,7 +114,7 @@ test('Wait for group schedule persists the crew with NO time and the status unch
     assert.equal(s.split("j.scheduledStart && j.status !== 'unscheduled'").length - 1, 1, 'and no second mapping places a start');
     assert.ok(!s.includes("saved.status !== 'unscheduled'"), 'the editor save mapping of its own is gone');
     assert.ok(s.includes('onSaved={saved => { adoptJob(saved); '), 'the editor save mapping too — through adoptJob');
-    assert.ok(s.includes('setJobs(prev => prev.map(j => (j.id === row.id ? { ...j, ...boardJobOf(row, customers) } : j)));'), 'adoptJob maps by boardJobOf');
+    assert.ok(s.includes('prev.map(j => (j.id === row.id ? { ...j, ...boardJobOf(row, customers) } : j))'), 'adoptJob maps by boardJobOf');
     // Moved in the §0.286 review: an answer that could not be read keeps what was sent in both copies and the base
     // (keepSent), and the no-start guess runs under `if (!serverJob)` — run in the next test.
     assert.ok(s.includes('if (serverJob) adoptJob(serverJob);\n                            else keepSent(jobId, sent);\n'
@@ -316,7 +316,7 @@ const builderOf = (raws, server, src = s) => {
     const selection = between(src, '    const chosen = jobs.find(', '\n    const sortedQueue = ');
     const effect = `${between(src, '    useEffect(() => {\n        const sel = selectedJob;', ']);')}]);`;
     const dated = src.includes(DATED) ? DATED : '';   // the day chosen, dropped at a reseed
-    const presses = between(src, '    const handleSchedule = async () => {', '\n    const unscheduledJobs = ');
+    const presses = between(src, '    const handleSchedule = async () => {', '\n    const chosenDay = ');
     const st = { jobs: raws.map((r) => boardJobOf(r, [])), selectedJobId: raws[0].id, added: {}, date: '', time: '', reseed: 0, deps: [], error: '', sent: [], landed: [] };
     const put = (key) => (v) => { st[key] = typeof v === 'function' ? v(st[key]) : v; };
     const adopt = (row) => { st.jobs = st.jobs.map((j) => (j.id === row.id ? { ...j, ...boardJobOf(row, []) } : j)); };
@@ -325,7 +325,8 @@ const builderOf = (raws, server, src = s) => {
     const names = ['jobs', 'selectedJobId', 'isUnscheduled', 'addedTechs', 'setAddedTechs', 'scheduleDate', 'setScheduleDate', 'scheduleTime', 'setScheduleTime', 'reseed', 'setReseed', 'useEffect',
         'setScheduleError', 'setScheduleNotice', 'setSaving', 'showNotice', 'techs', 'shiftForDate', 'hhToNum', 'blocksOnDate', 'blocks', 'blockTypes', 'equipmentConflicts', 'equipUnits',
         'describeConflict', 'pickEquipmentFor', 'overlappingRivals', 'requestOrg', 'stillOrg', 'dbFetch', 'jobChanges', 'scheduleFields', 'heldCrewFields', 'sentOf', 'jobAnswerOf',
-        'writeRefusalOf', 'refusalError', 'thrownSaid', 'onAdopt', 'onHeld', 'onScheduled', 'candidates', 'to12h', 'unitLabel', 'crewNameOf'];
+        'writeRefusalOf', 'refusalError', 'thrownSaid', 'onAdopt', 'onHeld', 'onScheduled', 'candidates', 'to12h', 'unitLabel', 'crewNameOf',
+        'allJobs', 'roster', 'scoreTech', 'skills', 'licenses', 'vehicles', 'accepted', 'setOverridePrompt'];   // §0.444: Schedule now judges its crew (nothing against them here)
     const render = new Function(...names, `${selection}\n${dated}\n${effect}\n${presses}\nreturn { selectedJob, handleSchedule, handleHoldCrew, handleClearCrew, isHeld };`);
     const once = () => {
         const run = []; let at = 0;
@@ -333,7 +334,8 @@ const builderOf = (raws, server, src = s) => {
             (fn, deps) => { const k = at++; if (!st.deps[k] || deps.some((d, i) => d !== st.deps[k][i])) run.push(fn); st.deps[k] = deps; },
             put('error'), () => {}, () => {}, () => {}, [{ id: 't1', name: 'Ann Lee' }, { id: 't2', name: 'Bob Ray' }], () => null, () => 0, () => [], [], [], () => [], [],
             () => '', () => ({ picked: [] }), () => [], () => 'org_a', () => true, dbFetch, jobChanges, scheduleFields, heldCrewFields, sentOf, jobAnswerOf,
-            writeRefusalOf, refusalError, thrownSaid, adopt, landed, (o) => { landed(o); st.selectedJobId = null; }, [], (v) => v, (v) => v, (id) => ({ t1: 'Ann Lee', t2: 'Bob Ray' })[id]);
+            writeRefusalOf, refusalError, thrownSaid, adopt, landed, (o) => { landed(o); st.selectedJobId = null; }, [], (v) => v, (v) => v, (id) => ({ t1: 'Ann Lee', t2: 'Bob Ray' })[id],
+            st.jobs, ['t1', 't2', 't8', 't9'].map((id) => ({ id, name: id })), () => ({ blockers: [] }), [], [], [], { current: {} }, () => { throw new Error('asked'); });
         run.forEach((fn) => fn());
         return { ui, ran: run.length > 0 };
     };
@@ -484,9 +486,11 @@ test('Mass-schedule next week honours a held crew — those people, exactly, or 
     assert.ok(s.includes('const candidatesForDay = (job, dateStr, only = null) => {'));
     assert.ok(s.includes('            .filter(t => !only || only.has(t.id))   // a held crew: these people, exactly (§0.115)'));
     assert.ok(s.includes('const crewForDay = (job, dateStr, need, only = null) => {\n        const cands = candidatesForDay(job, dateStr, only);'));
-    assert.ok(s.includes('const heldIds = (job.assignedTechIds || []).filter(id => techs.some(t => t.id === id));\n        const only = heldIds.length ? new Set(heldIds) : null;\n        const want = only ? heldIds.length : need;'));
+    // Moved in §0.444: a held member the planner cannot place is a named skip, never dropped from the crew (run in tests/dispatch-board.test.mjs).
+    assert.ok(s.includes('const heldIds = (job.assignedTechIds || []).filter(Boolean);'));
+    assert.ok(s.includes('const only = heldIds.length ? new Set(heldIds) : null;\n        const want = only ? heldIds.length : need;'));
     assert.ok(s.includes('const r = crewForDay(job, dateStr, want, only);'));
-    assert.ok(s.includes("reason = `Held crew (${heldIds.map(id => techs.find(t => t.id === id)?.name || id).join(', ')}) not free together in this window`;"));
+    assert.ok(s.includes("`Held crew (${heldIds.map(heldName).join(', ')}) not free together in this window`;"));
 });
 
 test('the Dispatch page is bound to the viewport below the fixed header, so no action bar falls below the fold', () => {

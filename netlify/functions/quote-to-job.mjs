@@ -29,7 +29,7 @@
 // any job does.
 import { db } from '../../db/index.js';
 import {
-    quotes, opportunities, products, invoices, accounts,
+    quotes, opportunities, products, invoices,
     dispatchJobs, dispatchJobLineItems, dispatchJobStatusHistory, dispatchCustomers,
 } from '../../db/schema.js';
 import { eq, and, desc, sql } from 'drizzle-orm';
@@ -37,14 +37,15 @@ import { randomUUID } from 'node:crypto';
 import { verifyAuth, isTechnician } from './auth.mjs';
 import { dispatchGate } from './_dispatchGate.mjs';
 import { dealAccess } from './_dealAccess.mjs';
-import { serverErrorBody, withNumberRetry, auditAs, CUSTOMER_ACCOUNT_INDEX, violatesIndex, claimRefused, rowLock } from './_lib.mjs';
+import { serverErrorBody, withNumberRetry, auditAs, CUSTOMER_ACCOUNT_INDEX, violatesIndex, batchLost, rowLock } from './_lib.mjs';
 import { nextJobNumber, normaliseJob } from './dispatch-jobs.mjs';
 import { requestYear } from './_screenDay.mjs';   // a job number's year (state §0.425)
 import { nextCustomerNumber } from './dispatch-customers.mjs';
+import { customerOfDeal, customersAsRead, liveAccountOf, madeNameFor, refusalOf, stillThere } from './_jobDeal.mjs';   // whose job it is, and the hold on making a customer (state §0.444)
 import { misfitOf } from '../../src/utils/columnFit.js';
 import { quoteCanBecomeJob, jobFromQuote, quoteLineToJobItem, quoteDiscountJobItems, cleanProductTypes } from '../../src/utils/invoices.js';
 import { jobItemToTheCent } from '../../src/utils/invoices.js';   // a held quantity past two places, at the total accepted (state §0.441)
-import { customerForDeal, dealCustomerRefusal, JOB_CUSTOMER_RACE } from '../../src/utils/dispatchCustomer.js';
+import { JOB_CUSTOMER_RACE } from '../../src/utils/dispatchCustomer.js';
 import { defaultPropertyTypeOf } from '../../src/utils/propertyTypes.js';
 
 const headers = {
@@ -57,7 +58,7 @@ const reply = (statusCode, body) => ({ statusCode, headers, body: JSON.stringify
 
 // One job for one quote (state §0.441): two presses at once each read no job, and made two, each with an invoice of its own. The
 // batch opens with the quote locked, then asks — a statement of its own, so it sees what the press it waited for made — that the
-// quote is still accepted and no job of the org names it; else it aborts (1 / 0: 22012, claimRefused) and nothing lands.
+// quote is still accepted and no job of the org names it; else it aborts (1 / 0: 22012, batchLost) and nothing lands.
 const oneJobOf = (orgId, quoteId) => [
     rowLock(quotes, quoteId, orgId),
     db.execute(sql`select 1 / (case when exists (select 1 from ${quotes} where ${quotes.id} = ${quoteId} and ${quotes.orgId} = ${orgId} and ${quotes.status} = 'Accepted')
@@ -131,33 +132,21 @@ export const handler = async (event) => {
             : [null];
 
         // ── the customer: resolved in THIS org, else created ─────────────────
-        const orgCustomers = await db.select({ id: dispatchCustomers.id, name: dispatchCustomers.name, accountId: dispatchCustomers.accountId,
-            customerNumber: dispatchCustomers.customerNumber })
-            .from(dispatchCustomers).where(eq(dispatchCustomers.orgId, orgId));
-        // The deal's account as Dispatch's screen finds it — by its link (one merged away: its survivor), a deal with
-        // no account id the one live account of its name — from this org's accounts, merge marks included.
-        const orgAccounts = await db.select({ id: accounts.id, name: accounts.name, mergeArchived: accounts.mergeArchived,
-            mergedIntoId: accounts.mergedIntoId, parentAccountId: accounts.parentAccountId })
-            .from(accounts).where(eq(accounts.orgId, orgId));
-        // Two or more customers stand for the deal — linked to its account, or of its account's name: none is taken
-        // (the read is unordered, so "the first" was any of them), and nothing is written (state §0.214).
-        const found = customerForDeal(orgCustomers, opp, orgAccounts);
-        // The 409 names what it refuses over: the customers, or — a deal on no account whose name two live accounts
-        // have, or only accounts merged into others — those accounts.
-        if (found.refusal) {
-            const named = (found.matches || []).map(({ id, name, customerNumber }) => (found.refusal === 'many' && found.of !== 'account' ? { id, name, customerNumber } : { id, name }));
-            return reply(409, { error: dealCustomerRefusal(found, 'server'),
-                [found.refusal === 'many' && found.of !== 'account' ? 'customers' : 'accounts']: named });
-        }
-        // The account a made customer and the job link to: the one the deal stands on, where the org still holds it
-        // live — a deal on an account deleted since (or merged into a chain that leads nowhere) links none; it stored
-        // the dead id, which no write may name (§0.214's eighth review; CLAUDE.md, a link names a live row).
-        const linkTo = orgAccounts.some((a) => a.id === found.accountId && a.mergeArchived !== true) ? found.accountId : null;
+        // By the one reader New Job's create asks too (_jobDeal.mjs customerOfDeal, state §0.444). linkTo: the account a made
+        // customer and the job link to — the one the deal stands on, where the org still holds it live; a deal on an account
+        // deleted since (or merged into a chain that leads nowhere) links none (§0.214's eighth review).
+        const { found, linkTo, account, lists } = await customerOfDeal(orgId, opp);
+        // Two or more customers stand for the deal — linked to its account, or of its account's name: none is taken, and
+        // nothing is written (state §0.214). The 409 names what it refuses over: the customers, or — a deal on no account
+        // whose name two live accounts have, or only accounts merged into others — those accounts.
+        if (found.refusal) return reply(409, await refusalOf(auth, found, lists));
+        // The job's account: the deal's, else its customer's own while it is live — one deleted since was stored (state §0.444).
+        const jobAccountId = linkTo || liveAccountOf(lists, found.customer?.accountId)?.id || null;
         // The customer a deal has none for is made in the job's batch, below — never alone (state §0.269).
         const customerCreated = !found.customer;
         const customer = found.customer || {
             id: 'dcust_' + randomUUID(),
-            name: String(opp?.account || opp?.opportunityName || quote.name || 'Customer').trim().slice(0, 255),
+            name: await madeNameFor(auth, { opp, account }, opp?.opportunityName || quote.name),   // as New Job names it
             accountId: linkTo,   // the account the deal stands on (state §0.214)
         };
 
@@ -205,8 +194,12 @@ export const handler = async (event) => {
         written = await withNumberRetry(async () => {
             const customerNumber = customerCreated ? await nextCustomerNumber(orgId) : null;
             const jobNumber = await nextJobNumber(orgId, requestYear(event));
+            // One customer for two quotes of one new name (state §0.444): the batch that makes one waits its turn, and lands only
+            // while the org's customers are as they were read; one that takes a customer holds it, still there.
+            const opening = [...oneJobOf(orgId, quote.id),
+                ...(customerCreated ? customersAsRead(orgId, lists.mark, linkTo) : stillThere(dispatchCustomers, customer.id, orgId))];
             const made = await db.batch([
-                ...oneJobOf(orgId, quote.id),
+                ...opening,
                 ...(customerCreated ? [db.insert(dispatchCustomers).values({
                     id: customer.id, orgId, customerNumber, name: customer.name,
                     accountId: linkTo,   // the account the deal stands on (state §0.214)
@@ -217,7 +210,7 @@ export const handler = async (event) => {
                 db.insert(dispatchJobs).values({
                     id: jobId, orgId, jobNumber,
                     customerId: customer.id,
-                    accountId: linkTo || customer.accountId || null,
+                    accountId: jobAccountId,
                     opportunityId: quote.opportunityId ?? null,
                     quoteId: quote.id,
                     title, description,
@@ -237,12 +230,13 @@ export const handler = async (event) => {
                     changedBy: userId ?? null, note: `Job created from quote ${quote.quoteNumber} v${quote.version || 1}`, createdAt: now,
                 }),
             ]);
-            return made[customerCreated ? 3 : 2][0];   // past the two that open the batch, and the customer when one is made
+            return made[opening.length + (customerCreated ? 1 : 0)][0];   // past what opens the batch, and the customer when one is made
         }, { label: 'job or customer number' });
         } catch (raced) {
-            // The press it waited for made this quote's job, or the quote went or is no longer accepted: nothing was written, and it
-            // is asked again from the top, once — each said there as it is to any press.
-            if (claimRefused(raced) && !event.askedAgain) return await handler({ ...event, askedAgain: true });
+            // The press it waited for made this quote's job or a customer, or the quote went or is no longer accepted: nothing was
+            // written, and it is asked again from the top, once — each said there as it is to any press.
+            if (batchLost(raced) && !event.askedAgain) return await handler({ ...event, askedAgain: true });
+            if (batchLost(raced)) return reply(409, { error: 'Dispatch’s customers, or this quote, changed while the job was being made — nothing was written. Create the job again.', code: 'stale' });
             // The customer it made met the index — another press gave the deal's account one since this read (state §0.318):
             // the batch wrote nothing; said, never a 500. Pressed again, the account's customer is found and taken.
             if (customerCreated && violatesIndex(raced, CUSTOMER_ACCOUNT_INDEX)) return reply(409, { error: JOB_CUSTOMER_RACE, code: 'stale' });

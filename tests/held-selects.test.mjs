@@ -278,7 +278,7 @@ const EXCEPTIONS = {
     'Tabs/AccountsTab.jsx {hasPipe}': state({ currentFilters: {} }, { setHasPipe: 4 }, "the tab's own filters, set by this panel alone and kept nowhere"),
     "Tabs/DispatchTab.jsx {JOB_LINE_TYPES.includes(l.itemType) ? l.itemType : 'part'}": read((v) => ({ l: { itemType: v } }), 'cleanInvoiceLines reads every other word as a part too, so what is drawn is what is billed'),
     'Tabs/DispatchTab.jsx {filter}': state({}, { setFilter: 2 }, 'all, until picked here'),
-    "Tabs/DispatchTab.jsx {appliedTemplate ? appliedTemplate.id : ''}": state(NEW_JOB(), { setAppliedTemplate: 10 }, "each names a template found on the org's list in the same press"),
+    "Tabs/DispatchTab.jsx {appliedTemplate ? appliedTemplate.id : ''}": state(NEW_JOB(), { setAppliedTemplate: 9 }, "each names a template found on the org's list in the same press"),
     'Tabs/DispatchTab.jsx {newJobForm.trade}': state(NEW_JOB(), { 'setNewJobForm.trade': 11 }, 'New Job starts empty and nothing stored opens in it; a template sets no category'),
     'Tabs/DispatchTab.jsx {newJobForm.jobType}': state(NEW_JOB(), { 'setNewJobForm.jobType': 12 }, 'the same; a category picked anew drops a type it does not offer'),
     'Tabs/DispatchTab.jsx {newJobForm.priority}': state(NEW_JOB(), { 'setNewJobForm.priority': 11 }, "normal, or a template's through templatePriority, which drops a word that is none of ours"),

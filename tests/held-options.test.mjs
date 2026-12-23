@@ -50,6 +50,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { assigneeOptions } from '../src/utils/automationEvents.js';
 import { propertyTypesOf } from '../src/utils/propertyTypes.js';
+import { newJobBody } from '../src/utils/newJobBody.js';
 import { jobStatusLabel } from '../src/utils/jobChanges.js';
 
 const ROOT = new URL('../', import.meta.url);
@@ -330,8 +331,8 @@ test('§0.321 New Job\'s Min License: a job starts with none, None is a choice, 
     // Moved in §0.323: the org's levels read by the one rule (licenseLevelsOf, src/utils/licenseRank.js; tests/license-rank.test.mjs).
     assert.ok(d.includes('    const licLevels = licenseLevelsOf(settings);'), "the levels the condition asks are the org's (the second review)");
 
-    assert.ok(d.includes('                minLicense:      newJobForm.minLicense || null,\n                needSkills:'), 'the job sends none as null');
-    assert.ok(d.includes('                minLicense:      newJobForm.minLicense || null,   // as sent'), 'and the board\'s row holds what was sent');
+    // Moved in §0.444: read off the body New Job sends; the board's row is the job as stored.
+    assert.equal(newJobBody({ ...EMPTY_JOB, customer: 'Acme', title: 'x' }, { customers: [], accounts: [], jobId: 'j' }).body.minLicense, null, 'the job sends none as null');
 });
 
 test('§0.321 time off: no reason is refused in words, never sent as \'pto\'; a type the list lost is drawn as itself', () => {

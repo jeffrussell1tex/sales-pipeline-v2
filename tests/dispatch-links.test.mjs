@@ -131,7 +131,7 @@ test("THE GUARD: every Dispatch write path asks the links it names anew — afte
     // (an id this org holds is answered with its job) and before the insert — the refusal before anything is written.
     assert.ok(j.includes('const linked = await checkLinks(JOB_LINKS, data, null, orgId);') && j.includes('const linked = await checkLinks(JOB_LINKS, data, current, orgId);'), 'the create (nothing held) and the update');
     assert.ok(inOrder(j, '            const landed = await heldJob(orgId, data.id);', '            if (landed) return landed;', '            const linked = await checkLinks(JOB_LINKS, data, null, orgId);', REFUSE,
-        '            Object.assign(data, linked.set);', 'await db.insert(dispatchJobs).values(r).onConflictDoNothing({ target: dispatchJobs.id }).returning();'), 'the create, in order');
+        '            Object.assign(data, linked.set);', 'db.insert(dispatchJobs).values(row).returning(),'), 'the create, in order');
 
     const t = fn('dispatch-technicians');
     assert.ok(t.includes("const TECH_LINKS = [{ key: 'assignedVehicleId', kind: 'vehicle' }];"));
@@ -204,7 +204,7 @@ test("THE GUARD: every Dispatch write path asks the links it names anew — afte
     // Reversed in §0.290: the create read the plan and technician the customer it would write over held; it is a create only —
     // the held look (this org's), then its account, plan and technician asked with nothing held, refused before the insert.
     assert.ok(inOrder(c, '            const landed = await heldCustomer(orgId, data.id);', '            if (landed) return landed;', '            const linked = await checkLinks(CUSTOMER_LINKS, data, null, orgId);', REFUSE,
-        '            Object.assign(data, linked.set);', 'await db.insert(dispatchCustomers)', '.onConflictDoNothing({ target: dispatchCustomers.id }).returning();'), 'the create asks its plan and technician with nothing held');
+        '            Object.assign(data, linked.set);', 'db.insert(dispatchCustomers).values(row).onConflictDoNothing({ target: dispatchCustomers.id }).returning(),'), 'the create asks its plan and technician with nothing held');
     // A location's customer is asked after its held look and before its insert, as it was before its upsert.
     assert.ok(inOrder(c, '                const landed = await heldLocation(orgId, data.id);', '                if (landed) return landed;', '                const [ownCust] = await db.select({ id: dispatchCustomers.id }).from(dispatchCustomers)',
         '.where(and(eq(dispatchCustomers.id, data.customerId), eq(dispatchCustomers.orgId, orgId)));', "if (!ownCust) return { statusCode: 404, headers, body: JSON.stringify({ error: 'Customer not found' }) };",

@@ -435,6 +435,12 @@ export const ANSWERS = {
             ["a create whose id the org holds (409)", "409 409 reps 409 tcd ro dunk out"],
             ["a create whose id the org holds (409), Dispatch open to reps", "409 409 409 409 tcd ro dunk out"],
             ["a job for a deal two customers stand for, naming neither (409)", "409 409 reps 409 tcd ro dunk out"],   // §0.319
+            // §0.444: New Job as one request.
+            ["a job with a new customer and address: Dispatch on", "201 201 reps 201 tcd ro dunk out"],
+            ["a job with a new customer and address: Dispatch open to reps", "201 201 201 201 tcd ro dunk out"],
+            ["a job whose new customer names a number of its own (400)", "400 400 reps 400 tcd ro dunk out"],
+            ["a job for another rep's deal: a rep does not find it", "201 201 404 201 tcd ro dunk out"],
+            ["a job moved to another rep's deal: a rep does not find it", "200 200 404 200 404 ro dunk out"],
             ["a deal's hold, asked before New Job makes any customer", "200 200 reps 200 tcd 200 dunk out"],   // §0.319
             ["a Technician reads no job they are not on (404)", "200 200 reps 200 404 200 dunk out"],
             ["a Technician reads a job they are on", "200 200 reps 200 200 200 dunk out"],

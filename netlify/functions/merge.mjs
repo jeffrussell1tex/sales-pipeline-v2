@@ -9,7 +9,7 @@ import { verifyAuth } from './auth.mjs';
 import { fitRefusal } from './_inputs.mjs';   // an id that is an id, values their columns hold (state §0.419)
 import { serverErrorBody, auditAs, getCallerName, CUSTOMER_ACCOUNT_INDEX, violatesIndex, memberNamesOf } from './_lib.mjs';
 import { rosterById } from '../../src/utils/recordOwner.js';
-import { mergeCustomerRefusal, MERGE_CUSTOMER_CHANGED, undoCustomerRefusal } from '../../src/utils/dispatchCustomer.js';
+import { mergeCustomerRefusal, MERGE_CUSTOMER_CHANGED, undoCustomerRefusal, customerMovedOf, customerLabel } from '../../src/utils/dispatchCustomer.js';
 import { UNDO_CHANGED, undoRefusal, upIdOf, orgChartUnion, survivorRestore, undoPlaces, dealsByIdOf, dealsByNameOn, survivorRowsOf, undoKept, undoDetail, invoicesLeftWords } from '../../src/utils/mergeUndo.js';
 import { rankOf, mergePlacement } from '../../src/utils/accountParent.js';
 import { idlessNamesOf, claimRenames, contactPairOf, companyGone, recordsTouched, ownerPairOf, activityMerged, taskMerged, dealMerged, dealParted, alike } from '../../src/utils/mergeLinks.js';
@@ -200,10 +200,11 @@ export const handler = async (event) => {
         // One customer for one CRM account (state §0.318; Jeff, 1 Dec: "Block duplicate customers"): a merge that would
         // leave the survivor more than one dispatch customer — the two accounts' customers, read in this org — is refused,
         // naming them, nothing written; the database's index stands under it for one linked since (mergeBatch).
-        const pairCustomers = await db.select({ id: dispatchCustomers.id, name: dispatchCustomers.name, customerNumber: dispatchCustomers.customerNumber })
+        const pairCustomers = await db.select({ id: dispatchCustomers.id, name: dispatchCustomers.name, customerNumber: dispatchCustomers.customerNumber, accountId: dispatchCustomers.accountId })
             .from(dispatchCustomers).where(and(eq(dispatchCustomers.orgId, orgId), inArray(dispatchCustomers.accountId, [survivorId, archivedId])));
         const customerRefusal = mergeCustomerRefusal(archName, survName, pairCustomers);
         if (customerRefusal) return { statusCode: 409, headers, body: JSON.stringify({ error: customerRefusal }) };
+        const customerMoved = customerMovedOf(pairCustomers, archivedId, survName);   // it keeps its own name: said (state §0.444)
 
         // Name-string references that should now point at the surviving name.
         const nameOldValues = [archName];
@@ -426,9 +427,9 @@ export const handler = async (event) => {
         const [updatedSurvivor] = done.results[survivorAt];
         const summary = recordsTouched(rewrites, (r) => r.table);
         // The merge log is the undo record; the audit log is the who-did-what record (§0.143).
-        await auditAs(orgId, userId, { action: 'account.merged', entityType: 'account', entityId: survivorId, entityName: survName, detail: `${archName} merged in · ${Object.values(summary).reduce((a, n) => a + n, 0)} references repointed${invoicesLeft ? ` · ${invoicesLeftWords(invoicesLeft)} on the account merged away` : ''} · undo ${logId}` });
+        await auditAs(orgId, userId, { action: 'account.merged', entityType: 'account', entityId: survivorId, entityName: survName, detail: `${archName} merged in · ${Object.values(summary).reduce((a, n) => a + n, 0)} references repointed${invoicesLeft ? ` · ${invoicesLeftWords(invoicesLeft)} on the account merged away` : ''}${customerMoved ? ` · Dispatch customer ${customerLabel(customerMoved)} moved too, keeping its own name` : ''} · undo ${logId}` });
 
-        return { statusCode: 200, headers, body: JSON.stringify({ account: updatedSurvivor, archivedId, mergeLogId: logId, rewriteSummary: summary, invoicesLeft }) };
+        return { statusCode: 200, headers, body: JSON.stringify({ account: updatedSurvivor, archivedId, mergeLogId: logId, rewriteSummary: summary, invoicesLeft, customerMoved }) };
     } catch (err) {
         console.error('Merge error:', err.message);
         console.error('Merge error stack:', err.stack);

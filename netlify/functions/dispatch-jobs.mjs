@@ -1,19 +1,21 @@
 import { db } from '../../db/index.js';
 import {
+    dispatchCustomers,
     dispatchJobs,
     dispatchJobLineItems,
     dispatchJobStatusHistory,
-    dispatchTechnicians,
+    dispatchServiceLocations,
     invoices,
 } from '../../db/schema.js';
 import { eq, and, desc, ne, sql, notExists, getTableColumns } from 'drizzle-orm';
+import { randomUUID } from 'node:crypto';
 import { verifyAuth, isTechnician } from './auth.mjs';
 import { isRecordId, fitRefusal, shapeRefusal, blankRefusal } from './_inputs.mjs';   // an id that is an id, values their columns hold (state §0.419), lists that are lists (§0.439)
 import { techJob, techLine } from './_techView.mjs';   // what a Technician is told of a job (state §0.439)
 import { FINISHED_STATUSES } from '../../src/utils/customerNotifications.js';
 import { endAt, endKept } from './_visitEnd.mjs';
 import { dispatchGate } from './_dispatchGate.mjs';
-import { serverErrorBody, withNumberRetry, getCallerName, auditAs, ownIdTaken, rowLock } from './_lib.mjs';
+import { serverErrorBody, withNumberRetry, getCallerName, auditAs, writeAudits, ownIdTaken, rowLock, batchLost, violatesIndex, CUSTOMER_ACCOUNT_INDEX } from './_lib.mjs';
 // Customer-facing notifications (state §0.111): decided and sent AFTER the row
 // is written, from the stored before/after rows; never changes the response.
 import { notifyCustomer } from './_customerNotify.mjs';
@@ -27,7 +29,12 @@ import { licenseLevelsOf, levelRefused } from '../../src/utils/licenseRank.js'; 
 import { listLinksDecided } from '../../src/utils/listLinks.js';   // a category, type or skill named anew is one of the org's (state §0.410)
 import { wordsRefused, JOB_WORDS } from '../../src/utils/dispatchWords.js';   // a priority or a time window named anew is one of its list (state §0.443)
 import { requestYear } from './_screenDay.mjs';   // a job number's year (state §0.425)
-import { jobDealRefusal } from './_jobDeal.mjs';   // a job for a deal two customers stand for names one of them (state §0.319)
+// Whose job it is, by the one rule quote -> job reads too, and what a batch making or naming a customer opens with (state §0.319, §0.444).
+import { customerLists, customerOfDealId, customersAsRead, dealAsk, jobDealRefusal, liveAccountOf, madeNameFor, refusalOf, stillThere } from './_jobDeal.mjs';
+import { accountTaken, accountTakenAfter, customerRowOf, locationRowOf, nextCustomerNumber, normaliseCust, normaliseLoc, takenReply } from './dispatch-customers.mjs';
+import { accountLinkOf, customerForText, jobDealCustomer } from '../../src/utils/dispatchCustomer.js';
+import { dealAccess } from './_dealAccess.mjs';   // a rep names only a deal they may read (state §0.444)
+import { notInOrg } from '../../src/utils/linkIds.js';
 
 // A job's customer, service location, CRM account and deal: live rows of this org when a write names
 // them anew (state §0.199) — and since §0.201 its crew, vehicle, the units reserved for it, its service plan
@@ -153,17 +160,18 @@ async function jobAfterNotice(orgId, jobId, written) {
     }
 }
 
-async function recordStatusChange(orgId, jobId, fromStatus, toStatus, changedBy, note) {
-    await db.insert(dispatchJobStatusHistory).values({
-        id:         `sh_${Date.now()}_${Math.random().toString(36).slice(2,7)}`,
-        orgId,
-        jobId,
-        fromStatus: fromStatus ?? null,
-        toStatus,
-        changedBy:  changedBy ?? null,
-        note:       note ?? null,
-        createdAt:  new Date(),
-    }).catch(() => {}); // non-fatal
+const statusRow = (orgId, jobId, fromStatus, toStatus, changedBy, note) => ({
+    id:         `sh_${Date.now()}_${Math.random().toString(36).slice(2,7)}`,
+    orgId,
+    jobId,
+    fromStatus: fromStatus ?? null,
+    toStatus,
+    changedBy:  changedBy ?? null,
+    note:       note ?? null,
+    createdAt:  new Date(),
+});
+async function recordStatusChange(orgId, ...moved) {
+    await db.insert(dispatchJobStatusHistory).values(statusRow(orgId, ...moved)).catch(() => {}); // non-fatal
 }
 
 // Human-readable job number, JOB-2026-0042. Same rules as customerNumber:
@@ -257,9 +265,12 @@ const besideOf = (updates) => ({
     ...('actualEnd' in updates ? {} : { actualEnd: 'status' in updates ? endAt(updates.status) : endKept }),
     ...('customerId' in updates ? { publicToken: sql`case when ${dispatchJobs.customerId} = ${updates.customerId} then ${dispatchJobs.publicToken} end` } : {}),
 });
-async function officeWrite(orgId, id, updates, saw = {}) {
+// `pair` (state §0.444): the deal and the customer as this save judged them, when it names either anew — two saves at once, one
+// moving the deal and one the customer, each read a pair the rule allows and left one it refuses.
+async function officeWrite(orgId, id, updates, saw = {}, pair = null) {
     const a = saw.appointment, c = saw.crew;
     const seen = and(
+        pair ? sql`${dispatchJobs.customerId} is not distinct from ${pair.customerId ?? null}::text and ${dispatchJobs.opportunityId} is not distinct from ${pair.opportunityId ?? null}::text` : undefined,   // never null: `and` keeps it, and no row is found
         saw.status === undefined ? undefined : textIs(dispatchJobs.status, 'unscheduled', saw.status),
         a && and(textIs(dispatchJobs.scheduledDate, '', a.scheduledDate), textIs(dispatchJobs.scheduledStart, '', a.scheduledStart),
             textIs(dispatchJobs.scheduledEnd, '', a.scheduledEnd), textIs(dispatchJobs.timeSlot, 'anytime', a.timeSlot),
@@ -296,10 +307,82 @@ async function missedOfficeJob(orgId, id, updates, saw) {
 // screen to take; nothing written. It was an upsert of the whole row: another member's schedule and crew given in between
 // were written over. null when this org holds no such job — another org's id is the words alone. Its callers await it: a
 // failed read is the handler's 500, never an answer with no job.
+// Since §0.444 with the customer and the address it stands on, as stored: New Job makes them with the job, and the screen of a
+// press that lost its answer holds neither.
 async function heldJob(orgId, id) {
     const [held] = await db.select().from(dispatchJobs).where(and(eq(dispatchJobs.id, id), eq(dispatchJobs.orgId, orgId)));
-    return held ? { statusCode: 409, headers, body: JSON.stringify({ error: 'That job id is already in use.', code: 'idInUse', job: normaliseJob(held) }) } : null;
+    return held ? { statusCode: 409, headers, body: JSON.stringify({ error: 'That job id is already in use.', code: 'idInUse', job: normaliseJob(held), ...(await standsOn(orgId, held)) }) } : null;
 }
+async function standsOn(orgId, job) {
+    const [customer] = await db.select().from(dispatchCustomers).where(and(eq(dispatchCustomers.id, job.customerId), eq(dispatchCustomers.orgId, orgId)));
+    const [location] = job.locationId
+        ? await db.select().from(dispatchServiceLocations).where(and(eq(dispatchServiceLocations.id, job.locationId), eq(dispatchServiceLocations.orgId, orgId))) : [];
+    return { customer: customer ? normaliseCust(customer) : null, location: location ? normaliseLoc(location) : null };
+}
+
+// ── New Job as one request (state §0.444) ────────────────────────────────────
+// It was three: the customer, the address, then the job — a job refused after the first two left a customer and an address no
+// job uses. A create may name `newCustomer` in place of its customerId and `newLocation` in place of its locationId, made with
+// the job in one batch: all stored or none. Their ids, numbers and the rest are the server's.
+const says = (statusCode, error, field) => ({ statusCode, headers, body: JSON.stringify({ error, ...(field ? { field } : {}) }) });
+const typedText = (v) => (typeof v === 'string' ? v.trim() : '');
+const NEW_PARTS = {
+    newCustomer: { name: 'string', accountId: 'string', forDeal: 'boolean' },
+    newLocation: { address: 'string', city: 'string', state: 'string', zip: 'string' },
+};
+// The 400 of a new part that is none — not named values, a key it does not have, a value of another kind — or null.
+function partRefusal(data) {
+    for (const [part, keys] of Object.entries(NEW_PARTS)) {
+        const v = data[part];
+        if (v == null) continue;
+        if (typeof v !== 'object' || Array.isArray(v)) return says(400, `${part} must be named values.`, part);
+        const odd = Object.keys(v).find((k) => !Object.hasOwn(keys, k) || (v[k] != null && typeof v[k] !== keys[k]));
+        if (odd !== undefined) return says(400, Object.hasOwn(keys, odd) ? `${part} — ${odd} is not a value it can hold.` : `${part} has no ${odd}.`, odd);
+    }
+    if (data.newCustomer && data.customerId) return says(400, 'A job names its customer or a new one, not both.', 'newCustomer');
+    if (data.newLocation && data.locationId) return says(400, 'A job names its address or a new one, not both.', 'newLocation');
+    if (data.newCustomer && !typedText(data.newCustomer.name)) return says(400, 'Customer is required.', 'name');
+    if (data.newLocation && !typedText(data.newLocation.address)) return says(400, 'The job address is required.', 'address');
+    if (data.newLocation && !typedText(data.newLocation.city)) return says(400, 'City is required when a job address is entered.', 'city');
+    return null;
+}
+
+// Who a `newCustomer` is: { refused } — the answer to give — { customer }, one this org holds, or { made }, the customer to
+// make. A won deal's (`forDeal`): the one the deal stands on, as quote -> job finds it, else one named by its account. Any other
+// is a name typed or a CRM account picked, read over the org's whole lists.
+async function newCustomerOf(auth, wanted, whose, lists, again) {
+    const id = 'dcust_' + randomUUID(), name = typedText(wanted.name);
+    if (wanted.forDeal && whose) {
+        // Two customers stand for it: the hold the ask answered, one of them to pick; no account of its own to stand on: quote -> job's.
+        if (whose.found.refusal) return { refused: { statusCode: 409, headers, body: JSON.stringify(jobDealCustomer(whose.found, null) || await refusalOf(auth, whose.found, lists)) } };
+        return whose.found.customer ? { customer: whose.found.customer } : { made: { id, name: await madeNameFor(auth, whose, name), accountId: whose.linkTo } };
+    }
+    if (accountLinkOf(wanted.accountId)) {
+        const linked = await checkLinks([{ key: 'accountId', kind: 'account' }], { accountId: wanted.accountId }, null, auth.orgId);
+        if (linked.error) return { refused: says(linked.status, linked.error, linked.field) };
+        const accountId = linked.set.accountId || wanted.accountId;
+        const other = await accountTaken(auth.orgId, accountId, id);
+        // Asked again, it was made since the first ask (another New Job for this account, at the same moment): it is that job's too.
+        if (other) return again ? { customer: { ...other, accountId } } : { refused: takenReply(other) };
+        return { made: { id, name, accountId } };
+    }
+    const typed = customerForText(name, lists.customers, lists.accounts);
+    if (typed.refusal) return { refused: { statusCode: 409, headers, body: JSON.stringify(await refusalOf(auth, typed, lists, 'typed')) } };
+    if (typed.customer) return { customer: typed.customer };
+    return { made: { id, name: typed.account?.name || name, accountId: typed.account?.id ?? null } };
+}
+
+// An address a job names anew is one of its customer's (state §0.444): any of the org's was taken, another customer's too.
+async function strayAddress(orgId, locationId, customerId) {
+    if (!locationId) return null;
+    const [at] = await db.select({ customerId: dispatchServiceLocations.customerId }).from(dispatchServiceLocations)
+        .where(and(eq(dispatchServiceLocations.id, locationId), eq(dispatchServiceLocations.orgId, orgId)));
+    if (!at) return says(404, notInOrg('location'), 'locationId');   // deleted since the check before this
+    return at.customerId === customerId ? null : says(400, 'That address is not one of this customer’s — pick one of theirs.', 'locationId');
+}
+// The primary key of a create's id: another row holds it. No number to take again — it is said, never retried.
+const JOB_ID_INDEX = 'dispatch_jobs_pkey';
+class JobIdTaken extends Error {}
 
 const PARTS = { lineitems: ['GET', 'POST', 'DELETE'], history: ['GET'] };
 
@@ -351,7 +434,11 @@ export const handler = async (event) => {
         // rep's narrowed ones (the review). { hold: null }, or the 409's body a job naming none of them would meet.
         if (event.httpMethod === 'GET' && params.dealCustomers) {
             if (tech) return { statusCode: 403, headers, body: JSON.stringify({ error: 'Technicians cannot create or delete jobs.' }) };
-            return { statusCode: 200, headers, body: JSON.stringify({ hold: await jobDealRefusal(orgId, String(params.dealCustomers), null) }) };
+            // Since §0.444 with who stands for the deal, or the name a customer would be made under, or why none can be chosen; a
+            // deal the caller may not read answers as one that is not there.
+            const dealId = String(params.dealCustomers);
+            const whose = (await dealAccess(auth, dealId)).canRead ? await customerOfDealId(orgId, dealId) : null;
+            return { statusCode: 200, headers, body: JSON.stringify(whose ? { hold: jobDealCustomer(whose.found, null), deal: await dealAsk(auth, whose) } : { hold: null }) };
         }
         // Each part answers its own methods (state §0.439): a PUT to a job's line items edited the job itself.
         if (resource && !(PARTS[resource] || []).includes(event.httpMethod)) return { statusCode: 405, headers, body: JSON.stringify({ error: 'Method not allowed' }) };
@@ -456,7 +543,7 @@ export const handler = async (event) => {
 
         if (event.httpMethod === 'POST') {
             const data = JSON.parse(event.body || '{}');
-            if (!isRecordId(data?.id) || !data.customerId || !data.title) {
+            if (!isRecordId(data?.id) || !(data.customerId || data.newCustomer) || !data.title) {
                 return { statusCode: 400, headers, body: JSON.stringify({ error: 'id, customerId, title required' }) };
             }
             // A status is one of the job's (state §0.286, the review): one stored outside them made every later move a 400 —
@@ -465,7 +552,7 @@ export const handler = async (event) => {
                 return { statusCode: 400, headers, body: JSON.stringify({ error: `status is one of: ${JOB_STATUSES.join(', ')}.`, field: 'status' }) };
             }
 
-            const shaped = shapeRefusal(JOB_SHAPES, data, headers);
+            const shaped = shapeRefusal(JOB_SHAPES, data, headers) || partRefusal(data);
             if (shaped) return shaped;
             // A create only (state §0.290): an id this org holds is answered with its job before any link is asked — one deleted
             // since is no refusal of a create that landed.
@@ -479,16 +566,36 @@ export const handler = async (event) => {
             if (badLevel) return { statusCode: badLevel.status, headers, body: JSON.stringify({ error: badLevel.error, field: badLevel.field }) };
             const listed = listLinksDecided(JOB_LISTS, data, null, gate.extra);
             if (listed.error) return { statusCode: listed.status, headers, body: JSON.stringify({ error: listed.error, field: listed.field }) };
-            // Each link it names is one of this org's (state §0.199).
+            // Each link it names is one of this org's (state §0.199). A new customer's account is the server's to copy (§0.444).
+            if (data.newCustomer) delete data.accountId;
             const linked = await checkLinks(JOB_LINKS, data, null, orgId);
             if (linked.error) return { statusCode: linked.status, headers, body: JSON.stringify({ error: linked.error, field: linked.field }) };
             Object.assign(data, linked.set);
+            // Its deal is one the caller may read (state §0.444): a rep named any of the org's, and was told whose it is.
+            if (data.opportunityId && !(await dealAccess(auth, data.opportunityId)).canRead) return says(404, notInOrg('deal'), 'opportunityId');
+            // Who its customer is, read once over the org's whole lists: the deal's (state §0.319), and a new one's (§0.444).
+            const whose = data.opportunityId ? await customerOfDealId(orgId, data.opportunityId) : null;
+            const lists = whose?.lists || (data.newCustomer ? await customerLists(orgId) : null);
+            const who = data.newCustomer ? await newCustomerOf(auth, data.newCustomer, whose, lists, !!event.askedAgain) : {};
+            if (who.refused) return who.refused;
+            const made = who.made || null;
+            if (data.newCustomer) {
+                data.customerId = made?.id || who.customer.id;
+                data.accountId = made ? made.accountId : (data.newCustomer.forDeal && whose?.linkTo) || liveAccountOf(lists, who.customer.accountId)?.id || null;
+            }
             // A deal two customers stand for (state §0.319; Jeff, 1 Dec: "Pick one of them"): the job names one of them, else
             // 409 code 'dealCustomers' naming them, nothing written — never a 404 a screen would drop a copied deal over.
-            if (data.opportunityId) {
-                const dealRefused = await jobDealRefusal(orgId, data.opportunityId, data.customerId);
-                if (dealRefused) return { statusCode: 409, headers, body: JSON.stringify(dealRefused) };
-            }
+            const dealRefused = whose ? jobDealCustomer(whose.found, data.customerId) : null;
+            if (dealRefused) return { statusCode: 409, headers, body: JSON.stringify(dealRefused) };
+            const stray = await strayAddress(orgId, data.locationId, data.customerId);
+            if (stray) return stray;
+            // The address it makes: the customer's default where that customer is made with it, never over one they have.
+            const now = new Date();
+            const place = data.newLocation ? locationRowOf(orgId, {
+                id: 'dloc_' + randomUUID(), customerId: data.customerId, name: typedText(data.newLocation.address), address: typedText(data.newLocation.address), city: typedText(data.newLocation.city),
+                state: typedText(data.newLocation.state) || null, zip: typedText(data.newLocation.zip) || null, isDefault: !!made,
+            }, now) : null;
+            if (place) data.locationId = place.id;
 
             // jobNumber is issued inside the retry below, so a collision re-reads
             // the maximum instead of retrying with the same losing number.
@@ -547,35 +654,70 @@ export const handler = async (event) => {
                 // history records who moved each status, server-side.
                 createdBy:        userId ?? null,
                 dispatchedBy:     null,
-                createdAt:        new Date(),
-                updatedAt:        new Date(),
+                createdAt:        now,
+                updatedAt:        now,
             });
 
-            const misfit = fitRefusal(dispatchJobs, buildRow(''), headers);
+            const customerRow = (customerNumber) => customerRowOf(orgId, made, customerNumber, gate.extra, now);
+            const misfit = fitRefusal(dispatchJobs, buildRow(''), headers) || (made && fitRefusal(dispatchCustomers, customerRow(''), headers)) || (place && fitRefusal(dispatchServiceLocations, place, headers));
             if (misfit) return misfit;
-            const { row, written } = await withNumberRetry(async () => {
-                const r = buildRow(await nextJobNumber(orgId, requestYear(event)));
-                // On its id alone: a number taken meanwhile is the retry's, never a create that wrote nothing.
-                const [w] = await db.insert(dispatchJobs).values(r).onConflictDoNothing({ target: dispatchJobs.id }).returning();
-                return { row: r, written: w };
-            }, { label: 'job number' });
-
-            // Nothing written: the same create landed beside this one (this org's, answered with its job), or another org holds
-            // the id (state §0.166 — the status history, customer notice and audit below went on regardless): the words alone.
-            if (!written) {
+            // One batch, all stored or none (state §0.444). It opens by holding what the answer above stood on: the org's customers,
+            // where it makes one (two creates of one new name each made it); else the customer the job names, and the address.
+            const held = () => [
+                ...(made ? customersAsRead(orgId, lists.mark, made.accountId) : stillThere(dispatchCustomers, data.customerId, orgId)),
+                ...(data.locationId && !place ? stillThere(dispatchServiceLocations, data.locationId, orgId, data.customerId) : []),
+            ];
+            let stored;
+            try {
+                stored = await withNumberRetry(async () => {
+                    const row = buildRow(await nextJobNumber(orgId, requestYear(event)));
+                    const customer = made ? customerRow(await nextCustomerNumber(orgId)) : null;
+                    const opening = held();
+                    try {
+                        // The job before the rest, and plain: an id already used is what fails, never the customer's account, and
+                        // aborts them all — they were written beside a job that wrote nothing.
+                        const answers = await db.batch([
+                            ...opening,
+                            db.insert(dispatchJobs).values(row).returning(),
+                            ...(customer ? [db.insert(dispatchCustomers).values(customer)] : []),
+                            ...(place ? [db.insert(dispatchServiceLocations).values(place)] : []),
+                            db.insert(dispatchJobStatusHistory).values(statusRow(orgId, data.id, null, row.status, userId, 'Job created')),
+                            db.select().from(dispatchCustomers).where(and(eq(dispatchCustomers.id, data.customerId), eq(dispatchCustomers.orgId, orgId))),
+                            ...(data.locationId ? [db.select().from(dispatchServiceLocations).where(and(eq(dispatchServiceLocations.id, data.locationId), eq(dispatchServiceLocations.orgId, orgId)))] : []),
+                        ]);
+                        const at = opening.length + 2 + (customer ? 1 : 0) + (place ? 1 : 0);
+                        return { written: answers[opening.length][0], customer: answers[at][0] || customer, location: data.locationId ? answers[at + 1][0] || place : null };
+                    } catch (err) { throw violatesIndex(err, JOB_ID_INDEX) ? new JobIdTaken() : err; }
+                }, { label: 'job or customer number' });
+            } catch (lost) {
+                // Nothing was written by it. The same create landed beside this one — or this one did, its answer lost: this org's,
+                // answered with its job, before any other reading of the refusal. Another org's id: the words alone (state §0.166).
                 const beside = await heldJob(orgId, data.id);
                 if (beside) return beside;
+                if (lost instanceof JobIdTaken) return { statusCode: 409, headers, body: JSON.stringify({ error: 'That job id is already in use.' }) };
+                // A customer made or gone, or an account linked, between the read and the batch: asked again from the top, once —
+                // the customer the other press made is found and taken — then said.
+                const accountLost = violatesIndex(lost, CUSTOMER_ACCOUNT_INDEX);
+                if ((accountLost || batchLost(lost)) && !event.askedAgain) return await handler({ ...event, askedAgain: true });
+                if (accountLost) return await accountTakenAfter(lost, orgId, made?.accountId, made?.id);
+                if (batchLost(lost)) return { statusCode: 409, headers, body: JSON.stringify({ error: 'Dispatch’s customers changed while this job was being saved. Nothing was saved — press Save again.', code: 'stale' }) };
+                throw lost;
             }
-            if (!written) return { statusCode: 409, headers, body: JSON.stringify({ error: 'That job id is already in use.' }) };
+            const { written, customer, location } = stored;
 
-            // The history and the audit row before the notice (state §0.439): a mail service that never answered left neither.
-            await recordStatusChange(orgId, data.id, null, row.status, userId, 'Job created');
-            await auditAs(orgId, userId, { action: 'dispatch_job.created', entityType: 'dispatch_job', entityId: written.id, entityName: `${written.jobNumber} · ${written.title || 'Untitled'}`, detail: `${written.status}${written.jobType ? ' · ' + written.jobType : ''}${written.scheduledDate ? ' · ' + written.scheduledDate : ''}` });
+            // The audit rows before the notice (state §0.439): a mail service that never answered left none. Each only for what
+            // this request made.
+            await writeAudits(orgId, userId, [
+                made && { action: 'dispatch_customer.created', entityType: 'dispatch_customer', entityId: customer.id, entityName: customer.name, detail: `${customer.customerNumber}${customer.customerType ? ' · ' + customer.customerType : ''} · with ${written.jobNumber}` },
+                place && { action: 'dispatch_location.created', entityType: 'dispatch_customer', entityId: place.customerId, entityName: place.name, detail: [place.address, place.city].join(', ') },
+                { action: 'dispatch_job.created', entityType: 'dispatch_job', entityId: written.id, entityName: `${written.jobNumber} · ${written.title || 'Untitled'}`, detail: `${written.status}${written.jobType ? ' · ' + written.jobType : ''}${written.scheduledDate ? ' · ' + written.scheduledDate : ''}` },
+            ]);
             // A job created already scheduled confirms the appointment (§0.111).
             await notifyCustomer({ orgId, before: null, after: written, actorName: await getCallerName(userId, orgId) });
             const inserted = await jobAfterNotice(orgId, data.id, written);
 
-            return { statusCode: 201, headers, body: JSON.stringify({ job: normaliseJob(inserted) }) };
+            return { statusCode: 201, headers, body: JSON.stringify({ job: normaliseJob(inserted),
+                customer: customer ? normaliseCust(customer) : null, location: location ? normaliseLoc(location) : null, customerCreated: !!made }) };
         }
 
         if (event.httpMethod === 'PUT') {
@@ -684,9 +826,14 @@ export const handler = async (event) => {
             // what it already holds never asked again.
             const dealAnew = 'opportunityId' in data && data.opportunityId !== current.opportunityId;
             const customerAnew = 'customerId' in data && data.customerId !== current.customerId;
+            if (dealAnew && data.opportunityId && !(await dealAccess(auth, data.opportunityId)).canRead) return says(404, notInOrg('deal'), 'opportunityId');   // as a create's (state §0.444)
             if (dealAnew || customerAnew) {
                 const dealRefused = await jobDealRefusal(orgId, 'opportunityId' in data ? data.opportunityId : current.opportunityId, 'customerId' in data ? data.customerId : current.customerId);
                 if (dealRefused) return { statusCode: 409, headers, body: JSON.stringify(dealRefused) };
+            }
+            if ('locationId' in data && data.locationId !== current.locationId) {
+                const stray = await strayAddress(orgId, data.locationId, 'customerId' in data ? data.customerId : current.customerId);
+                if (stray) return stray;
             }
 
             const scalarFields = [
@@ -728,7 +875,10 @@ export const handler = async (event) => {
 
             // Answered from its own write (state §0.268): a read after it could fail with the write landed, a 500 over a save that
             // took (census-D §2C). Written with the job it replaced, read under the write's own lock (state §0.285).
-            const { before: replaced, written } = await officeWrite(orgId, id, updates, named.seen);
+            const pair = dealAnew || customerAnew ? { customerId: current.customerId, opportunityId: current.opportunityId } : null;
+            const { before: replaced, written } = await officeWrite(orgId, id, updates, named.seen, pair);
+            // Its deal or customer moved since they were judged together (state §0.444): judged once more on the job as it stands.
+            if (!written && pair && !event.askedAgain) return await handler({ ...event, askedAgain: true });
             if (!written) return await missedOfficeJob(orgId, id, updates, named.seen);   // gone, already, or moved since (state §0.286, §0.289)
 
             // Write status history if status changed — from the job the write replaced, never the PUT's read (state §0.285)

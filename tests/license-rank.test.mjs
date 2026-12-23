@@ -21,8 +21,8 @@ const { DEFAULT_SETTINGS } = await import('../src/utils/settingsDefaults.js');
 const scoreTech = (() => {
     const old = (s.match(/const LICENSE_ORDER = [^\n]*;/) || [''])[0];
     const body = between(s, 'const scoreTech = (tech, job, allJobs, skills, avail = {}) => {', '\n};\n') + '\n};';
-    return new Function('licenseFit', 'DOW', 'fromYmd', 'shiftForDate', 'blocksOnDate', 'fmt12', 'labelise',
-        `${old}\n${body}\nreturn scoreTech;`)(rank.licenseFit, [], () => new Date(), () => true, () => [], String, String);
+    return new Function('licenseFit', 'DOW', 'fromYmd', 'shiftForDate', 'blocksOnDate', 'fmt12', 'labelise', 'hoursInWeek', 'ymd', 'jobIsOver',
+        `${old}\n${body}\nreturn scoreTech;`)(rank.licenseFit, [], () => new Date(), () => true, () => [], String, String, () => 0, String, () => false);   // the hours counted when scored (§0.444): none here
 })();
 const ORG = ['Helper', 'Tech', 'Senior'];
 const licenceWords = (tech, job, avail) => {
@@ -77,7 +77,7 @@ test("L4 every scorer hands in the org's levels; no table of the app's names rem
     assert.ok(between(s, 'const scoreTech = (', '\n};\n').includes('        const fit = licenseFit(tech.license, job.minLicense, avail.licenses);'));
     assert.ok(s.includes('    const licLevels = licenseLevelsOf(settings);'), "the tab's levels are the org's");
     const calls = s.split('scoreTech(').slice(1).map(c => c.slice(0, c.indexOf('})') + 2));
-    assert.equal(calls.length, 5, 'five scorers');
+    assert.equal(calls.length, 6, 'six scorers');   // §0.444: Schedule now judges its crew too
     for (const c of calls) assert.ok(/\{ blocks, blockTypes, licenses(: licLevels)?, vehicles, dateStr/.test(c), c);
     const builder = between(s, 'const CrewBuilderView = (', '=> {');
     assert.ok(builder.includes('blocks, blockTypes, licenses, '), 'the crew builder takes them');
@@ -85,8 +85,8 @@ test("L4 every scorer hands in the org's levels; no table of the app's names rem
     assert.ok(between(s, 'const planWeek = (', '=> {').includes('blocks, blockTypes, licenses, '), 'the week planner takes them');
     assert.ok(s.includes('            blocks, blockTypes: settings?.dispatchBlockTypes || [], licenses: licLevels,'), 'and is handed them');
     // Each scorer's memo reads the levels too, so a saved list re-scores.
-    assert.ok(s.includes('    }, [selectedJob, techs, jobs, skills, blocks, blockTypes, licenses, scheduleDate, scheduleTime]);'));
-    assert.ok(s.includes('    }, [selectedJob, roster, techs, candidates, jobs, skills, blocks, blockTypes, licenses, scheduleDate]);'), "the preferred technician's note");
+    assert.ok(s.includes('    }, [selectedJob, techs, allJobs, skills, blocks, blockTypes, licenses, scheduleDate, scheduleTime]);'));
+    assert.ok(s.includes('    }, [selectedJob, roster, techs, candidates, allJobs, skills, blocks, blockTypes, licenses, scheduleDate]);'), "the preferred technician's note");
 });
 
 test('L5 the Settings panels read the levels by the one rule', () => {

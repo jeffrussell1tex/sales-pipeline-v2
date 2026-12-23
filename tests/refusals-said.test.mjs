@@ -665,7 +665,7 @@ const SWEPT = srcFiles();
 // drops the real check pass (namedCheckMissing, below).
 const LOAD_ALL_CHECK = ['.filter(([, r]) => !r.ok);', 'if (failed.length) {', 'throw new Error('];
 const LOAD_ALL_WHY = 'DispatchTab\'s load: its eight lists checked first through `failed` (a `.filter` of the answers not ok), each refusal said in the server\'s words — the scan sees no plain `res.ok`';
-// Since §0.411 (the path rule): Dispatch's four creates an earlier press may have landed — `held`, set only inside
+// Since §0.411 (the path rule): Dispatch's creates an earlier press may have landed — `held`, set only inside
 // `if (!res.ok)`, which throws or returns unless it is; the body is read only where nothing is held.
 const HELD_WHY = 'a create: a refused answer throws unless it hands back what an earlier press made (heldCreate), and then no body is read — the scan does not follow `held`';
 const PLANS_CHECK = ['.filter(([, r]) => !r.ok);', 'if (bad.length) {', 'throw new Error('];
@@ -676,8 +676,6 @@ const BODY_FIRST = [
         why: `a customer's save — ${HELD_WHY}`, check: ['let held = null;', 'if (!res.ok) {', 'heldCreate(res.status, r.body, \'customer\'', 'if (!held) throw refusalError('] },
     { file: 'src/Tabs/DispatchTab.jsx', text: 'const ldata = held ? {} : await lres.json().catch(() => ({}));',
         why: `a job's typed address — ${HELD_WHY}`, check: ['let held = null;', 'if (!lres.ok) {', 'heldCreate(lres.status, r.body, \'location\'', 'if (!held) {', 'throw saidError('] },
-    { file: 'src/Tabs/DispatchTab.jsx', text: 'const ldata = lheld ? null : await lres.json().catch(() => null);',
-        why: `New Job's address — ${HELD_WHY}`, check: ['let lheld = null;', 'if (!lres.ok) {', 'heldCreate(lres.status, lr.body, \'location\'', 'if (!lheld) {', 'throw saidError('] },
     { file: 'src/Tabs/DispatchTab.jsx', text: 'const data = held ? { block: held } : await res.json().catch(() => null);',
         why: `a time-off block's save — ${HELD_WHY}`, check: ['let held = null;', 'if (!res.ok) {', 'heldCreate(res.status, refused.body, \'block\'', 'if (!held) {', 'throw refusalError('] },
     { file: 'src/Tabs/settings/dispatch/DispatchServicePlansDetail.jsx', text: 'const [pJson, cJson] = await Promise.all([pRes.json(), cRes.json()]);',
@@ -789,7 +787,7 @@ test('(iii) under src/, no body is read before its response\'s ok check, unless 
     assert.deepEqual(unchecked, [], `a named body read whose check is gone — the read now takes a refusal's body as the list:\n${unchecked.join('\n')}`);
     for (const b of BODY_FIRST) if (b.check) assert.ok(Array.isArray(b.check) && b.check.length >= 2 && b.check.every((w) => typeof w === 'string' && w.length > 5), `${b.file}: a check is words, in order`);
     // Moved in §0.294: App.jsx's leads load, the one check read from a holding function (`outer`), is the one loader's now.
-    assert.equal(BODY_FIRST.filter((b) => b.check).length, 13, 'the load-all\'s eight reads, the service plans load and, since §0.411, Dispatch\'s four held creates carry a check');
+    assert.equal(BODY_FIRST.filter((b) => b.check).length, 12, 'the load-all\'s eight reads, the service plans load and, since §0.411, Dispatch\'s held creates (three since §0.444) carry a check');
     assert.deepEqual(BODY_FIRST.filter((b) => b.outer), [], 'no check read from a holding function');
 });
 

@@ -9,7 +9,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { planWeekDrop, nextCrewAfterDrop, dayNameOf, fmtHour } from '../src/utils/weekDrop.js';
+import { planWeekDrop, nextCrewAfterDrop, dropTargetOf, dayNameOf, fmtHour } from '../src/utils/weekDrop.js';
 import { jobChanges, scheduleFields, sentOf, seenOf, jobAnswerOf, movedWords, JOB_STATUSES } from '../src/utils/jobChanges.js';
 import { to12h } from '../src/utils/customerNotifications.js';
 import { writeRefusalOf, refusalError, unknownOf, maybeSaid, failureWords } from '../src/utils/refusalWords.js';
@@ -118,17 +118,82 @@ test('a day move checks EVERY crew member on the new day — the co-tech’s day
     assert.deepEqual(r, { ok: false, noop: false, reason: 'Bob Ray is out (PTO) on 2026-09-17.' });
 });
 
-test('an unknown technician, a stale crew, a crewed job on the Needs-a-crew row and a won-opportunity placeholder are refused, not guessed', () => {
+test('an unknown technician, a stale crew and a won-opportunity placeholder are refused, not guessed', () => {
     const unknown = planWeekDrop({ job, fromTechId: 't_ann', toTechId: 't_zed', toDate: '2026-09-15', lookup: lookupWith(), blockTypes });
     assert.deepEqual(unknown, { ok: false, noop: false, reason: 'This technician is not rostered on Tuesday.' });
     const stale = planWeekDrop({ job, fromTechId: 't_cara', toTechId: 't_bob', toDate: '2026-09-15', lookup: lookupWith(), blockTypes });
     assert.equal(stale.ok, false); assert.match(stale.reason, /crew has changed since the board loaded/);
-    const row = planWeekDrop({ job, fromTechId: 't_ann', toTechId: null, toDate: '2026-09-16', lookup: lookupWith(), blockTypes });
-    assert.equal(row.ok, false); assert.match(row.reason, /Drop a crewed job on a technician/);
     const bridge = planWeekDrop({ job: { ...bare, id: 'bridge_1', isBridge: true }, fromTechId: null, toTechId: 't_ann', toDate: '2026-09-16', lookup: lookupWith(), blockTypes });
     assert.deepEqual(bridge, { ok: false, noop: false, reason: 'This is a won opportunity, not a job yet. Use "Create job" on it first.' });
     assert.equal(planWeekDrop({ job: null, toDate: '2026-09-16', lookup: lookupWith() }).ok, false);
     assert.equal(planWeekDrop({ job, toDate: '', lookup: lookupWith() }).ok, false);
+});
+
+// ── state §0.444: the crew taken off, the places beside the cells, work not moved, people not picked ─────────────────
+test('a crewed job dropped on "Needs a crew" takes the whole crew off — no question asked of anyone, no body of the planner’s', () => {
+    const never = () => { throw new Error('no one is asked'); };
+    for (const from of ['t_ann', 't_bob']) {
+        const r = planWeekDrop({ job, fromTechId: from, toTechId: null, toDate: '2026-09-15', lookup: never, blockTypes });
+        assert.equal(r.ok, true); assert.equal(r.unassign, true); assert.equal(r.dateChanged, false);
+        assert.deepEqual(r.crew, []); assert.equal(r.payload, null); assert.deepEqual(r.checked, []);
+    }
+    assert.equal(planWeekDrop({ job, fromTechId: 't_ann', toTechId: null, toDate: '2026-09-18', lookup: never, blockTypes }).dateChanged, true, 'on another day of that row');
+    assert.equal(planWeekDrop({ job: held, fromTechId: 't_ann', toTechId: null, toDate: '2026-09-15', lookup: never, blockTypes }).unassign, true, 'a held crew likewise');
+    const along = planWeekDrop({ job: bare, toTechId: null, toDate: '2026-09-18', lookup: never, blockTypes });
+    assert.equal(along.unassign, false); assert.deepEqual(along.payload, { id: 'j3', scheduledDate: '2026-09-18' }, 'a job with no crew: its day alone');
+});
+
+test('a drop on a technician’s name, a day’s header and the "Needs a crew" label does what the place says', () => {
+    const drop = (place, j, from, over = {}) => planWeekDrop({ job: j, fromTechId: from, ...dropTargetOf(place, j, from, j.scheduledDate), lookup: lookupWith(over), blockTypes });
+    // A name: that technician, the job's own day.
+    assert.deepEqual(drop({ kind: 'tech', techId: 't_cara' }, job, 't_ann').payload, { id: 'j1', assignedTechId: 't_cara', coTechIds: ['t_bob'] });
+    assert.deepEqual(drop({ kind: 'tech', techId: 't_cara' }, bare, null).payload, { id: 'j3', assignedTechId: 't_cara', coTechIds: [] });
+    assert.deepEqual(drop({ kind: 'tech', techId: 't_ann' }, job, 't_ann'), { ok: false, noop: true }, 'their own name');
+    // A day: the crew as it is, every one of them asked about the new day.
+    const day = drop({ kind: 'day', date: '2026-09-17' }, job, 't_bob');
+    assert.deepEqual(day.payload, { id: 'j1', scheduledDate: '2026-09-17' });
+    assert.equal(day.unassign, false); assert.deepEqual(day.checked, ['t_ann', 't_bob']);
+    assert.equal(drop({ kind: 'day', date: '2026-09-17' }, job, 't_bob', { t_ann: { shift: null } }).reason, 'Ann Lee is not rostered on Thursday.');
+    assert.deepEqual(drop({ kind: 'day', date: '2026-09-15' }, job, 't_ann'), { ok: false, noop: true });
+    assert.deepEqual(drop({ kind: 'day', date: '2026-09-17' }, bare, null).payload, { id: 'j3', scheduledDate: '2026-09-17' });
+    assert.equal(planWeekDrop({ job, fromTechId: 't_ann', toTechId: null, keepCrew: true, toDate: '2026-09-17', lookup: lookupWith() }).unassign, false, 'a day alone never takes a crew off');
+    // The label: the crew off, the day as it is.
+    const off = drop({ kind: 'needsCrew' }, job, 't_ann');
+    assert.equal(off.unassign, true); assert.equal(off.dateChanged, false);
+    assert.deepEqual(drop({ kind: 'needsCrew' }, bare, null), { ok: false, noop: true });
+    // A cell, as before; no place is no drop; a job that holds no day of its own keeps the one it was dragged from.
+    assert.deepEqual(dropTargetOf({ kind: 'cell', techId: 't_bob', date: '2026-09-16' }, job, 't_ann'), { toTechId: 't_bob', toDate: '2026-09-16', keepCrew: false });
+    assert.equal(drop({ kind: 'cell', techId: null, date: '2026-09-16' }, job, 't_ann').unassign, true);
+    assert.equal(dropTargetOf(null, job), null);
+    assert.equal(dropTargetOf({ kind: 'tech', techId: 't_bob' }, { ...bare, scheduledDate: null }, null, '2026-09-16').toDate, '2026-09-16');
+});
+
+test('work under way or done is not moved, in words — and a card put back where it was says nothing', () => {
+    const said = { completed: 'completed', cancelled: 'cancelled', en_route: 'en route', on_site: 'on site', paused: 'paused', requires_follow_up: 'a follow-up' };
+    assert.deepEqual([...Object.keys(said), 'scheduled', 'unscheduled'].sort(), [...JOB_STATUSES].sort(), 'every status of a job');
+    for (const [status, word] of Object.entries(said)) {
+        const at = { ...job, status };
+        for (const to of [{ toTechId: 't_cara', toDate: '2026-09-15' }, { toTechId: 't_ann', toDate: '2026-09-17' }, { toTechId: null, toDate: '2026-09-15' }]) {
+            assert.deepEqual(planWeekDrop({ job: at, fromTechId: 't_ann', ...to, lookup: lookupWith(), blockTypes }), { ok: false, noop: false, reason: `This job is ${word} — change it from Jobs.` });
+        }
+        assert.deepEqual(planWeekDrop({ job: at, fromTechId: 't_ann', toTechId: 't_ann', toDate: '2026-09-15', lookup: lookupWith(), blockTypes }), { ok: false, noop: true });
+    }
+    assert.equal(planWeekDrop({ job: { ...bare, status: null }, toTechId: 't_ann', toDate: '2026-09-16', lookup: lookupWith() }).ok, true, 'none stored is unscheduled');
+});
+
+test('a technician on leave or inactive is given no job by a drop, nor a day their crew moves to', () => {
+    const with_ = (status) => lookupWith({ t_cara: { tech: { ...cara, status } }, t_bob: { tech: { ...bob, status } } });
+    const swap = (status) => planWeekDrop({ job, fromTechId: 't_ann', toTechId: 't_cara', toDate: '2026-09-15', lookup: with_(status), blockTypes });
+    assert.equal(swap('on_leave').reason, 'Cara Fox is on leave.');
+    assert.equal(swap('inactive').reason, 'Cara Fox is inactive.');
+    assert.equal(swap('active').ok, true);
+    assert.equal(planWeekDrop({ job, fromTechId: 't_ann', toTechId: 't_ann', toDate: '2026-09-17', lookup: with_('on_leave'), blockTypes }).reason, 'Bob Ray is on leave.');
+});
+
+test('a cancelled or completed job no longer holds its technician’s time; one under way does', () => {
+    const at = (status) => planWeekDrop({ job, fromTechId: 't_ann', toTechId: 't_cara', toDate: '2026-09-15',
+        lookup: lookupWith({ t_cara: { rivals: [{ id: 'jx', title: 'Furnace swap', start: 10, durationHrs: 2, status }] } }), blockTypes }).ok;
+    assert.deepEqual(['cancelled', 'completed', 'scheduled', 'on_site', 'paused'].map(at), [true, true, false, false, false]);
 });
 
 test('dayNameOf reads local parts (no UTC shift); fmtHour keeps the minutes', () => {
@@ -141,7 +206,7 @@ test('dayNameOf reads local parts (no UTC shift); fmtHour keeps the minutes', ()
 // ── the board and the handler: source scans ──────────────────────────────────
 test('WeekBoardView: every job card is draggable (never a won-opportunity placeholder, never mid-write) and every cell is a drop target', () => {
     const s = code(read('src/Tabs/DispatchTab.jsx'));
-    assert.ok(s.includes('const WeekBoardView = ({ jobs, techs, skills, blocks, blockTypes, anchor, onJobClick, onMove, moveState, onDismiss }) => {'),
+    assert.ok(s.includes('const WeekBoardView = ({ jobs, allJobs = jobs, techs, skills, blocks, blockTypes, anchor, onJobClick, onMove, moveState, onDismiss }) => {'),
         'module scope; the write and its outcome are the parent’s (onMove / moveState)');
     assert.equal(s.match(/draggable=\{!busy && !j\.isBridge\}/g)?.length, 2, 'the crew rows’ cards and the Needs-a-crew row’s cards');
     assert.ok(s.includes('onDragStart={e => startDrag(e, j, tech.id)} onDragEnd={endDrag}'), 'a crew-row card carries its row’s technician');
@@ -149,19 +214,20 @@ test('WeekBoardView: every job card is draggable (never a won-opportunity placeh
     assert.ok(s.includes('{...cellHandlers(tech.id, ds)}') && s.includes('{...cellHandlers(null, ds)}'), 'both rows’ cells take drops');
     assert.ok(s.includes("if (busy || j.isBridge) { e.preventDefault(); return; }"), 'a placeholder or a write in flight never starts a drag');
     assert.ok(s.includes("try { e.dataTransfer.setData('text/plain', j.id); } catch { /* older engines */ }"), 'Firefox needs data set to start a drag');
-    assert.ok(s.includes('if (job && onMove) onMove({ job, fromTechId: drag.fromTechId, toTechId: techId, toDate: dateStr });'));
+    // Moved in §0.444: what a place means is dropTargetOf's (each place run in tests/dispatch-board.test.mjs).
+    assert.ok(s.includes('if (job && onMove) onMove({ job, fromTechId: drag.fromTechId, ...dropTargetOf(place, job, drag.fromTechId, drag.fromDate) });'));
     assert.ok(s.includes('<div role="alert" style={{ flexShrink: 0, display: \'flex\', alignItems: \'center\', gap: 10, padding: \'7px 12px\','), 'a refusal is a banner above the grid');
     assert.ok(s.includes('<button onClick={onDismiss} style={dismissBtn}>Dismiss</button>'));
 });
 
 test('the parent’s handler: the planner’s refusal is shown, the equipment gate runs on a new day, the PUT is the partial body, the row adopts the server’s answer', () => {
     const s = code(read('src/Tabs/DispatchTab.jsx'));
-    assert.ok(s.includes("import { planWeekDrop } from '../utils/weekDrop.js';"));
-    assert.ok(s.includes('const plan = planWeekDrop({ job, fromTechId, toTechId, toDate, lookup, blockTypes });'));
+    assert.ok(s.includes("import { planWeekDrop, dropTargetOf } from '../utils/weekDrop.js';"));
+    assert.ok(s.includes('const plan = planWeekDrop({ job, fromTechId, toTechId, toDate, keepCrew, lookup, blockTypes });'));
     assert.ok(s.includes("if (!plan.ok) { if (!plan.noop) setWeekMove({ busy: false, error: plan.reason, notice: '' }); return; }"), 'refused in words; a no-op says nothing');
     assert.ok(s.includes('rivals:    jobs.filter(j => j.id !== job.id && (j.assignedTechIds || []).includes(techId) && j.scheduledDate === toDate && j.start != null),'),
         'the clash read is that technician’s placed jobs on the target day');
-    assert.ok(s.includes('if (plan.dateChanged && (job.equipCategories || []).length) {'), 'equipment is re-checked only when the day moves');
+    assert.ok(s.includes('if (!plan.unassign && plan.dateChanged && (job.equipCategories || []).length) {'), 'equipment is re-checked only when the day moves, for a crew that stays on (§0.444: a job taken back to the queue gives its units up)');
     assert.ok(s.includes('const conf = equipmentConflicts(job, jobs, equipment, toDate, probe);'));
     assert.ok(s.includes('reserved = pickEquipmentFor(job.equipCategories, equipment, overlappingRivals(job, jobs, toDate, probe)).picked;'), 'held units are re-picked for the new day');
     assert.ok(s.includes('body: JSON.stringify(payload),'), 'the body is the planner’s partial payload');
@@ -173,8 +239,8 @@ test('the parent’s handler: the planner’s refusal is shown, the equipment ga
     // (keepSent over sentOf(payload)) beside the row moved as the plan sent it — run below.
     assert.ok(s.includes('if (saved) adoptJob(saved); else { moveRow(); keepSent(job.id, sentOf(payload)); }'), 'the client row follows the server, else the plan — its base as sent');
     assert.ok(s.includes('assignedTechIds: plan.crew,'), 'the row as the plan sent it');
-    assert.ok(s.includes('setJobsRaw(prev => prev.map(j => (j.id === row.id ? row : j)));'), 'the Jobs view’s raw copy follows too');
-    assert.ok(s.includes('setJobs(prev => prev.map(j => (j.id === row.id ? { ...j, ...boardJobOf(row, customers) } : j)));'), 'and the board row, its _raw with it');
+    assert.ok(s.includes('prev.map(j => (j.id === row.id ? row : j))'), 'the Jobs view’s raw copy follows too');
+    assert.ok(s.includes('prev.map(j => (j.id === row.id ? { ...j, ...boardJobOf(row, customers) } : j))'), 'and the board row, its _raw with it');
     assert.ok(!s.includes('if (saved) setJobsRaw(prev => prev.map(j => j.id === job.id ? saved : j));'), 'no raw copy of its own left behind');
     assert.ok(s.includes(".filter(b => !/^(Not rostered|Off ·|Double-booked)/.test(b))"), 'the soft blockers are the ones the builder overrides; the hard gates ran already');
     assert.ok(s.includes("showConfirm(`${toTech.name} does not meet this job's requirements: ${soft.join('; ')}. Move it anyway?`, () => commit(soft), false);"), 'the app-wide confirm, like the builder’s Override — the INFO variant: its button reads Confirm; the danger variant’s reads Delete (seen in the pane, 14 Sep)');
@@ -206,7 +272,7 @@ const swapped = (src, [line, instead = '']) => { assert.equal(src.split(line).le
 // checked to fail without the line it is about. `org` — whether the org asked is still the one on screen.
 const runWeekMove = async (move, rows, answer, { edits = [], org = () => true } = {}) => {
     const s = code(read('src/Tabs/DispatchTab.jsx'));
-    const fn = edits.reduce(swapped, between(s, '    const handleWeekMove = async ({ job, fromTechId, toTechId, toDate }) => {', '\n    if (loading) {'));
+    const fn = edits.reduce(swapped, between(s, '    const handleWeekMove = async ({ job, fromTechId, toTechId, toDate, keepCrew }) => {', '\n    if (loading) {'));
     const st = { raw: rows.map((r) => r._raw).filter(Boolean), jobs: rows, sent: [], kept: [], adopted: [], moves: [], audit: [], sets: 0 };
     const setJobsRaw = (f) => { st.raw = typeof f === 'function' ? f(st.raw) : f; };
     const setJobs = (f) => { st.sets += 1; st.jobs = typeof f === 'function' ? f(st.jobs) : f; };
@@ -337,15 +403,17 @@ test('a drop names the job’s length with its appointment, and only the co-tech
 test('a drop names the status only when it is one the app knows; its appointment and crew are named all the same — RUN', async () => {
     const fine = () => answerOf(200, new SyntaxError("Unexpected token '<'"));
     const { fromStatus: _status, ...place } = SAW;
-    const of = (status) => { const row = { ...ROW, status, _raw: { ...RAW, status } }; return { ...DAY_MOVE, job: row }; };
-    for (const status of JOB_STATUSES) {
+    const of = (status, shown = status) => { const row = { ...ROW, status: shown, _raw: { ...RAW, status } }; return { ...DAY_MOVE, job: row }; };
+    // Moved in §0.444: a drop moves a scheduled or an unscheduled job alone; any other is refused, nothing sent.
+    for (const status of JOB_STATUSES.filter((v) => !['scheduled', 'unscheduled'].includes(v))) assert.deepEqual((await runWeekMove(of(status), [of(status).job], fine())).sent, []);
+    for (const status of ['scheduled', 'unscheduled']) {
         assert.deepEqual((await runWeekMove(of(status), [of(status).job], fine())).sent[0][2], { id: 'j1', scheduledDate: '2026-09-17', ...place, fromStatus: status });
     }
     for (const status of ['dispatched', 'Scheduled', 'on hold']) {   // stored before §0.286; the server's 400 would stop every drag of it
-        assert.deepEqual((await runWeekMove(of(status), [of(status).job], fine())).sent[0][2], { id: 'j1', scheduledDate: '2026-09-17', ...place });
+        assert.deepEqual((await runWeekMove(of(status, 'scheduled'), [of(status, 'scheduled').job], fine())).sent[0][2], { id: 'j1', scheduledDate: '2026-09-17', ...place });
     }
     // Taken out in memory: the unknown status is named.
-    const named = await runWeekMove(of('dispatched'), [of('dispatched').job], fine(), { edits: [['KNOWN_STATUSES.includes(at) ? { fromStatus: at } : {}', '{ fromStatus: at }']] });
+    const named = await runWeekMove(of('dispatched', 'scheduled'), [of('dispatched', 'scheduled').job], fine(), { edits: [['KNOWN_STATUSES.includes(at) ? { fromStatus: at } : {}', '{ fromStatus: at }']] });
     assert.equal(named.sent[0][2].fromStatus, 'dispatched');
 });
 

@@ -329,7 +329,7 @@ test('Dispatch\'s layers each take their Escape, and do what their own close doe
     const tab = decl(d, 'DispatchTab');
     assert.ok(tab.includes('<AnchoredMenu anchor={filterAt} onClose={closeFilter}'), 'the board\'s filter menu');
     assert.ok(tab.includes('    const requestCloseNewJob = useLocalLayer(showNewJobForm, { onClose: closeNewJob, dirty: showNewJobForm && JSON.stringify(newJobForm) !== newJobBaseRef.current, busy: newJobSaving });'), 'New Job — typed work asks, nothing while its Save runs');
-    assert.ok(tab.includes('    else if (newJobBaseRef.current === null) newJobBaseRef.current = JSON.stringify(newJobForm);') && tab.includes('    if (!showNewJobForm) newJobBaseRef.current = null;'), 'measured against the form it opened with — a won deal\'s, a plan\'s visit, or blank');
+    assert.ok(tab.includes('    else if (newJobBaseRef.current === null) newJobBaseRef.current = JSON.stringify(newJobForm);') && tab.includes("    if (!showNewJobForm) { newJobBaseRef.current = null; newJobId.current = ''; }"), 'measured against the form it opened with — a won deal\'s, a plan\'s visit, or blank');
     assert.equal(count(tab, 'onClick={requestCloseNewJob}'), 3, 'New Job\'s backdrop, × and Cancel ask as Escape does');
     assert.ok(tab.includes('        if (showConfirm) showConfirm(msg, action, true, DISCARD_LABELS);'), 'the discard prompt says Discard / Keep editing — it read "Delete"');
 });
@@ -631,7 +631,7 @@ const SERVES = [
 ];
 // Hits that are not a layer over the page.
 const NOT_A_LAYER = [
-    { file: 'src/Tabs/DispatchTab.jsx', decl: 'TimelineBlock', text: "<div onClick={onClick} style={{ position: 'absolute', left, top, width, height,", why: 'a job\'s block on the dispatch timeline — placed absolute in its lane, a shadow on hover' },
+    { file: 'src/Tabs/DispatchTab.jsx', decl: 'TimelineBlock', text: "<div onClick={onClick} title={jobHover(job)} style={{ position: 'absolute', left, top, width, height,", why: 'a job\'s block on the dispatch timeline — placed absolute in its lane, a shadow on hover' },
     { file: 'src/Tabs/DispatchTab.jsx', decl: 'DispatchTab', text: "<div style={{ position: 'absolute', bottom: 20, left: '50%', transform: 'translateX(-50%)',", why: 'the "No techs configured" notice — no control, nothing to close' },
     { file: 'src/Tabs/settings/quoting/QuoteTemplatesDetail.jsx', decl: 'TplLibCard', text: "style={{ position:'absolute', top:8, right:8,", why: 'the card\'s hover Edit button, placed in its corner' },
 ];

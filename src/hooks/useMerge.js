@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { dbFetch, dbWrite, requestOrg, stillOrg } from '../utils/storage.js';
 import { mergeWords, undoWords, mergedNoticeWords, invoicesLeftWords } from '../utils/mergeUndo.js';
 import { readRefusal } from '../utils/refusalWords.js';
+import { customerMovedWords } from '../utils/dispatchCustomer.js';
 
 // Client side of the duplicate merge. Talks to /duplicates (the scans) and /merge (a merge, its Undo, and the
 // org's past merges — state §0.207). Keeps the app's lists in step. storage.js is named with its extension: the
@@ -85,8 +86,9 @@ export function useMerge(deps) {
     // merge has landed in the org that merged — App's offerUndo: five seconds, then Past merges keeps the Undo. One
     // press: the toast goes before the request, or a second press would answer 409. A merge whose answer named no
     // log id has no Undo to send from here: the toast says where it is.
-    const offerMergeUndo = (entityType, mergeLogId, merged, into, askedOrg, invoicesLeft = 0) => {
-        const left = invoicesLeft ? ` ${invoicesLeftWords(invoicesLeft)} on the account merged away.` : '';
+    const offerMergeUndo = (entityType, mergeLogId, merged, into, askedOrg, invoicesLeft = 0, customerMoved = null) => {
+        const left = (invoicesLeft ? ` ${invoicesLeftWords(invoicesLeft)} on the account merged away.` : '')
+            + (customerMoved ? ` ${customerMovedWords(customerMoved)}` : '');   // it kept its own name (state §0.444)
         if (!mergeLogId) { offerUndo?.({ notice: mergedNoticeWords(merged, into) + left }); return; }
         offerUndo?.({
             merged, into, left,
@@ -142,9 +144,9 @@ export function useMerge(deps) {
                 .map(a => (data.account && a.id === data.account.id) ? data.account : a));
             refreshAfter('account');
             offerMergeUndo('account', data.mergeLogId, payload.archivedName || payload.archivedId,
-                payload.survivorName || data.account?.name || payload.survivorId, askedOrg, data.invoicesLeft);
+                payload.survivorName || data.account?.name || payload.survivorId, askedOrg, data.invoicesLeft, data.customerMoved);
 
-            return data; // { account, archivedId, mergeLogId, rewriteSummary }
+            return data; // { account, archivedId, mergeLogId, rewriteSummary, invoicesLeft, customerMoved }
         } finally {
             setMergeSaving(false);
         }

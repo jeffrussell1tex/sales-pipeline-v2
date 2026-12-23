@@ -343,7 +343,9 @@ test('SITES: the server cuts what it builds, at the write, by the column itself'
     before(dc, "['name','address','city','state','zip','accessNotes','locationType',", "if ('name' in updates) updates.name = fitColumn(dispatchServiceLocations.name, updates.name);");
     before(dc, "if ('name' in updates) updates.name = fitColumn(dispatchServiceLocations.name, updates.name);", '.update(dispatchServiceLocations).set(updates)');
     const dispatch = code(read('src/Tabs/DispatchTab.jsx'));
-    assert.ok(dispatch.includes('name: loc.address.trim(), address: loc.address.trim(),') && dispatch.includes('id: locId, customerId, name: address, address, city,'), 'the two writers, each the address');
+    assert.ok(dispatch.includes('name: loc.address.trim(), address: loc.address.trim(),'), 'the job editor: the address');
+    // New Job's address is made on the server, with its job, since §0.444 — through the same builder (and run: tests/job-create.test.mjs JC1).
+    assert.ok(code(read('netlify/functions/dispatch-jobs.mjs')).includes('name: typedText(data.newLocation.address), address: typedText(data.newLocation.address),'), 'New Job: the address');
     // Typed into a field the server also cuts as a copy: the rail holds the member to the column (Jeff, 7 Dec: "maxLength on
     // the inputs, keep the server cut") — each rail's Typeahead hands its input the length, and the four fields name theirs.
     const accountRail = code(read('src/components/rails/AccountRail.jsx'));

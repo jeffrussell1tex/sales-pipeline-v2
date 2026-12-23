@@ -289,7 +289,7 @@ test('THE GUARD: every single write asks checkLinks — a create with nothing he
     // Reversed in §0.290: the create was an upsert, what the row held not asked again; it is a create only — an id this org
     // holds is answered with its customer before any link is asked, so each link is asked with nothing held, before the insert.
     assert.ok(inOrder(dc, "return { statusCode: 400, headers, body: JSON.stringify({ error: 'id and name required' }) };", 'const landed = await heldCustomer(orgId, data.id);\n            if (landed) return landed;',
-        'const linked = await checkLinks(CUSTOMER_LINKS, data, null, orgId);', 'const [made] = await db.insert(dispatchCustomers)', '.onConflictDoNothing({ target: dispatchCustomers.id }).returning();'),
+        'const linked = await checkLinks(CUSTOMER_LINKS, data, null, orgId);', 'db.insert(dispatchCustomers).values(row).onConflictDoNothing({ target: dispatchCustomers.id }).returning(),'),
         'the held look, then the links with nothing held, then the insert — never an upsert');
     assert.ok(dc.includes('    const [held] = await db.select().from(dispatchCustomers).where(and(eq(dispatchCustomers.id, id), eq(dispatchCustomers.orgId, orgId)));'), 'the held look in this org');
     assert.ok(!dc.includes('priorCust'), 'REGRESSION: the create reads a row to write over');
@@ -298,7 +298,7 @@ test('THE GUARD: every single write asks checkLinks — a create with nothing he
     const dj = fn('dispatch-jobs');
     // Reversed in §0.290: as the customer's — the held look in this org, then the links with nothing held, then the insert.
     assert.ok(inOrder(dj, "return { statusCode: 400, headers, body: JSON.stringify({ error: 'id, customerId, title required' }) };", 'const landed = await heldJob(orgId, data.id);\n            if (landed) return landed;',
-        'const linked = await checkLinks(JOB_LINKS, data, null, orgId);', 'await db.insert(dispatchJobs).values(r).onConflictDoNothing({ target: dispatchJobs.id }).returning();'),
+        'const linked = await checkLinks(JOB_LINKS, data, null, orgId);', 'db.insert(dispatchJobs).values(row).returning(),'),
         'the held look, then the links with nothing held, then the insert — never an upsert');
     assert.ok(dj.includes('    const [held] = await db.select().from(dispatchJobs).where(and(eq(dispatchJobs.id, id), eq(dispatchJobs.orgId, orgId)));'), 'the held look in this org');
     assert.ok(!dj.includes('priorJob'), 'REGRESSION: the create reads a row to write over');
@@ -342,7 +342,7 @@ test('THE GUARD: every check answers its refusal and stores what it decided — 
     // Reversed in §0.290: the create reads no customer it would write over; every account it names is asked whether another
     // customer holds it, as checkLinks decided it — and its number is always a fresh one.
     assert.ok(inOrder(dc, 'const linked = await checkLinks(CUSTOMER_LINKS, data, null, orgId);', 'Object.assign(data, linked.set);', '            if (data.accountId) {\n                const other = await accountTaken(orgId, data.accountId, data.id);\n                if (other) return takenReply(other);',
-        'db.insert(dispatchCustomers).values(buildRow(await nextCustomerNumber(orgId)))'), 'the account the create names, asked as decided, before the insert');
+        'const row = buildRow(await nextCustomerNumber(orgId));', 'db.insert(dispatchCustomers).values(row)'), 'the account the create names, asked as decided, before the insert');
 });
 
 test('THE GUARD: every bulk write asks checkBulkLinks for the batch, before anything is written — an overwrite against the stored rows; a create clears, after its insert, a link to its own row that did not land', () => {
@@ -555,21 +555,22 @@ test('THE GUARD: a screen that copies a link onto a new record leaves off one th
         "and the create — after an answer saying it is already stored (an earlier press landed)");
     assert.ok(h.includes('        return { ok: true };\n    };\n'), 'and that it saved');
     const d = code(read('src/Tabs/DispatchTab.jsx'));
-    assert.ok(d.includes("}, payload, newJobForm.opportunityCopied ? ['accountId', 'opportunityId'] : ['accountId']);"),
+    // Moved in §0.444: New Job is one request — the body newJobBody.js makes, with the id its form keeps.
+    assert.ok(d.includes("}, { ...built.body, id }, newJobForm.opportunityCopied ? ['accountId', 'opportunityId'] : ['accountId']);"),
         "a job's CRM account copied from its customer, and a won deal's placeholder's deal, dropped once if refused — never a deal the dispatcher picked, its customer or its location (the fix review, screens F3; the re-check, code R3)");
     assert.ok(d.includes('            opportunityId:  row.opportunityId,\n            opportunityCopied: true,'), "the placeholder's deal is copied");
-    assert.ok(d.includes('onChange={e => setNewJobForm(f => ({ ...f, opportunityId: e.target.value, opportunityCopied: false }))}'), "a deal picked from the list is the dispatcher's");
+    assert.ok(d.includes("onChange={e => setNewJobForm(f => ({ ...f, opportunityId: e.target.value, opportunityCopied: false, forDeal: '' }))}"), "a deal picked from the list is the dispatcher's");
     assert.ok(d.includes("                if (!stillOrg(askedOrg)) return undefined;\n                const r = await dbFetch('/.netlify/functions/dispatch-jobs',"), 'an org switch stops it before each send (the fix review, screens F2)');
     // Moved pins (state §0.248, docs/design/refusal-sweep Part 11): the ok check first — a refusal's body read once, for
     // its field and its words (refusalWords: the server's with their ref, else the status).
     // Moved in §0.263 (the unknown-save rule, Part 4): whether the refusal was the server's own is read beside its words,
     // and the throw says it as it is, or as maybe (saidError).
     // Moved in §0.290: an earlier press's job, answered 'idInUse', is read first — landed, never a refusal to drop a link over.
-    assert.ok(d.includes("                if (!r.ok) {\n                    const refused = await r.json().catch(() => null);\n                    held = heldCreate(r.status, refused, 'job', body.id);   // an earlier press made it\n                    if (held) return { ok: true, status: r.status };\n                    if (r.status === 409 && refused?.code === 'dealCustomers' && Array.isArray(refused.customers)) setDealHoldOf({ dealId: body.opportunityId || '', hold: refused, read: true, failed: false });\n                    why = refusalWords(r, refused); jheard = heardRefusal(r.status, refused);\n                    return { ok: false, status: r.status, field: refused?.field };\n"),
+    // Moved in §0.444: that answer kept whole (the customer and address beside the job), and a held deal's customers shown where the
+    // form stands for its deal too; what is said and listed is run in tests/dispatch-board.test.mjs (DB17-DB20).
+    assert.ok(d.includes("                if (!r.ok) {\n                    const refused = await r.json().catch(() => null);\n                    held = heldCreate(r.status, refused, 'job', body.id);   // an earlier press made it\n                    if (held) { data = refused; return { ok: true, status: r.status }; }\n                    if (r.status === 409 && refused?.code === 'dealCustomers' && Array.isArray(refused.customers)) setDealHoldOf({ dealId: body.opportunityId || '', hold: refused,\n"));
+    assert.ok(d.includes("                    why = refusalWords(r, refused); heard = heardRefusal(r.status, refused);\n                    return { ok: false, status: r.status, field: refused?.field };\n"),
         "the server's refusal handed to the drop, its status and field (the fix review, tests F2; moved in §0.319: a 409 dealCustomers kept as the deal's hold first)");
-    // Moved in §0.290: the id is given up through askHeld — kept when an earlier press may have made it.
-    assert.ok(d.includes("            if (!answer.ok) {\n                if (jheard) jobAsk.giveUp();\n                throw saidError(jheard ? why : maybeSaid('The job', 'created', why));\n            }\n"), 'anything else is said under the form');
-    assert.ok(d.includes('opportunityId:   sent.opportunityId || null,'), 'the job on screen holds the deal it was saved with');
 });
 
 test('THE GUARD: a press whose task rail moved on says what did not land in a notice of its own — kept until its ✕ or an org switch, its refused notes in full with a way to log them — and its notes save leaves the Activity rail and QuickLog alone (the fifth re-check, code C1, C2 and D1; the sixth, code C1-C4, proof P1)', () => {

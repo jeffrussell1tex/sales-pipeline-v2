@@ -290,9 +290,9 @@ test('dispatch-jobs.mjs: quoteId is read, never accepted on PUT; the three invoi
     // this org holds is answered before the insert, and a taken id writes nothing, so a create sent again leaves the mirror alone.
     const post = f.slice(f.indexOf("'id, customerId, title required'"), f.indexOf("action: 'dispatch_job.created'"));
     assert.ok(post.includes('const landed = await heldJob(orgId, data.id);\n            if (landed) return landed;')
-        && post.includes('if (landed) return landed;') && post.indexOf('if (landed) return landed;') < post.indexOf('await db.insert(dispatchJobs).values(r).onConflictDoNothing({ target: dispatchJobs.id }).returning();'),
+        && post.includes('if (landed) return landed;') && post.indexOf('if (landed) return landed;') < post.indexOf('db.insert(dispatchJobs).values(row).returning(),'),
         'a create sent again leaves the mirror of the job it made alone');
-    assert.ok(!/onConflictDoUpdate|db\.update\(/.test(post) && (post.match(/db\.insert\(/g) || []).length === 1, 'REGRESSION: the create writes over a job it finds');
+    assert.ok(!/onConflictDoUpdate|db\.update\(/.test(post) && (post.match(/db\.insert\(dispatchJobs\)/g) || []).length === 1, 'REGRESSION: the create writes over a job it finds');
     assert.ok(!/quoteId:\s+data\.quoteId/.test(f), 'the POST never takes a quote id from the body');
     const c = code(read('netlify/functions/dispatch-customers.mjs'));
     assert.ok(c.includes('export async function nextCustomerNumber(orgId) {'));
@@ -303,7 +303,8 @@ test('dispatch-jobs.mjs: quoteId is read, never accepted on PUT; the three invoi
 test('quote-to-job.mjs: technician 403, the one Dispatch gate (the switch and the role) before any read, the quote read BY ORG, Accepted only, one job per quote, the link written on insert, the audit word', () => {
     const f = code(read('netlify/functions/quote-to-job.mjs'));
     assert.ok(f.includes("import { quoteCanBecomeJob, jobFromQuote, quoteLineToJobItem, quoteDiscountJobItems, cleanProductTypes } from '../../src/utils/invoices.js';"));
-    assert.ok(f.includes("import { customerForDeal, dealCustomerRefusal, JOB_CUSTOMER_RACE } from '../../src/utils/dispatchCustomer.js';"), "the deal's customer by Dispatch's one rule (state §0.214)");
+    // Moved in §0.444: through the one reader New Job's create asks too (_jobDeal.mjs, run by tests/job-create.test.mjs).
+    assert.ok(f.includes('const { found, linkTo, account, lists } = await customerOfDeal(orgId, opp);') && code(read('netlify/functions/_jobDeal.mjs')).includes('const found = customerForDeal(lists.customers, opp, lists.accounts);'), "the deal's customer by Dispatch's one rule (state §0.214)");
     assert.ok(f.includes("if (isTechnician(auth.userRole)) return reply(403, { error: 'Technicians cannot convert quotes.' });"));
     assert.ok(!f.includes('requireWrite') && !f.includes('dispatchEnabledFor'), 'one gate, not a local copy of it');
     const gate = f.indexOf('const gate = await dispatchGate(auth, event, headers);');
@@ -317,7 +318,7 @@ test('quote-to-job.mjs: technician 403, the one Dispatch gate (the switch and th
     assert.ok(f.includes('                quoteId: quote.id,'), 'the link is written with the job');
     assert.ok(f.includes("status: 'unscheduled', priority: 'normal', timeSlot: 'anytime',"), 'created unscheduled — no notification is due');
     assert.ok(f.includes("action: 'dispatch_job.created_from_quote'"));
-    assert.ok(f.includes('.from(dispatchCustomers).where(eq(dispatchCustomers.orgId, orgId));'), 'customers resolved in THIS org');
+    assert.ok(code(read('netlify/functions/_jobDeal.mjs')).includes('.from(dispatchCustomers).where(eq(dispatchCustomers.orgId, orgId));'), 'customers resolved in THIS org');
     assert.ok(f.includes('.from(products).where(eq(products.orgId, orgId))'), 'SKUs from THIS org’s catalog');
     assert.ok(f.includes('.where(and(eq(dispatchJobs.orgId, orgId), eq(dispatchJobs.quoteId, quoteId)))'), 'the link is read by org');
     assert.ok(f.includes('const types = cleanProductTypes(extra.productTypes);'), 'the Admin’s kinds, from THIS org’s settings');
@@ -433,7 +434,7 @@ test('DispatchTab: the invoice panel and the Invoices view at module scope; the 
     // Moved in §0.286: the editor's onSaved (the panel's onJobMirror) puts the job through adoptJob, which maps it by the
     // board's one mapping (boardJobOf) — the mirrored amount is that mapping's `value`, no copy of its own.
     assert.ok(s.includes('onSaved={saved => { adoptJob(saved); '), 'the mirror reaches the parent\'s adoptJob');
-    assert.ok(s.includes('setJobs(prev => prev.map(j => (j.id === row.id ? { ...j, ...boardJobOf(row, customers) } : j)));'), 'adoptJob maps it into the board');
+    assert.ok(s.includes('prev.map(j => (j.id === row.id ? { ...j, ...boardJobOf(row, customers) } : j))'), 'adoptJob maps it into the board');
     const boardJobOf = s.slice(s.indexOf('const boardJobOf = (j, customers) => {'), s.indexOf('export default function DispatchTab()'));
     assert.ok(boardJobOf.includes('        value:          parseFloat(j.invoiceAmount || 0),'), 'the board adopts the mirrored amount');
     assert.ok(s.includes('if (showConfirm) showConfirm(`Void ${invoice.invoiceNumber}? It stays on record as void, and a new invoice can be raised for this job.`, go, true, { confirm: \'Void invoice\' });'), 'the danger variant');

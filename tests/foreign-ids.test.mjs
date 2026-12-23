@@ -55,9 +55,11 @@ test('a document create never takes over an id, and every key must be one the se
 
 test('a job create naming another org\'s job is refused before its status history, notice and audit', () => {
     const j = fn('dispatch-jobs');
-    const guard = "if (!written) return { statusCode: 409, headers, body: JSON.stringify({ error: 'That job id is already in use.' }) };";
-    assert.ok(j.includes(guard), 'REGRESSION: a stray status-history row goes in against another org\'s job');
-    assert.ok(j.indexOf(guard) < j.indexOf("await recordStatusChange(orgId, data.id, null, row.status, userId, 'Job created');"), 'before the status history');
+    // Moved in §0.444: the history goes in the job's own batch, which a taken id refuses whole (tests/job-create.test.mjs runs it).
+    const guard = "if (lost instanceof JobIdTaken) return { statusCode: 409, headers, body: JSON.stringify({ error: 'That job id is already in use.' }) };", batch = j.indexOf('const answers = await db.batch([');
+    const job = j.indexOf('db.insert(dispatchJobs).values(row).returning(),', batch), history = j.indexOf("db.insert(dispatchJobStatusHistory).values(statusRow(orgId, data.id, null, row.status, userId, 'Job created')),", job);
+    assert.ok(batch > 0 && job > batch && history > job && history < j.indexOf(']);', job), 'REGRESSION: a stray status-history row goes in against another org\'s job');
+    assert.ok(j.includes(guard) && j.indexOf(guard) > history && j.indexOf(guard) < j.indexOf("{ action: 'dispatch_job.created',"), 'before the notice and the audit');
 });
 
 test('a line item and a location belong to one of this org\'s jobs and customers', () => {

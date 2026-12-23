@@ -256,6 +256,8 @@ test('a create that lands between the press\'s look and its insert: idInUse with
         const r = await post(fn, body, opts);
         assert.equal(landed, true, key + ': it landed after the look');
         assert.deepEqual([r.status, r.body.code, r.body[key]?.id], [409, 'idInUse', body.id], JSON.stringify(r.body));
+        // Since §0.444 a job's answer holds its customer and its address (none here) as stored too.
+        if (key === 'job') assert.deepEqual([r.body.customer?.id, r.body.location], [CUST[A], null]);
         assert.equal((await rowOf(table, body.id))[key === 'job' ? 'title' : 'name'], 'Theirs', 'nothing written over it');
     }
 });

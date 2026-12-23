@@ -104,17 +104,17 @@ test('dispatch-jobs: every write that can schedule or start travel tells the cus
     const post = s.slice(s.indexOf("'id, customerId, title required'"), s.indexOf("if (event.httpMethod === 'PUT')", s.indexOf("'id, customerId, title required'")));
     let at = -1;
     for (const line of ['const landed = await heldJob(orgId, data.id);', 'if (landed) return landed;', 'const linked = await checkLinks(JOB_LINKS, data, null, orgId);',
-        'const [w] = await db.insert(dispatchJobs).values(r).onConflictDoNothing({ target: dispatchJobs.id }).returning();', 'if (!written) {', 'const beside = await heldJob(orgId, data.id);', 'if (beside) return beside;',
-        "if (!written) return { statusCode: 409, headers, body: JSON.stringify({ error: 'That job id is already in use.' }) };",
-        "await recordStatusChange(orgId, data.id, null, row.status, userId, 'Job created');",
-        "await auditAs(orgId, userId, { action: 'dispatch_job.created',",   // before the notice since §0.439: a mail service that never answered left no audit row
+        // Moved in §0.444: the job, its customer, its address and its history are one batch, their audit rows one write after it.
+        'db.insert(dispatchJobs).values(row).returning(),', "db.insert(dispatchJobStatusHistory).values(statusRow(orgId, data.id, null, row.status, userId, 'Job created')),", 'const beside = await heldJob(orgId, data.id);', 'if (beside) return beside;',
+        "if (lost instanceof JobIdTaken) return { statusCode: 409, headers, body: JSON.stringify({ error: 'That job id is already in use.' }) };",
+        "{ action: 'dispatch_job.created',",   // before the notice since §0.439: a mail service that never answered left no audit row
         'await notifyCustomer({ orgId, before: null, after: written, actorName: await getCallerName(userId, orgId) });']) {
         const i = post.indexOf(line, at + 1);
         assert.ok(i > at, `create, in order: ${line}`);
         at = i;
     }
     assert.equal((post.match(/await notifyCustomer\(/g) || []).length, 1, 'create — told once, by the press that made the job');
-    assert.equal((post.match(/await recordStatusChange\(/g) || []).length, 1, 'REGRESSION: a create sent again records a move');
+    assert.equal((post.match(/\bstatusRow\(/g) || []).length, 1, 'REGRESSION: a create sent again records a move');
     // Moved in §0.285: the office's update tells the customer by the job its write replaced, read under the write's lock —
     // never the PUT's read (OPEN_ITEMS §4.8, §0.278's found (a)); the field path by the job its stamped write claimed.
     assert.equal((s.match(/await notifyCustomer\(\{ orgId, before: current, after: written, actorName: await getCallerName\(userId, orgId\) \}\);/g) || []).length, 1, 'the field path');

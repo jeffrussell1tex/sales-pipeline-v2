@@ -6,10 +6,11 @@ import { verifyAuth } from './auth.mjs';
 import { addressesRefused } from '../../src/utils/orgIdentity.js';   // an address named anew reads as one (state §0.430)
 import { isRecordId, fitRefusal, shapeRefusal, blankRefusal } from './_inputs.mjs';   // an id that is an id, values their columns hold (state §0.419)
 import { dispatchGate } from './_dispatchGate.mjs';
-import { serverErrorBody, withNumberRetry, auditAs, CUSTOMER_ACCOUNT_INDEX, violatesIndex } from './_lib.mjs';
+import { serverErrorBody, withNumberRetry, auditAs, CUSTOMER_ACCOUNT_INDEX, violatesIndex, rowLock } from './_lib.mjs';
 import { techScopeOf } from './_techScope.mjs';
 import { techCustomer } from './_techView.mjs';   // what a Technician is told of a customer (state §0.439)
 import { checkLinks } from './_links.mjs';
+import { customersLock } from './_jobDeal.mjs';   // one batch of an org making a customer at a time (state §0.444)
 import { accountInDispatch, accountLinkOf } from '../../src/utils/dispatchCustomer.js';
 import { listLinksDecided } from '../../src/utils/listLinks.js';
 import { defaultPropertyTypeOf } from '../../src/utils/propertyTypes.js';
@@ -20,8 +21,9 @@ import { defaultPropertyTypeOf } from '../../src/utils/propertyTypes.js';
 // customer and a service location for each. An account the row already holds is never asked again, as a link
 // held is not (state §0.199). Since §0.318 (Jeff, 1 Dec: "Block duplicate customers") the database's unique index
 // stands under it: two writes at the same instant — the second meets the index — are refused in the same words
-// (accountTakenAfter), never a 500; a blank account is no link, stored as none (accountLinkOf).
-async function accountTaken(orgId, accountId, selfId) {
+// (accountTakenAfter), never a 500; a blank account is no link, stored as none (accountLinkOf). Exported since §0.444:
+// dispatch-jobs.mjs makes a customer too, and refuses in the same words.
+export async function accountTaken(orgId, accountId, selfId) {
     if (!accountId) return null;
     const [other] = await db.select({ id: dispatchCustomers.id, name: dispatchCustomers.name, customerNumber: dispatchCustomers.customerNumber })
         .from(dispatchCustomers)
@@ -29,9 +31,9 @@ async function accountTaken(orgId, accountId, selfId) {
         .limit(1);
     return other || null;
 }
-const takenReply = (other) => ({ statusCode: 409, headers, body: JSON.stringify({ error: accountInDispatch(other), field: 'accountId' }) });
+export const takenReply = (other) => ({ statusCode: 409, headers, body: JSON.stringify({ error: accountInDispatch(other), field: 'accountId' }) });
 // A write the index refused (state §0.318): the customer that holds the account now, named — read after the refusal.
-async function accountTakenAfter(err, orgId, accountId, selfId) {
+export async function accountTakenAfter(err, orgId, accountId, selfId) {
     if (!violatesIndex(err, CUSTOMER_ACCOUNT_INDEX)) throw err;
     const other = await accountTaken(orgId, accountId, selfId);
     return other ? takenReply(other) : { statusCode: 409, headers, body: JSON.stringify({ error: 'That CRM account is already in Dispatch — add this site to its customer as a service location instead.', field: 'accountId' }) };
@@ -98,7 +100,7 @@ export async function nextCustomerNumber(orgId) {
     return 'CUST-' + String(max + 1).padStart(4, '0');
 }
 
-function normaliseCust(row) {
+export function normaliseCust(row) {
     return {
         id:                 row.id,
         orgId:              row.orgId               ?? row.org_id,
@@ -135,7 +137,7 @@ function normaliseCust(row) {
     };
 }
 
-function normaliseLoc(row) {
+export function normaliseLoc(row) {
     return {
         id:            row.id,
         orgId:         row.orgId         ?? row.org_id,
@@ -158,6 +160,65 @@ function normaliseLoc(row) {
         updatedAt:     row.updatedAt     ?? row.updated_at,
     };
 }
+
+// A customer and a service location as their creates store them: one builder each (state §0.444), for the two creates here and
+// for New Job's one request (dispatch-jobs.mjs), which makes either beside its job. `extra`: the org's settings, for its first
+// property type.
+export const customerRowOf = (orgId, data, customerNumber, extra, now = new Date()) => ({
+    id:                 data.id,
+    orgId,
+    accountId:          data.accountId          ?? null,
+    customerNumber,
+    name:               data.name,
+    contactName:        data.contactName        ?? null,
+    contactPhone:       data.contactPhone       ?? null,
+    contactEmail:       data.contactEmail       ?? null,
+    customerType:       data.customerType       || defaultPropertyTypeOf(extra.dispatchPropertyTypes),
+    billingAddress:     data.billingAddress     ?? null,
+    billingCity:        data.billingCity        ?? null,
+    billingState:       data.billingState       ?? null,
+    billingZip:         data.billingZip         ?? null,
+    serviceAddress:     data.serviceAddress     ?? null,
+    serviceCity:        data.serviceCity        ?? null,
+    serviceState:       data.serviceState       ?? null,
+    serviceZip:         data.serviceZip         ?? null,
+    serviceAgreement:   data.serviceAgreement   ?? 'none',
+    agreementExpiry:    data.agreementExpiry    ?? null,
+    servicePlanId:      data.servicePlanId      ?? null,
+    planStartDate:      data.planStartDate      ?? null,
+    preferredTechId:    data.preferredTechId    ?? null,
+    doNotService:       data.doNotService       ?? false,
+    doNotServiceReason: data.doNotServiceReason ?? null,
+    taxExempt:          data.taxExempt          ?? false,
+    taxExemptId:        data.taxExemptId        ?? null,
+    paymentMethod:      data.paymentMethod      ?? null,
+    creditLimit:        data.creditLimit        ?? null,
+    notes:              data.notes              ?? null,
+    tags:               JSON.stringify(data.tags ?? []),
+    createdAt:          now,
+    updatedAt:          now,
+});
+export const locationRowOf = (orgId, data, now = new Date()) => ({
+    id:            data.id,
+    orgId,
+    customerId:    data.customerId,
+    name:          fitColumn(dispatchServiceLocations.name, data.name),   // the job's address, the app's own copy: cut to its column (state §0.335)
+    address:       data.address,
+    city:          data.city,
+    state:         data.state         ?? null,
+    zip:           data.zip           ?? null,
+    accessNotes:   data.accessNotes   ?? null,
+    locationType:  data.locationType  ?? null,
+    squareFeet:    data.squareFeet    ?? null,
+    floors:        data.floors        ?? null,
+    isDefault:     data.isDefault     ?? false,
+    gateCode:      data.gateCode      ?? null,
+    contactOnSite: data.contactOnSite ?? null,
+    contactPhone:  data.contactPhone  ?? null,
+    notes:         data.notes         ?? null,
+    createdAt:     now,
+    updatedAt:     now,
+});
 
 const ADDRESSES = [['contactEmail', 'Email']];
 
@@ -233,27 +294,7 @@ export const handler = async (event) => {
                 const [ownCust] = await db.select({ id: dispatchCustomers.id }).from(dispatchCustomers)
                     .where(and(eq(dispatchCustomers.id, data.customerId), eq(dispatchCustomers.orgId, orgId)));
                 if (!ownCust) return { statusCode: 404, headers, body: JSON.stringify({ error: 'Customer not found' }) };
-                const row = {
-                    id:            data.id,
-                    orgId,
-                    customerId:    data.customerId,
-                    name:          fitColumn(dispatchServiceLocations.name, data.name),   // the job's address, the app's own copy: cut to its column (state §0.335)
-                    address:       data.address,
-                    city:          data.city,
-                    state:         data.state         ?? null,
-                    zip:           data.zip           ?? null,
-                    accessNotes:   data.accessNotes   ?? null,
-                    locationType:  data.locationType  ?? null,
-                    squareFeet:    data.squareFeet    ?? null,
-                    floors:        data.floors        ?? null,
-                    isDefault:     data.isDefault     ?? false,
-                    gateCode:      data.gateCode      ?? null,
-                    contactOnSite: data.contactOnSite ?? null,
-                    contactPhone:  data.contactPhone  ?? null,
-                    notes:         data.notes         ?? null,
-                    createdAt:     new Date(),
-                    updatedAt:     new Date(),
-                };
+                const row = locationRowOf(orgId, data);
                 const misfit = fitRefusal(dispatchServiceLocations, row, headers);
                 if (misfit) return misfit;
                 // Answered from its own write (state §0.268): a read after it could fail with the write landed, a 500 over a save that
@@ -296,9 +337,14 @@ export const handler = async (event) => {
             if (event.httpMethod === 'DELETE') {
                 const id = params.id;
                 if (!id) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id required' }) };
-                const [gone] = await db.delete(dispatchServiceLocations)
-                    .where(and(eq(dispatchServiceLocations.id, id), eq(dispatchServiceLocations.orgId, orgId), ...LOCATION_HELD.map(([t, col]) => notExists(naming(t, col, orgId, id)))))
-                    .returning({ customerId: dispatchServiceLocations.customerId, name: dispatchServiceLocations.name });
+                // The row locked first (state §0.444), as a job's create holds it: the delete, a statement of its own, then sees
+                // the job made while it waited — one naming this location was left on an address that was gone.
+                const [, [gone]] = await db.batch([
+                    rowLock(dispatchServiceLocations, id, orgId),
+                    db.delete(dispatchServiceLocations)
+                        .where(and(eq(dispatchServiceLocations.id, id), eq(dispatchServiceLocations.orgId, orgId), ...LOCATION_HELD.map(([t, col]) => notExists(naming(t, col, orgId, id)))))
+                        .returning({ customerId: dispatchServiceLocations.customerId, name: dispatchServiceLocations.name }),
+                ]);
                 const kept = gone ? null : await keptReply('location', orgId, id, LOCATION_HELD);
                 if (kept) return kept;
                 if (gone) await auditAs(orgId, auth.userId, { action: 'dispatch_location.deleted', entityType: 'dispatch_customer', entityId: gone.customerId, entityName: gone.name, detail: null });
@@ -344,40 +390,7 @@ export const handler = async (event) => {
             // The number is issued INSIDE the retry, not before it: on a collision
             // the whole read-max-then-insert has to run again, otherwise every
             // attempt would retry with the same losing number.
-            const buildRow = (customerNumber) => ({
-                id:                 data.id,
-                orgId,
-                accountId:          data.accountId          ?? null,
-                customerNumber,
-                name:               data.name,
-                contactName:        data.contactName        ?? null,
-                contactPhone:       data.contactPhone       ?? null,
-                contactEmail:       data.contactEmail       ?? null,
-                customerType:       data.customerType       || defaultPropertyTypeOf(gate.extra.dispatchPropertyTypes),
-                billingAddress:     data.billingAddress     ?? null,
-                billingCity:        data.billingCity        ?? null,
-                billingState:       data.billingState       ?? null,
-                billingZip:         data.billingZip         ?? null,
-                serviceAddress:     data.serviceAddress     ?? null,
-                serviceCity:        data.serviceCity        ?? null,
-                serviceState:       data.serviceState       ?? null,
-                serviceZip:         data.serviceZip         ?? null,
-                serviceAgreement:   data.serviceAgreement   ?? 'none',
-                agreementExpiry:    data.agreementExpiry    ?? null,
-                servicePlanId:      data.servicePlanId      ?? null,
-                planStartDate:      data.planStartDate      ?? null,
-                preferredTechId:    data.preferredTechId    ?? null,
-                doNotService:       data.doNotService       ?? false,
-                doNotServiceReason: data.doNotServiceReason ?? null,
-                taxExempt:          data.taxExempt          ?? false,
-                taxExemptId:        data.taxExemptId        ?? null,
-                paymentMethod:      data.paymentMethod      ?? null,
-                creditLimit:        data.creditLimit        ?? null,
-                notes:              data.notes              ?? null,
-                tags:               JSON.stringify(data.tags ?? []),
-                createdAt:          new Date(),
-                updatedAt:          new Date(),
-            });
+            const buildRow = (customerNumber) => customerRowOf(orgId, data, customerNumber, gate.extra);
 
             // Answered from its own write (state §0.268): a read after it could fail with the write landed, a 500 over a save that
             // took (census-D §2C).
@@ -386,9 +399,13 @@ export const handler = async (event) => {
             let inserted;
             try {
                 inserted = await withNumberRetry(async () => {
-                    // On its id alone: a number taken meanwhile is the retry's, never a create that wrote nothing.
-                    const [made] = await db.insert(dispatchCustomers).values(buildRow(await nextCustomerNumber(orgId)))
-                        .onConflictDoNothing({ target: dispatchCustomers.id }).returning();
+                    // On its id alone: a number taken meanwhile is the retry's, never a create that wrote nothing. Behind the
+                    // lock every customer is made behind (state §0.444), so a job being made with one waits, then sees this.
+                    const row = buildRow(await nextCustomerNumber(orgId));
+                    const [, [made]] = await db.batch([
+                        customersLock(orgId),
+                        db.insert(dispatchCustomers).values(row).onConflictDoNothing({ target: dispatchCustomers.id }).returning(),
+                    ]);
                     return made;
                 }, { label: 'customer number' });
             } catch (raced) { return await accountTakenAfter(raced, orgId, data.accountId, data.id); }   // the index: the account taken since its check (§0.318)
@@ -455,9 +472,13 @@ export const handler = async (event) => {
         if (event.httpMethod === 'DELETE') {
             const id = params.id;
             if (!id) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id required' }) };
-            const [gone] = await db.delete(dispatchCustomers)
-                .where(and(eq(dispatchCustomers.id, id), eq(dispatchCustomers.orgId, orgId), ...CUSTOMER_HELD.map(([t, col]) => notExists(naming(t, col, orgId, id)))))
-                .returning({ id: dispatchCustomers.id, name: dispatchCustomers.name, customerNumber: dispatchCustomers.customerNumber });
+            // Locked first, as a location's (state §0.444).
+            const [, [gone]] = await db.batch([
+                rowLock(dispatchCustomers, id, orgId),
+                db.delete(dispatchCustomers)
+                    .where(and(eq(dispatchCustomers.id, id), eq(dispatchCustomers.orgId, orgId), ...CUSTOMER_HELD.map(([t, col]) => notExists(naming(t, col, orgId, id)))))
+                    .returning({ id: dispatchCustomers.id, name: dispatchCustomers.name, customerNumber: dispatchCustomers.customerNumber }),
+            ]);
             const kept = gone ? null : await keptReply('customer', orgId, id, CUSTOMER_HELD);
             if (kept) return kept;
             if (gone) await auditAs(orgId, auth.userId, { action: 'dispatch_customer.deleted', entityType: 'dispatch_customer', entityId: gone.id, entityName: gone.name, detail: gone.customerNumber });

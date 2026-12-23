@@ -50,7 +50,7 @@ const { handler: invoicesFn } = await import('../../netlify/functions/invoices.m
 const { db } = await import('../../db/index.js');
 const {
     invoices, quotes, opportunities, products, settings, users, auditLog,
-    dispatchJobs, dispatchJobLineItems, dispatchJobStatusHistory, dispatchCustomers,
+    dispatchJobs, dispatchJobLineItems, dispatchJobStatusHistory, dispatchCustomers, accounts,
 } = await import('../../db/schema.js');
 const { invalidateRoster } = await import('../../netlify/functions/_lib.mjs');
 const { eq, and, asc } = await import('drizzle-orm');
@@ -89,6 +89,7 @@ const cleanup = async () => {
         await db.delete(dispatchCustomers).where(eq(dispatchCustomers.orgId, o));
         await db.delete(quotes).where(eq(quotes.orgId, o));
         await db.delete(opportunities).where(eq(opportunities.orgId, o));
+        await db.delete(accounts).where(eq(accounts.orgId, o));
         await db.delete(products).where(eq(products.orgId, o));
         await db.delete(settings).where(eq(settings.orgId, o));
         await db.delete(users).where(eq(users.orgId, o));
@@ -116,6 +117,8 @@ before(async () => {
         { id: PROD, orgId: ORG_A, name: 'Itest Platform', sku: 'PLT-1', productType: 'recurring', listPrice: '100.00', unit: 'month' },
         { id: PROD_EQUIP, orgId: ORG_A, name: 'Itest Condenser', sku: 'CND-9', productType: 'pt_equip', listPrice: '1200.00', unit: 'flat' },
     ]);
+    // Live, as the deal and the customer name it: a job links to no account the org no longer holds (state §0.444).
+    await db.insert(accounts).values({ id: ACCT_A, orgId: ORG_A, name: 'Itest Customer A' });
     await db.insert(dispatchCustomers).values([
         { id: CUST_A, orgId: ORG_A, name: 'Itest Customer A', accountId: ACCT_A, customerType: 'commercial', customerNumber: 'CUST-0001' },
     ]);

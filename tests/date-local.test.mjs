@@ -443,7 +443,8 @@ test('the 0.242 label sites read the member\'s day, each keeping its look (Q5)',
     assert.ok(!/\bbyRep3\b|\brepActRows3\b/.test(reports), 'the dead rep summary is gone');
     assert.ok(!/\bgroupByDay\b/.test(at('src/Tabs/TasksTab.jsx')), 'the dead groupByDay is gone');
     const dispatch = at('src/Tabs/DispatchTab.jsx');
-    assert.ok(dispatch.includes('const d = fromYmd(j.scheduledDate);'), '"hours this week" reads the job\'s day at local midnight');
+    // Moved in §0.444: hours are techHours.js's, a week by its days' names (tests/tech-hours.test.mjs) — no job's day is made a Date.
+    assert.ok(dispatch.includes('hoursInWeek(') && !dispatch.includes('fromYmd(j.scheduledDate)'), '"hours this week" is the one rule');
     assert.ok(!dispatch.includes('new Date(j.scheduledDate)'), 'REGRESSION: a scheduled day read as UTC midnight');
 });
 

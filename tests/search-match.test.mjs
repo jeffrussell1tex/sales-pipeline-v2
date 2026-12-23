@@ -501,7 +501,7 @@ test("the header's search, the quick log, the deal window's mentions, Reports, T
     const field = between(d, 'const CustomerTypeahead = (', '// ── Score badge');
     assert.ok(field.includes('onFocus={() => setOpen(true)}'), 'it lists on focus');
     assert.ok(field.includes('const typed = q ? customerForText(query, customers, accounts) : null;'), 'the typed name by the one rule');
-    assert.ok(field.includes("const showCreate = !refusal && typed?.how === 'create';"), 'and its Create');
+    assert.ok(field.includes("const showCreate = !refusal && !dealLine && typed?.how === 'create';"), 'and its Create');
     const nine = Array.from({ length: 9 }, (_, i) => ({ id: `d${i}`, name: i % 3 ? `Acme ${i}` : `Acme - West ${i}` }));
     const six = { text: (x) => x.name, limit: 6 };
     assert.deepEqual(matchSearch(nine, '-', six), matchSearch(nine, '', six), '"-" lists as the empty field does');

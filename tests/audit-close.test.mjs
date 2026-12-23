@@ -93,8 +93,9 @@ test('dispatch-jobs: createdBy is the caller’s, kept across a re-POST; no body
     const heldJob = between(s, 'async function heldJob(orgId, id) {', '\n}');
     assert.ok(heldJob.includes('.from(dispatchJobs).where(and(eq(dispatchJobs.id, id), eq(dispatchJobs.orgId, orgId)));'), 'the held row, in this org');
     before(post, 'const landed = await heldJob(orgId, data.id);', 'if (landed) return landed;', 'answered by the held look');
-    before(post, 'if (landed) return landed;', 'await db.insert(dispatchJobs)', 'REGRESSION: a re-POST reaches the insert');
-    assert.ok(post.includes('await db.insert(dispatchJobs).values(r).onConflictDoNothing({ target: dispatchJobs.id }).returning();'), 'two at once: the second writes nothing');
+    before(post, 'if (landed) return landed;', 'db.insert(dispatchJobs)', 'REGRESSION: a re-POST reaches the insert');
+    // Moved in §0.444: plain, in the batch with its customer and address — a taken id refuses them all (tests/job-create.test.mjs runs it).
+    assert.ok(post.includes('db.insert(dispatchJobs).values(row).returning(),'), 'two at once: the second writes nothing');
     assert.ok(!post.includes('onConflictDoUpdate'), 'REGRESSION: a re-POST rewrites who made the job');
     const fields = between(s, 'const scalarFields = [', '];');
     assert.ok(!/'createdBy'|'dispatchedBy'/.test(fields), 'REGRESSION: an edit rewrites who made the job');

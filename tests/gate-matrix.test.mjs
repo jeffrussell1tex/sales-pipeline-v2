@@ -280,9 +280,11 @@ test("a Dispatch create whose id the org holds answers 409 idInUse with the reco
             const rows = ({ kind, table: t, fields }) => {
                 if (t !== table) return linked || t === 'settings' ? base[t] || [] : [];   // linked: the records it names are the org's
                 if (kind === 'select') return !fields && held(n++) ? [row] : [];   // a read naming its columns is the number's or the account's
+                // A job's insert is plain, in its batch (state §0.444): an id already used refuses them all, by the key's name.
+                if (key === 'job' && !lands) throw Object.assign(new Error('duplicate key value violates unique constraint "dispatch_jobs_pkey"'), { code: '23505', constraint: 'dispatch_jobs_pkey' });
                 return kind === 'insert' && lands ? [{ ...row, name: 'Made', title: 'Made' }] : [];
             };
-            await ask(async (e, c) => { answer = await handler(e, c); wrote = globalThis.__gates.ops.filter((x) => x.kind !== 'select').map((x) => `${x.kind} ${x.table}`); return answer; }, f, { method: 'POST', qs, body: sent, rows }, 'Admin');
+            await ask(async (e, c) => { answer = await handler(e, c); wrote = globalThis.__gates.ops.filter((x) => !['select', 'batch', 'execute'].includes(x.kind)).map((x) => `${x.kind} ${x.table}`); return answer; }, f, { method: 'POST', qs, body: sent, rows }, 'Admin');
             return { status: answer.statusCode, body: JSON.parse(answer.body), wrote };
         };
         const src = sourceOf(f), handler = await load(f);
@@ -315,14 +317,16 @@ test("a Dispatch create whose id the org holds answers 409 idInUse with the reco
             assert.deepEqual([unasked.status, unasked.wrote[0]], [201, `insert ${table}`], `shown red: ${at}: its refusal left out, it is made`);
         }
         // Two at once: none held when asked, the insert wrote nothing, held now — no history, notice or audit after it.
+        // A job's history goes in its batch, refused with it (state §0.444).
+        const sent = [`insert ${table}`, ...(key === 'job' ? ['insert dispatch_job_status_history'] : [])];
         const beside = await run(handler, (n) => n > 0);
-        assert.deepEqual([beside.status, beside.body.code, beside.body[key]?.id, beside.wrote], [409, 'idInUse', 'x1', [`insert ${table}`]], `REGRESSION: ${key}: the same create pressed twice at once`);
+        assert.deepEqual([beside.status, beside.body.code, beside.body[key]?.id, beside.wrote], [409, 'idInUse', 'x1', sent], `REGRESSION: ${key}: the same create pressed twice at once`);
         const alone = await run(await cut('if (beside) return beside;'), (n) => n > 0);
         assert.deepEqual([alone.status, alone.body], [409, { error: words }], 'shown red: the second look left out, the words with no record');
         // Another org's id: held by no row of this org, then or after — the words alone, and nothing after the insert.
         const other = await run(handler, () => false);
-        assert.deepEqual([other.status, other.body, other.wrote], [409, { error: words }, [`insert ${table}`]], `REGRESSION: ${key}: another org's id`);
-        const on = await run(await cut(`if (!${key === 'job' ? 'written' : 'inserted'}) return { statusCode: 409, headers, body: JSON.stringify({ error: '${words}' }) };`), () => false);
+        assert.deepEqual([other.status, other.body, other.wrote], [409, { error: words }, sent], `REGRESSION: ${key}: another org's id`);
+        const on = await run(await cut(`if (${key === 'job' ? 'lost instanceof JobIdTaken' : '!inserted'}) return { statusCode: 409, headers, body: JSON.stringify({ error: '${words}' }) };`), () => false);
         assert.notDeepEqual([on.status, on.body, on.wrote], [other.status, other.body, other.wrote], 'shown red: the refusal left out, the create goes on');
         // One that lands: the row made, audited as a create.
         const made = await run(handler, () => false, { lands: true });
@@ -350,9 +354,11 @@ test("a Dispatch create whose id the org holds answers 409 idInUse with the reco
         const table = tables[key], src = sourceOf(f).split('\r\n').join('\n'), times = (x) => src.split(x).length - 1;
         const member = key === 'Technician' ? '    const memberId = held ? await memberIdOf(orgId, held.userId) : null;\n' : '';
         assert.equal(times(`await db.select().from(${table}).where(and(eq(${table}.id, id), eq(${table}.orgId, orgId)));\n${member}    return held ? { statusCode: 409,`), 1, `REGRESSION: ${key}: the held look in its org`);
-        assert.equal(['userId', 'auth.userId'].reduce((n, who) => n + times(`await auditAs(orgId, ${who}, { action: 'dispatch_${key.toLowerCase()}.created', `), 0), 1, `REGRESSION: ${key}: a create audited as anything else`);
+        // Moved in §0.444: a job's insert is plain, one of a batch with what it made, and their audit rows go in together.
+        const batched = key === 'Job';
+        assert.equal(['userId', 'auth.userId'].reduce((n, who) => n + times(`await auditAs(orgId, ${who}, { action: 'dispatch_${key.toLowerCase()}.created', `), batched ? times("                { action: 'dispatch_job.created', ") : 0), 1, `REGRESSION: ${key}: a create audited as anything else`);
         assert.equal(times(`= await held${key}(orgId, data.id);`), 2, `REGRESSION: ${key}: asked before and after its insert, awaited`);
-        assert.equal(times(`.onConflictDoNothing({ target: ${table}.id }).returning();`), 1, `REGRESSION: ${key}: its insert`);
+        assert.equal(times(batched ? 'db.insert(dispatchJobs).values(row).returning(),' : `.onConflictDoNothing({ target: ${table}.id }).returning()`), 1, `REGRESSION: ${key}: its insert`);
         assert.equal(times(`.onConflictDoUpdate({ target: ${table}.id`), 0, `REGRESSION: ${key}: an upsert`);
         assert.equal(src.split(/\s+/).join(' ').includes(`.onConflictDoUpdate({ target: ${table}.id`), false, `REGRESSION: ${key}: an upsert, over lines`);
     }

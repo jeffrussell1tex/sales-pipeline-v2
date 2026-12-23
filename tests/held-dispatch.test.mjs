@@ -164,13 +164,13 @@ test('HD8 a customer\'s work names who is on it: the crew\'s lead, one the list 
     const at = (id, title, crew) => B.boardJobOf({ ...JOB, id, title, customerId: 'c1', scheduledDate: '2099-01-02', scheduledStart: '09:00', status: 'scheduled', assignedTechId: crew[0] || null, coTechIds: crew.slice(1) }, []);
     const { screen } = await customer({}, { jobs: [at('j1', 'First', ['t1', 't2']), at('j2', 'Second', ['t_gone']), at('j3', 'Third', [])] });
     const text = screen.text();
-    assert.deepEqual(text.match(/Jan 2 · .*?(?= Job| Recent)/g), ['Jan 2 · Ana Field', 'Jan 2 · A technician (not in your technicians)', 'Jan 2 · Unassigned'], text);
+    assert.deepEqual(text.match(/Jan 2 · .*?(?= Second| Third| Recent)/g), ['Jan 2 · Ana Field', 'Jan 2 · A technician (not in your technicians)', 'Jan 2 · Unassigned'], text);
 });
 
 // ── The crew builder and the boards ──────────────────────────────────────────
 
 const SKILLS = [{ id: 'sk_gas', name: 'Gas line', color: '#333' }];
-const crewTech = (id, name, more = {}) => ({ id, name, status: 'active', dispatchSkills: [], dispatchCerts: [], workingHours: {}, hoursThisWeek: 0, hoursCap: 40, avatarInitials: 'XX', ...more });
+const crewTech = (id, name, more = {}) => ({ id, name, status: 'active', dispatchSkills: [], dispatchCerts: [], workingHours: {}, hoursCap: 40, avatarInitials: 'XX', ...more });
 const builder = (raw, props = {}) => {
     const job = B.boardJobOf({ ...JOB, ...raw }, [{ id: 'c1', name: 'Acme', preferredTechId: props.preferred || null }]);
     return shown('CrewBuilderView', { jobs: [job], techs: [], allTechs: [], skills: SKILLS, equipUnits: [], vehicles: [], blocks: [], blockTypes: [], licenses: [], selectedJobId: 'j1',
@@ -190,9 +190,18 @@ test('HD9 a held crew the filter hides is named by name, in the builder and in w
     screen.press(screen.button('Wait for group schedule'));
     await screen.turns(12);
     assert.deepEqual(held.map((o) => o.crewNames), [crew], screen.text());
+    // Moved in §0.444: a crew holding a technician who is gone is not scheduled — Schedule now passed them over; said, nothing sent.
     screen.press(screen.button('Schedule now'));
     await screen.turns(12);
-    assert.deepEqual(placed.map((o) => o.crewNames), [crew], screen.text());
+    assert.deepEqual(placed, []);
+    assert.ok(screen.text().includes('A technician (not in your technicians) is on this job’s crew. Take the crew off and choose again.'), screen.text());
+    // One the filter hides is judged as anyone else, and named in what the placing hands up.
+    const rostered = { workingHours: { fri: { start: '08:00', end: '17:00' } } }, hidden = crewTech('t2', 'Bob Ray', rostered);
+    const two = builder({ customerId: 'c1', assignedTechId: 't2', coTechIds: ['t1'], crewSize: 2, scheduledDate: '2099-01-02', scheduledStart: '09:00' }, { techs: [ann], allTechs: [ann, hidden], onScheduled: (o) => placed.push(o) });
+    await two.screen.turns(4);
+    two.screen.press(two.screen.button('Schedule now'));
+    await two.screen.turns(12);
+    assert.deepEqual(placed.map((o) => o.crewNames), [['Bob Ray', 'Ann Lee']], two.screen.text());
 });
 
 test('HD10 a skill a job needs that the org\'s list lacks is drawn on the queue, the builder and the board — it blocks everyone', () => {

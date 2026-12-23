@@ -17,8 +17,10 @@
 //   2. Its customer is the one customer linked to that account by id. Two or more linked: none is chosen, and the
 //      answer names them (`many`). None linked: the one customer of the deal's account name (searchKey: case,
 //      spacing and punctuation ignored) linked to no account — one linked to another account is that account's
-//      (UKG's twin "Shell - Port Allen", a unit and a site). Two or more: `many`. None: `none`, with the account
-//      a made customer links to — quote -> job makes it.
+//      (UKG's twin "Shell - Port Allen", a unit and a site). The deal's account name is the account's own and the text
+//      the deal holds, either one — but the text not where another live account has it: a customer of that name is that
+//      account's (state §0.444). Two or more: `many`. None: `none`, with the account a made customer links to.
+//      A rep's list can lack an account, so a screen may read otherwise than the server: the server's answer decides.
 //   3. A deal on no account (no id, and no live account or two of its name) reads its account name as a typed name
 //      is read (rule 4).
 //   4. A name typed in New Job: the one customer whose name reads as it — or that stands for the ONE live account
@@ -42,7 +44,8 @@ const byNumber = (rows) => [...rows].sort((a, b) => String(a.customerNumber ?? '
 // the caller holds, merge-archived ones included. Returns { how: 'account' | 'name', customer, accountId },
 // { how: 'none', accountId } — accountId the account the deal stands on ('' for none), which a customer made for
 // it links to — or { refusal: 'many', by: 'account' | 'name', of, noAccount, text, matches } (of: 'account' when two
-// live accounts of the deal's name, and no customer of it, are what it names; noAccount for a deal on no account), or
+// live accounts of the deal's name, and no customer of it, are what it names; noAccount for a deal on no account;
+// mergedAccount, with the account's name, for a deal on one merged into an account that is gone), or
 // resolveLink's { refusal: 'merged', … } for a deal on no account whose name only merged-away accounts have.
 export function customerForDeal(customers, deal, accounts) {
     const list = listOf(customers);
@@ -53,16 +56,23 @@ export function customerForDeal(customers, deal, accounts) {
         const linked = list.filter((c) => idOf(c.accountId) === accountId);
         if (linked.length === 1) return { how: 'account', customer: linked[0], accountId };
         if (linked.length > 1) return { refusal: 'many', by: 'account', text, matches: byNumber(linked) };
-        // None linked: a customer linked to no account stands for it by the deal's account name — for a deal on no id, the
-        // name it holds or the account it resolves to (a merged-away name's survivor; the sixth review of the browser
-        // check's fix: a second customer made beside the survivor's); for a deal on an id, the name it holds alone, so
-        // the screen and quote -> job read the same where a rep's list lacks another rep's account (the eighth review).
-        const keys = new Set([searchKey(text), idOf(deal?.accountId) ? '' : searchKey(account?.name || '')].filter(Boolean));
+        // None linked: a customer linked to no account stands for it by the account's own name or the text the deal holds
+        // (a merged-away name's survivor; an account renamed or shortened on the deal: a second customer was made beside
+        // the one of its name). The text only where no live account has it: another's is that one's customer, and the
+        // deal's own is read by its name. A deal whose own account is gone has its text alone, as one on no account does.
+        const textKey = searchKey(text);
+        const taken = !!account && unarchived(accounts).some((a) => searchKey(a.name || '') === textKey);
+        const keys = new Set([taken ? '' : textKey, searchKey(account?.name || '')].filter(Boolean));
         const named = list.filter((c) => keys.has(searchKey(c.name || '')) && !idOf(c.accountId));
         if (named.length === 1) return { how: 'name', customer: named[0], accountId };
         // A deal on an account the caller does not hold (deleted since) is on no account: quote -> job's words say to link
-        // the deal, never to link a customer to an account that is gone (the ninth review).
-        if (named.length > 1) return { refusal: 'many', by: 'name', text, matches: byNumber(named), ...(account ? {} : { noAccount: true }) };
+        // the deal, never to link a customer to an account that is gone (the ninth review). One merged away, its survivor
+        // gone, is on an account still: the words name it.
+        if (named.length > 1) {
+            const gone = account ? null : listOf(accounts).find((a) => idOf(a.id) === accountId);
+            const why = account ? {} : gone ? { mergedAccount: true, mergedName: String(gone.name ?? '').trim() } : { noAccount: true };
+            return { refusal: 'many', by: 'name', text, matches: byNumber(named), ...why };
+        }
         return { how: 'none', accountId };
     }
     // On no account: its name read as a typed name is (rule 3).
@@ -149,6 +159,9 @@ export function dealCustomerRefusal(result, where = 'screen') {
             ? `${twins} Link the deal to its account, then create the job again.`
             : `${twins} Pick the customer from the list.`;
     }
+    if (where === 'server' && result.mergedAccount) {
+        return `${head} The deal's account “${result.mergedName}” was merged into an account that is no longer here: link the deal to its account, or rename one of these customers under Dispatch → Customers, then create the job again.`;
+    }
     if (where === 'server' && result.noAccount) {
         return `${head} The deal is linked to no account: link it to its account, or rename one of these customers under Dispatch → Customers, then create the job again.`;
     }
@@ -230,6 +243,13 @@ export function mergeCustomerRefusal(archName, survName, customers) {
         .map(customerLabel).join(', ');
     return `Merging “${String(archName ?? '').trim()}” into “${into}” would give “${into}” ${customers.length} Dispatch customers — ${labels} — and a CRM account has one. Unlink all but one under Dispatch → Customers (turn Dispatch on in Settings first if it is off), then merge again.`;
 }
+// The customer a merge moves whose own name is not the name kept (searchKey) — { name, customerNumber }, or null: a merge
+// renames no customer, and says so (state §0.444; Jeff, Q95 A). customers: those on the two accounts, as read before it.
+export function customerMovedOf(customers, archivedId, keptName) {
+    const c = listOf(customers).find((x) => idOf(x.accountId) === idOf(archivedId) && searchKey(x.name || '') !== searchKey(keptName || ''));
+    return c ? { name: c.name, customerNumber: c.customerNumber ?? null } : null;
+}
+export const customerMovedWords = (customer) => (customer ? `Its Dispatch customer ${customerLabel(customer)} moved too and keeps its own name.` : '');
 // A customer linked to either account between the merge's read and its write: the index refused the batch, nothing written.
 export const MERGE_CUSTOMER_CHANGED = 'A Dispatch customer was linked to one of these accounts while the merge was being made — a CRM account has one. Re-open and review again.';
 // A merge's Undo that would put a customer back on the account merged away while another stands for it (only a backup

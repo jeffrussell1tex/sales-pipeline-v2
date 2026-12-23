@@ -104,6 +104,8 @@ const EXTRA = {
 EXTRA['dispatch-jobs'].push(...['mine', 'theirs'].flatMap((w) => ['lineitems', 'history'].map((resource) => ({ label: `${resource} of the job ${w}`, qs: { resource, jobId: `dispatch_jobs:${w}` }, rows: { ...SEED, dispatch_jobs: SEED.dispatch_jobs.filter((j) => j.id === `dispatch_jobs:${w}`) } }))));
 EXTRA.documents.push({ label: 'a version of a document', qs: { action: 'download', id: 'documents:mine', v: '1' } });
 EXTRA['dispatch-jobs'].push(...['mine', 'theirs'].map((w) => ({ label: `the job ${w}`, qs: { id: `dispatch_jobs:${w}` }, rows: { ...SEED, dispatch_jobs: SEED.dispatch_jobs.filter((j) => j.id === `dispatch_jobs:${w}`) } })));
+// New Job's ask of a deal (state §0.444): a rep's own answers who stands for it, another's as one that is not there.
+EXTRA['dispatch-jobs'].push(...['mine', 'theirs'].map((w) => ({ label: `the ask of the deal ${w}`, qs: { dealCustomers: `opportunities:${w}` }, rows: { ...SEED, opportunities: SEED.opportunities.filter((d) => d.id === `opportunities:${w}`) } })));
 EXTRA.documents.push(...['download', 'versions'].flatMap((action) => ['theirs', 'none'].map((w) => ({ label: `${action} of the document ${w}`, qs: { action, id: `documents:${w}` }, rows: { ...SEED, documents: SEED.documents.filter((d) => d.id === `documents:${w}`) } }))), { label: 'a kind of record and its id', qs: { linkedTo: 'accounts:mine', type: 'account' } });
 EXTRA.invoices.push({ label: 'of a job', qs: { jobId: 'dispatch_jobs:mine' } });
 // A stored snapshot's download link, and the list beside a restore's own row (state §0.340): the row read by its id in the
@@ -157,7 +159,7 @@ const everyRequest = (f) => [...['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].map((m
 
 test('THE GUARD: every statement a function makes, as any role, is held to the caller\'s org — drizzle\'s own SQL, read; each row it stores is the caller\'s org\'s; or it is named', async () => {
     G.sites = new Set();
-    let read = 0; const loose = new Map(), used = new Set(), stored = new Set();
+    let read = 0; const loose = new Map(), never = new Set(), used = new Set(), stored = new Set();
     for (const f of functionFiles()) {
         const handler = await load(f);
         if (!handler) continue;
@@ -170,6 +172,7 @@ test('THE GUARD: every statement a function makes, as any role, is held to the c
                 try { q = op.sql(); } catch (e) { if (/Invalid time value/.test(e.message)) continue; throw e; }   // a day the request made up
                 assert.ok(q, `${f}: a ${op.kind} with no SQL`);
                 read++;
+                if (nullCondition(q)) never.add(`${f}: ${q.text.slice(-300)}`);
                 const gaps = orgGaps(q.text, q.params, TENANTS, 'org_a');
                 if (op.kind === 'insert' && TENANTS.has(op.table)) {
                     const given = [].concat(op.given || []);
@@ -186,6 +189,7 @@ test('THE GUARD: every statement a function makes, as any role, is held to the c
         }
     }
     assert.deepEqual([...loose].map(([k, who]) => `${k}\n      asked by ${who}`), [], "REGRESSION: a statement that is not held to the caller's org — read, changed or deleted, any org's rows");
+    assert.deepEqual([...never], [], 'REGRESSION: a condition that is null finds no row, whatever is stored — leave it out with undefined');
     OTHERWISE.forEach(([fn, g, , why], i) => { assert.ok(used.has(i), `${fn} ${g}: named as finding its org otherwise, and nothing does — take it out`); assert.ok(why.length > 20); });
     assert.ok(read >= 55000, `the statements read (${read}) — fewer means the engine lost its SQL`);
     assert.ok(stored.size >= 75, `the inserts read (${stored.size})`);
@@ -197,6 +201,14 @@ test('THE GUARD: every statement a function makes, as any role, is held to the c
     const more = Object.entries(unreached).filter(([f, n]) => n > (UNREACHED[f] || 0)).map(([f, n]) => `${f}: ${n}, ${UNREACHED[f] || 0} written`);
     assert.deepEqual(more, [], 'a statement no request of the gate matrix reaches: add one that does');
     assert.deepEqual(Object.entries(UNREACHED).filter(([f, n]) => (unreached[f] || 0) < n).map(([f, n]) => `${f}: ${unreached[f] || 0}, ${n} written`), [], 'reached now: bring the number down');
+});
+
+// A condition that is a null value alone (state §0.444): drizzle's and() leaves an undefined one out and keeps a null one —
+// `pair && …` with no pair made every office save of a job a 409 on a real database, and no unit test read its SQL.
+const nullCondition = ({ text, params }) => [...text.matchAll(/\b(?:where|and|or|on) \(*\$(\d+)(?= (?:and|or)\b|\)|$)/g)].some(([, n]) => params[n - 1] == null);
+test('nullCondition on made-up statements: a null alone where a condition stands, found; a null compared, or in a value, not', () => {
+    for (const text of ['select 1 from t where $1', 'select 1 from t where (a = $2 and $1)', 'update t set a = $2 where ($1 and b = $2)', 'select 1 from t where (a = $2 and ($1 or c))']) assert.ok(nullCondition({ text, params: [null, 'x'] }), text);
+    for (const text of ['select 1 from t where a = $1', 'select 1 from t where (a = $2 and b is not distinct from $1::text)', 'insert into t values ($2, $1)', 'select 1 from t where a in ($1)', 'select 1 from t where $2']) assert.ok(!nullCondition({ text, params: [null, 'x'] }), text);
 });
 
 // Every db statement in the functions, where it stands: [file, line].

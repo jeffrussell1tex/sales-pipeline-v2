@@ -18,6 +18,7 @@ const BLOCK = { dispatch_schedule_blocks: [{ id: 'x1', ...o, techId: 'tech_me', 
 const PLAN = { dispatch_service_plans: [{ id: 'x1', ...o, name: 'Gold', cadence: 'annual', coveredJobTypes: [] }] };
 const VEHICLE = { dispatch_vehicles: [{ id: 'x1', ...o, name: 'Van 1', status: 'available', assignedTechId: 'tech_me' }] };
 const LINE = { dispatch_job_line_items: [{ id: 'x1', ...o, jobId: 'x1', itemType: 'part', description: 'Filter', quantity: '1', unitPrice: '10', totalPrice: '10' }] };
+const NEW_JOB = { id: 'x1', title: 'Tune-up', newCustomer: { name: 'Acme Plant' }, newLocation: { address: '1 Main St', city: 'Dallas' } };
 const DRAFT = { invoices: [{ id: 'x1', ...o, jobId: 'x1', invoiceNumber: 'INV-2026-0001', status: 'draft', total: '10.00', taxRate: '0', lineItems: [] }] };
 const AUDIT = { audit_log: [{ id: 'aud_1', ...o, action: 'update', entityType: 'account', entityId: 'x1' }] };
 
@@ -101,6 +102,13 @@ export const REQUESTS = {
         { what: 'a job for a deal two customers stand for, naming neither (409)', method: 'POST', qs: {}, body: { id: 'x9', customerId: 'c3', title: 'Tune-up', opportunityId: 'opp_1' },
             rows: { ...ON, ...TECH, opportunities: [{ id: 'opp_1', ...o, account: 'Acme', accountId: null, opportunityName: 'Acme deal', stage: 'Closed Won' }],
                 dispatch_customers: [{ id: 'c1', ...o, name: 'Acme', customerNumber: 'CUST-0001' }, { id: 'c2', ...o, name: 'ACME.', customerNumber: 'CUST-0002' }, { id: 'c3', ...o, name: 'Other' }] } },
+        // New Job as one request (state §0.444): its customer and address made with it; a new part it does not have; a deal the
+        // caller may not read, on the create and on the ask.
+        { what: 'a job with a new customer and address: Dispatch on', method: 'POST', qs: {}, body: NEW_JOB, rows: creating('dispatch_jobs', { ...ON, ...TECH, ...JOB }) },
+        { what: 'a job with a new customer and address: Dispatch open to reps', method: 'POST', qs: {}, body: NEW_JOB, rows: creating('dispatch_jobs', { ...OPEN, ...TECH, ...JOB }) },
+        { what: 'a job whose new customer names a number of its own (400)', method: 'POST', qs: {}, body: { ...NEW_JOB, newCustomer: { name: 'Acme Plant', customerNumber: 'CUST-0009' } }, rows: { ...ON, ...TECH } },
+        { what: "a job for another rep's deal: a rep does not find it", method: 'POST', userId: 'user_q2j', qs: {}, body: { ...NEW_JOB, opportunityId: 'opp1' }, rows: creating('dispatch_jobs', { ...OPEN, ...TECH, ...JOB, ...OTHERS_QUOTE }) },
+        { what: "a job moved to another rep's deal: a rep does not find it", method: 'PUT', userId: 'user_q2j', qs: { id: 'x1' }, body: { opportunityId: 'opp1' }, rows: { ...OPEN, ...TECH, ...JOB_OF_ANOTHER, ...OTHERS_QUOTE } },
         // New Job's ask of the same deal, as soon as it is on the form: the hold, read-only; a Technician makes no job.
         { what: "a deal's hold, asked before New Job makes any customer", method: 'GET', qs: { dealCustomers: 'opp_1' },
             rows: { ...ON, ...TECH, opportunities: [{ id: 'opp_1', ...o, account: 'Acme', accountId: null, opportunityName: 'Acme deal', stage: 'Closed Won' }],

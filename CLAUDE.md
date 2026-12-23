@@ -656,6 +656,7 @@ One commit per verified batch; doc patch in the same commit.
   `jobDealRefusal` over the org's rows), and New Job asks that hold
   (`GET dispatch-jobs?dealCustomers=`) before any customer is made, never
   from its own lists (guide §18b152).
+- New Job is one request: the job, its history, and the customer and address it makes in one batch, the customer decided by the server (`customerOfDeal`, _jobDeal.mjs), one id per open form; a technician's hours are counted when drawn (`hoursInWeek`), a week-board drop is `planWeekDrop`'s; a condition left out of `and(…)` is `undefined`, never null (§0.444, guide §18b256; THE GUARD, tests/job-create.test.mjs, tests/dispatch-board.test.mjs, tests/row-matrix.test.mjs).
 - A merge's Undo (`merge.mjs`; the rule in `src/utils/mergeUndo.js`) puts
   back only what still holds what the merge wrote — a deal's account id
   and name together, the survivor's restored name cascaded by account id

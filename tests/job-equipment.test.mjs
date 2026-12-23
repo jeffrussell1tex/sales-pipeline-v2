@@ -106,7 +106,7 @@ test('the board job carries its reservation, shows it, and drops it when the job
     // Since §0.286 an editor save (and every answer a sender adopts) goes through that same mapping: adoptJob → boardJobOf.
     assert.ok(boardJobOf.includes('assignedEquipment: Array.isArray(j.assignedEquipmentIds) ? j.assignedEquipmentIds : [],'), 'the one mapping carries it');
     assert.equal(s.split('assignedEquipment: Array.isArray(').length - 1, 1, 'no second mapping of its own');
-    assert.ok(s.includes('onSaved={saved => { adoptJob(saved); ') && s.includes('setJobs(prev => prev.map(j => (j.id === row.id ? { ...j, ...boardJobOf(row, customers) } : j)));'), 'after an editor save');
+    assert.ok(s.includes('onSaved={saved => { adoptJob(saved); ') && s.includes('prev.map(j => (j.id === row.id ? { ...j, ...boardJobOf(row, customers) } : j))'), 'after an editor save');
     assert.ok(s.includes("> · reserved: {(selectedJob.assignedEquipment || []).map(id => unitLabel(id, equipUnits)).join(', ')}</span>"), 'the crew builder shows what is reserved');
     assert.ok(s.includes("(not a kind in Vehicles &amp; equipment — remove it under Jobs)"), 'and names a requirement no unit matches');
     assert.ok(s.includes("start: null, status: 'unscheduled', window: 'TBD', assignedEquipment: [] } : j));"), 'a held crew has no reservation');
@@ -185,14 +185,16 @@ const runSchedule = async (selectedJob, { added = ['t1'], date = '2026-09-15', t
         'blocks', 'blockTypes', 'equipmentConflicts', 'jobs', 'equipUnits', 'describeConflict', 'pickEquipmentFor', 'overlappingRivals',
         'setScheduleNotice', 'setSaving', 'requestOrg', 'stillOrg', 'jobChanges', 'scheduleFields', 'sentOf', 'jobAnswerOf', 'dbFetch',
         'writeRefusalOf', 'refusalError', 'thrownSaid', 'onAdopt', 'candidates', 'onScheduled', 'showNotice', 'to12h', 'unitLabel',
-        'setAddedTechs', 'setScheduleTime', 'setScheduleDate', 'setReseed', 'crewNameOf'];
+        'setAddedTechs', 'setScheduleTime', 'setScheduleDate', 'setReseed', 'crewNameOf',
+        'allJobs', 'roster', 'scoreTech', 'skills', 'licenses', 'vehicles', 'accepted', 'setOverridePrompt'];   // §0.444: the crew judged — nothing against them here
     const handleSchedule = new Function(...names, `${fn}\nreturn handleSchedule;`)(
         Object.fromEntries(added.map((id) => [id, true])), selectedJob, date, time, (v) => { if (v) st.errors.push(v); },
         [{ id: 't1', name: 'Ann Lee' }, { id: 't2', name: 'Bob Ray' }], () => null, hhToNum, () => [],
         [], [], () => [], [], [], () => '', () => ({ picked: units }), () => [],
         () => {}, () => {}, () => 'org_a', () => true, jobChanges, scheduleFields, sentOf, jobAnswerOf, fetchOf(st, { [selectedJob.id]: answer }),
         writeRefusalOf, refusalError, thrownSaid, (j) => st.adopted.push(j), [], (o) => st.scheduled.push(o), () => {}, to12h, (id) => id,
-        () => {}, () => {}, () => {}, (f) => { st.reseed = f(st.reseed); }, (id) => ({ t1: 'Ann Lee', t2: 'Bob Ray' })[id]);
+        () => {}, () => {}, () => {}, (f) => { st.reseed = f(st.reseed); }, (id) => ({ t1: 'Ann Lee', t2: 'Bob Ray' })[id],
+        [], [{ id: 't1', name: 'Ann Lee' }, { id: 't2', name: 'Bob Ray' }], () => ({ blockers: [] }), [], [], [], { current: {} }, () => { throw new Error('asked'); });
     await handleSchedule();
     return st;
 };
@@ -272,8 +274,8 @@ test('the crew builder seeds its picks and Start from the job, again at a refusa
     const effect = between(s, '    useEffect(() => {\n        const sel = selectedJob;', '\n\n    const candidates = useMemo(');
     const run = (selectedJob, reseed, src = effect) => {
         const st = {};
-        new Function('useEffect', 'selectedJob', 'reseed', 'setAddedTechs', 'setScheduleTime', src)(
-            (f, deps) => { f(); st.deps = deps; }, selectedJob, reseed, (v) => { st.added = v; }, (v) => { st.time = v; });
+        new Function('useEffect', 'selectedJob', 'reseed', 'setAddedTechs', 'setScheduleTime', 'accepted', src)(
+            (f, deps) => { f(); st.deps = deps; }, selectedJob, reseed, (v) => { st.added = v; }, (v) => { st.time = v; }, { current: {} });
         return st;
     };
     const queued = { id: 'j1', start: null, assignedTechIds: ['t2'], scheduledStart: '14:00' };

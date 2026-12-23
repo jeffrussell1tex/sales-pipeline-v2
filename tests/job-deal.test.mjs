@@ -102,11 +102,13 @@ test('§0.319 the job edit: its customer or its deal named anew, not one of the 
 test('§0.319 the ask: New Job reads the hold of the deal on its form — the deal\'s customers and the words a job naming neither meets, or none; read-only, in this org; a Technician makes no job — RUN', async () => {
     const get = (role = 'Admin', customers) => run({ method: 'GET', qs: { dealCustomers: 'opp_1' }, rows: rows({ customers }) }, role);
     let r = await get();
-    assert.deepEqual([r.status, r.body], [200, { hold: { error: WORDS, code: 'dealCustomers', customers: [{ id: 'c1', name: 'Acme', customerNumber: 'CUST-0001', accountId: null }, { id: 'c2', name: 'ACME.', customerNumber: 'CUST-0002', accountId: null }] } }]);
+    assert.deepEqual([r.status, r.body], [200, { hold: { error: WORDS, code: 'dealCustomers', customers: [{ id: 'c1', name: 'Acme', customerNumber: 'CUST-0001', accountId: null }, { id: 'c2', name: 'ACME.', customerNumber: 'CUST-0002', accountId: null }] },
+        // Since §0.444 what New Job's form shows beside it: the one customer, the name one would be made under, or why neither.
+        deal: { customer: null, makes: null, refusal: { error: 'More than one dispatch customer is named “Acme” — “Acme” (CUST-0001), “ACME.” (CUST-0002). Pick the one you mean from the list.', customers: TWINS.map(({ id, name, customerNumber }) => ({ id, name, customerNumber })) } } }]);
     assert.equal(r.ops.filter((o) => o.kind !== 'select').length, 0, 'nothing written');
     assert.match(reads(r, 'opportunities').slice(-1)[0].sql().text, /where \("opportunities"\."id" = \$1 and "opportunities"\."org_id" = \$2\)/);
     r = await get('Admin', [TWINS[0], OTHER]);
-    assert.deepEqual([r.status, r.body], [200, { hold: null }], 'one customer stands for it: no hold');
+    assert.deepEqual([r.status, r.body], [200, { hold: null, deal: { customer: { id: 'c1', name: 'Acme', customerNumber: 'CUST-0001', accountId: null }, makes: null, refusal: null } }], 'one customer stands for it: no hold');
     r = await run({ method: 'GET', qs: { dealCustomers: 'opp_1' }, rows: (op) => (op.table === 'opportunities' ? [] : rows()(op)) });
     assert.deepEqual([r.status, r.body], [200, { hold: null }], 'no such deal in this org: no hold (the create\'s link check refuses it)');
     assert.deepEqual([(await get('Technician')).status, (await get('Technician')).body.error], [403, 'Technicians cannot create or delete jobs.']);
@@ -115,25 +117,27 @@ test('§0.319 the ask: New Job reads the hold of the deal on its form — the de
 
 test('§0.319 the source: the create asks after its links, before its insert; the edit only when the deal or customer is named anew; the helper reads every account of the org', () => {
     const j = read('netlify/functions/dispatch-jobs.mjs');
-    const p0 = j.indexOf("        if (event.httpMethod === 'POST') {\n"), p1 = j.indexOf('const { row, written } = await withNumberRetry(', p0);
+    const p0 = j.indexOf("        if (event.httpMethod === 'POST') {\n"), p1 = j.indexOf('stored = await withNumberRetry(', p0);   // moved in §0.444
     assert.ok(p0 > 0 && p1 > p0, 'the job create, its own anchors (the second review: the slice ran to the end of the file)');
     const post = j.slice(p0, p1);
     assert.ok(!post.includes('const dealAnew'), 'the create alone');
     const LINKS = 'const linked = await checkLinks(JOB_LINKS, data, null, orgId);';
-    const ASK = 'const dealRefused = await jobDealRefusal(orgId, data.opportunityId, data.customerId);';
+    const ASK = 'const dealRefused = whose ? jobDealCustomer(whose.found, data.customerId) : null;';   // moved in §0.444: the deal read once, by the same reader
     assert.ok(post.includes(LINKS) && post.includes(ASK) && post.indexOf(LINKS) < post.indexOf(ASK), 'after the links');
-    assert.ok(post.includes('            if (data.opportunityId) {\n'), 'only a job naming a deal');
-    assert.ok(j.includes("                if (dealRefused) return { statusCode: 409, headers, body: JSON.stringify(dealRefused) };\n"), 'a 409 — never a 404 a screen drops a copied deal over');
-    assert.ok(j.includes("            const dealAnew = 'opportunityId' in data && data.opportunityId !== current.opportunityId;\n            const customerAnew = 'customerId' in data && data.customerId !== current.customerId;\n            if (dealAnew || customerAnew) {\n"), 'the edit: named anew');
+    assert.ok(post.includes('            const whose = data.opportunityId ? await customerOfDealId(orgId, data.opportunityId) : null;\n'), 'only a job naming a deal');
+    assert.ok(j.includes("            if (dealRefused) return { statusCode: 409, headers, body: JSON.stringify(dealRefused) };\n"), 'a 409 — never a 404 a screen drops a copied deal over');
+    assert.ok(j.includes("            const dealAnew = 'opportunityId' in data && data.opportunityId !== current.opportunityId;\n            const customerAnew = 'customerId' in data && data.customerId !== current.customerId;\n") && j.includes("            if (dealAnew || customerAnew) {\n"), 'the edit: named anew');
     const h = read('netlify/functions/_jobDeal.mjs');
     assert.ok(h.includes('.from(accounts).where(eq(accounts.orgId, orgId));'), 'every account of the org, as quote -> job reads them');
-    assert.ok(h.includes('return jobDealCustomer(customerForDeal(orgCustomers, opp, orgAccounts), customerId);'));
+    assert.ok(h.includes('const found = customerForDeal(lists.customers, opp, lists.accounts);') && h.includes('return whose ? jobDealCustomer(whose.found, customerId) : null;'));
     const g = j.indexOf("        if (event.httpMethod === 'GET' && params.dealCustomers) {\n");
     assert.ok(g > 0 && g < j.indexOf('        // LINE ITEMS sub-resource'), 'the ask: before every other branch');
-    assert.ok(j.includes("            if (tech) return { statusCode: 403, headers, body: JSON.stringify({ error: 'Technicians cannot create or delete jobs.' }) };\n            return { statusCode: 200, headers, body: JSON.stringify({ hold: await jobDealRefusal(orgId, String(params.dealCustomers), null) }) };\n"));
+    assert.ok(j.includes("            if (tech) return { statusCode: 403, headers, body: JSON.stringify({ error: 'Technicians cannot create or delete jobs.' }) };\n"));
     const d = read('src/Tabs/DispatchTab.jsx');
-    const SAVE = d.slice(d.indexOf('    const handleSaveNewJob = async () => {'), d.indexOf('            // 1 — resolve the customer FK\n'));
-    assert.ok(SAVE.includes("                if (held && !held.customers.some(c => c.id === (newJobForm.customerId || typed?.customer?.id || ''))) { setNewJobError(held.error); return; }\n"),
-        'New Job refuses in the server\'s words before any customer is made');
+    // Moved in §0.444: Save asks nothing before it — the job, with the customer it would make, is one request, refused whole by this
+    // rule (tests/job-create.test.mjs); the form shows the hold it answers (tests/dispatch-board.test.mjs DB19, DB21).
+    const SAVE = d.slice(d.indexOf('    const handleSaveNewJob = async () => {'), d.indexOf('    const filteredTechs = useMemo('));
+    assert.ok(SAVE.length > 500 && SAVE.split('dbFetch(').length === 2 && SAVE.includes("dbFetch('/.netlify/functions/dispatch-jobs', { method: 'POST'") && SAVE.includes("refused?.code === 'dealCustomers'"),
+        'New Job makes a customer apart from its job, or drops the hold its Save is answered with');
     assert.ok(!d.includes('dealHolds'), 'no longer the placeholder\'s alone, nor the screen\'s own lists');
 });

@@ -18,7 +18,8 @@ import { planVisitState, buildVisitQueue, buildRenewalQueue, renewedExpiry } fro
 import { defaultWorkWeek, DEFAULT_SHIFT_HOURS } from '../utils/workWeek.js';
 import { to12h } from '../utils/customerNotifications.js';
 // The week board's drop planner — the crew after a drop, the gates, the partial PUT (state §0.134).
-import { planWeekDrop } from '../utils/weekDrop.js';
+import { planWeekDrop, dropTargetOf } from '../utils/weekDrop.js';
+import { hoursInWeek } from '../utils/techHours.js';   // a technician's week, counted when drawn (state §0.444)
 import { licenseLevelsOf, licenseFit } from '../utils/licenseRank.js';
 import { entryIdOf, notListed } from '../utils/listLinks.js';   // what a row holds that the org's list lacks now (state §0.410)
 import { propertyTypesOf } from '../utils/propertyTypes.js';
@@ -29,7 +30,7 @@ import HeldSelect from '../components/ui/HeldSelect.jsx';
 import { COLUMN_MAX } from '../utils/columnFit.js';   // the typed fields' lengths (state §0.420)
 import { techChanges } from '../utils/techChanges.js';   // a technician's edit sends only what was changed (state §0.325), a customer's too (§0.392)
 // An office save names only what it changed, a status move where it moved from (state §0.286).
-import { jobChanges, scheduleFields, heldCrewFields, unassignFields, editorFields, rebaseDraft, appointmentDropped, jobHolds, jobAnswerOf, sentOf, seenOf, listOf, jobStatusLabel, JOB_STATUSES as KNOWN_STATUSES } from '../utils/jobChanges.js';
+import { jobChanges, scheduleFields, heldCrewFields, unassignFields, editorFields, rebaseDraft, appointmentDropped, jobAnswerOf, sentOf, seenOf, listOf, jobStatusLabel, JOB_STATUSES as KNOWN_STATUSES } from '../utils/jobChanges.js';
 // Quote → job → invoice (state §0.149): the vocabulary, the arithmetic and the transitions.
 import { INVOICE_STATUSES, invoiceStatusLabel, invoiceTotals, cleanInvoiceLines, isInvoiceEditable, isLiveInvoice,
     JOB_LINE_TYPES, todayYmd as invoiceToday, fmtMoney, sortInvoicesForList, dueDateFollowing } from '../utils/invoices.js';
@@ -38,7 +39,8 @@ import { T as TOKENS } from '../tokens.js';
 import { matchSearch, searchKey } from '../utils/searchMatch.js';
 import { isMergeArchived, unarchived, heldAccountOption, accountForDeal } from '../utils/pickLink.js';
 import { parentNote } from '../utils/accountParent.js';
-import { customerForDeal, customerForText, dealCustomerRefusal, typedCustomerRefusal, refusalLeads } from '../utils/dispatchCustomer.js';
+import { customerForText, typedCustomerRefusal, refusalLeads, customerLabel } from '../utils/dispatchCustomer.js';
+import { newJobBody, notSavedWords, standsForDeal } from '../utils/newJobBody.js';   // New Job as one request (state §0.444)
 
 // ── Design tokens ─────────────────────────────────────────────────────────────
 // Dispatch keeps its own base radius (4, not the app's 3) — the one deliberate
@@ -106,8 +108,16 @@ const crewLine = (j, compact = false) => {
 };
 // Still to schedule: no placed start, or no crew — a held crew (§0.115) and a
 // won opportunity both count. The queue lists exactly these; the board sends a
-// scheduled job to its record instead (Jeff, 11 Sep).
-const isUnscheduled = (j) => !j.start || (j.assignedTechIds || []).length === 0;
+// scheduled job to its record instead (Jeff, 11 Sep). A job done or cancelled is
+// not to schedule, nor one under way with its crew, whatever start it holds; a
+// start at midnight is a start (state §0.444).
+const isUnscheduled = (j) => j.status !== 'completed' && j.status !== 'cancelled' && ((j.assignedTechIds || []).length === 0 || (j.start == null && !['en_route', 'on_site', 'paused'].includes(j.status)));
+// No longer on anyone's day: neither clashes with another job (state §0.444).
+const jobIsOver = (j) => j.status === 'cancelled' || j.status === 'completed';
+// What a card calls a job (state §0.444): its title, and its customer under it where that says more — in the hover where
+// the card has one line.
+const jobNames = (j) => { const title = j.title || j.customer || 'Untitled job'; return { title, under: j.customer && j.customer !== title ? j.customer : '' }; };
+const jobHover = (j) => { const { title, under } = jobNames(j); return under ? `${title} · ${under}` : title; };
 // 'HH:MM' plus a duration in hours is the Jobs editor's end: jobChanges.js editorFields (state §0.286).
 
 // Weekly capacity implied by the shift pattern. Falls back to 40 only when no
@@ -357,27 +367,25 @@ const typedCustomerLine = (r) => r.how === 'customer'
 // Defined at module scope on purpose: a component declared inside DispatchTab
 // would be a new type on every render, remounting the input and losing focus
 // on each keystroke.
-// A job needs a real customerId (FK, notNull). Free text alone cannot produce
-// one, so the field either resolves to an existing customer or offers to create
-// a new one, which the save handler POSTs before the job.
-// A won deal's placeholder refusal belongs to its deal: its starter marks the form with the deal (`refusedDeal`), and
-// its words, its leads and its hold stand while the form's deal is that one — another deal picked drops them all (the
-// eighth review: they stood over the next deal). A deal two customers stand for makes no new customer while New Job
-// carries it (Jeff, 29 Oct: "No new customer") — a keystroke clears the placeholder's words, never that: since §0.319
-// the hold is the server's answer for any deal on the form, the placeholder's or one picked by hand (dealHoldOf).
-const placeholderOn = (form) => !!form?.refusedDeal && form.refusedDeal === form.opportunityId;
+// A job needs a customer: the field finds one of the list, or offers to create the name typed — made with the job, in New Job's
+// one request (state §0.444; newJobBody.js).
+// A won deal's own customer is the server's to find, over the org's whole lists: while the form still stands for its deal
+// (newJobBody.js standsForDeal — a keystroke in Customer, a pick or another deal ends it) the field shows the ask's answer
+// ({ customer, makes, refusal }): the customer the job goes to, the name one is made under, or why none can be chosen.
+// A deal two customers stand for makes no new customer (Jeff, 29 Oct: "No new customer"): the hold is the server's answer for any
+// deal on the form, a won deal's own or one picked by hand (dealHoldOf; state §0.319).
 
 // A deal on New Job whose hold is not read (state §0.319, its second review): never a pass — the field says so, offers
 // no Create and no CRM account, and Save asks again at its press.
 const DEAL_HOLD_READING = 'Reading which dispatch customers stand for this deal…';
 const DEAL_HOLD_FAILED = "This deal's dispatch customers could not be read — Save will ask again.";
 // The form's hold when none is read (New Job closed, or no deal asked yet).
-const NO_DEAL_HOLD = { dealId: '', hold: null, read: false, failed: false };
+const NO_DEAL_HOLD = { dealId: '', hold: null, deal: null, read: false, failed: false };
 
 // What the field's list leads with when nothing does: no customer, no account, no hold.
 const NO_LEADS = { customerIds: [], accountIds: [], hold: false };
 
-const CustomerTypeahead = ({ customers, accounts, query, selectedId, selectedAccountId, placeholderRefusal, dealHold, holdNotRead, placeholderLeads, onQueryChange, onPick, onPickAccount, onCreateIntent }) => {
+const CustomerTypeahead = ({ customers, accounts, query, selectedId, selectedAccountId, dealSays, dealHold, holdNotRead, onQueryChange, onPick, onPickAccount, onCreateIntent }) => {
     const [open, setOpen] = React.useState(false);
     const q = (query || '').trim().toLowerCase();
 
@@ -390,15 +398,16 @@ const CustomerTypeahead = ({ customers, accounts, query, selectedId, selectedAcc
     // refusal — two of the name, or a name only an account merged into another has (state §0.209) — offers none and
     // says why under the field.
     const typed = q ? customerForText(query, customers, accounts) : null;
-    // The refusal under the field: a won deal's placeholder's; once a keystroke cleared it on a deal two customers stand
-    // for, the deal's — but for a customer typed in full, which saves as itself (the eighth review: it read refused).
-    // Since §0.319 the hold is the server's for any deal on the form ({ customers, error }): one of its customers typed in
-    // full saves as itself; anything else is refused in its words.
+    // The refusal under the field: the won deal's own while the form stands for it; else the hold's, for any deal on the form
+    // ({ customers, error }, state §0.319): one of its customers typed in full saves as itself; anything else is refused in
+    // its words.
     const heldIds = dealHold ? dealHold.customers.map(c => c.id) : [];
     // A hold not read (`holdNotRead`: asking, or failed) refuses for now, in its own words (the second review: it read as none).
-    const refusal = placeholderRefusal || holdNotRead || (dealHold && !heldIds.includes(typed?.customer?.id) ? dealHold.error : '');
-    // No Create while a won deal's placeholder says two customers stand for it: one is picked, or the name typed over.
-    const showCreate = !refusal && typed?.how === 'create';
+    const refusal = dealSays?.refusal?.error || holdNotRead || (dealHold && !heldIds.includes(typed?.customer?.id) ? dealHold.error : '');
+    // The customer the won deal's job goes to, or the one made for it: Save's answer, so no Create beside it.
+    const dealLine = refusal || !dealSays ? '' : dealSays.customer ? `This deal's dispatch customer — ${customerLabel(dealSays.customer)}`
+        : dealSays.makes ? `A new dispatch customer “${dealSays.makes}” will be created on save` : '';
+    const showCreate = !refusal && !dealLine && typed?.how === 'create';
     const typedRefusal = typed?.refusal ? typedCustomerRefusal(typed) : '';
 
     // Group 1 — existing dispatch customers (already have a customerNumber), found by their own name or — ranked
@@ -407,16 +416,19 @@ const CustomerTypeahead = ({ customers, accounts, query, selectedId, selectedAcc
     // two customers of other names, and the list empty under its refusal). Every record the line under the field
     // names leads — customers here, accounts below — by id, before the usual six (the reviews of that fix: past the
     // six, on an account the screen lacks, a twin held by a customer of another name, a merged-away name's survivor —
-    // each was still not in the list): a won deal's placeholder's (`placeholderLeads`, worked out on the deal — found
-    // on its account, which a rep's list or a deleted account leaves this screen without, so no name finds them),
+    // each was still not in the list): a won deal's own (the ask's answer — found on its account, which a rep's list or
+    // a deleted account leaves this screen without, so no name finds them),
     // else the typed name's — the one customer it saves as, or what its refusal names (dispatchCustomer.js refusalLeads).
-    const leads = refusal ? (dealHold ? { customerIds: heldIds, accountIds: [], hold: true } : (placeholderLeads || NO_LEADS))
+    const dealRows = dealSays ? (dealSays.refusal ? dealSays.refusal.customers || [] : dealSays.customer ? [dealSays.customer] : []) : [];
+    const leads = dealRows.length ? { customerIds: dealRows.map(c => c.id), accountIds: [], hold: true }
+        : dealSays?.refusal ? (typed?.refusal ? { ...refusalLeads(typed, customers, accounts), hold: false } : { ...NO_LEADS, accountIds: (dealSays.refusal.accounts || []).map(a => a.id) })
+        : refusal ? (dealHold ? { customerIds: heldIds, accountIds: [], hold: true } : NO_LEADS)
         : typed?.how === 'customer' ? { ...NO_LEADS, customerIds: [typed.customer.id] }
         : typed?.refusal ? { ...refusalLeads(typed, customers, accounts), hold: false }
         : NO_LEADS;
     // A held customer the screen's list lacks — made since it loaded; the hold reads the org's as they stand — leads from the
     // hold's own row (id, name, number, account), so it can be picked (the second review: it could not be).
-    const leadRows = leads.customerIds.map(id => (customers || []).find(c => c.id === id) || (dealHold && leads.hold ? dealHold.customers.find(c => c.id === id) : null)).filter(Boolean);
+    const leadRows = leads.customerIds.map(id => (customers || []).find(c => c.id === id) || (leads.hold ? [...dealRows, ...(dealHold?.customers || [])].find(c => c.id === id) : null)).filter(Boolean);
     const leadSet = new Set(leadRows.map(c => c.id));
     const { shown: custFound, more: custMore } = matchSearch((customers || []).filter(c => !leadSet.has(c.id)), query, { ...byName, also: c => [byId.get(c.accountId)?.name] });
     const custMatches = [...leadRows, ...custFound];
@@ -476,11 +488,11 @@ const CustomerTypeahead = ({ customers, accounts, query, selectedId, selectedAcc
                     {dealHold ? dealHold.error : holdNotRead || 'CRM account — a linked dispatch customer will be created on save'}
                 </div>
             )}
-            {/* A won deal's placeholder two customers stand for says so until a customer is picked or the name typed
-                over (`refusal`, state §0.214); else the typed name's answer. */}
+            {/* A won deal's own answer until a customer is picked or the name typed over (state §0.214, §0.444); else the
+                typed name's. */}
             {!selectedId && !selectedAccountId && query.trim() && (
                 <div style={{ marginTop: 4, fontSize: 11, color: T.inkMuted, fontFamily: T.sans }}>
-                    {refusal || typedRefusal || typedCustomerLine(typed)}
+                    {refusal || dealLine || typedRefusal || typedCustomerLine(typed)}
                 </div>
             )}
             {/* Open only with a row to show (state §0.210): a near spelling of a merged-away name offers no Create, so
@@ -625,6 +637,9 @@ const scoreTech = (tech, job, allJobs, skills, avail = {}) => {
         score += (covered.length / jobSkillIds.length) * 20;
     }
 
+    // Away or no longer working here, in the technician form's words (state §0.444): both were offered as anyone else.
+    if (tech.status === 'on_leave' || tech.status === 'inactive') blockers.push(labelise(tech.status));
+
     // Availability (day level). A technician who is not rostered that day, or is
     // marked out for the whole day, cannot take the job at all. Partial-day blocks
     // are handled where a time is actually chosen (the planner's slot search and
@@ -675,13 +690,13 @@ const scoreTech = (tech, job, allJobs, skills, avail = {}) => {
         score += 10;
     }
 
-    // Hours cap (10pts)
-    const hoursUsed = tech.hoursThisWeek || 0;
+    // Hours cap (10pts): the week of the day being scored, the job itself left out (state §0.444).
+    const hoursUsed = hoursInWeek(allJobs, tech.id, availDate || ymd(new Date()), { except: job.id });
     const hoursCap = tech.hoursCap || 40;
     if (hoursUsed <= hoursCap * 0.8) {
         score += 10;
     } else if (hoursUsed > hoursCap) {
-        blockers.push(`Over-hours · ${hoursUsed}/${hoursCap} this week`);
+        blockers.push(`Over-hours · ${hoursUsed}/${hoursCap} ${availDate ? 'that' : 'this'} week`);
     } else {
         score += 5;
         why.push(`Near cap · ${hoursUsed}/${hoursCap}`);
@@ -696,7 +711,7 @@ const scoreTech = (tech, job, allJobs, skills, avail = {}) => {
     // chosen start, else the job's preferred start, else nothing to compare.
     const probeStart = avail.start ?? job.start ?? null;
     const sameDayJobs = availDate
-        ? allJobs.filter(j => j.id !== job.id && (j.assignedTechIds || []).includes(tech.id) && j.start != null && j.scheduledDate === availDate)
+        ? allJobs.filter(j => j.id !== job.id && !jobIsOver(j) && (j.assignedTechIds || []).includes(tech.id) && j.start != null && j.scheduledDate === availDate)
         : [];
     if (probeStart == null) {
         score += 15;   // no evidence of a clash; the time gate re-checks once a start exists
@@ -746,6 +761,7 @@ const scoreTech = (tech, job, allJobs, skills, avail = {}) => {
 // ── Unassigned job card (left rail on board) ──────────────────────────────────
 const UnassignedCard = ({ job, skills, onClick }) => {
     const pc = prioColor(job.priority);
+    const { title, under } = jobNames(job);
     return (
         <div onClick={onClick} style={{ padding: '10px 12px', background: T.surface,
             border: `1px solid ${T.border}`, borderLeft: `3px solid ${pc}`,
@@ -754,11 +770,12 @@ const UnassignedCard = ({ job, skills, onClick }) => {
             onMouseEnter={e => e.currentTarget.style.boxShadow = '0 2px 8px rgba(42,38,34,0.1)'}
             onMouseLeave={e => e.currentTarget.style.boxShadow = 'none'}>
             <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, marginBottom: 4 }}>
-                <span style={{ fontSize: 12.5, fontWeight: 700, color: T.ink, flex: 1 }}>{job.customer}</span>
+                <span style={{ fontSize: 12.5, fontWeight: 700, color: T.ink, flex: 1 }}>{title}</span>
                 <span style={{ fontFamily: T.serif, fontStyle: 'italic', fontSize: 13, fontWeight: 700, color: T.ink }}>
                     ${((job.value || 0) / 1000).toFixed(1)}k
                 </span>
             </div>
+            {under && <div style={{ fontSize: 11.5, color: T.inkMid, marginBottom: 2 }}>{under}</div>}
             <div style={{ fontSize: 10.5, color: T.inkMuted, marginBottom: 6 }}>{job.address}</div>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 3, marginBottom: 6 }}>
                 <SkillPills ids={job.needSkills} skills={skills}/>
@@ -783,18 +800,19 @@ const TimelineBlock = ({ job, conflict, colWidth, onClick, lane, laneCount }) =>
     const PAD = 4;
     const top  = PAD + lane * LANE_H;
     const height = LANE_H - PAD * 2;
+    const { title, under } = jobNames(job);
     return (
-        <div onClick={onClick} style={{
+        <div onClick={onClick} title={jobHover(job)} style={{
             position: 'absolute', left, top, width, height,
             background: `${pc}18`, border: `1.5px solid ${conflict ? T.danger : pc}`,
             borderRadius: T.r, padding: '5px 7px', cursor: 'pointer', overflow: 'hidden',
             boxShadow: conflict ? `0 0 0 2px ${T.danger}33` : 'none', zIndex: 1,
         }}>
             <div style={{ fontSize: 11, fontWeight: 700, color: T.ink, marginBottom: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                {job.customer}
+                {title}
             </div>
-            <div style={{ fontSize: 10, color: T.inkMuted, marginTop: 2, whiteSpace: 'nowrap' }}>
-                {job.durationHrs}h · {fmt12(job.start + job.durationHrs)}
+            <div style={{ fontSize: 10, color: T.inkMuted, marginTop: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                {job.durationHrs}h · {fmt12(job.start + job.durationHrs)}{under ? ` · ${under}` : ''}
             </div>
         </div>
     );
@@ -828,14 +846,15 @@ function assignLanes(jobs) {
 }
 
 // ── DISPATCH BOARD VIEW ───────────────────────────────────────────────────────
-const BoardView = ({ jobs, techs, skills, blocks, blockTypes, dateStr, onJobClick }) => {
+// allJobs: every loaded job, for the hours — `jobs` is what the filters left of the day (state §0.444).
+const BoardView = ({ jobs, allJobs = jobs, techs, skills, blocks, blockTypes, dateStr, onJobClick }) => {
     const COL_W  = 80;
     const RAIL_W = 220;
     const LANE_H = 56; // must match TimelineBlock
     const MIN_ROW_H = LANE_H; // single-lane row height
 
     const assignedJobs   = jobs.filter(j => j.start != null && (j.assignedTechIds || []).length > 0);
-    const unassignedJobs = jobs.filter(j => !j.start || (j.assignedTechIds || []).length === 0);
+    const unassignedJobs = jobs.filter(isUnscheduled);
 
     // Pre-compute lane assignments per tech
     const techLanes = useMemo(() => {
@@ -850,7 +869,7 @@ const BoardView = ({ jobs, techs, skills, blocks, blockTypes, dateStr, onJobClic
     const techConflicts = useMemo(() => {
         const conflicts = new Set();
         techs.forEach(tech => {
-            const techJobs = assignedJobs.filter(j => (j.assignedTechIds || []).includes(tech.id));
+            const techJobs = assignedJobs.filter(j => !jobIsOver(j) && (j.assignedTechIds || []).includes(tech.id));
             for (let i = 0; i < techJobs.length; i++) {
                 for (let j = i + 1; j < techJobs.length; j++) {
                     const a = techJobs[i], b = techJobs[j];
@@ -864,9 +883,10 @@ const BoardView = ({ jobs, techs, skills, blocks, blockTypes, dateStr, onJobClic
         return conflicts;
     }, [assignedJobs, techs]);
 
-    const overHours        = new Set(techs.filter(t => (t.hoursThisWeek || 0) > (t.hoursCap || 40)).map(t => t.id));
+    const hoursOf          = new Map(techs.map(t => [t.id, hoursInWeek(allJobs, t.id, dateStr)]));   // the week of the day shown
+    const overHours        = new Set(techs.filter(t => hoursOf.get(t.id) > (t.hoursCap || 40)).map(t => t.id));
     const urgentUnassigned = unassignedJobs.filter(j => URGENT_PRIORITIES.includes(j.priority)).length;
-    const overbookings     = techConflicts.size > 0 ? 1 : 0;
+    const overbookings     = techConflicts.size;   // the jobs that overlap another (state §0.444: it said 1, however many)
 
     return (
         <div style={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
@@ -876,7 +896,7 @@ const BoardView = ({ jobs, techs, skills, blocks, blockTypes, dateStr, onJobClic
                     padding: '6px 16px', display: 'flex', gap: 16, alignItems: 'center', flexShrink: 0 }}>
                     {overbookings > 0 && (
                         <span style={{ fontSize: 12, color: T.danger, fontWeight: 600, fontFamily: T.sans, display: 'flex', alignItems: 'center', gap: 5 }}>
-                            ⚠ {overbookings} overbooking — review schedule
+                            ⚠ {overbookings} job{overbookings === 1 ? '' : 's'} overbooked — review schedule
                         </span>
                     )}
                     {urgentUnassigned > 0 && (
@@ -963,7 +983,7 @@ const BoardView = ({ jobs, techs, skills, blocks, blockTypes, dateStr, onJobClic
                                             {(tech.dispatchSkills || []).slice(0, 3).map(id => skillNameIn(skills, id)).join(' · ')}
                                         </div>
                                         <div style={{ marginTop: 3 }}>
-                                            <HoursBar used={tech.hoursThisWeek || 0} cap={tech.hoursCap || 40}/>
+                                            <HoursBar used={hoursOf.get(tech.id)} cap={tech.hoursCap || 40}/>
                                         </div>
                                     </div>
                                 </div>
@@ -1062,7 +1082,9 @@ const CrewNextStep = ({ crewNames, addedCount, crewSlots, held, dateStr, onDate,
     );
 };
 
-const CrewBuilderView = ({ jobs, techs, allTechs, skills, equipUnits = [], vehicles = [], blocks, blockTypes, licenses, selectedJobId, onSelectJob, onBack, onScheduled, onHeld, onAdopt, onCreateBridgeJob, onOpenJob }) => {
+// allJobs and allTechs: every loaded one, for who is busy and what is reserved — the filters decide only what is offered
+// (state §0.444: a job the filters hid was booked over). filterWords: the filters in force, said above the queue.
+const CrewBuilderView = ({ jobs, allJobs = jobs, techs, allTechs, filterWords = '', onClearFilters, skills, equipUnits = [], vehicles = [], blocks, blockTypes, licenses, selectedJobId, onSelectJob, onBack, onScheduled, onHeld, onAdopt, onCreateBridgeJob, onOpenJob }) => {
     const [queueSort, setQueueSort] = useState('Priority');
     // The list is what its heading says (Jeff, 11 Sep: "Doesn't it make more
     // sense to only show unscheduled jobs under that list"): jobs still to
@@ -1075,10 +1097,18 @@ const CrewBuilderView = ({ jobs, techs, allTechs, skills, equipUnits = [], vehic
     const selectedJob = (chosen && isUnscheduled(chosen)) ? chosen : (jobs.find(isUnscheduled) || null);
     const sortedQueue = useMemo(() => jobs.filter(isUnscheduled).sort(QUEUE_SORTS[queueSort] || QUEUE_SORTS.Priority), [jobs, queueSort]);
     const [addedTechs, setAddedTechs] = useState({});
-    // Pending override: { tech, blockers }. Assigning a blocked technician is a
+    // Pending override: { asked: [{ tech, blockers }], at, schedule }. Assigning a blocked technician is a
     // deliberate act (licence, expired cert, over-hours, double-booking), so it
-    // takes a confirmation that names the blockers rather than a single click.
+    // takes a confirmation that names the blockers rather than a single click. `schedule`: asked by Schedule now, which
+    // goes on once accepted; otherwise by a card's Override, which adds the technician.
     const [overridePrompt, setOverridePrompt] = useState(null);
+    // What was accepted, by technician: the blockers, and the date and start they were accepted for (state §0.444).
+    // Schedule now asks about any other — a held technician off or booked that day passed unasked and unrecorded.
+    const accepted = useRef({});
+    const acceptBlockers = (asked, at) => asked.forEach(({ tech, blockers }) => {
+        const had = accepted.current[tech.id];
+        accepted.current[tech.id] = { at, blockers: had?.at === at ? [...had.blockers, ...blockers] : blockers };
+    });
     const [scheduleTime,   setScheduleTime]   = useState('');   // 'HH:MM'
     const [scheduleDate,   setScheduleDate]   = useState('');   // 'YYYY-MM-DD'
     const [scheduleError,  setScheduleError]  = useState('');
@@ -1112,12 +1142,13 @@ const CrewBuilderView = ({ jobs, techs, allTechs, skills, equipUnits = [], vehic
         // The job's preferred start (Jobs → Preferred start time, §0.112) seeds
         // the builder's Start, so a dispatcher who set one is not asked again.
         setScheduleTime(sel?.scheduledStart || '');
+        accepted.current = {};   // another job, another question
     }, [selectedJob?.id, reseed]);   // eslint-disable-line react-hooks/exhaustive-deps
 
     const candidates = useMemo(() => {
         if (!selectedJob) return [];
         return techs
-            .map(t => ({ tech: t, ...scoreTech(t, selectedJob, jobs, skills, { blocks, blockTypes, licenses, vehicles, dateStr: scheduleDate || selectedJob.scheduledDate,
+            .map(t => ({ tech: t, ...scoreTech(t, selectedJob, allJobs, skills, { blocks, blockTypes, licenses, vehicles, dateStr: scheduleDate || selectedJob.scheduledDate,
                 start: scheduleTime ? hhToNum(scheduleTime) : (selectedJob.start ?? null) }) }))
             .filter(c => c.score >= 50)
             // Blocked candidates sort below every clean one regardless of score.
@@ -1130,7 +1161,7 @@ const CrewBuilderView = ({ jobs, techs, allTechs, skills, equipUnits = [], vehic
                 return b.score - a.score;
             })
             .slice(0, 5);
-    }, [selectedJob, techs, jobs, skills, blocks, blockTypes, licenses, scheduleDate, scheduleTime]);
+    }, [selectedJob, techs, allJobs, skills, blocks, blockTypes, licenses, scheduleDate, scheduleTime]);
 
     // Full roster, independent of the board filters, so the preference note can
     // tell "filtered out of this view" apart from "not on the roster".
@@ -1151,12 +1182,12 @@ const CrewBuilderView = ({ jobs, techs, allTechs, skills, equipUnits = [], vehic
         const inPool = techs.some(t => t.id === pt.id);
         if (!inPool) return { tone: 'muted', text: `${pt.name} is preferred by this customer but is hidden by the current board filter.` };
 
-        const s = scoreTech(pt, selectedJob, jobs, skills,
+        const s = scoreTech(pt, selectedJob, allJobs, skills,
             { blocks, blockTypes, licenses, vehicles, dateStr: scheduleDate || selectedJob.scheduledDate });
         if (s.blockers.length) return { tone: 'warn', text: `${pt.name} is preferred by this customer but is blocked — ${s.blockers.join('; ')}.` };
         if (!candidates.some(c => c.tech.id === pt.id)) return { tone: 'muted', text: `${pt.name} is preferred by this customer but did not reach the shortlist (match ${s.score}).` };
         return { tone: 'muted', text: `${pt.name} is preferred by this customer; another technician scores higher on this job.` };
-    }, [selectedJob, roster, techs, candidates, jobs, skills, blocks, blockTypes, licenses, scheduleDate]);
+    }, [selectedJob, roster, techs, candidates, allJobs, skills, blocks, blockTypes, licenses, scheduleDate]);
 
     // Live equipment read for the job on screen, so the shortage is visible while
     // the dispatcher is still choosing a date rather than only on the failed save.
@@ -1167,10 +1198,10 @@ const CrewBuilderView = ({ jobs, techs, allTechs, skills, equipUnits = [], vehic
         const probe = scheduleTime
             ? { start: hhToNum(scheduleTime), durationHrs: selectedJob.durationHrs }
             : null;
-        const conf = equipmentConflicts(selectedJob, jobs, equipUnits, dateStr, probe);
+        const conf = equipmentConflicts(selectedJob, allJobs, equipUnits, dateStr, probe);
         if (!conf.length) return null;
         return conf.map(describeConflict).join('; ');
-    }, [selectedJob, jobs, equipUnits, scheduleDate, scheduleTime]);
+    }, [selectedJob, allJobs, equipUnits, scheduleDate, scheduleTime]);
 
     // Persist the crew and record the assignment. The lead is the first tech
     // added; the rest become coTechIds (the schema is singular + co-techs, and
@@ -1189,9 +1220,11 @@ const CrewBuilderView = ({ jobs, techs, allTechs, skills, equipUnits = [], vehic
         const [vh, vm] = scheduleTime.split(':').map(Number);
         const startNum = vh + vm / 60;
         const endNum   = startNum + (selectedJob.durationHrs || 2);
+        // Everyone on the crew, a held one the filters hide too — against the whole roster (state §0.444: one this view
+        // did not hold was passed over).
         for (const id of addedIds) {
-            const t = techs.find(x => x.id === id);
-            if (!t) continue;
+            const t = roster.find(x => x.id === id);
+            if (!t) { setScheduleError(`${crewNameOf(id)} is on this job’s crew. Take the crew off and choose again.`); return; }
             const shift = shiftForDate(t, dateStr);
             if (shift && (startNum < hhToNum(shift.start) || endNum > hhToNum(shift.end))) {
                 setScheduleError(`${t.name} works ${shift.start}–${shift.end} that day — the job runs outside their shift.`);
@@ -1217,7 +1250,7 @@ const CrewBuilderView = ({ jobs, techs, allTechs, skills, equipUnits = [], vehic
             return;
         }
 
-        const eqConf = equipmentConflicts(selectedJob, jobs, equipUnits, dateStr,
+        const eqConf = equipmentConflicts(selectedJob, allJobs, equipUnits, dateStr,
             { start: startNum, durationHrs: selectedJob.durationHrs });
         if (eqConf.length) {
             setScheduleError(`Equipment unavailable — ${eqConf.map(describeConflict).join('; ')}.`);
@@ -1227,9 +1260,21 @@ const CrewBuilderView = ({ jobs, techs, allTechs, skills, equipUnits = [], vehic
         // One unit of each required kind, reserved for this job at this time (§0.116).
         const reservedUnits = pickEquipmentFor(
             selectedJob.equipCategories, equipUnits,
-            overlappingRivals(selectedJob, jobs, dateStr, { start: startNum, durationHrs: selectedJob.durationHrs })).picked;
+            overlappingRivals(selectedJob, allJobs, dateStr, { start: startNum, durationHrs: selectedJob.durationHrs })).picked;
 
+        // What stands against each of them on this day at this start, by the card's own rule (state §0.444): not rostered,
+        // out, already booked, over hours, the licence, on leave. Any not accepted for this day and start is asked first.
+        const at = `${dateStr} ${scheduleTime}`;
+        const judged = addedIds.map(id => roster.find(x => x.id === id)).map(tech => ({ tech,
+            blockers: scoreTech(tech, selectedJob, allJobs, skills, { blocks, blockTypes, licenses, vehicles, dateStr, start: startNum }).blockers }))
+            .filter(c => c.blockers.length > 0);
+        const asked = judged.filter(({ tech, blockers }) => {
+            const had = accepted.current[tech.id];
+            return !had || had.at !== at || !blockers.every(b => had.blockers.includes(b));
+        });
         setScheduleError('');
+        if (asked.length) { setOverridePrompt({ asked, at, schedule: true }); return; }
+
         setScheduleNotice('');
         setSaving(true);
         try {
@@ -1270,10 +1315,9 @@ const CrewBuilderView = ({ jobs, techs, allTechs, skills, equipUnits = [], vehic
                 if (!stillOrg(askedOrg)) return;
             }
 
-            // Blockers ignored by an explicit override, named for the audit trail.
-            const overridden = candidates
-                .filter(c => addedIds.includes(c.tech.id) && c.blockers.length > 0)
-                .map(c => `${c.tech.name}: ${c.blockers.join('; ')}`);
+            // Blockers ignored by an explicit override, named for the audit trail: every one accepted above, by member —
+            // a held technician's too (state §0.444: it read the shortlist's five).
+            const overridden = judged.map(c => `${c.tech.name}: ${c.blockers.join('; ')}`);
             const crewNames = addedIds.map(crewNameOf);
 
             // The parent owns jobs state and the audit logger.
@@ -1362,9 +1406,10 @@ const CrewBuilderView = ({ jobs, techs, allTechs, skills, equipUnits = [], vehic
     const addedIdsNow = Object.entries(addedTechs).filter(([, v]) => v).map(([k]) => k);
     const isHeld = heldIds.length > 0 && addedIdsNow.length === heldIds.length && addedIdsNow.every(id => heldIds.includes(id));
     const handleClearCrew = () => { if (isHeld) writeHeldCrew([]); else setAddedTechs({}); };
-    const unscheduledJobs = jobs.filter(j => !j.start || (j.assignedTechIds || []).length === 0);
-    const scheduledJobs = jobs.filter(j => j.start && (j.assignedTechIds || []).length > 0);
-    const overbooking = techs.some(t => (t.hoursThisWeek || 0) > (t.hoursCap || 40));
+    // The day chosen for the job on screen, and the start: what the cards' hours and Day impact are of (state §0.444).
+    const chosenDay = scheduleDate || selectedJob?.scheduledDate || '';
+    const chosenStart = scheduleTime ? hhToNum(scheduleTime) : (selectedJob?.start ?? null);
+    const shownUnder = selectedJob ? jobNames(selectedJob).under : '';
 
     return (
         <div style={{ display: 'flex', height: '100%', overflow: 'hidden', fontFamily: T.sans }}>
@@ -1384,10 +1429,22 @@ const CrewBuilderView = ({ jobs, techs, allTechs, skills, equipUnits = [], vehic
                                     fontWeight: 600, cursor: 'pointer', userSelect: 'none' }}>{l}</span>
                         ))}
                     </div>
+                    {/* The board's filters hold here too, and their bar is the board's (state §0.444). The job on screen stays the
+                        one on screen: with none picked it was the filtered list's first, and its crew went to another's. */}
+                    {filterWords && (
+                        <div style={{ marginTop: 8, fontSize: 11, color: T.warn, fontWeight: 600, lineHeight: 1.4 }}>
+                            Filtered: {filterWords} ·{' '}
+                            <button onClick={() => { if (selectedJob) onSelectJob(selectedJob.id); onClearFilters(); }}
+                                style={{ padding: 0, background: 'none', border: 'none', fontSize: 11, fontWeight: 600, color: T.info, cursor: 'pointer', fontFamily: T.sans }}>
+                                Clear
+                            </button>
+                        </div>
+                    )}
                 </div>
                 <div style={{ flex: 1, overflowY: 'auto', padding: '8px 10px' }}>
                     {sortedQueue.map(j => {
                         const pc = prioColor(j.priority);
+                        const { title, under } = jobNames(j);
                         const isSel = j.id === selectedJob?.id;
                         // Each side by itself: a changed `border` shorthand overwrote the
                         // priority edge when a job was selected (state §0.179).
@@ -1405,13 +1462,14 @@ const CrewBuilderView = ({ jobs, techs, allTechs, skills, equipUnits = [], vehic
                                         {j.priority}
                                     </span>
                                     <span style={{ fontSize: 12.5, fontWeight: 700, color: T.ink, flex: 1,
-                                        overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                        {j.customer}
+                                        overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={title}>
+                                        {title}
                                     </span>
                                     <span style={{ fontFamily: T.serif, fontStyle: 'italic', fontSize: 13, fontWeight: 700, color: T.ink }}>
                                         ${((j.value || 0)/1000).toFixed(1)}k
                                     </span>
                                 </div>
+                                {under && <div style={{ fontSize: 11.5, color: T.inkMid, marginBottom: 5 }}>{under}</div>}
                                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 3, marginBottom: 5 }}>
                                     <SkillPills ids={j.needSkills} skills={skills}/>
                                 </div>
@@ -1458,7 +1516,7 @@ const CrewBuilderView = ({ jobs, techs, allTechs, skills, equipUnits = [], vehic
                                 <span onClick={() => { if (onOpenJob && !selectedJob.isBridge) onOpenJob(selectedJob.id); }}
                                     title={selectedJob.isBridge ? undefined : 'Open the job record'}
                                     style={{ fontSize: 17, fontWeight: 700, color: T.ink, cursor: (onOpenJob && !selectedJob.isBridge) ? 'pointer' : 'default' }}>
-                                    {selectedJob.customer}
+                                    {jobNames(selectedJob).title}
                                 </span>
                                 <span style={{ fontSize: 11, color: T.inkMuted, fontFamily: T.mono }}>{selectedJob.id}</span>
                                 {onOpenJob && !selectedJob.isBridge && (
@@ -1483,7 +1541,7 @@ const CrewBuilderView = ({ jobs, techs, allTechs, skills, equipUnits = [], vehic
                                     ${((selectedJob.value || 0)/1000).toFixed(1)}k
                                 </span>
                             </div>
-                            <div style={{ fontSize: 12, color: T.inkMid, marginBottom: 10 }}>{selectedJob.address}</div>
+                            <div style={{ fontSize: 12, color: T.inkMid, marginBottom: 10 }}>{[shownUnder, selectedJob.address].filter(Boolean).join(' · ')}</div>
                             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: 10, marginBottom: 10 }}>
                                 {[
                                     { l: 'Window',      v: selectedJob.window },
@@ -1584,7 +1642,9 @@ const CrewBuilderView = ({ jobs, techs, allTechs, skills, equipUnits = [], vehic
 
                             {candidates.length === 0 ? (
                                 <div style={{ textAlign: 'center', padding: '2rem', color: T.inkMuted, fontSize: 13, fontStyle: 'italic' }}>
-                                    No techs configured. Add tech profiles in Settings → People & Teams.
+                                    {roster.length === 0 ? 'No techs configured. Add tech profiles in Settings → People & Teams.'
+                                        : techs.length === 0 && filterWords ? `No technician matches the filter: ${filterWords}.`
+                                        : 'No technician is a fit for this job.'}
                                 </div>
                             ) : candidates.map((c, i) => {
                                 const isAdded = addedTechs[c.tech.id];
@@ -1622,7 +1682,7 @@ const CrewBuilderView = ({ jobs, techs, allTechs, skills, equipUnits = [], vehic
                                             </div>
                                         </div>
                                         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4, flexShrink: 0 }}>
-                                            <span style={{ fontSize: 10, fontFamily: T.mono, color: T.inkMid }}>{c.tech.hoursThisWeek || 0}/{c.tech.hoursCap || 40} hrs</span>
+                                            <span style={{ fontSize: 10, fontFamily: T.mono, color: T.inkMid }}>{hoursInWeek(allJobs, c.tech.id, chosenDay || ymd(new Date()), { except: selectedJob.id })}/{c.tech.hoursCap || 40} hrs</span>
                                             {isAdded ? (
                                                 <button onClick={() => setAddedTechs(prev => ({ ...prev, [c.tech.id]: false }))} disabled={saving}
                                                     style={{ padding: '5px 12px', background: T.ok, color: '#fbf8f3', border: 'none',
@@ -1638,7 +1698,7 @@ const CrewBuilderView = ({ jobs, techs, allTechs, skills, equipUnits = [], vehic
                                             ) : (
                                                 // Held while a schedule saves (state §0.231): a crew changed then was wiped by the save's
                                                 // success, an override with it.
-                                                <button onClick={() => setOverridePrompt({ tech: c.tech, blockers: c.blockers })} disabled={saving}
+                                                <button onClick={() => setOverridePrompt({ asked: [{ tech: c.tech, blockers: c.blockers }], at: `${chosenDay} ${scheduleTime}`, schedule: false })} disabled={saving}
                                                     style={{ padding: '5px 12px', background: 'transparent', color: T.warn,
                                                         border: `1px solid ${T.warn}`, borderRadius: T.r, fontSize: 12, fontWeight: 600, cursor: 'pointer', fontFamily: T.sans }}>
                                                     Override
@@ -1659,14 +1719,18 @@ const CrewBuilderView = ({ jobs, techs, allTechs, skills, equipUnits = [], vehic
                                         <div style={{ fontSize: 15, fontWeight: 700, color: T.danger, fontFamily: T.sans, marginBottom: 8 }}>
                                             Assign anyway?
                                         </div>
-                                        <div style={{ fontSize: 13, color: T.inkMid, fontFamily: T.sans, lineHeight: 1.55, marginBottom: 12 }}>
-                                            <strong>{overridePrompt.tech.name}</strong> does not meet the requirements for this job:
-                                        </div>
-                                        <ul style={{ margin: '0 0 14px 0', paddingLeft: 18 }}>
-                                            {overridePrompt.blockers.map((b, bi) => (
-                                                <li key={bi} style={{ fontSize: 12.5, color: T.danger, fontFamily: T.sans, marginBottom: 4 }}>{b}</li>
-                                            ))}
-                                        </ul>
+                                        {overridePrompt.asked.map(({ tech, blockers }) => (
+                                            <div key={tech.id}>
+                                                <div style={{ fontSize: 13, color: T.inkMid, fontFamily: T.sans, lineHeight: 1.55, marginBottom: 12 }}>
+                                                    <strong>{tech.name}</strong> does not meet the requirements for this job:
+                                                </div>
+                                                <ul style={{ margin: '0 0 14px 0', paddingLeft: 18 }}>
+                                                    {blockers.map((b, bi) => (
+                                                        <li key={bi} style={{ fontSize: 12.5, color: T.danger, fontFamily: T.sans, marginBottom: 4 }}>{b}</li>
+                                                    ))}
+                                                </ul>
+                                            </div>
+                                        ))}
                                         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
                                             <button onClick={() => setOverridePrompt(null)}
                                                 style={{ padding: '7px 14px', background: 'transparent', color: T.inkMid,
@@ -1674,8 +1738,11 @@ const CrewBuilderView = ({ jobs, techs, allTechs, skills, equipUnits = [], vehic
                                                 Cancel
                                             </button>
                                             <button onClick={() => {
-                                                    setAddedTechs(prev => ({ ...prev, [overridePrompt.tech.id]: true }));
+                                                    const { asked, at, schedule } = overridePrompt;
+                                                    acceptBlockers(asked, at);
                                                     setOverridePrompt(null);
+                                                    if (schedule) handleSchedule();
+                                                    else setAddedTechs(prev => ({ ...prev, [asked[0].tech.id]: true }));
                                                 }}
                                                 style={{ padding: '7px 14px', background: T.danger, color: '#fbf8f3',
                                                     border: 'none', borderRadius: T.r, fontSize: 12.5, fontWeight: 600, cursor: 'pointer', fontFamily: T.sans }}>
@@ -1703,7 +1770,7 @@ const CrewBuilderView = ({ jobs, techs, allTechs, skills, equipUnits = [], vehic
                         <div style={{ padding: '12px 18px', borderTop: `1px solid ${T.border}`,
                             background: T.surface, flexShrink: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
                             <div style={{ fontSize: 12, color: T.inkMid, flex: 1 }}>
-                                {selectedJob.start ? `${fmt12(selectedJob.start)} – ${fmt12(selectedJob.start + selectedJob.durationHrs)}` : 'No time set'}
+                                {selectedJob.start != null ? `${fmt12(selectedJob.start)} – ${fmt12(selectedJob.start + selectedJob.durationHrs)}` : 'No time set'}
                                 {selectedJob.preferredTechId && (
                                     <span style={{ marginLeft: 8, fontSize: 11, color: T.inkMuted }}>
                                         Preferred: {crewNameOf(selectedJob.preferredTechId)}
@@ -1761,27 +1828,27 @@ const CrewBuilderView = ({ jobs, techs, allTechs, skills, equipUnits = [], vehic
                 <div style={{ width: 220, flexShrink: 0, borderLeft: `1px solid ${T.border}`,
                     background: T.surface, overflowY: 'auto', padding: '14px 14px' }}>
                     <div style={{ fontSize: 10.5, fontWeight: 700, color: T.inkMuted, textTransform: 'uppercase', letterSpacing: 0.7, marginBottom: 10 }}>
-                        Day Impact · Today
+                        Day Impact{chosenDay ? ` · ${fromYmd(chosenDay).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}` : ''}
                     </div>
                     <div style={{ fontSize: 11, color: T.inkMid, marginBottom: 16 }}>
-                        {fmt12(7)} – {fmt12(18)}
+                        {chosenDay ? `${fmt12(7)} – ${fmt12(18)}` : 'Choose a date to see who is busy that day.'}
                     </div>
-                    {candidates.slice(0, 3).map(c => {
+                    {chosenDay && candidates.slice(0, 3).map(c => {
                         const isAdded = addedTechs[c.tech.id];
                         return (
                             <div key={c.tech.id} style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
                                 <span style={{ fontSize: 11, fontWeight: 600, color: T.ink, width: 28 }}>{c.tech.name.split(' ')[0].slice(0, 2)}</span>
                                 <div style={{ flex: 1, height: 8, background: T.surface2, borderRadius: 2, overflow: 'hidden', position: 'relative' }}>
-                                    {/* Existing jobs */}
-                                    {jobs.filter(j => (j.assignedTechIds || []).includes(c.tech.id) && j.start != null).map(j => {
+                                    {/* Existing jobs: that day's alone (state §0.444: every day's were drawn on it) */}
+                                    {allJobs.filter(j => j.scheduledDate === chosenDay && j.id !== selectedJob.id && j.status !== 'cancelled' && (j.assignedTechIds || []).includes(c.tech.id) && j.start != null).map(j => {
                                         const left = ((j.start - 7) / 11) * 100;
                                         const width = (j.durationHrs / 11) * 100;
                                         return <div key={j.id} style={{ position: 'absolute', left: `${left}%`, width: `${width}%`, height: '100%', background: T.inkMuted, opacity: 0.5 }}/>;
                                     })}
                                     {/* Proposed */}
-                                    {isAdded && selectedJob.start && (
+                                    {isAdded && chosenStart != null && (
                                         <div style={{ position: 'absolute',
-                                            left: `${((selectedJob.start - 7) / 11) * 100}%`,
+                                            left: `${((chosenStart - 7) / 11) * 100}%`,
                                             width: `${(selectedJob.durationHrs / 11) * 100}%`,
                                             height: '100%', background: T.ok, opacity: 0.8 }}/>
                                     )}
@@ -1824,7 +1891,6 @@ const normaliseTech = (t) => ({
     license:        t.licenseLevel || null,
     dispatchSkills: t.skills        || [],
     dispatchCerts:  t.certifications || [],
-    hoursThisWeek:  0,
     // The weekly shift pattern itself, not just the cap derived from it. This
     // was dropped here, so every consumer of shiftForDate on the board shape
     // (scoreTech, the day board's lane shading, the time gate, the planner)
@@ -1847,8 +1913,11 @@ const normaliseTech = (t) => ({
 // A job card DRAGS to another cell (state §0.134): another day on the same row
 // moves its date; another technician's row hands that seat of the crew over;
 // the parent's onMove runs the gates and the write, and moveState is its answer
-// (busy / error / notice), shown in the strip above the grid.
-const WeekBoardView = ({ jobs, techs, skills, blocks, blockTypes, anchor, onJobClick, onMove, moveState, onDismiss }) => {
+// (busy / error / notice), shown in the strip above the grid. Four places take a
+// drop beside the cells (state §0.444; weekDrop.js dropTargetOf says what each
+// means): a technician's name, a day's header, the empty space under the last
+// technician and the "Needs a crew" label.
+const WeekBoardView = ({ jobs, allJobs = jobs, techs, skills, blocks, blockTypes, anchor, onJobClick, onMove, moveState, onDismiss }) => {
     const weekStart = startOfWeek(anchor);
     const days = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
     const todayStr = ymd(new Date());
@@ -1857,32 +1926,33 @@ const WeekBoardView = ({ jobs, techs, skills, blocks, blockTypes, anchor, onJobC
 
     // The card in hand and the cell under it. HTML5 drag: the id travels in
     // dataTransfer for Firefox's sake; the job itself is read from props on drop.
-    const [drag, setDrag] = useState(null);   // { jobId, fromTechId }
-    const [over, setOver] = useState(null);   // { techId, dateStr }
+    const [drag, setDrag] = useState(null);   // { jobId, fromTechId, fromDate }
+    const [over, setOver] = useState(null);   // the key of the place under the card, one to a place
     const startDrag = (e, j, fromTechId) => {
         if (busy || j.isBridge) { e.preventDefault(); return; }
         e.dataTransfer.effectAllowed = 'move';
         try { e.dataTransfer.setData('text/plain', j.id); } catch { /* older engines */ }
-        setDrag({ jobId: j.id, fromTechId });
+        setDrag({ jobId: j.id, fromTechId, fromDate: j.scheduledDate });
     };
     const endDrag = () => { setDrag(null); setOver(null); };
-    const isOver = (techId, dateStr) => !!over && over.techId === techId && over.dateStr === dateStr;
-    const cellHandlers = (techId, dateStr) => ({
+    const placeHandlers = (place, key) => ({
         onDragOver: (e) => {
             if (!drag) return;
             e.preventDefault();
             e.dataTransfer.dropEffect = 'move';
-            if (!isOver(techId, dateStr)) setOver({ techId, dateStr });
+            if (over !== key) setOver(key);
         },
-        onDragLeave: () => { if (isOver(techId, dateStr)) setOver(null); },
+        onDragLeave: () => { if (over === key) setOver(null); },
         onDrop: (e) => {
             e.preventDefault();
             if (!drag) return;
             const job = jobs.find(x => x.id === drag.jobId);
             endDrag();
-            if (job && onMove) onMove({ job, fromTechId: drag.fromTechId, toTechId: techId, toDate: dateStr });
+            if (job && onMove) onMove({ job, fromTechId: drag.fromTechId, ...dropTargetOf(place, job, drag.fromTechId, drag.fromDate) });
         },
     });
+    const cellKey = (techId, dateStr) => `cell|${techId || ''}|${dateStr}`;
+    const cellHandlers = (techId, dateStr) => placeHandlers({ kind: 'cell', techId, date: dateStr }, cellKey(techId, dateStr));
     const cardStyle = (j, base) => ({ ...base,
         cursor: busy ? 'default' : drag ? 'grabbing' : 'grab',
         opacity: drag?.jobId === j.id ? 0.45 : 1 });
@@ -1906,19 +1976,20 @@ const WeekBoardView = ({ jobs, techs, skills, blocks, blockTypes, anchor, onJobC
             ) : (
                 <div style={{ flexShrink: 0, padding: '5px 12px', fontSize: 11.5, color: T.inkMuted, fontFamily: T.sans,
                     borderBottom: `1px solid ${T.border}` }}>
-                    {busy ? 'Moving\u2026' : 'Drag a job to another day to reschedule it, or onto another technician\u2019s row to hand it over.'}
+                    {busy ? 'Moving…' : 'Drag a job to another day to reschedule it, onto another technician’s row to hand it over, or onto “Needs a crew” to take its crew off.'}
                 </div>
             )}
-            <div style={{ flex: 1, overflow: 'auto' }}>
-            <div style={{ display: 'flex', position: 'sticky', top: 0, zIndex: 3,
+            <div style={{ flex: 1, overflow: 'auto', display: 'flex', flexDirection: 'column' }}>
+            <div style={{ display: 'flex', flexShrink: 0, position: 'sticky', top: 0, zIndex: 3,
                 background: T.surface, borderBottom: `1px solid ${T.border}` }}>
                 <div style={{ width: RAIL_W, flexShrink: 0, borderRight: `1px solid ${T.border}` }}/>
                 {days.map(d => {
                     const ds = ymd(d);
                     return (
-                        <div key={ds} style={{ flex: 1, minWidth: 120, padding: '7px 0', textAlign: 'center',
+                        <div key={ds} {...placeHandlers({ kind: 'day', date: ds }, `day|${ds}`)}
+                            style={{ flex: 1, minWidth: 120, padding: '7px 0', textAlign: 'center',
                             borderRight: `1px solid ${T.border}`,
-                            background: ds === todayStr ? `${T.gold}22` : 'transparent' }}>
+                            background: ds === todayStr ? `${T.gold}22` : 'transparent', ...overStyle(over === `day|${ds}`) }}>
                             <div style={{ fontSize: 10.5, fontWeight: 700, color: T.inkMuted, fontFamily: T.sans,
                                 textTransform: 'uppercase', letterSpacing: 0.5 }}>{DOW[d.getDay()]}</div>
                             <div style={{ fontSize: 13, fontWeight: ds === todayStr ? 700 : 500, color: T.ink, fontFamily: T.sans }}>
@@ -1939,13 +2010,15 @@ const WeekBoardView = ({ jobs, techs, skills, blocks, blockTypes, anchor, onJobC
                 rows, so without this row an uncrewed job is invisible here while
                 still showing in the month grid — the two views disagreed. A card
                 here drags to another day (a date move) or onto a technician's
-                row (that technician becomes its crew, held with no time). */}
+                row (that technician becomes its crew, held with no time). Drawn
+                with no job on it too: a job dropped here gives up its crew
+                (state §0.444). */}
             {(() => {
-                const uncrewed = jobs.filter(j => (j.assignedTechIds || []).length === 0);
-                if (uncrewed.length === 0) return null;
+                const uncrewed = jobs.filter(j => isUnscheduled(j) && (j.assignedTechIds || []).length === 0);
                 return (
-                    <div style={{ display: 'flex', borderBottom: `2px solid ${T.borderStrong}`, minHeight: 68, background: `${T.warn}0a` }}>
-                        <div style={{ width: RAIL_W, flexShrink: 0, borderRight: `1px solid ${T.border}`, padding: '10px 12px' }}>
+                    <div style={{ display: 'flex', flexShrink: 0, borderBottom: `2px solid ${T.borderStrong}`, minHeight: 68, background: `${T.warn}0a` }}>
+                        <div {...placeHandlers({ kind: 'needsCrew' }, 'needsCrew')}
+                            style={{ width: RAIL_W, flexShrink: 0, borderRight: `1px solid ${T.border}`, padding: '10px 12px', ...overStyle(over === 'needsCrew') }}>
                             <div style={{ fontSize: 12.5, fontWeight: 700, color: T.warn, fontFamily: T.sans }}>Needs a crew</div>
                             <div style={{ fontSize: 10.5, fontFamily: T.mono, color: T.inkMuted }}>
                                 {uncrewed.length} job{uncrewed.length === 1 ? '' : 's'}
@@ -1957,16 +2030,16 @@ const WeekBoardView = ({ jobs, techs, skills, blocks, blockTypes, anchor, onJobC
                             return (
                                 <div key={ds} {...cellHandlers(null, ds)}
                                     style={{ flex: 1, minWidth: 120, borderRight: `1px solid ${T.border}`,
-                                        padding: 5, display: 'flex', flexDirection: 'column', gap: 4, ...overStyle(isOver(null, ds)) }}>
+                                        padding: 5, display: 'flex', flexDirection: 'column', gap: 4, ...overStyle(over === cellKey(null, ds)) }}>
                                     {cellJobs.map(j => (
-                                        <div key={j.id} onClick={() => onJobClick(j)}
+                                        <div key={j.id} onClick={() => onJobClick(j)} title={jobHover(j)}
                                             draggable={!busy && !j.isBridge}
                                             onDragStart={e => startDrag(e, j, null)} onDragEnd={endDrag}
                                             style={cardStyle(j, { padding: '4px 6px', borderRadius: T.r,
                                                 background: T.surface, border: `1px dashed ${T.warn}` })}>
                                             <div style={{ fontSize: 11, fontWeight: 600, color: T.ink, fontFamily: T.sans,
                                                 whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                                                {j.title || j.customer}
+                                                {jobNames(j).title}
                                             </div>
                                             <div style={{ fontSize: 10, color: T.warn, fontFamily: T.sans }}>Build crew →</div>
                                         </div>
@@ -1980,16 +2053,17 @@ const WeekBoardView = ({ jobs, techs, skills, blocks, blockTypes, anchor, onJobC
 
             {techs.map(tech => {
                 const techJobs = jobs.filter(j => (j.assignedTechIds || []).includes(tech.id));
-                const weekHours = techJobs.reduce((sum, j) => sum + (j.durationHrs || 0), 0);
+                const weekHours = hoursInWeek(allJobs, tech.id, ymd(weekStart));   // every job's, not what the filters left (state §0.444)
                 const cap = tech.hoursCap || 40;
                 return (
-                    <div key={tech.id} style={{ display: 'flex', borderBottom: `1px solid ${T.border}`, minHeight: 68 }}>
-                        <div style={{ width: RAIL_W, flexShrink: 0, borderRight: `1px solid ${T.border}`,
-                            padding: '10px 12px', background: T.surface }}>
+                    <div key={tech.id} style={{ display: 'flex', flexShrink: 0, borderBottom: `1px solid ${T.border}`, minHeight: 68 }}>
+                        <div {...placeHandlers({ kind: 'tech', techId: tech.id }, `tech|${tech.id}`)}
+                            style={{ width: RAIL_W, flexShrink: 0, borderRight: `1px solid ${T.border}`,
+                            padding: '10px 12px', background: T.surface, ...overStyle(over === `tech|${tech.id}`) }}>
                             <div style={{ fontSize: 12.5, fontWeight: 600, color: T.ink, fontFamily: T.sans }}>{tech.name}</div>
                             <div style={{ fontSize: 10.5, fontFamily: T.mono,
                                 color: weekHours > cap ? T.danger : T.inkMuted }}>
-                                {Math.round(weekHours * 10) / 10}/{cap} hrs
+                                {weekHours}/{cap} hrs
                             </div>
                         </div>
                         {days.map(d => {
@@ -2003,7 +2077,7 @@ const WeekBoardView = ({ jobs, techs, skills, blocks, blockTypes, anchor, onJobC
                                         padding: 5, display: 'flex', flexDirection: 'column', gap: 4,
                                         background: cellOff ? `${T.borderStrong}44`
                                             : ds === todayStr ? `${T.gold}12` : 'transparent',
-                                        ...overStyle(isOver(tech.id, ds)) }}>
+                                        ...overStyle(over === cellKey(tech.id, ds)) }}>
                                     {cellBlocks.map(b => {
                                         const bt = (blockTypes || []).find(t => t.id === b.blockType);
                                         const col = bt?.color || T.warn;
@@ -2018,17 +2092,18 @@ const WeekBoardView = ({ jobs, techs, skills, blocks, blockTypes, anchor, onJobC
                                         );
                                     })}
                                     {cellJobs.map(j => (
-                                        <div key={j.id} onClick={() => onJobClick(j)}
+                                        <div key={j.id} onClick={() => onJobClick(j)} title={jobHover(j)}
                                             draggable={!busy && !j.isBridge}
                                             onDragStart={e => startDrag(e, j, tech.id)} onDragEnd={endDrag}
                                             style={cardStyle(j, { padding: '4px 6px', borderRadius: T.r,
                                                 background: T.surface2, borderLeft: `3px solid ${prioColor(j.priority)}` })}>
                                             <div style={{ fontSize: 11, fontWeight: 600, color: T.ink, fontFamily: T.sans,
                                                 whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                                                {j.title || j.customer}
+                                                {jobNames(j).title}
                                             </div>
-                                            <div style={{ fontSize: 10, color: T.inkMuted, fontFamily: T.mono }}>
-                                                {j.start != null ? fmt12(Math.floor(j.start)) : 'TBD'} · {j.durationHrs || 0}h
+                                            <div style={{ fontSize: 10, color: T.inkMuted, fontFamily: T.mono,
+                                                whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                                {j.start != null ? fmt12(Math.floor(j.start)) : 'TBD'} · {j.durationHrs || 0}h{jobNames(j).under ? ` · ${jobNames(j).under}` : ''}
                                             </div>
                                         </div>
                                     ))}
@@ -2038,6 +2113,16 @@ const WeekBoardView = ({ jobs, techs, skills, blocks, blockTypes, anchor, onJobC
                     </div>
                 );
             })}
+
+            {/* The space under the last row: a drop there is a drop on that day, the crew as it is (state §0.444). */}
+            <div style={{ display: 'flex', flex: '1 0 60px' }}>
+                <div style={{ width: RAIL_W, flexShrink: 0 }}/>
+                {days.map(d => {
+                    const ds = ymd(d);
+                    return <div key={ds} data-day-space={ds} {...placeHandlers({ kind: 'day', date: ds }, `space|${ds}`)}
+                        style={{ flex: 1, minWidth: 120, ...overStyle(over === `space|${ds}`) }}/>;
+                })}
+            </div>
             </div>
         </div>
     );
@@ -2083,12 +2168,12 @@ const MonthBoardView = ({ jobs, techs, anchor, onJobClick, onPickDay }) => {
                                 )}
                             </div>
                             {dayJobs.slice(0, 2).map(j => (
-                                <div key={j.id} onClick={e => { e.stopPropagation(); onJobClick(j); }}
+                                <div key={j.id} onClick={e => { e.stopPropagation(); onJobClick(j); }} title={jobHover(j)}
                                     style={{ padding: '2px 5px', marginBottom: 3, borderRadius: T.r,
                                         background: T.surface2, borderLeft: `3px solid ${prioColor(j.priority)}`,
                                         fontSize: 10.5, color: T.ink, fontFamily: T.sans,
                                         whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                                    {j.title || j.customer}
+                                    {jobNames(j).title}
                                 </div>
                             ))}
                             {dayJobs.length > 2 && (
@@ -2210,15 +2295,10 @@ const buildWonBridgeJobs = ({ opportunities, jobs, customers, accounts, template
             // The deal's account by its id — by its name only for a deal with none, and then only the one live
             // account of the name; never the first of a name (state §0.214; pickLink.js accountForDeal).
             const account = accountForDeal(o, accounts);
-            // A dispatch customer may already exist for this account, in which case
-            // its address and preferences are real data rather than blanks. The one rule quote -> job reads, on the
-            // same deal and the accounts this screen holds (dispatchCustomer.js customerForDeal): the one customer
-            // linked to the deal's account, else the one of its name linked to no account; two or more — none, and
-            // New Job says so (Jeff, 28 Oct: "Open, ask to pick"). Its accountId is the account a made customer links
-            // to: the deal's, by its link even where this screen does not hold it (a rep's list) — never a twin found
-            // by name at Save.
-            const found = customerForDeal(customers, o, accounts);
-            const cust = found.customer || null;
+            // Its customer is drawn only where this screen can say who: the one customer linked to that account by id (state
+            // §0.444). Any other finding is the server's, over the org's whole lists — New Job shows it (?dealCustomers).
+            const linked = account ? (customers || []).filter(c => c.accountId === account.id) : [];
+            const cust = linked.length === 1 ? linked[0] : null;
             const tmpl = matchTemplateForOpp(o, account, templates, cust);
 
             const crew = parseInt(tmpl?.crew, 10);
@@ -2231,9 +2311,6 @@ const buildWonBridgeJobs = ({ opportunities, jobs, customers, accounts, template
                 templateId:      tmpl?.id || null,
                 templateName:    tmpl ? (tmpl.name || tmpl.ctype || 'Untitled template') : null,
                 customerId:      cust?.id || null,
-                accountId:       found.accountId || cust?.accountId || null,
-                customerRefusal: found.refusal ? dealCustomerRefusal(found) : '',
-                customerRefusalLeads: found.refusal ? { ...refusalLeads(found, customers, accounts), hold: found.refusal === 'many' && found.of !== 'account' } : null,
                 customer:        cust?.name || o.account || o.opportunityName || 'Unknown',
                 title:           o.opportunityName || 'Won opportunity',
                 address:         cust?.serviceAddress || '',
@@ -4904,27 +4981,25 @@ const JobsView = ({ jobsRaw, customers, techs, skills, licenseLevels, categories
 //   3. Placements made EARLIER IN THIS RUN were invisible to equipment checks.
 //      Technician load already had a running `busy` ledger; equipment needed the
 //      same, or the first two proposals would each look fine in isolation.
-const planWeek = ({ jobs, techs, skills, blocks, blockTypes, licenses, vehicles = [], equipUnits = [], fromStr, toStr }) => {
+//
+// `jobs` and `techs` are what may be placed — what the filters left. What is busy is read off every loaded job and
+// technician, `allJobs` and `allTechs` (state §0.444: a job the filters hid was booked over).
+const planWeek = ({ jobs, allJobs = jobs, techs, allTechs = techs, skills, blocks, blockTypes, licenses, vehicles = [], equipUnits = [], fromStr, toStr }) => {
     const proposals = [];
     const skipped   = [];
 
-    // Running per-tech load so the planner does not stack every job on the best tech.
-    const busy = {};   // techId -> [{ date, start, end }]
-    techs.forEach(t => {
-        busy[t.id] = jobs
-            .filter(j => (j.assignedTechIds || []).includes(t.id) && j.start != null)
-            .map(j => ({ date: j.scheduledDate, start: j.start, end: j.start + (j.durationHrs || 2) }));
-    });
-
-    // Running equipment ledger — existing commitments plus everything placed so far
-    // in this run. Shaped like a job so it can be fed straight to equipmentConflicts.
-    const placedSoFar = [];
+    // The jobs as this plan stands: every loaded one, each placed in this run at its planned crew and time — so a
+    // technician's load, their week's hours and the equipment all count what was placed before.
+    let now = allJobs;
+    const busyOn = (techId, dateStr) => now
+        .filter(j => !jobIsOver(j) && j.scheduledDate === dateStr && j.start != null && (j.assignedTechIds || []).includes(techId))
+        .map(j => ({ start: j.start, end: j.start + (j.durationHrs || 2) }));
 
     const equipFree = (job, dateStr, startHr) => {
         if (!(job.equipCategories || []).length) return [];
         return equipmentConflicts(
             job,
-            [...jobs, ...placedSoFar],
+            now,
             equipUnits,
             dateStr,
             { start: startHr, durationHrs: job.durationHrs || 2 });
@@ -4936,7 +5011,7 @@ const planWeek = ({ jobs, techs, skills, blocks, blockTypes, licenses, vehicles 
         const dur = job.durationHrs || 2;
         return techs
             .filter(t => !only || only.has(t.id))   // a held crew: these people, exactly (§0.115)
-            .map(t => ({ tech: t, ...scoreTech(t, job, jobs, skills, { blocks, blockTypes, licenses, vehicles, dateStr }) }))
+            .map(t => ({ tech: t, ...scoreTech(t, job, now, skills, { blocks, blockTypes, licenses, vehicles, dateStr }) }))
             .filter(c => c.blockers.length === 0)
             .sort((a, b) => b.score - a.score)
             .map(c => {
@@ -4949,12 +5024,11 @@ const planWeek = ({ jobs, techs, skills, blocks, blockTypes, licenses, vehicles 
                     .filter(b => b.allDay === false && b.startTime && b.endTime)
                     .map(b => ({ start: hhToNum(b.startTime), end: hhToNum(b.endTime) }));
 
+                const taken = busyOn(c.tech.id, dateStr);
                 const slots = [];
                 for (const h of DSP_HOURS) {
                     if (h < shiftStart || h + dur > shiftEnd) continue;
-                    const clash = (busy[c.tech.id] || []).some(b =>
-                        b.date === dateStr && h < b.end && (h + dur) > b.start);
-                    if (clash) continue;
+                    if (taken.some(b => h < b.end && (h + dur) > b.start)) continue;
                     if (partials.some(pb => h < pb.end && (h + dur) > pb.start)) continue;
                     slots.push(h);
                 }
@@ -4984,7 +5058,7 @@ const planWeek = ({ jobs, techs, skills, blocks, blockTypes, licenses, vehicles 
 
     // Unscheduled jobs only; urgent first so the best techs go to the worst jobs.
     const queue = jobs
-        .filter(j => !j.start || (j.assignedTechIds || []).length === 0)
+        .filter(isUnscheduled)
         .slice()
         .sort((a, b) => (PRIORITY_RANK[normalisePriority(b.priority)] ?? 1) - (PRIORITY_RANK[normalisePriority(a.priority)] ?? 1));
 
@@ -4992,9 +5066,24 @@ const planWeek = ({ jobs, techs, skills, blocks, blockTypes, licenses, vehicles 
         const need = Math.max(1, parseInt(job.crewSize, 10) || 1);
         // A crew held in the builder ("Wait for group schedule", §0.115) is honoured:
         // only those people, and exactly them — the planner never swaps them out.
-        const heldIds = (job.assignedTechIds || []).filter(id => techs.some(t => t.id === id));
+        // One of them this plan cannot place — gone, away, hidden by the filters — and the job is left, saying who
+        // (state §0.444: it was planned without them, or as a job with no crew held).
+        const heldIds = (job.assignedTechIds || []).filter(Boolean);
+        const heldName = (id) => allTechs.find(t => t.id === id)?.name || 'a technician no longer in your list';
         const only = heldIds.length ? new Set(heldIds) : null;
         const want = only ? heldIds.length : need;
+        const cannot = heldIds.map(id => {
+            const t = allTechs.find(x => x.id === id);
+            if (!t) return 'a held technician is no longer in your list';
+            if (t.status === 'on_leave' || t.status === 'inactive') return `${t.name} is ${labelise(t.status).toLowerCase()}`;
+            return techs.some(x => x.id === id) ? null : `${t.name} is hidden by the filter`;
+        }).filter(Boolean);
+        if (cannot.length) { skipped.push({ job, reason: `Held crew: ${cannot.join('; ')}` }); continue; }
+        // A day of its own outside the days being planned is not this plan's.
+        if (job.scheduledDate && (job.scheduledDate < fromStr || job.scheduledDate > toStr)) {
+            skipped.push({ job, reason: `Dated ${job.scheduledDate} — outside these days` });
+            continue;
+        }
 
         // Respect an existing date; otherwise try each day in the window.
         const days = job.scheduledDate
@@ -5015,12 +5104,15 @@ const planWeek = ({ jobs, techs, skills, blocks, blockTypes, licenses, vehicles 
 
         if (!placed) {
             const anyCandidate = techs
-                .map(t => ({ tech: t, ...scoreTech(t, job, jobs, skills, { blocks, blockTypes, licenses, vehicles, dateStr: job.scheduledDate }) }))
+                .map(t => ({ tech: t, ...scoreTech(t, job, now, skills, { blocks, blockTypes, licenses, vehicles, dateStr: job.scheduledDate }) }))
                 .sort((a, b) => a.blockers.length - b.blockers.length)[0];
 
             let reason;
             if (only) {
-                reason = `Held crew (${heldIds.map(id => techs.find(t => t.id === id)?.name || id).join(', ')}) not free together in this window`;
+                const away = heldIds.map(id => techs.find(t => t.id === id))
+                    .filter(t => days.every(d => !shiftForDate(t, d) || blocksOnDate(blocks, t.id, d).some(b => b.allDay !== false)));
+                reason = away.length ? `Held crew: ${away.map(t => t.name).join(', ')} off ${days.length === 1 ? 'that day' : 'every day in this window'}`
+                    : `Held crew (${heldIds.map(heldName).join(', ')}) not free together in this window`;
             } else if (need > 1 && lastMiss && lastMiss.shortfall < need && !lastMiss.noCommonSlot) {
                 reason = `Needs ${need} technicians; only ${lastMiss.shortfall} available`;
             } else if (need > 1 && lastMiss && lastMiss.noCommonSlot) {
@@ -5037,20 +5129,10 @@ const planWeek = ({ jobs, techs, skills, blocks, blockTypes, licenses, vehicles 
             continue;
         }
 
-        const dur = job.durationHrs || 2;
-        placed.crew.forEach(c => {
-            busy[c.tech.id] = [...(busy[c.tech.id] || []),
-                { date: placed.dateStr, start: placed.startHr, end: placed.startHr + dur }];
-        });
-        // Booked equipment becomes visible to every later job in this same run.
-        placedSoFar.push({
-            id: 'plan_' + job.id,
-            equipCategories: job.equipCategories || [],
-            scheduledDate: placed.dateStr,
-            start: placed.startHr,
-            durationHrs: dur,
-            status: 'scheduled',
-        });
+        // Its crew, hours and equipment are taken for every later job of this same run.
+        const asPlanned = { ...job, assignedTechIds: placed.crew.map(c => c.tech.id), assignedEquipment: [],
+            scheduledDate: placed.dateStr, start: placed.startHr, durationHrs: job.durationHrs || 2, status: 'scheduled' };
+        now = [...now.filter(j => j.id !== job.id), asPlanned];
 
         proposals.push({
             job,
@@ -5174,8 +5256,11 @@ const MassSchedulePanel = ({ plan, fromStr, toStr, saving, progress, onCancel, o
 
 // Jobs this technician is already committed to during a proposed time-off range.
 // An all-day block conflicts with everything that day; a partial block only with
-// jobs whose hours actually overlap it.
-const jobsDuringBlock = (jobs, blk) => (jobs || []).filter(j => {
+// jobs whose hours actually overlap it. Only work not begun goes back to the
+// queue (state §0.444: a completed job was offered, and refused one by one);
+// `statuses` asks for the work in progress instead, which the dialog names.
+const jobsDuringBlock = (jobs, blk, statuses = ['scheduled', 'unscheduled']) => (jobs || []).filter(j => {
+    if (!statuses.includes(j.status || 'unscheduled')) return false;
     if (!(j.assignedTechIds || []).includes(blk.techId)) return false;
     if (!j.scheduledDate) return false;
     if (j.scheduledDate < blk.startDate || j.scheduledDate > blk.endDate) return false;
@@ -5204,7 +5289,7 @@ const ScheduleView = ({ techsRaw, jobs, blocks, blockTypes, anchor, onPrev, onNe
     const [hoursFor, setHoursFor] = React.useState(null); // techId whose pattern is open
     const [busy, setBusy] = React.useState(false);
     const [err, setErr] = React.useState('');
-    const [conflict, setConflict] = React.useState(null);   // { block, jobs }
+    const [conflict, setConflict] = React.useState(null);   // { block, jobs, underWay }
     // Mark unavailable / Edit time off, and "Already scheduled" over it (state §0.231): one close each for Escape, the
     // backdrop and Cancel (Reject); the time off typed and not saved asks "Discard changes?"; nothing while a save is out.
     // What it is measured against: the block as it opened (set the render it opens). The conflict opens after the
@@ -5236,8 +5321,9 @@ const ScheduleView = ({ techsRaw, jobs, blocks, blockTypes, anchor, onPrev, onNe
         // Warn before booking someone out over work they are already committed to.
         // Saving silently would leave jobs assigned to a technician who is away.
         const clashing = jobsDuringBlock(jobs, editing);
+        const underWay = jobsDuringBlock(jobs, editing, ['en_route', 'on_site', 'paused']);   // named, never returned (state §0.444)
         // The last attempt's words go with it: the conflict step shares this line (state §0.246).
-        if (clashing.length > 0) { setErr(''); setConflict({ block: editing, jobs: clashing }); return; }
+        if (clashing.length + underWay.length > 0) { setErr(''); setConflict({ block: editing, jobs: clashing, underWay }); return; }
 
         setBusy(true); setErr('');
         try { await onSaveBlock(editing); setEditing(null); }
@@ -5370,10 +5456,12 @@ const ScheduleView = ({ techsRaw, jobs, blocks, blockTypes, anchor, onPrev, onNe
                         <div style={{ fontSize: 15, fontWeight: 700, color: T.danger, fontFamily: T.sans, marginBottom: 8 }}>
                             Already scheduled
                         </div>
+                        {conflict.jobs.length > 0 && (
                         <div style={{ fontSize: 13, color: T.inkMid, fontFamily: T.sans, lineHeight: 1.55, marginBottom: 12 }}>
                             This technician is committed to {conflict.jobs.length} job{conflict.jobs.length === 1 ? '' : 's'} during
                             that time. Accepting the time off will unassign them and return the work to the queue to be re-crewed.
                         </div>
+                        )}
                         <div style={{ maxHeight: 220, overflowY: 'auto', marginBottom: 14 }}>
                             {conflict.jobs.map(j => (
                                 <div key={j.id} style={{ display: 'flex', gap: 8, alignItems: 'center',
@@ -5391,6 +5479,11 @@ const ScheduleView = ({ techsRaw, jobs, blocks, blockTypes, anchor, onPrev, onNe
                                 </div>
                             ))}
                         </div>
+                        {(conflict.underWay || []).length > 0 && (
+                            <div style={{ fontSize: 12.5, color: T.warn, fontFamily: T.sans, lineHeight: 1.5, marginBottom: 14 }}>
+                                {conflict.underWay.map(j => j.title || j.customer || 'A job').join(', ')} — still in progress; not returned to the queue.
+                            </div>
+                        )}
                         {err && (
                             <div style={{ fontSize: 12, color: T.danger, fontWeight: 600, fontFamily: T.sans, marginBottom: 10 }}>{err}</div>
                         )}
@@ -5405,7 +5498,7 @@ const ScheduleView = ({ techsRaw, jobs, blocks, blockTypes, anchor, onPrev, onNe
                                 style={{ padding: '7px 16px', background: busy ? T.borderStrong : T.danger, color: '#fbf8f3',
                                     border: 'none', borderRadius: T.r, fontSize: 12.5, fontWeight: 600,
                                     cursor: busy ? 'default' : 'pointer', fontFamily: T.sans }}>
-                                {busy ? 'Working…' : 'Accept & re-crew'}
+                                {busy ? 'Working…' : conflict.jobs.length ? 'Accept & re-crew' : 'Accept the time off'}
                             </button>
                         </div>
                     </div>
@@ -5797,6 +5890,7 @@ const boardJobOf = (j, customers) => {
         id:             j.id,
         jobNumber:      j.jobNumber,
         opportunityId:  j.opportunityId,
+        title:          j.title || '',   // what every card calls it (state §0.444)
         customer:       cust?.name || j.title,
         address:        cust ? `${cust.billingAddress || ''}, ${cust.billingCity || ''}`.trim().replace(/^,\s*/, '') : '',
         needSkills:     j.needSkills || [],
@@ -5899,22 +5993,32 @@ export default function DispatchTab() {
         window: '', priority: 'normal', crewSize: 1, durationHrs: 2, minLicense: '',
         opportunityId: '', opportunityCopied: false, needSkills: [], equipCategories: [], requiredVehicleType: '',
         servicePlanId: '', planDueDate: '',
-        // customerRefusal: a won deal's placeholder two customers stand for — said under the field and refused at Save
-        // until a customer is picked or the name typed over. madeCustomerId and madeLocation: the customer and the
-        // service location ({ id, key }) a Save made before it was refused, so a retry with the same customer and
-        // address reuses them (state §0.214). customerRefusalLeads: the records that refusal names, which lead the
-        // field's list while it stands, and whether it holds the CRM accounts back (dispatchCustomer.js refusalLeads).
-        // refusedDeal: the won deal that refusal belongs to (placeholderOn).
-        customerRefusal: '', customerRefusalLeads: null, madeCustomerId: '', madeLocation: null, refusedDeal: '' };
+        // forDeal: the won deal whose own customer the form stands for, by its id (state §0.444; newJobBody.js standsForDeal).
+        forDeal: '' };
     const [newJobForm, setNewJobForm] = useState(EMPTY_JOB);
-    // The deal on the form's hold, the server's (state §0.319): { dealId, hold, read, failed } — hold the deal's customers
-    // when two stand for it (dispatch-jobs.mjs ?dealCustomers), else null; read false until it was, failed when its read
-    // failed. The field reads it; Save asks again at every press (the second review: one answer was kept for the tab's life).
+    // The deal on the form's hold and its own customer, the server's (state §0.319, §0.444): { dealId, hold, deal, read, failed } —
+    // hold the deal's customers when two stand for it (dispatch-jobs.mjs ?dealCustomers), else null; deal { customer, makes,
+    // refusal }, null for one the member may not read; read false until it was, failed when its read failed. The field shows it;
+    // Save's one request is answered by the same rule, on the deal's customers as they stand.
     const [dealHoldOf, setDealHoldOf] = useState(NO_DEAL_HOLD);
     const askDealHold = async (dealId) => {
         const r = await dbFetch(`/.netlify/functions/dispatch-jobs?dealCustomers=${encodeURIComponent(dealId)}`);
         if (!r.ok) throw new Error(await readRefusal(r));
-        return (await r.json())?.hold || null;
+        const said = await r.json();
+        return { hold: said?.hold || null, deal: said?.deal || null };
+    };
+    // The won deal's own customer, as the server found it, in the form that stands for it: its name, and its service address where
+    // none is typed. An untouched form stays untouched: what it is measured against takes them too.
+    const showDealsOwn = (dealId, says) => {
+        const name = says?.customer?.name || says?.makes;
+        if (!name) return;
+        const at = says.customer ? customers.find(c => c.id === says.customer.id) : null;
+        setNewJobForm(f => {
+            if (!standsForDeal(f) || f.forDeal !== dealId) return f;
+            const next = { ...f, customer: name, ...(at && !f.address.trim() ? { address: at.serviceAddress || '', city: at.serviceCity || '', state: at.serviceState || '', zip: at.serviceZip || '' } : {}) };
+            if (JSON.stringify(f) === newJobBaseRef.current) newJobBaseRef.current = JSON.stringify(next);
+            return next;
+        });
     };
     useEffect(() => {
         if (!showNewJobForm) { setDealHoldOf(NO_DEAL_HOLD); return undefined; }   // closed: the next opening asks again
@@ -5923,8 +6027,8 @@ export default function DispatchTab() {
         const askedOrg = requestOrg();
         let gone = false;
         askDealHold(dealId).then(
-            (hold) => { if (!gone && stillOrg(askedOrg)) setDealHoldOf({ dealId, hold, read: true, failed: false }); },
-            () => { if (!gone && stillOrg(askedOrg)) setDealHoldOf({ dealId, hold: null, read: false, failed: true }); });   // said; Save asks again
+            (said) => { if (!gone && stillOrg(askedOrg)) { setDealHoldOf({ dealId, ...said, read: true, failed: false }); showDealsOwn(dealId, said.deal); } },
+            () => { if (!gone && stillOrg(askedOrg)) setDealHoldOf({ ...NO_DEAL_HOLD, dealId, failed: true }); });   // said; Save asks again
         return () => { gone = true; };
     }, [showNewJobForm, newJobForm.opportunityId]);   // eslint-disable-line react-hooks/exhaustive-deps
     // { id, name, applied[], skipped[], equip, prevForm }. prevForm is the form
@@ -5955,11 +6059,11 @@ export default function DispatchTab() {
     // A job as the server answered with it (state §0.286): into both copies at once — the Jobs view's (jobsRaw) and the
     // board's (jobs, its `_raw` too, which each sender diffs against). Schedule now, Hold, Mass-schedule and the time-off
     // unassign set the board alone: a job scheduled and then opened in Jobs showed as it was loaded, and its Save wrote that
-    // back. A board row's own extras (a title the Jobs view set) are kept.
+    // back. A job neither copy holds joins them, first (state §0.444: it was left out until a reload).
     const adoptJob = (row) => {
         if (!row?.id) return;
-        setJobsRaw(prev => prev.map(j => (j.id === row.id ? row : j)));
-        setJobs(prev => prev.map(j => (j.id === row.id ? { ...j, ...boardJobOf(row, customers) } : j)));
+        setJobsRaw(prev => (prev.some(j => j.id === row.id) ? prev.map(j => (j.id === row.id ? row : j)) : [row, ...prev]));
+        setJobs(prev => (prev.some(j => j.id === row.id) ? prev.map(j => (j.id === row.id ? { ...j, ...boardJobOf(row, customers) } : j)) : [boardJobOf(row, customers), ...prev]));
     };
     // A press that landed with an answer that cannot be read is kept as sent (state §0.263) — in both copies and the base
     // each sender diffs against, not the board row alone (§0.286, the review: the next press could send nothing and say done).
@@ -6124,19 +6228,13 @@ export default function DispatchTab() {
     const startBridgeJob = (row) => {
         let form = {
             ...EMPTY_JOB,
+            // No customer of this screen's finding (state §0.444): the form stands for its deal, the server says whose it is
+            // (showDealsOwn), and Save's request is answered by the same rule.
             customer:       row.customer || '',
-            customerId:     row.customerId || '',
-            // Two customers stand for the deal (state §0.214): no account either, so Save makes no third customer
-            // for it — the dispatcher picks one, and the pick brings its account.
-            accountId:      row.customerRefusal ? '' : (row.accountId || ''),
-            customerRefusal: row.customerRefusal || '',
-            customerRefusalLeads: row.customerRefusalLeads || null,
-            refusedDeal:    row.customerRefusal ? (row.opportunityId || '') : '',
+            forDeal:        row.opportunityId,
             opportunityId:  row.opportunityId,
             opportunityCopied: true,   // the won deal's own, copied — not picked: left off if the server refuses it (state §0.199)
             title:          row.title || '',
-            address: row.address || '', city: row.city || '',
-            state:   row.state   || '', zip:  row.zip  || '',
         };
         let note = null;
         const tmpl = (settings?.dispatchJobTemplates || []).find(t => t.id === row.templateId);
@@ -6166,8 +6264,8 @@ export default function DispatchTab() {
             customerId:    cust.id,
             accountId:     cust.accountId || '',
             title:         `${row.plan.name} visit`,
-            address:       cust.address || '', city: cust.city || '',
-            state:         cust.state   || '', zip:  cust.zip  || '',
+            address:       cust.serviceAddress || '', city: cust.serviceCity || '',   // where the visits go (state §0.444)
+            state:         cust.serviceState   || '', zip:  cust.serviceZip  || '',
             servicePlanId: row.plan.id,
             // The grid date, not the deferred one: completing this job must retire
             // the occurrence it was created for (planVisits.js).
@@ -6258,27 +6356,7 @@ export default function DispatchTab() {
 
                 // Normalise technicians — map DB fields to what BoardView/CrewBuilder expect
                 const dbTechs = (techsData.technicians || []).map(normaliseTech);
-
-                // Calculate hours this week from scheduled jobs
-                const weekStart = new Date();
-                weekStart.setDate(weekStart.getDate() - weekStart.getDay());
-                weekStart.setHours(0, 0, 0, 0);
-                const weekEnd = new Date(weekStart);
-                weekEnd.setDate(weekEnd.getDate() + 7);
-
                 const dbJobs = (jobsData.jobs || []);
-                const hoursMap = {};
-                dbJobs.forEach(j => {
-                    if (!j.scheduledDate || !j.durationMinutes) return;
-                    // The job's day at local midnight (state §0.242): new Date(day) is UTC midnight, the evening before west
-                    // of Greenwich, so a job this Sunday fell out of "hours this week".
-                    const d = fromYmd(j.scheduledDate);
-                    if (d < weekStart || d >= weekEnd) return;
-                    const hrs = j.durationMinutes / 60;
-                    const techIds = [j.assignedTechId, ...(j.coTechIds || [])].filter(Boolean);
-                    techIds.forEach(tid => { hoursMap[tid] = (hoursMap[tid] || 0) + hrs; });
-                });
-                dbTechs.forEach(t => { t.hoursThisWeek = Math.round((hoursMap[t.id] || 0) * 10) / 10; });
 
                 // Normalise jobs — map DB shape to what BoardView/CrewBuilder expect (boardJobOf, state §0.286: the
                 // one mapping, which a job the server answers with is put through too — adoptJob)
@@ -6313,279 +6391,100 @@ export default function DispatchTab() {
     }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
     // ── Save new job ──────────────────────────────────────────────────────────
-    // Create is up to three writes, in dependency order:
-    //   1. customer  (only when the typeahead did not resolve to an existing one)
-    //   2. service location (only when an address was entered) — the job's
-    //      address lives here; dispatch_jobs has no address column of its own
-    //   3. the job itself, carrying customerId + locationId
-    // Everything the form collects is now sent; previously address, crew size,
-    // min licence and skills existed only in optimistic local state and vanished
-    // on refresh.
-    // New Job does not close while its Save runs (state §0.214): the Save goes on, and wrote the customer and location
-    // it made into whichever New Job was opened next.
+    // One request (state §0.444): the job, with the customer and the address it makes, stored whole or not at all — it was three,
+    // and a job refused after the first two left a customer and an address no job uses. The body is newJobBody.js's.
+    // New Job does not close while its Save runs (state §0.214): the Save goes on, and its answer would land in
+    // whichever New Job was opened next.
     const closeNewJob = () => { if (!newJobSaving) setShowNewJobForm(false); };
     // One close for Escape, the backdrop, × and Cancel (state §0.231): a job typed or changed since it opened asks
     // "Discard changes?"; nothing while its Save runs. What it is measured against: the form as it opened — a won deal's,
     // a plan's visit or a blank one — set the render it opens.
     const newJobBaseRef = useRef(null);
-    // New Job's creates keep their ids once an answer proved nothing (state §0.263, the unknown-save rule, Part 6): the same
-    // customer, address or job pressed again sends the same id — made once, and answered 'idInUse' with the record as stored
-    // when an earlier press made it (state §0.290; it was an upsert, and wrote over what another member did to it since).
-    // Keyed by what each sends; a landed create gives its id up, and so does the server's own refusal of the first press — one
-    // after a press that may have landed (`maybeNewJobIds`) says nothing of that one, so its id is kept (the review: a 401 on
-    // the second press and the third made a second job).
-    const heldNewJobIds = useRef({});
-    const maybeNewJobIds = useRef(new Set());
-    const askHeld = (key, make) => {
-        const id = heldNewJobIds.current[key] || (heldNewJobIds.current[key] = make());
-        const mayBe = maybeNewJobIds.current.has(id);
-        maybeNewJobIds.current.add(id);
-        return { id, giveUp: () => { if (!mayBe) { delete heldNewJobIds.current[key]; maybeNewJobIds.current.delete(id); } },
-            landed: () => { delete heldNewJobIds.current[key]; maybeNewJobIds.current.delete(id); } };
-    };
+    // The form's job keeps one id from its first press, whatever is corrected in between (the unknown-save rule; state §0.263,
+    // §0.444): it was keyed by what each press sent, and a title corrected after a lost answer made a second job. Given up once the
+    // job landed, and on the server's own refusal when no earlier press of it may have landed. `maybeSent`: each press whose
+    // answer proved nothing, { id, body } — a form closed over one and filled in again just so sends the same job, not a second.
+    const newJobId = useRef('');
+    const maybeSent = useRef([]);
     // A create answered with a record an earlier press made that stands otherwise now: said, above every view, until its Close.
     const [createSaid, setCreateSaid] = useState(null);   // { text, jobId? }
-    if (!showNewJobForm) newJobBaseRef.current = null;
+    if (!showNewJobForm) { newJobBaseRef.current = null; newJobId.current = ''; }
     else if (newJobBaseRef.current === null) newJobBaseRef.current = JSON.stringify(newJobForm);
     const requestCloseNewJob = useLocalLayer(showNewJobForm, { onClose: closeNewJob, dirty: showNewJobForm && JSON.stringify(newJobForm) !== newJobBaseRef.current, busy: newJobSaving });
     const handleSaveNewJob = async () => {
-        const custName = newJobForm.customer.trim();
-        const title    = newJobForm.title.trim();
-        const address  = newJobForm.address.trim();
-        const city     = newJobForm.city.trim();
-        if (!custName) { setNewJobError('Customer is required.'); return; }
-        if (!title)    { setNewJobError('Job title is required.'); return; }
-        if (address && !city) { setNewJobError('City is required when a job address is entered.'); return; }
-        // A name typed and not picked saves by the field's one rule (state §0.214; dispatchCustomer.js
-        // customerForText): the one customer of the name, or the one live account of it not yet in Dispatch, is that
-        // record; two or more, or a name only an account merged into another has (state §0.209), is refused in the
-        // field's words. A won deal's placeholder two customers stand for is refused until one is picked.
-        // A deal two customers stand for says its own words first: the field holds the accounts a typed name's refusal
-        // would point to (the eighth review).
-        let typed = null;
-        if (!newJobForm.customerId && !newJobForm.accountId) {
-            if (newJobForm.customerRefusal && placeholderOn(newJobForm)) { setNewJobError(newJobForm.customerRefusal); return; }
-            typed = customerForText(custName, customers, accounts);
+        const built = newJobBody(newJobForm, { customers, accounts, jobId: '' });
+        if (built.error) {
+            // A typed name's refusal on a deal two customers stand for: the deal's words come first — the field's list holds its
+            // customers, not the accounts the name's would point to.
+            const held = dealHoldOf.read && dealHoldOf.dealId === newJobForm.opportunityId ? dealHoldOf.hold : null;
+            const overName = held && built.error === typedCustomerRefusal(customerForText(newJobForm.customer, customers, accounts));
+            setNewJobError(overName ? held.error : built.error);
+            return;
         }
-
+        const asked = JSON.stringify(built.body);
+        const id = newJobId.current || (newJobId.current = maybeSent.current.find(p => p.body === asked)?.id || 'djob_' + crypto.randomUUID());
         setNewJobSaving(true);
         setNewJobError('');
         setCreateSaid(null);
         const askedOrg = requestOrg();   // cut by an org switch, it stops (state §0.175)
-        let step = ['The customer', 'created'];   // what a failure with no answer may have made (state §0.263)
+        // An answer that proved nothing leaves this press one that may have landed; one that landed ends the id.
+        const maybe = () => { maybeSent.current.push({ id, body: asked }); };
+        const landed = () => { maybeSent.current = maybeSent.current.filter(p => p.id !== id); newJobId.current = ''; };
         try {
-            // 0 — the deal's hold, the server's (state §0.319; Jeff, 1 Dec: "Pick one of them"): a deal two customers stand for —
-            // the placeholder's or one picked by hand — saves only naming one of them, refused in the server's words before any
-            // customer is made. Asked at every press — the deal's customers as they stand, never an answer kept from before (the
-            // second review) — and kept for the field; one not read stops the Save, said — never taken for none (the review:
-            // the screen's own lists, a rep's narrowed ones, disagreed with the server's, and a customer was made for a job then
-            // refused).
-            if (newJobForm.opportunityId) {
-                let held;
-                try { held = await askDealHold(newJobForm.opportunityId); }
-                catch (e) { if (stillOrg(askedOrg)) setNewJobError(`The deal's customers could not be read, so nothing was saved — ${failureWords(e)}`); return; }
-                if (!stillOrg(askedOrg)) return;
-                setDealHoldOf({ dealId: newJobForm.opportunityId, hold: held, read: true, failed: false });
-                if (held && !held.customers.some(c => c.id === (newJobForm.customerId || typed?.customer?.id || ''))) { setNewJobError(held.error); return; }
-            }
-            // A typed name's refusal after the deal's — whose words come first (the eighth review: a typed name's pointed at
-            // accounts the held list does not show).
-            if (typed?.refusal) { setNewJobError(typedCustomerRefusal(typed)); return; }
-            // 1 — resolve the customer FK
-            let customerId  = newJobForm.customerId || typed?.customer?.id || '';
-            const custAccountId = newJobForm.accountId || typed?.customer?.accountId || typed?.account?.id || '';
-            const custLabel = typed?.customer?.name || typed?.account?.name || custName;   // a record typed in full, under its own spelling
-            let createdCust = null;
-            if (!customerId) {
-                const custKey = `cust|${custLabel}|${custAccountId}`;
-                const custHeld = askHeld(custKey, () => 'dcust_' + crypto.randomUUID());
-                const newCustId = custHeld.id;
-                // A won deal's account, copied onto its placeholder, is left off when the server says it names no live
-                // account — deleted since (state §0.214): the customer is made as before, unlinked. Only a 404 is
-                // dropped: the 409 for an account another customer stands for is said under the form.
-                // The ok check first (state §0.248, docs/design/refusal-sweep Part 11): a refusal's body read once, for the
-                // link it names and its words (the server's, with their ref, else "The server returned N."); a landed
-                // answer that cannot be read keeps the id sent — the customer was made under it.
-                let cdata = null, cwhy = '', cheard = false;
-                const { answer: cans, sent: csent } = await saveDroppingRefused(async (body) => {
-                    if (!stillOrg(askedOrg)) return undefined;
-                    const r = await dbFetch('/.netlify/functions/dispatch-customers', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-                    if (!r.ok) {
-                        const refused = await r.json().catch(() => null);
-                        const cheld = heldCreate(r.status, refused, 'customer', newCustId);   // an earlier press made it
-                        if (cheld) { cdata = { customer: cheld }; return { ok: true, status: r.status }; }
-                        cwhy = refusalWords(r, refused); cheard = heardRefusal(r.status, refused);
-                        return { ok: false, status: r.status, field: refused?.field };
-                    }
-                    cdata = await r.json().catch(() => null);
-                    return { ok: true, status: r.status };
-                }, { id: newCustId, name: custLabel, accountId: custAccountId || null }, newJobForm.opportunityCopied ? ['accountId'] : []);
-                if (!stillOrg(askedOrg)) return;   // the next POST would carry the new org's token
-                if (!cans.ok) {
-                    if (cheard) custHeld.giveUp();
-                    throw saidError(cheard ? `The customer was not created — ${cwhy}` : maybeSaid('The customer', 'created', cwhy));
-                }
-                custHeld.landed();
-                // Landed with an answer that cannot be read: the row as sent (its refused account left off) — listed, and its
-                // first address its default (the review of §0.248).
-                createdCust = cdata?.customer || { id: newCustId, name: custLabel, accountId: csent.accountId || null };
-                customerId  = createdCust?.id || newCustId;
-                setCustomers(prev => [...prev.filter(c => c.id !== createdCust.id), createdCust]);
-                // The made customer is the form's now (state §0.214; OPEN_ITEMS §4.4): a Save refused after this point
-                // and pressed again reuses it — it made a second customer of the same name.
-                if (stillOrg(askedOrg)) {
-                    setNewJobForm(f => ({ ...f, customer: createdCust?.name || custLabel, customerId, accountId: createdCust?.accountId || '',
-                        customerRefusal: '', madeCustomerId: customerId }));
-                }
-            }
-
-            // 2 — optional service location — the one a refused Save made for this customer and address, when there is one
-            let locationId = null;
-            const locKey = [customerId, address, city, newJobForm.state.trim(), newJobForm.zip.trim()].join('\n');
-            if (address && newJobForm.madeLocation?.key === locKey) locationId = newJobForm.madeLocation.id;
-            else if (address) {
-                step = ['The job address', 'saved'];
-                const locHeld = `loc|${locKey}`;
-                const locAsk = askHeld(locHeld, () => 'dloc_' + crypto.randomUUID());
-                const locId = locAsk.id;
-                const lres = await dbFetch('/.netlify/functions/dispatch-customers?resource=locations', {
-                    method: 'POST', headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        id: locId, customerId, name: address, address, city,
-                        state: newJobForm.state.trim() || null,
-                        zip:   newJobForm.zip.trim()   || null,
-                        // The customer's first location is its default — once: a retry with another address after a
-                        // refused Save made one for it marks this one no default.
-                        isDefault: !!createdCust || (newJobForm.madeCustomerId === customerId && !newJobForm.madeLocation),
-                    }),
-                });
-                // The ok check first, the house words (state §0.248, Part 11); a landed answer that cannot be read keeps the id sent.
-                let lheld = null;
-                if (!lres.ok) {
-                    const lr = await writeRefusalOf(lres);
-                    lheld = heldCreate(lres.status, lr.body, 'location', locId);   // an earlier press made it
-                    if (!lheld) {
-                        if (lr.heard) locAsk.giveUp();
-                        throw saidError(lr.heard ? `The job address was not saved — ${lr.words}` : maybeSaid('The job address', 'saved', lr.words));
-                    }
-                }
-                locAsk.landed();
-                const ldata = lheld ? null : await lres.json().catch(() => null);
-                locationId = ldata?.location?.id || locId;
-                if (stillOrg(askedOrg)) setNewJobForm(f => ({ ...f, madeLocation: { id: locationId, key: locKey } }));
-            }
-
-            if (!stillOrg(askedOrg)) return;
-            // 3 — the job
-            step = ['The job', 'created'];
-            const payload = {
-                id:              null,
-                customerId,
-                locationId,
-                accountId:       createdCust ? (createdCust.accountId || null) : (custAccountId || null),   // the made customer's, as the server kept it
-                title,
-                trade:           newJobForm.trade   || null,
-                jobType:         newJobForm.jobType || null,
-                priority:        newJobForm.priority,
-                status:          'unscheduled',
-                durationMinutes: Math.round((parseFloat(newJobForm.durationHrs) || 2) * 60),
-                crewSize:        parseInt(newJobForm.crewSize, 10) || 1,
-                minLicense:      newJobForm.minLicense || null,
-                needSkills:      newJobForm.needSkills || [],
-                scheduledDate:   newJobForm.window || null,
-                opportunityId:   newJobForm.opportunityId || null,
-                equipmentIds:    newJobForm.equipCategories || [],
-                requiredVehicleType: newJobForm.requiredVehicleType || null,
-                servicePlanId:   newJobForm.servicePlanId || null,
-                planDueDate:     newJobForm.planDueDate   || null,
-            };
-            const jobKey = `job|${JSON.stringify(payload)}`;
-            const jobAsk = askHeld(jobKey, () => 'djob_' + crypto.randomUUID());
-            const jobId = payload.id = jobAsk.id;
-            // The CRM account a job copies from its customer, and the deal a won deal's placeholder copies, are
-            // left off when the server says they name no live record — deleted since (a create asks every link
-            // it names, state §0.199) — and the job is saved without them. A deal the dispatcher picked is
-            // theirs: its refusal, like anything else refused, is said under the form (a retry reuses the customer
-            // and location this Save made — state §0.214). An org switch stops it: the next POST would carry the new
-            // org's token.
-            // As the customer's (state §0.248, Part 11): the ok check first, a refusal's words and link from its body; a
-            // landed answer that cannot be read keeps the job as sent, under the id sent.
-            let data = null, why = '', jheard = false, held = null;
+            // The CRM account a job copies from its customer, and the deal a won deal's card copies, are left off when the server says
+            // they name no live record — deleted since (state §0.199) — and the job is saved without them. A deal the
+            // dispatcher picked is theirs: its refusal, like anything else refused, is said under the form.
+            // The ok check first (state §0.248): a refusal's words and link from its body.
+            let data = null, why = '', heard = false, held = null;
             const { answer, sent } = await saveDroppingRefused(async (body) => {
                 if (!stillOrg(askedOrg)) return undefined;
                 const r = await dbFetch('/.netlify/functions/dispatch-jobs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
                 if (!r.ok) {
                     const refused = await r.json().catch(() => null);
                     held = heldCreate(r.status, refused, 'job', body.id);   // an earlier press made it
-                    if (held) return { ok: true, status: r.status };
-                    // The deal held since this press asked (state §0.319, its second review): its answer is the hold the field shows.
-                    if (r.status === 409 && refused?.code === 'dealCustomers' && Array.isArray(refused.customers)) setDealHoldOf({ dealId: body.opportunityId || '', hold: refused, read: true, failed: false });
-                    why = refusalWords(r, refused); jheard = heardRefusal(r.status, refused);
+                    if (held) { data = refused; return { ok: true, status: r.status }; }
+                    // The deal two customers stand for (state §0.319): its answer is the hold the field shows, one of them to pick.
+                    if (r.status === 409 && refused?.code === 'dealCustomers' && Array.isArray(refused.customers)) setDealHoldOf({ dealId: body.opportunityId || '', hold: refused,
+                        deal: { customer: null, makes: null, refusal: { error: refused.error, customers: refused.customers } }, read: true, failed: false });
+                    why = refusalWords(r, refused); heard = heardRefusal(r.status, refused);
                     return { ok: false, status: r.status, field: refused?.field };
                 }
                 data = await r.json().catch(() => null);
                 return { ok: true, status: r.status };
-            }, payload, newJobForm.opportunityCopied ? ['accountId', 'opportunityId'] : ['accountId']);
+            }, { ...built.body, id }, newJobForm.opportunityCopied ? ['accountId', 'opportunityId'] : ['accountId']);
             if (!stillOrg(askedOrg)) return;
             if (!answer.ok) {
-                if (jheard) jobAsk.giveUp();
-                throw saidError(jheard ? why : maybeSaid('The job', 'created', why));
-            }
-            jobAsk.landed();
-            if (held) {
-                // The job an earlier press made, as it stands (state §0.290): on the board and in Jobs as stored — another member may
-                // have scheduled it since, and a row built from the form would be saved over theirs. Standing as this press
-                // sent it, it is this press's job, nothing said; otherwise said, its record a press away — never moved to (the
-                // review: the view behind New Job may hold unsaved work).
-                const row = boardJobOf(held, [...customers, createdCust].filter(Boolean));
-                setJobs(prev => [row, ...prev.filter(j => j.id !== row.id)]);
-                setJobsRaw(prev => [held, ...prev.filter(j => j.id !== held.id)]);
-                const { id: _id, accountId: _account, opportunityId: _deal, ...asked } = sent;
-                if (!jobHolds(held, asked)) setCreateSaid({ text: alreadySaid('The job', 'created'), jobId: held.id });
-                if (held.status === 'unscheduled') setSelectedJobId(held.id);
-                setNewJobForm(EMPTY_JOB);
-                setAppliedTemplate(null);
-                setShowNewJobForm(false);
+                if (!heard) maybe();
+                else if (!maybeSent.current.some(p => p.id === id)) newJobId.current = '';
+                setNewJobError(heard ? why : maybeSaid('The job', 'created', why));
                 return;
             }
-            // Optimistically add to local state
-            const saved = data?.job || data || {};
-            const optimistic = {
-                id:              saved.id || jobId,
-                title,
-                customerId,
-                locationId,
-                opportunityId:   sent.opportunityId || null,   // the deal it was saved with — none, if it was left off
-                customer:        createdCust?.name || custLabel,
-                address:         address || '',
-                needSkills:      newJobForm.needSkills || [],
-                crewSize:        parseInt(newJobForm.crewSize) || 1,
-                durationHrs:     parseFloat(newJobForm.durationHrs) || 2,
-                priority:        newJobForm.priority,
-                window:          newJobForm.window || 'TBD',
-                equipCategories: newJobForm.equipCategories || [],
-                requiredVehicleType: newJobForm.requiredVehicleType || null,
-                servicePlanId:   newJobForm.servicePlanId || null,
-                planDueDate:     newJobForm.planDueDate   || null,
-                value:           0,
-                minLicense:      newJobForm.minLicense || null,   // as sent (state §0.321): none is null, never ''
-                preferredTechId: null,
-                assignedTechIds: [],
-                start:           null,
-                status:          'unscheduled',
-                // The job as stored — what a sender diffs against (state §0.286); it held the whole answer, `{ job }`.
-                _raw:            saved,
-            };
-            setJobs(prev => [optimistic, ...prev.filter(j => j.id !== optimistic.id)]);
-            // The Jobs view lists the jobs as stored (jobsRaw): the job made joins it as the server answered it — it showed
-            // only after a reload (state §0.266). A landed answer that could not be read has no stored job to list.
-            if (saved.id) setJobsRaw(prev => [saved, ...prev.filter(j => j.id !== saved.id)]);
-            setSelectedJobId(optimistic.id);
+            const earlier = maybeSent.current.filter(p => p.id === id).map(p => JSON.parse(p.body));
+            landed();
+            // As the server stored it, on the board and in Jobs, its customer in the list — nothing built from the form. A landed
+            // answer that could not be read is the job as sent, under its id.
+            const made = data?.customer || null;
+            if (made) setCustomers(prev => (prev.some(c => c.id === made.id) ? prev.map(c => (c.id === made.id ? made : c)) : [...prev, made]));
+            const { newCustomer, newLocation, ...asSent } = sent;
+            const stored = held || (data?.job?.id ? data.job : asSent);
+            const row = boardJobOf(stored, made ? [made] : customers);
+            const shown = stored === asSent && newCustomer ? { ...row, customer: newCustomer.name, address: [newLocation?.address, newLocation?.city].filter(Boolean).join(', ') } : row;
+            setJobs(prev => [shown, ...prev.filter(j => j.id !== shown.id)]);
+            setJobsRaw(prev => [stored, ...prev.filter(j => j.id !== stored.id)]);
+            if (held) {
+                // The job an earlier press made, as it stands (state §0.290): another member may have scheduled it since. What this press
+                // sent that it does not hold is named, its record a press away — never moved to (the view behind New Job may
+                // hold unsaved work).
+                const words = notSavedWords(sent, held, data.customer, data.location, earlier);
+                if (words) setCreateSaid({ text: words, jobId: held.id });
+            }
+            if (stored.status === 'unscheduled') setSelectedJobId(stored.id);
             setNewJobForm(EMPTY_JOB);
             setAppliedTemplate(null);
             setShowNewJobForm(false);
         } catch (err) {
-            if (stillOrg(askedOrg)) setNewJobError(thrownSaid(err, step[0], step[1]));   // in plain words (state §0.248); no answer, maybe (§0.263)
+            // No answer: it may have been made (state §0.263).
+            if (stillOrg(askedOrg)) { maybe(); setNewJobError(thrownSaid(err, 'The job', 'created')); }
         } finally {
             setNewJobSaving(false);
         }
@@ -6601,6 +6500,12 @@ export default function DispatchTab() {
         }
         return t;
     }, [techs, filterSkill, filterVehicle, filterLicense, filterTeam, crews]);
+
+    // The filters in force, in words, and their Clear: the queue holds what they left, and their bar is on the board alone.
+    const filterWords = [filterSkill && (skills.find(s => s.id === filterSkill)?.name || 'Skill'),
+        filterVehicle && (vehicles.find(v => v.id === filterVehicle)?.name || 'Vehicle'),
+        filterLicense, filterTeam && (crews.find(c => c.id === filterTeam)?.name || 'Team')].filter(Boolean).join(' · ');
+    const clearFilters = () => { setFilterSkill(null); setFilterVehicle(null); setFilterLicense(null); setFilterTeam(null); };
 
     const filteredJobs = useMemo(() => {
         if (!filterSkill && !filterVehicle && !filterLicense && !filterTeam) return jobsWithBridge;
@@ -6627,10 +6532,12 @@ export default function DispatchTab() {
     const rangeJobs = useMemo(() => jobsInRange(filteredJobs, rangeFrom, rangeTo), [filteredJobs, rangeFrom, rangeTo]);
 
     // The day board also needs the unassigned tray, which stays unfiltered by
-    // design — an unscheduled job has no date to filter on.
-    const boardJobs = useMemo(
-        () => [...rangeJobs, ...filteredJobs.filter(j => !j.scheduledDate || !j.start || (j.assignedTechIds || []).length === 0)],
-        [rangeJobs, filteredJobs]);
+    // design — an unscheduled job has no date to filter on. One pass, so a job
+    // that is both is listed once (state §0.444: it counted twice).
+    const boardJobs = useMemo(() => {
+        const inRange = new Set(rangeJobs);
+        return filteredJobs.filter(j => inRange.has(j) || isUnscheduled(j));
+    }, [rangeJobs, filteredJobs]);
 
     const boardRangeLabel = useMemo(() => {
         const opts = { month: 'short', day: 'numeric' };
@@ -6638,8 +6545,9 @@ export default function DispatchTab() {
         if (boardRange === 'week')  return `${fromYmd(rangeFrom).toLocaleDateString('en-US', opts)} – ${fromYmd(rangeTo).toLocaleDateString('en-US', opts)}`;
         return boardAnchor.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
     }, [boardRange, boardAnchor, rangeFrom, rangeTo]);
-    const unscheduled = jobs.filter(j => !j.start || (j.assignedTechIds || []).length === 0).length;
-    const urgentUnassigned = jobs.filter(j => URGENT_PRIORITIES.includes(j.priority) && (!j.start || (j.assignedTechIds || []).length === 0)).length;
+    const urgentUnassigned = jobs.filter(j => URGENT_PRIORITIES.includes(j.priority) && isUnscheduled(j)).length;
+    // Who can be given work: one on leave or inactive is not available (state §0.444).
+    const techsAvailable = techs.filter(t => t.status !== 'on_leave' && t.status !== 'inactive').length;
 
     // Build a proposal for the coming week. Nothing is written here.
     const openMassSchedule = () => {
@@ -6649,7 +6557,7 @@ export default function DispatchTab() {
         const { proposals, skipped } = planWeek({
             // Placeholders are excluded: planWeek would propose a slot for a job
             // that does not exist, and every write would 404.
-            jobs: filteredJobs.filter(j => !j.isBridge), techs: filteredTechs, skills, vehicles,
+            jobs: filteredJobs.filter(j => !j.isBridge), techs: filteredTechs, allJobs: jobs, allTechs: techs, skills, vehicles,
             equipUnits: equipment,
             blocks, blockTypes: settings?.dispatchBlockTypes || [], licenses: licLevels,
             fromStr, toStr,
@@ -6900,7 +6808,9 @@ export default function DispatchTab() {
         // The ok check first, the house words (state §0.248, Part 11) — the shift pattern says them under its Save.
         if (!res.ok) { const r = await writeRefusalOf(res); throw refusalError(r.words, r.heard); }
         const data = await res.json().catch(() => ({}));   // landed: an answer that cannot be read changes nothing, as before
-        if (data.technician) setTechsRaw(prev => prev.map(t => t.id === techId ? data.technician : t));
+        if (!data.technician) return;
+        setTechsRaw(prev => prev.map(t => t.id === techId ? data.technician : t));
+        setTechs(prev => prev.map(t => t.id === techId ? { ...t, ...normaliseTech(data.technician) } : t));   // and the board's copy (state §0.444)
     };
 
     // Field update. The server enforces the whitelist; this only sends fields it
@@ -6950,7 +6860,7 @@ export default function DispatchTab() {
     const [weekMove, setWeekMove] = useState({ busy: false, error: '', notice: '' });
     const weekMoveTimer = useRef(null);
     useEffect(() => () => clearTimeout(weekMoveTimer.current), []);
-    const handleWeekMove = async ({ job, fromTechId, toTechId, toDate }) => {
+    const handleWeekMove = async ({ job, fromTechId, toTechId, toDate, keepCrew }) => {
         if (weekMove.busy) return;
         const blockTypes = settings?.dispatchBlockTypes || [];
         const lookup = (techId) => {
@@ -6963,15 +6873,15 @@ export default function DispatchTab() {
                 rivals:    jobs.filter(j => j.id !== job.id && (j.assignedTechIds || []).includes(techId) && j.scheduledDate === toDate && j.start != null),
             };
         };
-        const plan = planWeekDrop({ job, fromTechId, toTechId, toDate, lookup, blockTypes });
+        const plan = planWeekDrop({ job, fromTechId, toTechId, toDate, keepCrew, lookup, blockTypes });
         if (!plan.ok) { if (!plan.noop) setWeekMove({ busy: false, error: plan.reason, notice: '' }); return; }
 
         // A new day competes for equipment with that day's jobs. The gate the
         // builder runs at scheduling, then the reserved units re-picked for the
-        // new day so a unit is never held by two jobs at once.
+        // new day so a unit is never held by two jobs at once. A job giving up its crew gives up its units with it (state §0.444).
         let payload = plan.payload;
         let reserved = null;
-        if (plan.dateChanged && (job.equipCategories || []).length) {
+        if (!plan.unassign && plan.dateChanged && (job.equipCategories || []).length) {
             const probe = { start: job.start, durationHrs: job.durationHrs };
             const conf = equipmentConflicts(job, jobs, equipment, toDate, probe);
             if (conf.length) {
@@ -6989,10 +6899,17 @@ export default function DispatchTab() {
         const at = job._raw?.status || 'unscheduled';
         if (seenOf(job._raw).fromCrew) payload = { ...payload, ...(KNOWN_STATUSES.includes(at) ? { fromStatus: at } : {}), ...seenOf(job._raw) };
 
+        if (plan.unassign) {
+            // On "Needs a crew" (state §0.444): the crew comes off as a Release takes it, on the day it was dropped on.
+            payload = jobChanges(job._raw, { ...heldCrewFields([]), ...(plan.dateChanged ? { scheduledDate: toDate } : {}) }, job.id, { checkStatus: true });
+            if (!payload) { adoptJob(job._raw); return; }   // off already, as this screen holds it
+        }
+
         const toTech   = plan.crewChanged ? techs.find(t => t.id === toTechId) : null;
         const fromTech = techs.find(t => t.id === fromTechId) || null;
         const name     = job.title || job.customer;
         const where    = `${toDate}${toTech ? ` · ${toTech.name}` : ''}`;
+        const offCrew  = plan.unassign ? job.assignedTechIds.map(id => techs.find(t => t.id === id)?.name || 'A technician not in your list').join(', ') : '';
         // The blockers the crew builder shows an Override for. The hard gates
         // above already covered rostering, time off and the clash.
         const soft = toTech
@@ -7005,7 +6922,8 @@ export default function DispatchTab() {
         // A move that landed with an answer that cannot be read, or whose answer proves nothing, moves the row as sent
         // (state §0.263); one the server answered is adopted whole (adoptJob, state §0.286).
         const moveRow = () => setJobs(prev => prev.map(j => j.id === job.id
-            ? { ...j, scheduledDate: toDate, assignedTechIds: plan.crew, assignedEquipment: reserved ?? j.assignedEquipment }
+            ? { ...j, scheduledDate: toDate, assignedTechIds: plan.crew, assignedEquipment: reserved ?? j.assignedEquipment,
+                ...(plan.unassign ? { start: null, status: 'unscheduled', window: 'TBD', assignedEquipment: [] } : {}) }
             : j));
         const commit = async (overridden) => {
             setWeekMove({ busy: true, error: '', notice: '' });
@@ -7034,13 +6952,16 @@ export default function DispatchTab() {
                 // The job as the server answered with it, into both copies (state §0.286: its `_raw` too, which the next
                 // sender diffs against); one whose answer could not be read, moved as sent.
                 if (saved) adoptJob(saved); else { moveRow(); keepSent(job.id, sentOf(payload)); }
-                if (addAudit && !already) {
+                if (addAudit && !already && plan.unassign) {
+                    addAudit('dispatch.crew.release', 'dispatch_job', job.id, name,
+                        `Crew taken off on the week board: ${offCrew}${plan.dateChanged ? ` — moved from ${job.scheduledDate} to ${toDate}` : ''}`);
+                } else if (addAudit && !already) {
                     addAudit(overridden.length ? 'dispatch.reschedule.override' : 'dispatch.reschedule', 'dispatch_job', job.id, name,
                         `Moved from ${job.scheduledDate}${fromTech ? ` · ${fromTech.name}` : ''} to ${where}`
                         + (reserved ? ` — reserved: ${reserved.map(id => unitLabel(id, equipment)).join(', ') || 'none'}` : '')
                         + (overridden.length ? ` — OVERRIDE: ${overridden.join(' | ')}` : ''));
                 }
-                setWeekMove({ busy: false, error: '', notice: `Moved ${name} to ${where}.`
+                setWeekMove({ busy: false, error: '', notice: (plan.unassign ? `${name} needs a crew — ${offCrew} taken off${plan.dateChanged ? `, moved to ${toDate}` : ''}.` : `Moved ${name} to ${where}.`)
                     + (reserved ? ` Reserved: ${reserved.map(id => unitLabel(id, equipment)).join(', ') || 'none'}.` : '') });
                 clearTimeout(weekMoveTimer.current);
                 weekMoveTimer.current = setTimeout(() => setWeekMove(st => ({ ...st, notice: '' })), 8000);
@@ -7051,6 +6972,11 @@ export default function DispatchTab() {
             }
         };
 
+        if (plan.unassign) {
+            const when = job.start != null && job.status !== 'unscheduled' ? ` It is no longer booked for ${fromYmd(job.scheduledDate).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })} at ${to12h(job._raw?.scheduledStart) || fmt12(job.start)}; that start stays as its preferred time.` : '';
+            showConfirm(`Take the crew off ${name}? ${offCrew} will no longer be on it, and it goes back to the queue${plan.dateChanged ? `, dated ${toDate}` : ''}.${when}`, () => commit([]), true, { confirm: 'Take the crew off' });
+            return;
+        }
         if (soft.length && showConfirm) {
             showConfirm(`${toTech.name} does not meet this job's requirements: ${soft.join('; ')}. Move it anyway?`, () => commit(soft), false);
             return;
@@ -7110,7 +7036,7 @@ export default function DispatchTab() {
                                 {view === 'board' ? boardRangeLabel : view === 'queue' ? 'Jobs to schedule' : view === 'invoices' ? 'Invoices' : view === 'techs' ? `${techsRaw.length} technician${techsRaw.length === 1 ? '' : 's'}` : `${customers.length} dispatch customer${customers.length === 1 ? '' : 's'}`}
                             </span>
                             <span style={{ margin: '0 7px', color: T.border }}>·</span>
-                            {techs.length} techs available · {jobs.length} jobs
+                            {techsAvailable} tech{techsAvailable === 1 ? '' : 's'} available · {jobs.length} jobs
                         </span>
                         {urgentUnassigned > 0 && <>
                             <span style={{ color: T.inkMuted }}>•</span>
@@ -7210,7 +7136,6 @@ export default function DispatchTab() {
                     },
                 ];
 
-                const anyActive = filterSkill || filterVehicle || filterLicense || filterTeam;
 
                 return (
                     <div style={{ padding: '8px 20px', background: T.surface, borderBottom: `1px solid ${T.border}`,
@@ -7222,8 +7147,8 @@ export default function DispatchTab() {
                                 <span style={{ fontSize: 9 }}>▾</span>
                             </span>
                         ))}
-                        {anyActive && (
-                            <button onClick={() => { setFilterSkill(null); setFilterVehicle(null); setFilterLicense(null); setFilterTeam(null); }}
+                        {filterWords && (
+                            <button onClick={clearFilters}
                                 style={{ padding: '3px 9px', background: 'transparent', border: `1px solid ${T.border}`, borderRadius: 12, fontSize: 11.5, color: T.inkMuted, cursor: 'pointer', fontFamily: T.sans }}>
                                 Clear
                             </button>
@@ -7338,11 +7263,11 @@ export default function DispatchTab() {
                             </span>
                         </div>
                         {boardRange === 'today' ? (
-                            <BoardView jobs={boardJobs} techs={filteredTechs} skills={skills}
+                            <BoardView jobs={boardJobs} allJobs={jobs} techs={filteredTechs} skills={skills}
                                 blocks={blocks} blockTypes={settings?.dispatchBlockTypes || []}
                                 dateStr={ymd(boardAnchor)} onJobClick={handleJobClick}/>
                         ) : boardRange === 'week' ? (
-                            <WeekBoardView jobs={rangeJobs} techs={filteredTechs} skills={skills}
+                            <WeekBoardView jobs={rangeJobs} allJobs={jobs} techs={filteredTechs} skills={skills}
                                 blocks={blocks} blockTypes={settings?.dispatchBlockTypes || []}
                                 anchor={boardAnchor} onJobClick={handleJobClick}
                                 onMove={handleWeekMove} moveState={weekMove}
@@ -7359,9 +7284,9 @@ export default function DispatchTab() {
                         licenseLevels={licLevels}
                         categories={settings?.dispatchTrades || []}
                         jobTypes={settings?.dispatchJobTypes || []}
-                        // Both copies from the job as saved (state §0.286), the board's title kept in step; the invoice mirror
+                        // Both copies from the job as saved (state §0.286), its title with it; the invoice mirror
                         // (§0.149) rides the same answer.
-                        onSaved={saved => { adoptJob(saved); setJobs(prev => prev.map(j => (j.id === saved.id ? { ...j, title: saved.title } : j))); }}/>
+                        onSaved={saved => { adoptJob(saved); }}/>
                 ) : view === 'invoices' ? (
                     <InvoicesView customers={customers} jobsRaw={jobsRaw} onOpenJob={openJobRecord}/>
                 ) : view === 'schedule' ? (
@@ -7401,11 +7326,15 @@ export default function DispatchTab() {
                 ) : view === 'customers' ? (
                     <CustomersView customers={customers} accounts={accounts} techs={techs} jobs={jobs} plans={servicePlans} planVisits={planVisits} propertyTypes={propertyTypes} confirmDiscard={confirmDiscard}
                         onSaid={text => setCreateSaid({ text })}
-                        onSaved={saved => setCustomers(prev => {
-                            const i = prev.findIndex(c => c.id === saved.id);
-                            if (i === -1) return [...prev, saved];
-                            const next = [...prev]; next[i] = saved; return next;
-                        })}
+                        onSaved={saved => {
+                            setCustomers(prev => {
+                                const i = prev.findIndex(c => c.id === saved.id);
+                                if (i === -1) return [...prev, saved];
+                                const next = [...prev]; next[i] = saved; return next;
+                            });
+                            // The jobs drawn from that customer: their name, address and preferred technician (state §0.444).
+                            setJobs(prev => prev.map(j => (j._raw && j.customerId === saved.id ? { ...j, ...boardJobOf(j._raw, [saved]) } : j)));
+                        }}
                         onGoToDue={() => setView('due')}
                         onScheduleJob={cust => {
                             // Same prefill path as a plan visit, minus the plan link:
@@ -7421,7 +7350,7 @@ export default function DispatchTab() {
                             setShowNewJobForm(true);
                         }}/>
                 ) : (
-                    <CrewBuilderView jobs={filteredJobs} techs={filteredTechs} allTechs={techs} skills={skills} equipUnits={equipment} vehicles={vehicles}
+                    <CrewBuilderView jobs={filteredJobs} allJobs={jobs} techs={filteredTechs} allTechs={techs} filterWords={filterWords} onClearFilters={clearFilters} skills={skills} equipUnits={equipment} vehicles={vehicles}
                         blocks={blocks} blockTypes={settings?.dispatchBlockTypes || []} licenses={licLevels}
                         onCreateBridgeJob={startBridgeJob}
                         selectedJobId={selectedJobId}
@@ -7548,19 +7477,18 @@ export default function DispatchTab() {
                                     query={newJobForm.customer}
                                     selectedId={newJobForm.customerId}
                                     selectedAccountId={newJobForm.accountId}
-                                    placeholderRefusal={placeholderOn(newJobForm) ? newJobForm.customerRefusal : ''}
+                                    dealSays={standsForDeal(newJobForm) && dealHoldOf.read && dealHoldOf.dealId === newJobForm.opportunityId ? dealHoldOf.deal : null}
                                     dealHold={dealHoldOf.read && dealHoldOf.dealId === newJobForm.opportunityId ? dealHoldOf.hold : null}
                                     holdNotRead={!newJobForm.opportunityId || (dealHoldOf.read && dealHoldOf.dealId === newJobForm.opportunityId) ? ''
                                         : dealHoldOf.failed && dealHoldOf.dealId === newJobForm.opportunityId ? DEAL_HOLD_FAILED : DEAL_HOLD_READING}
-                                    placeholderLeads={newJobForm.customerRefusalLeads}
-                                    onQueryChange={v => setNewJobForm(f => ({ ...f, customer: v, customerId: '', accountId: '', customerRefusal: '' }))}
-                                    onPick={c => setNewJobForm(f => ({ ...f, customer: c.name, customerId: c.id, accountId: c.accountId || '', customerRefusal: '' }))}
+                                    onQueryChange={v => setNewJobForm(f => ({ ...f, customer: v, customerId: '', accountId: '', forDeal: '' }))}
+                                    onPick={c => setNewJobForm(f => ({ ...f, customer: c.name, customerId: c.id, accountId: c.accountId || '', forDeal: '' }))}
                                     onPickAccount={a => setNewJobForm(f => ({
                                         ...f,
                                         customer:  a.name,
                                         customerId: '',
                                         accountId:  a.id,
-                                        customerRefusal: '',
+                                        forDeal: '',
                                         // Prefill the service address from the CRM account, but only
                                         // where the form is still empty so typing is never clobbered.
                                         address: f.address || a.address || '',
@@ -7568,7 +7496,7 @@ export default function DispatchTab() {
                                         state:   f.state   || a.state   || '',
                                         zip:     f.zip     || a.zip     || '',
                                     }))}
-                                    onCreateIntent={() => setNewJobForm(f => ({ ...f, customerId: '', accountId: '', customerRefusal: '' }))} />
+                                    onCreateIntent={() => setNewJobForm(f => ({ ...f, customerId: '', accountId: '', forDeal: '' }))} />
                             </div>
                             {/* Title */}
                             <div>
@@ -7752,7 +7680,7 @@ export default function DispatchTab() {
                                 <div>
                                     <label style={{ display: 'block', fontSize: 11, fontWeight: 700, color: T.inkMid, textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 5 }}>Linked Opportunity (optional)</label>
                                     <select value={newJobForm.opportunityId}
-                                        onChange={e => setNewJobForm(f => ({ ...f, opportunityId: e.target.value, opportunityCopied: false }))}
+                                        onChange={e => setNewJobForm(f => ({ ...f, opportunityId: e.target.value, opportunityCopied: false, forDeal: '' }))}
                                         style={{ width: '100%', padding: '8px 10px', border: `1px solid ${T.border}`, borderRadius: T.r, fontSize: 13, color: T.ink, fontFamily: T.sans, background: T.bg, outline: 'none' }}>
                                         <option value="">— None —</option>
                                         {(opportunities || []).filter(o => o.stage === 'Closed Won').map(o => (

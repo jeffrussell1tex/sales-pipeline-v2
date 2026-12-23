@@ -93,6 +93,8 @@ import { isLiveInvoice } from '../src/utils/invoices.js';
 import { esc, to12h } from '../src/utils/customerNotifications.js';
 import { jobChanges, scheduleFields, heldCrewFields, unassignFields, editorFields, rebaseDraft, appointmentDropped, jobAnswerOf, sentOf, seenOf, listOf, movedWords, jobHolds, JOB_STATUSES } from '../src/utils/jobChanges.js';
 import { heldCreate, overStored, keptSaid } from '../src/utils/createResend.js';
+import { newJobBody, notSavedWords } from '../src/utils/newJobBody.js';
+import { customerForText, typedCustomerRefusal } from '../src/utils/dispatchCustomer.js';
 import { techChanges } from '../src/utils/techChanges.js';   // a technician's edit sends its changes (state §0.325)
 import { T } from '../src/tokens.js';
 import { failedCalendarsSaid } from '../src/utils/calendarReads.js';
@@ -2139,8 +2141,8 @@ test('Part 6a/6b: WIRING — the banner above every view, kept until its Close; 
     // Moved in §0.289: and seenOf (the week drag names where the board saw the job), listOf (whose crew a stale job has),
     // appointmentDropped (the editor's refused appointment) and the statuses the app knows.
     // Moved in §0.441: and jobStatusLabel — a status as drawn, the quote card's too.
-    // Moved in §0.290: and jobHolds — whether the job an earlier press made stands as this press sent it.
-    assert.ok(d.includes("import { jobChanges, scheduleFields, heldCrewFields, unassignFields, editorFields, rebaseDraft, appointmentDropped, jobHolds, jobAnswerOf, sentOf, seenOf, listOf, jobStatusLabel, JOB_STATUSES as KNOWN_STATUSES } from '../utils/jobChanges.js';"));
+    // Moved in §0.444: jobHolds gone — whether an earlier press's job stands as sent is newJobBody.js notSavedWords.
+    assert.ok(d.includes("import { jobChanges, scheduleFields, heldCrewFields, unassignFields, editorFields, rebaseDraft, appointmentDropped, jobAnswerOf, sentOf, seenOf, listOf, jobStatusLabel, JOB_STATUSES as KNOWN_STATUSES } from '../utils/jobChanges.js';"));
     const save = between(d, '    const saveBlock = async (blk, unassignJobIds = []) => {', '\n    };');
     // Moved in §0.263 (the unknown-save rule, Part 4): a refusal carries whether it was the server's own (refusalError);
     // an unreadable landed block is said in full (saidError); an unassign refused in the server's words is notFreed, any
@@ -2199,7 +2201,7 @@ test('Part 6a/6b: WIRING — the banner above every view, kept until its Close; 
     order(between(sv, '    const submit = async () => {', '\n    };'), 'try { await onSaveBlock(editing); setEditing(null); }', "catch (e) { if (e.editing) setEditing(e.editing); setErr(thrownSaid(e, 'The time off', 'saved')); }");
     // The conflict step shares the dialog's error line: opening it clears the last attempt's words (pane, 11 Nov — a
     // refused Save's words stood in "Already scheduled" before anything there was pressed).
-    assert.ok(between(sv, '    const submit = async () => {', '\n    };').includes("if (clashing.length > 0) { setErr(''); setConflict({ block: editing, jobs: clashing }); return; }"),
+    assert.ok(between(sv, '    const submit = async () => {', '\n    };').includes("if (clashing.length + underWay.length > 0) { setErr(''); setConflict({ block: editing, jobs: clashing, underWay }); return; }"),
         'REGRESSION: the conflict step opens with the last refusal\'s words');
     order(between(sv, '    const confirmWithUnassign = async () => {', '\n    };'), 'await onSaveBlock(conflict.block, conflict.jobs.map(j => j.id));', "} catch (e) { if (e.editing) { setConflict(null); setEditing(e.editing); } setErr(thrownSaid(e, 'The time off', 'saved')); }");
     assert.ok(sv.includes("try { await onDeleteBlock(editing.id); setEditing(null); } catch (e) { setErr(thrownSaid(e, 'The time off', 'deleted')); }"));
@@ -5084,11 +5086,13 @@ const crewSave = async ({ answer, held = null, switchAt = -1, job = SJOB, edit =
             ['addedTechs', 'selectedJob', 'scheduleDate', 'scheduleTime', 'setScheduleError', 'techs', 'shiftForDate', 'hhToNum', 'blocksOnDate', 'blocks',
                 'blockTypes', 'equipmentConflicts', 'jobs', 'equipUnits', 'describeConflict', 'pickEquipmentFor', 'overlappingRivals', 'setScheduleNotice',
                 'setSaving', 'requestOrg', 'dbFetch', 'stillOrg', 'readRefusal', 'candidates', 'onScheduled', 'showNotice', 'to12h', 'unitLabel',
-                'setAddedTechs', 'setScheduleTime', 'setScheduleDate', 'failureWords', ...U4_NAMES, 'jobChanges', 'scheduleFields', 'jobAnswerOf', 'onAdopt', 'sentOf', 'setReseed', 'crewNameOf'], 'handleSchedule')(
+                'setAddedTechs', 'setScheduleTime', 'setScheduleDate', 'failureWords', ...U4_NAMES, 'jobChanges', 'scheduleFields', 'jobAnswerOf', 'onAdopt', 'sentOf', 'setReseed', 'crewNameOf',
+                'allJobs', 'roster', 'scoreTech', 'skills', 'licenses', 'vehicles', 'accepted', 'setOverridePrompt'], 'handleSchedule')(   // §0.444: the crew judged — nothing against them here
             { tech_1: true }, job, '2026-11-16', '09:00', (v) => did.errors.push(v), techs, () => null, (s) => Number(String(s).split(':')[0]), () => [], [],
             [], () => [], [job], [], String, () => ({ picked: [] }), () => [], () => {},
             (v) => did.saving.push(v), () => 'org_a', fetch, stillOrg, readRefusal, [{ tech: techs[0], blockers: [] }], (s) => did.scheduled.push(s),
-            (v) => did.notices.push(v), (t) => t, (id) => id, (v) => did.added.push(v), () => {}, () => {}, failureWords, ...U4, jobChanges, scheduleFields, jobAnswerOf, onAdopt, sentOf, setReseed, crewNameOf);
+            (v) => did.notices.push(v), (t) => t, (id) => id, (v) => did.added.push(v), () => {}, () => {}, failureWords, ...U4, jobChanges, scheduleFields, jobAnswerOf, onAdopt, sentOf, setReseed, crewNameOf,
+            [job], techs, () => ({ blockers: [] }), [], [], [], { current: {} }, () => { throw new Error('asked'); });
         await handleSchedule();
     }
     return did;
@@ -5189,7 +5193,7 @@ test('§0.286 Part 11: the schedule and the held crew — a 409 \'stale\' adopts
     // end the extraction holds it to), over the job as adopted: the crew the other member held, its preferred start.
     const seeded = (job) => {
         const got = [];
-        p11Effect('() => {\n        const sel = selectedJob;', '\n    }, [selectedJob?.id, reseed]);', ['selectedJob', 'setAddedTechs', 'setScheduleTime'])(job, (v) => got.push(v), (v) => got.push(v))();
+        p11Effect('() => {\n        const sel = selectedJob;', '\n    }, [selectedJob?.id, reseed]);', ['selectedJob', 'setAddedTechs', 'setScheduleTime', 'accepted'])(job, (v) => got.push(v), (v) => got.push(v), { current: {} })();
         return got;
     };
     const HELD_NOW = { ...SJOB_RAW, assignedTechId: 'tech_2', coTechIds: ['tech_3'] };
@@ -6516,7 +6520,7 @@ test('Part 11: the main load — landed, every list as before; a tab left before
     const landed = LOAD_LANDED();
     assert.deepEqual([did.set.vehicles, did.set.plans, did.set.visits, did.set.blocks, did.set.customers], [landed['dispatch-vehicles'].vehicles,
         landed['dispatch-service-plans'].plans, landed['dispatch-plan-visits'].visits, landed['dispatch-schedule-blocks'].blocks, landed['dispatch-customers'].customers]);
-    assert.deepEqual([did.set.jobs.length, did.set.jobs[0].id, did.set.jobs[0].customer, did.set.techs[0].hoursThisWeek], [1, 'job_1', 'Acme', 0]);
+    assert.deepEqual([did.set.jobs.length, did.set.jobs[0].id, did.set.jobs[0].customer, did.set.jobs[0].title, 'hoursThisWeek' in did.set.techs[0]], [1, 'job_1', 'Acme', did.set.jobsRaw[0].title || '', false]);   // §0.444: hours are counted when drawn, never kept
     // Added in §0.286: each board row holds the job as stored — the same row the Jobs view lists — which every sender diffs against.
     assert.equal(did.set.jobs[0]._raw, did.set.jobsRaw[0]);
     assert.deepEqual(did.set.jobsRaw, landed['dispatch-jobs'].jobs);
@@ -6526,391 +6530,149 @@ test('Part 11: the main load — landed, every list as before; a tab left before
     }
 });
 
-// New Job's Save (handleSaveNewJob): the customer, the job address and the job — each create's refusal read once.
+// New Job's Save (handleSaveNewJob): one request since §0.444 — the job, with the customer and the address it makes (the body:
+// tests/new-job-body.test.mjs; the form pressed whole: tests/dispatch-board.test.mjs DB17-DB22). `newJobId` and `maybeSent` are the
+// tab's refs, handed in so presses can share them; an answer may be a function of the body sent; `edit` changes one line of the
+// Save, in memory alone (the red runs).
 const NJ_FORM = Object.freeze({ customer: 'Acme', customerId: 'cust_1', accountId: '', title: 'Boiler service', trade: '', jobType: '', address: '', city: '', state: '',
     zip: '', window: '', priority: 'normal', crewSize: 1, durationHrs: 2, minLicense: 'Journeyman', opportunityId: '', opportunityCopied: false, needSkills: [],
-    equipCategories: [], requiredVehicleType: '', servicePlanId: '', planDueDate: '', customerRefusal: '', customerRefusalLeads: null, madeCustomerId: '',
-    madeLocation: null, refusedDeal: '' });
+    equipCategories: [], requiredVehicleType: '', servicePlanId: '', planDueDate: '', forDeal: '' });
 const NJ_JOB0 = Object.freeze({ id: 'job_0' });
 const NJ_CUST = Object.freeze({ id: 'cust_1', name: 'Acme' });
-// Since §0.263 (the unknown-save rule, Part 4) New Job's creates hold their ids in `heldNewJobIds` (the tab's ref —
-// handed in so presses can share it); `uuid` stands in for crypto.randomUUID.
-// Since §0.290 a create an earlier press made is answered with it (heldCreate, jobHolds, alreadySaid, the board's mapping —
-// the real ones): the ids are asked through the tab's askHeld, extracted and built over `heldNewJobIds` and the ids a press
-// may have made (`maybeNewJobIds`, handed in so presses can share it); the banner's words are recorded in `said` (null as
-// each press begins). An answer may be a function of the body sent. `listed` / `rawListed` / `custsListed` — what the lists
-// hold already; `edit` / `askEdit` change one line of the Save / of askHeld, in memory alone (the red runs).
-const newJob = async ({ form = {}, answers, switchAt = -1, heldNewJobIds = { current: {} }, maybeNewJobIds = { current: new Set() }, uuid = () => globalThis.crypto.randomUUID(),
-    listed = [NJ_JOB0], rawListed = [{ id: 'job_0', jobNumber: 'J-0' }], custsListed = [NJ_CUST], edit = null, askEdit = null }) => {
-    const did = { sent: [], errors: [], saving: [], shown: [], selected: [], forms: [], said: [] };
-    const org = { now: 'org_a' };
-    const queue = [...answers];
-    const jobsStart = listed, custsStart = custsListed;
-    const jobs = stateOf(jobsStart), custs = stateOf(custsStart);
-    // The Jobs view's list, as stored (since §0.266 New Job adds the job it made).
-    const rawStart = rawListed, raw = stateOf(rawStart);
-    const f = { ...NJ_FORM, ...form };
-    const askHeld = p10Edited(DISPATCH, '    const askHeld = (key, make) => {', '\n    };', askEdit, ['heldNewJobIds', 'maybeNewJobIds'], 'askHeld')(heldNewJobIds, maybeNewJobIds);
+const newJob = async ({ form = {}, answers, switchAt = -1, newJobId = { current: '' }, maybeSent = { current: [] }, uuid = () => globalThis.crypto.randomUUID(),
+    listed = [NJ_JOB0], rawListed = [{ id: 'job_0', jobNumber: 'J-0' }], custsListed = [NJ_CUST], edit = null }) => {
+    const did = { sent: [], errors: [], saving: [], shown: [], selected: [], forms: [], said: [], holds: [] };
+    const org = { now: 'org_a' }, queue = [...answers];
+    const jobs = stateOf(listed), custs = stateOf(custsListed), raw = stateOf(rawListed);
     const answerNow = () => { const a = queue.shift(); return typeof a === 'function' ? a(did.sent.at(-1)[2]) : a; };
     const handle = p10Edited(DISPATCH, '    const handleSaveNewJob = async () => {', '\n    };', edit,
-        ['newJobForm', 'setNewJobError', 'placeholderOn', 'customerForText', 'customers', 'accounts', 'typedCustomerRefusal',
-            'setNewJobSaving', 'requestOrg', 'saveDroppingRefused', 'stillOrg', 'dbFetch', 'refusalWords', 'readRefusal', 'failureWords', 'setCustomers', 'setNewJobForm',
-            'setJobs', 'setJobsRaw', 'setSelectedJobId', 'EMPTY_JOB', 'setAppliedTemplate', 'setShowNewJobForm', 'askHeld', 'crypto', ...U4_NAMES,
-            'setCreateSaid', 'heldCreate', 'jobHolds', 'alreadySaid', 'boardJobOf', 'setDealHoldOf', 'askDealHold'], 'handleSaveNewJob')(   // the deal's hold since §0.319: none here
-        f, (v) => did.errors.push(v), () => false, () => ({}), custsStart, [], () => 'refused',
-        (v) => did.saving.push(v), () => 'org_a', saveDroppingRefused, (o) => o === org.now, p11Fetch(did, answerNow, org, { switchAt }),
-        refusalWords, readRefusal, failureWords, custs.set, (u) => did.forms.push(typeof u === 'function' ? u(f) : u), jobs.set, raw.set, (v) => did.selected.push(v),
-        NJ_FORM, () => {}, (v) => did.shown.push(v), askHeld, { randomUUID: uuid }, ...U4,
-        (v) => did.said.push(v), heldCreate, jobHolds, alreadySaid, boardJobOfReal(), () => {}, async () => null);
+        ['newJobForm', 'newJobBody', 'notSavedWords', 'dealHoldOf', 'customerForText', 'customers', 'accounts', 'typedCustomerRefusal', 'setNewJobError', 'newJobId', 'maybeSent', 'crypto',
+            'setNewJobSaving', 'setCreateSaid', 'requestOrg', 'stillOrg', 'saveDroppingRefused', 'dbFetch', 'heldCreate', 'setDealHoldOf', 'refusalWords', 'setCustomers', 'boardJobOf',
+            'setJobs', 'setJobsRaw', 'setSelectedJobId', 'setNewJobForm', 'EMPTY_JOB', 'setAppliedTemplate', 'setShowNewJobForm', ...U4_NAMES], 'handleSaveNewJob')(
+        { ...NJ_FORM, ...form }, newJobBody, notSavedWords, { read: false, dealId: '', hold: null }, customerForText, custsListed, [], typedCustomerRefusal, (v) => did.errors.push(v), newJobId, maybeSent, { randomUUID: uuid },
+        (v) => did.saving.push(v), (v) => did.said.push(v), () => 'org_a', (o) => o === org.now, saveDroppingRefused, p11Fetch(did, answerNow, org, { switchAt }), heldCreate, (v) => did.holds.push(v), refusalWords, custs.set, boardJobOfReal(),
+        jobs.set, raw.set, (v) => did.selected.push(v), (v) => did.forms.push(v), NJ_FORM, () => {}, (v) => did.shown.push(v), ...U4);
     await handle();
-    return { ...did, jobs: jobs.value, jobsSame: jobs.value === jobsStart, custs: custs.value, custsSame: custs.value === custsStart, raw: raw.value, rawSame: raw.value === rawStart };
+    return { ...did, jobs: jobs.value, jobsSame: jobs.value === listed, custs: custs.value, custsSame: custs.value === custsListed, raw: raw.value, rawSame: raw.value === rawListed };
 };
+const NJ_URL = '/.netlify/functions/dispatch-jobs';
+const NJ_GONE = onceOf.bind(null, 404, { error: 'That account is not in this organization.', field: 'accountId' });
 
 test('Part 11: New Job — the job\'s refusal in the server\'s words with their ref, the form open, nothing listed; a refused copied link still dropped — RUN', async () => {
-    // Moved in §0.263 (the unknown-save rule, Part 4): the server's own refusal in its words, as before; any other answer,
-    // and a throw, may have made the job — "The job may have been created …", the form open, nothing listed.
-    for (const [answer, words, heard] of p11Writes()) {
-        const said = heard ? words : maybeSaid('The job', 'created', words);
-        const did = await newJob({ answers: [answer] });
-        assert.deepEqual(did.errors, ['', said], `REGRESSION — "Save failed", the ref dropped, "Failed to fetch", or an answer that proves nothing said as refused: ${said}`);
-        assert.deepEqual([did.jobsSame, did.shown, did.sent.length], [true, [], 1], 'the form stays open, nothing listed');
-        assert.deepEqual(did.saving, [true, false]);
+    // Moved in §0.263 (the unknown-save rule, Part 4): the server's own refusal in its words; any other answer, and a throw, may
+    // have made the job. Moved in §0.444: with a new customer and an address too — one request, one answer.
+    for (const form of [{}, { customerId: '', customer: 'New Co', address: '1 Main St', city: 'Austin' }]) {
+        for (const [answer, words, heard] of p11Writes()) {
+            const said = heard ? words : maybeSaid('The job', 'created', words);
+            const did = await newJob({ form, answers: [answer] });
+            assert.deepEqual(did.errors, ['', said], `REGRESSION — "Save failed", the ref dropped, "Failed to fetch", or an answer that proves nothing said as refused: ${said}`);
+            assert.deepEqual([did.jobsSame, did.rawSame, did.custsSame, did.shown, did.sent.map(([u, m]) => [u, m])], [true, true, true, [], [[NJ_URL, 'POST']]], 'the form stays open, nothing listed, one request');
+            assert.deepEqual(did.saving, [true, false]);
+        }
     }
     // The drop still reads the refusal's field from its body: a copied account that names nothing is left off, once.
-    const dropped = await newJob({ form: { accountId: 'acc_gone' }, answers: [onceOf(404, { error: 'That account is not in this organization.', field: 'accountId' }), onceOf(201, { job: { id: 'djob_s' } })] });
+    const dropped = await newJob({ form: { accountId: 'acc_gone' }, answers: [NJ_GONE(), onceOf(201, { job: { id: 'djob_s' } })] });
     assert.deepEqual([dropped.sent.length, dropped.sent[0][2].accountId, dropped.sent[1][2].accountId, dropped.errors], [2, 'acc_gone', null, ['']], 'REGRESSION: the refused link\'s field lost — the job not saved without it');
     assert.equal(dropped.jobs[0].id, 'djob_s');
-    // Landed, as before.
-    const landed = await newJob({ answers: [onceOf(201, { job: { id: 'djob_1' } })] });
-    assert.deepEqual([landed.errors, landed.jobs.map((j) => j.id), landed.selected, landed.shown], [[''], ['djob_1', 'job_0'], ['djob_1'], [false]]);
-    // Added in §0.266: the Jobs view lists the job made, as the server answered it — once, whatever it held.
-    assert.deepEqual(landed.raw, [{ id: 'djob_1' }, { id: 'job_0', jobNumber: 'J-0' }], 'REGRESSION: the Jobs view lists the new job only after a reload');
+    // Landed: as the server answered it, on the board and in Jobs, once; its customer in the list, once.
+    const CUST = { id: 'cust_1', name: 'Acme Inc' };
+    const landed = await newJob({ answers: [onceOf(201, { job: { id: 'djob_1', customerId: 'cust_1', status: 'unscheduled' }, customer: CUST })] });
+    assert.deepEqual([landed.errors, landed.jobs.map((j) => [j.id, j.customer]), landed.selected, landed.shown, landed.custs], [[''], [['djob_1', 'Acme Inc'], ['job_0', undefined]], ['djob_1'], [false], [CUST]]);
+    assert.deepEqual([landed.raw[0].id, landed.raw[1]], ['djob_1', { id: 'job_0', jobNumber: 'J-0' }], 'REGRESSION: the Jobs view lists the new job only after a reload');
     const again = await newJob({ answers: [onceOf(201, { job: { id: 'job_0', jobNumber: 'J-0', title: 'As stored' } })] });
-    assert.deepEqual(again.raw, [{ id: 'job_0', jobNumber: 'J-0', title: 'As stored' }], 'a job it already lists is listed once, as stored');
-    assert.deepEqual(again.jobs.map((j) => j.id), ['job_0'], 'since §0.290 on the board too: listed once');
+    assert.deepEqual([again.raw, again.jobs.map((j) => j.id)], [[{ id: 'job_0', jobNumber: 'J-0', title: 'As stored' }], ['job_0']], 'a job it already lists is listed once, as stored');
     assert.deepEqual([landed.said, again.said], [[null], [null]], 'since §0.290: a create of its own says nothing, an earlier one\'s words cleared');
-    const unreadable = await newJob({ answers: [P11_UNREADABLE()] });
-    assert.deepEqual([unreadable.errors, unreadable.jobs[0].id, unreadable.shown], [[''], unreadable.sent[0][2].id, [false]], 'landed with no job read: listed under the id sent');
-    assert.equal(unreadable.rawSame, true, 'no stored job read: the Jobs view lists none made up');
-});
-
-test('Part 11: New Job — the customer\'s and the job address\'s refusals named, the job not sent after them; landed unreadable keeps the ids sent — RUN', async () => {
-    const typed = { customerId: '', customer: 'New Co' };
-    // Moved in §0.263 (the unknown-save rule, Part 4): only the server's own refusal is "not created" / "not saved"; any
-    // other answer, and a throw (it said the bare words), may have made it — said about the step it was out on.
-    for (const [answer, words, heard] of p11Writes()) {
-        const did = await newJob({ form: typed, answers: [answer] });
-        const said = heard ? `The customer was not created — ${words}` : maybeSaid('The customer', 'created', words);
-        assert.deepEqual(did.errors, ['', said], `the customer: REGRESSION — ${said}`);
-        assert.deepEqual([did.sent.length, did.sent[0][0], did.custsSame, did.jobsSame], [1, '/.netlify/functions/dispatch-customers', true, true]);
-    }
-    const madeUnread = await newJob({ form: typed, answers: [P11_UNREADABLE(), onceOf(201, { job: { id: 'djob_2' } })] });
-    // The review of §0.248: the customer made is listed as sent — it was never listed till a reload, so the next New Job
-    // typing its name made a second.
-    assert.deepEqual([madeUnread.errors, madeUnread.custs], [[''], [NJ_CUST, { id: madeUnread.sent[0][2].id, name: 'New Co', accountId: null }]],
-        'REGRESSION: the customer made under an unread answer not listed — the next New Job makes a second of its name');
-    assert.equal(madeUnread.sent[1][2].customerId, madeUnread.sent[0][2].id, 'the job is the customer\'s, under the id sent');
-    assert.ok(madeUnread.forms.some((x) => x.madeCustomerId === madeUnread.sent[0][2].id), 'a retry reuses the customer made');
-    // A won deal's account the server says names nothing is left off the customer, once (state §0.214): the field read
-    // from the refusal's body, after the ok check.
-    const dropC = await newJob({ form: { ...typed, accountId: 'acc_gone', opportunityCopied: true },
-        answers: [onceOf(404, { error: 'That account is not in this organization.', field: 'accountId' }), onceOf(201, { customer: { id: 'dcust_k', name: 'New Co' } }), onceOf(201, { job: { id: 'djob_k' } })] });
-    assert.deepEqual([dropC.errors, dropC.sent.length, dropC.sent[0][2].accountId, dropC.sent[1][2].accountId, dropC.sent[2][2].customerId], [[''], 3, 'acc_gone', null, 'dcust_k'],
-        'REGRESSION: the refused account\'s field lost — the customer not made without it');
-    const addressed = { address: '1 Main St', city: 'Austin' };
-    for (const [answer, words, heard] of p11Writes()) {
-        const did = await newJob({ form: addressed, answers: [answer] });
-        const said = heard ? `The job address was not saved — ${words}` : maybeSaid('The job address', 'saved', words);
-        assert.deepEqual(did.errors, ['', said], `the address: REGRESSION — ${said}`);
-        assert.deepEqual([did.sent.length, did.sent[0][0], did.jobsSame], [1, '/.netlify/functions/dispatch-customers?resource=locations', true]);
-    }
-    const locUnread = await newJob({ form: addressed, answers: [P11_UNREADABLE(), onceOf(201, { job: { id: 'djob_3' } })] });
-    assert.deepEqual([locUnread.errors, locUnread.sent[1][2].locationId], [[''], locUnread.sent[0][2].id], 'the job at the address made, under the id sent');
-});
-
-test('Part 11 review fix: New Job — a customer made under an answer that cannot be read is kept as sent: listed, its first address its default, its dropped account off — RUN', async () => {
-    const typed = { customerId: '', customer: 'New Co', address: '1 Main St', city: 'Austin' };
-    const made = await newJob({ form: typed, answers: [P11_UNREADABLE(), onceOf(201, { location: LOC }), onceOf(201, { job: { id: 'djob_5' } })] });
-    const custId = made.sent[0][2].id;
-    assert.deepEqual(made.errors, ['']);
-    assert.deepEqual(made.sent.map(([u]) => u), ['/.netlify/functions/dispatch-customers', '/.netlify/functions/dispatch-customers?resource=locations', '/.netlify/functions/dispatch-jobs']);
-    assert.deepEqual(made.custs, [NJ_CUST, { id: custId, name: 'New Co', accountId: null }], 'REGRESSION: the customer made not listed — no row kept from what was sent');
-    assert.deepEqual([made.sent[1][2].customerId, made.sent[1][2].isDefault], [custId, true], 'REGRESSION: the made customer\'s first address stored as no default');
-    assert.deepEqual([made.sent[2][2].customerId, made.jobs[0].id], [custId, 'djob_5']);
-    // Linked: the account sent is the row's and the job's.
-    const linked = await newJob({ form: { ...typed, accountId: 'acc_1' }, answers: [P11_UNREADABLE(), onceOf(201, { location: LOC }), onceOf(201, { job: { id: 'djob_6' } })] });
-    assert.deepEqual([linked.custs[1].accountId, linked.sent[2][2].accountId], ['acc_1', 'acc_1'], 'the account sent kept on the row and the job');
-    // A won deal's account the server said names nothing, dropped (state §0.214): the row as it was last sent — no account —
-    // and the job saved without it.
-    const dropped = await newJob({ form: { ...typed, accountId: 'acc_gone', opportunityCopied: true },
-        answers: [onceOf(404, { error: 'That account is not in this organization.', field: 'accountId' }), P11_UNREADABLE(), onceOf(201, { location: LOC }), onceOf(201, { job: { id: 'djob_7' } })] });
-    assert.deepEqual([dropped.errors, dropped.sent[0][2].accountId, dropped.sent[1][2].accountId], [[''], 'acc_gone', null]);
-    assert.deepEqual([dropped.custs[1], dropped.sent[2][2].isDefault], [{ id: dropped.sent[1][2].id, name: 'New Co', accountId: null }, true],
-        'REGRESSION: the dropped account put back on the row kept — the customer listed as linked to an account the server refused');
-    assert.equal(dropped.sent[3][2].accountId, null, 'REGRESSION: the job sent with the account the customer\'s create dropped');
-    // Added in §0.290: the form's account is the made customer's too — none, dropped. It kept the refused one, and the next
-    // press (its job refused) sent the job on an account the server had said names nothing.
-    const madeForm = (did) => { const x = did.forms.find((y) => y.madeCustomerId); return [x.madeCustomerId, x.accountId, x.customer]; };
-    assert.deepEqual([madeForm(dropped), madeForm(linked)], [[dropped.sent[1][2].id, '', 'New Co'], [linked.sent[0][2].id, 'acc_1', 'New Co']],
-        'REGRESSION: the refused account kept on the form');
-    const dropAgain = (edit) => newJob({ form: { ...typed, address: '', city: '', accountId: 'acc_gone', opportunityCopied: true }, edit,
-        answers: [onceOf(404, { error: 'That account is not in this organization.', field: 'accountId' }), (b) => onceOf(201, { customer: { id: b.id, name: 'New Co', accountId: null } }), onceOf(500, {})] });
-    const asIs = await dropAgain(null);
-    assert.deepEqual([madeForm(asIs)[1], asIs.sent[2][2].accountId, asIs.shown], ['', null, []], 'the job refused: the form open, with no account');
-    assert.equal(madeForm(await dropAgain(["accountId: createdCust?.accountId || '',", "accountId: createdCust?.accountId || custAccountId || '',"]))[1], 'acc_gone', 'put back, it is red');
+    // Landed with no job read: as sent, under the id sent — in Jobs too (moved in §0.444: it listed none there until a reload).
+    const unread = await newJob({ form: { customerId: '', customer: 'New Co' }, answers: [P11_UNREADABLE()] });
+    assert.deepEqual([unread.errors, unread.jobs[0].id, unread.jobs[0].customer, unread.raw[0].id, unread.raw[0].title, unread.shown], [[''], unread.sent[0][2].id, 'New Co', unread.sent[0][2].id, 'Boiler service', [false]]);
+    assert.ok(!('newCustomer' in unread.raw[0]), 'the job alone');
 });
 
 test('Part 11: New Job — an answer after an org switch says and lists nothing — RUN', async () => {
-    for (const answer of [onceOf(403, { error: 'Forbidden' }), onceOf(500, { error: 'x', requestId: 'r1' }), P11_PAGE(), UNSENT(), onceOf(201, { job: { id: 'djob_1' } })]) {
-        const did = await newJob({ answers: [answer], switchAt: 0 });
-        assert.deepEqual([did.errors, did.jobsSame, did.shown], [[''], true, []], 'REGRESSION: an answer from the org left said or listed');
+    for (const answer of [onceOf(403, { error: 'Forbidden' }), onceOf(500, { error: 'x', requestId: 'r1' }), P11_PAGE(), UNSENT(), onceOf(201, { job: { id: 'djob_1' } }), NJ_GONE(), (b) => NJ_IN_USE(NJ_STORED(b, { title: 'x' }))]) {
+        const did = await newJob({ form: { accountId: 'acc_gone' }, answers: [answer], switchAt: 0 });
+        assert.deepEqual([did.errors, did.jobsSame, did.rawSame, did.custsSame, did.shown, did.said, did.sent.length], [[''], true, true, true, [], [null], 1], 'REGRESSION: an answer from the org left said or listed, or a second request sent on the new org\'s token');
     }
-    const loc = await newJob({ form: { address: '1 Main St', city: 'Austin' }, answers: [UNSENT()], switchAt: 0 });
-    assert.deepEqual([loc.errors, loc.sent.length], [[''], 1]);
 });
 
-test('§0.263 Part 4: New Job — a customer, address or job create pressed again after an answer that proved nothing sends the same id; after the server\'s own refusal of the first press, or once landed, the id is given up — RUN', async () => {
+test('§0.263 Part 4: New Job — a job pressed again after an answer that proved nothing sends the same id, whatever was corrected; after the server\'s own refusal of the first press, or once landed, the id is given up — RUN', async () => {
+    // Moved in §0.444: one id a form (it was one for each thing sent, by what it sent: a title corrected made a second job).
     let n = 0;
-    const uuid = () => `u${n++}`;
-    const idOf = (did, i = 0) => did.sent[i][2].id;
-    const REFUSED = (words) => onceOf(409, { error: words });
-    // The customer.
-    const held = { current: {} }, maybe = { current: new Set() };
-    const typed = { customerId: '', customer: 'New Co' };
-    const custPress = (answers, form = typed, extra = {}) => newJob({ form, answers, heldNewJobIds: held, maybeNewJobIds: maybe, uuid, ...extra });
-    const c1 = await custPress([UNSENT()]);
-    assert.deepEqual([c1.errors[1], held.current], [maybeSaid('The customer', 'created', 'The server could not be reached.'), { 'cust|New Co|': idOf(c1) }]);
-    const c2 = await custPress([P11_PAGE()]);
-    assert.equal(idOf(c2), idOf(c1), 'REGRESSION: a fresh customer id after an answer that proved nothing — a second customer of the name');
-    const other = await custPress([UNSENT()], { ...typed, customer: 'Other Co' });
-    assert.notEqual(idOf(other), idOf(c1), 'another customer, its own id');
-    // Reversed in §0.290 (it pinned the id given up here): a refusal after a press that may have landed says nothing of that
-    // press — its id is kept, and the next press sends it (made then, or answered with the customer it made).
-    const c3 = await custPress([REFUSED('That account is already a customer.')]);
-    assert.deepEqual([idOf(c3), c3.errors[1], held.current['cust|New Co|']], [idOf(c1), 'The customer was not created — That account is already a customer.', idOf(c1)],
-        'REGRESSION: the id given up after a press that may have made its customer — the next press makes a second');
-    const c4 = await custPress([onceOf(201, { customer: { id: 'dcust_s', name: 'New Co' } }), onceOf(201, { job: { id: 'djob_s' } })]);
-    assert.equal(idOf(c4), idOf(c1));
-    assert.ok(!('cust|New Co|' in held.current) && !maybe.current.has(idOf(c1)), 'landed: given up');
-    // Refused on its first press: nothing made, the id given up (added in §0.290 — it was pinned by the press above).
-    const c5 = await custPress([REFUSED('That account is already a customer.')]);
-    assert.ok(idOf(c5) !== idOf(c1) && !('cust|New Co|' in held.current) && !maybe.current.has(idOf(c5)), 'the server\'s own refusal: nothing made, the id given up');
-    const c6 = await custPress([UNSENT()]);
-    assert.notEqual(idOf(c6), idOf(c5), 'a fresh id after the server\'s own refusal');
-    // Refused first, a 502 next: that one may have made it — kept through the refusal after.
-    await custPress([REFUSED('Nope.')]);
-    assert.equal(held.current['cust|New Co|'], idOf(c6));
-    // The job address.
-    const held2 = { current: {} }, maybe2 = { current: new Set() };
-    const addressed = { address: '1 Main St', city: 'Austin' };
-    const locPress = (answers) => newJob({ form: addressed, answers, heldNewJobIds: held2, maybeNewJobIds: maybe2, uuid });
-    const a1 = await locPress([UNSENT()]);
-    assert.equal(a1.errors[1], maybeSaid('The job address', 'saved', 'The server could not be reached.'));
-    const a2 = await locPress([onceOf(500, { error: 'Internal server error' })]);
-    assert.equal(idOf(a2), idOf(a1), 'REGRESSION: a fresh address id after an answer that proved nothing — a second address');
-    // Added in §0.290: refused after it — kept.
-    const a2r = await locPress([onceOf(400, { error: 'City is required.' })]);
-    assert.deepEqual([idOf(a2r), a2r.errors[1], Object.values(held2.current)], [idOf(a1), 'The job address was not saved — City is required.', [idOf(a1)]],
-        'REGRESSION: the address\'s id given up after a press that may have made it');
-    const a3 = await locPress([onceOf(201, { location: { id: idOf(a1) } }), UNSENT()]);
-    assert.equal(idOf(a3), idOf(a1));
-    assert.ok(a3.forms.some((x) => x.madeLocation?.id === idOf(a1)), 'landed: the form holds the address made — a retry sends no second');
-    assert.equal(a3.errors[1], maybeSaid('The job', 'created', 'The server could not be reached.'), 'the job, not the address, may have been created');
-    assert.ok(!Object.keys(held2.current).some((k) => k.startsWith('loc|')) && !maybe2.current.has(idOf(a1)), 'the landed address\'s id given up');
-    const LOC_KEY = `loc|${['cust_1', '1 Main St', 'Austin', '', ''].join('\n')}`;
-    const held4 = { current: { [LOC_KEY]: 'dloc_h' } };
-    const a4 = await newJob({ form: addressed, answers: [onceOf(400, { error: 'City is required.' })], heldNewJobIds: held4, uuid });
-    assert.deepEqual([idOf(a4), a4.errors[1]], ['dloc_h', 'The job address was not saved — City is required.'], 'the held id is the one sent, keyed by the address');
-    assert.deepEqual(held4.current, {}, 'refused, no press before it unproven: given up');
-    // The job.
-    const held3 = { current: {} }, maybe3 = { current: new Set() };
-    const jobPress = (answers, form = {}, extra = {}) => newJob({ form, answers, heldNewJobIds: held3, maybeNewJobIds: maybe3, uuid, ...extra });
-    const j1 = await jobPress([UNSENT()]);
-    const j2 = await jobPress([P11_PAGE()]);
-    assert.equal(idOf(j2), idOf(j1), 'REGRESSION: a fresh job id after an answer that proved nothing — a second job');
-    assert.deepEqual(j2.errors[1], maybeSaid('The job', 'created', 'The server returned 502.'));
-    const changed = await jobPress([UNSENT()], { title: 'Filter swap' });
-    assert.notEqual(idOf(changed), idOf(j1), 'another job, its own id');
-    // Reversed in §0.290, as the customer's: refused after a press that may have made the job, its id is kept — a 401 on the
-    // second press and the third made a second job.
-    const j3 = await jobPress([onceOf(401, { error: 'Not signed in.' })]);
-    assert.deepEqual([idOf(j3), j3.errors[1]], [idOf(j1), 'Not signed in.']);
-    const j4 = await jobPress([onceOf(201, { job: { id: 'djob_n' } })]);
-    assert.equal(idOf(j4), idOf(j1), 'REGRESSION: a second job after a refusal that said nothing of the first press');
-    assert.deepEqual([Object.values(held3.current), [...maybe3.current]], [[idOf(changed)], [idOf(changed)]], 'landed: only the changed job\'s id still held');
-    const j5 = await jobPress([REFUSED('Pick a customer.')]);
-    const j6 = await jobPress([UNSENT()]);
-    assert.ok(idOf(j5) !== idOf(j1) && idOf(j6) !== idOf(j5), 'a fresh id after the server\'s own refusal of the first press');
-    // Red: askHeld with its rule taken out gives the id up whatever came before; with the press not remembered, the same; and
-    // with a refusal that gives nothing up, the refused first press's id is sent again.
-    const pressed = async (askEdit, answers) => {
-        const h = { current: {} }, m = { current: new Set() }, ids = [];
-        for (const answer of answers) ids.push(idOf(await newJob({ answers: [answer], heldNewJobIds: h, maybeNewJobIds: m, uuid, askEdit })));
-        return new Set(ids).size;
+    const uuid = () => `u${n++}`, NO = () => onceOf(409, { error: 'Pick a customer.' }), OUT = () => onceOf(401, { error: 'Not signed in.' });
+    const run = async (answers, { edit = null, forms = [] } = {}) => {
+        const newJobId = { current: '' }, maybeSent = { current: [] }, ids = [];
+        for (const [i, answer] of answers.entries()) ids.push((await newJob({ form: forms[i] || {}, answers: [answer], newJobId, maybeSent, uuid, edit })).sent[0][2].id);
+        return { same: new Set(ids).size, maybe: maybeSent.current.length, id: newJobId.current };
     };
-    const after = () => [UNSENT(), onceOf(401, { error: 'Not signed in.' }), UNSENT()], firstOnly = () => [REFUSED('Nope.'), UNSENT()];
-    assert.deepEqual([await pressed(null, after()), await pressed(null, firstOnly())], [1, 2]);
-    assert.equal(await pressed(['if (!mayBe) {', 'if (true) {'], after()), 2, 'taken out, it is red');
-    assert.equal(await pressed(['maybeNewJobIds.current.add(id);', ''], after()), 2, 'taken out, it is red');
-    assert.equal(await pressed(['if (!mayBe) {', 'if (false) {'], firstOnly()), 1, 'taken out, it is red');
-    for (const line of ['if (cheard) custHeld.giveUp();', 'if (lr.heard) locAsk.giveUp();', 'if (jheard) jobAsk.giveUp();']) {
-        const h = { current: {} };
-        const at = line.includes('custHeld') ? typed : line.includes('locAsk') ? addressed : {};
-        await newJob({ form: at, answers: [REFUSED('Nope.')], heldNewJobIds: h, uuid, edit: [line, ''] });
-        assert.equal(Object.keys(h.current).length, 1, `taken out, it is red: ${line}`);
-    }
+    assert.equal((await run([UNSENT(), P11_PAGE(), UNSENT()], { forms: [{}, { title: 'Filter swap' }, { customerId: '', customer: 'New Co' }] })).same, 1, 'REGRESSION: a second job, by a title or a customer corrected');
+    assert.equal((await run([UNSENT(), OUT(), UNSENT()], { forms: [{}, {}, { title: 'Filter swap' }] })).same, 1, 'REGRESSION: a 401 on the second press and the third made a second job');
+    assert.equal((await run([NO(), UNSENT()])).same, 2, 'a fresh id after the server\'s own refusal of the first press');
+    const landed = await run([UNSENT(), onceOf(201, { job: { id: 'x' } })]);
+    assert.deepEqual([landed.same, landed.maybe, landed.id], [1, 0, ''], 'landed: given up — the next New Job is another job');
+    assert.equal((await run([UNSENT(), onceOf(201, { job: { id: 'x' } }), UNSENT()])).same, 2);
+    // Red, each over the Save as extracted with its one line changed in memory.
+    assert.equal((await run([UNSENT(), OUT(), UNSENT()], { forms: [{}, {}, { title: 'Filter swap' }], edit: ['else if (!maybeSent.current.some(p => p.id === id)) newJobId.current = \'\';', "else newJobId.current = '';"] })).same, 2, 'taken out, it is red');
+    assert.equal((await run([NO(), UNSENT()], { edit: ['else if (!maybeSent.current.some(p => p.id === id)) newJobId.current = \'\';', ''] })).same, 1, 'taken out, it is red');
+    assert.equal((await run([UNSENT(), onceOf(201, { job: { id: 'x' } }), UNSENT()], { edit: ['            landed();\n', ''] })).same, 1, 'taken out, it is red');
 });
 
-// Added in §0.290 (Jeff, 23 Nov: "Fix New Job resend"): each step an earlier press made is answered with what it made, as
-// stored, nothing written — the job on the board and in Jobs as stored, said when it stands otherwise than this press sent it.
-const NJ_IN_USE = (key, row, status = 409) => onceOf(status, { error: `That ${key} id is already in use.`, code: 'idInUse', ...(row ? { [key]: row } : {}) });
+// Added in §0.290 (Jeff, 23 Nov: "Fix New Job resend"): the job an earlier press made is answered as stored, nothing written — on
+// the board and in Jobs as stored; since §0.444 with its customer and address, what this press sent that it does not hold named.
+const NJ_IN_USE = (job, status = 409, over = {}) => onceOf(status, { error: 'That job id is already in use.', code: 'idInUse', ...(job ? { job, customer: job.is ?? NJ_CUST, location: null } : {}), ...over });
 // A job as the server stored it from the body sent (dispatch-jobs.mjs normaliseJob's shape), `over` what moved it since.
-const NJ_STORED = (body, over = {}) => ({ description: null, assignedTechId: null, coTechIds: [], scheduledStart: null, scheduledEnd: null, timeSlot: 'anytime', assignedEquipmentIds: [],
-    tags: [], customFields: {}, invoiceAmount: null, publicToken: null, customerNotifications: [], ...body, jobNumber: 'JOB-2026-0007', ...over });
+const NJ_STORED = ({ newCustomer: _c, newLocation: _l, ...body }, over = {}) => ({ description: null, assignedTechId: null, coTechIds: [], scheduledStart: null, scheduledEnd: null, timeSlot: 'anytime', assignedEquipmentIds: [],
+    tags: [], customFields: {}, invoiceAmount: null, publicToken: null, customerNotifications: [], locationId: null, ...body, jobNumber: 'JOB-2026-0007', ...over });
 // A press that proved nothing, then one answered with the job that press made — `over` what another member did to it since.
-const heldJobPress = async ({ form = {}, over = {}, first = UNSENT(), ...extra } = {}) => {
-    const heldNewJobIds = { current: {} }, maybeNewJobIds = { current: new Set() };
+const heldJobPress = async ({ form = {}, over = {}, then = {}, first = UNSENT(), ...extra } = {}) => {
+    const newJobId = { current: '' }, maybeSent = { current: [] };
     let stored = null;
-    const made = await newJob({ form, answers: [(b) => { stored = NJ_STORED(b, over); return first; }], heldNewJobIds, maybeNewJobIds });
-    const did = await newJob({ form, answers: [() => NJ_IN_USE('job', stored)], heldNewJobIds, maybeNewJobIds, ...extra });
-    return { ...did, made, stored, heldNewJobIds, maybeNewJobIds };
+    const made = await newJob({ form, answers: [(b) => { stored = NJ_STORED(b, over); return first; }], newJobId, maybeSent });
+    const did = await newJob({ form: { ...form, ...then }, answers: [() => NJ_IN_USE(stored)], newJobId, maybeSent, ...extra });
+    return { ...did, made, stored, newJobId, maybeSent };
 };
 
-test('§0.290: New Job — the job an earlier press made, as stored: as sent, nothing said; scheduled by another, or completed, said and not moved to; listed once on the board and in Jobs — RUN', async () => {
-    const ALREADY = alreadySaid('The job', 'created');
-    // As this press sent it: its own job — on the board through the board's one mapping and in Jobs as stored, picked, nothing said.
+test('§0.290: New Job — the job an earlier press made, as stored: as sent, nothing said; standing otherwise, what was not saved named and not moved to; listed once on the board and in Jobs — RUN', async () => {
     const as = await heldJobPress();
     assert.equal(as.sent[0][2].id, as.made.sent[0][2].id, 'one id across the presses');
     assert.deepEqual(as.jobs, [boardJobOfReal()(as.stored, [NJ_CUST]), NJ_JOB0], 'REGRESSION: a row built from the form, not the job as stored');
     assert.deepEqual([as.jobs[0]._raw, as.jobs[0].customer, as.jobs[0].jobNumber], [as.stored, 'Acme', 'JOB-2026-0007'], 'the next sender diffs against the job as stored');
     assert.deepEqual(as.raw, [as.stored, { id: 'job_0', jobNumber: 'J-0' }]);
     assert.deepEqual([as.errors, as.said, as.selected, as.shown, as.saving], [[''], [null], [as.stored.id], [false], [true, false]]);
-    assert.deepEqual([as.forms, as.sent.length, as.heldNewJobIds.current, as.maybeNewJobIds.current.size], [[NJ_FORM], 1, {}, 0], 'the form emptied, its id given up: the next New Job is another job');
-    // What the server may leave off (the account, the deal) is no difference.
-    const unlinked = await heldJobPress({ form: { accountId: 'acc_1', opportunityId: 'opp_1' }, over: { accountId: null, opportunityId: null } });
-    assert.deepEqual(unlinked.said, [null], 'REGRESSION: a link the create dropped said as another member\'s change');
-    // A crew held on it, still in the queue: as sent, picked — nothing it sent was changed.
-    const crewed = await heldJobPress({ over: { assignedTechId: 'tech_1' } });
-    assert.deepEqual([crewed.said, crewed.selected, crewed.jobs[0].assignedTechIds], [[null], [crewed.stored.id], ['tech_1']]);
+    assert.deepEqual([as.forms, as.sent.length, as.newJobId.current, as.maybeSent.current], [[NJ_FORM], 1, '', []], 'the form emptied, its id given up: the next New Job is another job');
     // Scheduled by another member since: theirs stands, on both lists; said, its record a press away; never picked or moved to.
-    const SCHED = { status: 'scheduled', assignedTechId: 'tech_1', coTechIds: ['tech_2'], scheduledDate: '2026-11-25', scheduledStart: '13:30', scheduledEnd: '15:30', timeSlot: 'exact' };
+    const SCHED = { status: 'scheduled', assignedTechId: 'tech_1', coTechIds: ['tech_2'], scheduledStart: '13:30', scheduledEnd: '15:30', timeSlot: 'exact' };
     const sched = await heldJobPress({ over: SCHED });
-    assert.deepEqual([sched.said, sched.selected], [[null, { text: ALREADY, jobId: sched.stored.id }], []], 'REGRESSION: another member\'s schedule shown with nothing said, or the job picked in the queue it left');
-    assert.deepEqual([sched.jobs[0].status, sched.jobs[0].start, sched.jobs[0].assignedTechIds, sched.jobs[0].scheduledDate, sched.raw[0]], ['scheduled', 13.5, ['tech_1', 'tech_2'], '2026-11-25', sched.stored],
+    assert.deepEqual([sched.said, sched.selected], [[null, { text: alreadySaid('The job', 'created'), jobId: sched.stored.id }], []], 'REGRESSION: another member\'s schedule shown with nothing said, or the job picked in the queue it left');
+    assert.deepEqual([sched.jobs[0].status, sched.jobs[0].start, sched.jobs[0].assignedTechIds, sched.raw[0]], ['scheduled', 13.5, ['tech_1', 'tech_2'], sched.stored],
         'REGRESSION: the job put back in the queue on this screen — its next press saved over theirs');
-    assert.deepEqual([sched.sent.length, sched.errors, sched.shown, sched.forms], [1, [''], [false], [NJ_FORM]]);
-    // Completed, and one changed but still in the queue.
-    const done = await heldJobPress({ over: { status: 'completed' } });
-    assert.deepEqual([done.said[1], done.selected, done.jobs[0].status], [{ text: ALREADY, jobId: done.stored.id }, [], 'completed']);
-    const renamed = await heldJobPress({ over: { title: 'Boiler service (annual)' } });
-    assert.deepEqual([renamed.said[1], renamed.selected, renamed.raw[0].title], [{ text: ALREADY, jobId: renamed.stored.id }, [renamed.stored.id], 'Boiler service (annual)']);
-    // A status that proved nothing first, and a page: the same.
+    // Corrected between the presses: what the stored job does not hold is named (§0.444).
+    const fixed = await heldJobPress({ then: { title: 'Filter swap', priority: 'high' } });
+    assert.deepEqual([fixed.said[1], fixed.selected, fixed.raw[0].title], [{ text: 'The job was already created by an earlier press. Not saved: title, priority — open it to change them.', jobId: fixed.stored.id }, [fixed.stored.id], 'Boiler service']);
     assert.deepEqual((await heldJobPress({ first: P11_PAGE() })).said, [null]);
-    // Listed already (a reload of the lists between the presses): once on each, as stored — never beside the old row.
-    const dupe = await newJob({ answers: [(b) => NJ_IN_USE('job', NJ_STORED(b, SCHED))], uuid: () => 'k', listed: [NJ_JOB0, { id: 'djob_k', status: 'unscheduled' }], rawListed: [{ id: 'djob_k', status: 'unscheduled' }, { id: 'job_0' }] });
+    // Listed already (a reload of the lists between the presses): once on each, as stored.
+    const dupe = await newJob({ answers: [(b) => NJ_IN_USE(NJ_STORED(b, SCHED))], uuid: () => 'k', listed: [NJ_JOB0, { id: 'djob_k', status: 'unscheduled' }], rawListed: [{ id: 'djob_k', status: 'unscheduled' }, { id: 'job_0' }] });
     assert.deepEqual([dupe.jobs.map((j) => [j.id, j.status]), dupe.raw.map((j) => [j.id, j.status])], [[['djob_k', 'scheduled'], ['job_0', undefined]], [['djob_k', 'scheduled'], ['job_0', undefined]]],
         'REGRESSION: the job listed twice');
-    const landedDupe = await newJob({ answers: [onceOf(201, { job: { id: 'djob_k' } })], listed: [{ id: 'djob_k' }, NJ_JOB0] });
-    assert.deepEqual(landedDupe.jobs.map((j) => j.id), ['djob_k', 'job_0']);
     // A link dropped in this very press, the id the same: held is read of the body last sent.
-    const dropped = await newJob({ form: { accountId: 'acc_gone' }, answers: [onceOf(404, { error: 'That account is not in this organization.', field: 'accountId' }), (b) => NJ_IN_USE('job', NJ_STORED(b))] });
+    const dropped = await newJob({ form: { accountId: 'acc_gone' }, answers: [NJ_GONE(), (b) => NJ_IN_USE(NJ_STORED(b))] });
     assert.deepEqual([dropped.sent.length, dropped.sent[1][2].accountId, dropped.sent[0][2].id === dropped.sent[1][2].id, dropped.said, dropped.jobs[0].id], [2, null, true, [null], dropped.sent[0][2].id]);
     // Never another job, a body with none, or another status: the words, the form open, nothing listed or said above.
-    for (const answer of [(b) => NJ_IN_USE('job', NJ_STORED(b, { id: 'djob_9' })), () => NJ_IN_USE('job', null), (b) => onceOf(409, { error: 'That job id is already in use.', job: NJ_STORED(b) })]) {
-        const heldNewJobIds = { current: {} };
-        const did = await newJob({ answers: [answer], heldNewJobIds });
+    for (const answer of [(b) => NJ_IN_USE(NJ_STORED(b, { id: 'djob_9' })), () => NJ_IN_USE(null), (b) => onceOf(409, { error: 'That job id is already in use.', job: NJ_STORED(b) })]) {
+        const did = await newJob({ answers: [answer] });
         assert.deepEqual([did.errors, did.jobsSame, did.rawSame, did.shown, did.selected, did.said, did.forms], [['', 'That job id is already in use.'], true, true, [], [], [null], []], 'REGRESSION: a job not proven this create\'s taken');
-        assert.deepEqual(heldNewJobIds.current, {}, 'the server\'s own refusal of the first press: its id given up');
-        const after = { current: {} }, maybe = { current: new Set() };
-        await newJob({ answers: [UNSENT()], heldNewJobIds: after, maybeNewJobIds: maybe });
-        const kept = { ...after.current };
-        await newJob({ answers: [answer], heldNewJobIds: after, maybeNewJobIds: maybe });
-        assert.deepEqual(after.current, kept, 'REGRESSION: given up after a press that may have made it');
     }
-    const broken = await newJob({ answers: [(b) => NJ_IN_USE('job', NJ_STORED(b), 500)] });
+    const broken = await newJob({ answers: [(b) => NJ_IN_USE(NJ_STORED(b), 500)] });
     assert.deepEqual([broken.errors[1], broken.jobsSame], [maybeSaid('The job', 'created', 'That job id is already in use.'), true]);
-    // After an org switch: nothing listed, said or closed.
-    const moved = await heldJobPress({ over: SCHED, switchAt: 0 });
-    assert.deepEqual([moved.errors, moved.said, moved.jobsSame, moved.rawSame, moved.selected, moved.shown, moved.forms], [[''], [null], true, true, [], [], []], 'REGRESSION: an answer from the org left said or listed');
     // Red, each over the Save as extracted with its one line changed in memory.
-    const seen = (d) => [d.errors, d.said, d.selected, d.shown, d.jobs.map((j) => [j.status, j.customer, j.start]), d.raw.map((j) => [j.jobNumber, j.status])];
+    const seen = (d) => JSON.stringify([d.errors, d.said, d.selected, d.shown, d.jobs.map((j) => [j.status, j.customer, j.start]), d.raw.map((j) => [j.jobNumber, j.status])]).split(d.stored.id).join('ID');
     for (const [line, over] of [
         [["held = heldCreate(r.status, refused, 'job', body.id);", 'held = null;'], {}],
-        [['if (!jobHolds(held, asked)) setCreateSaid(', 'if (true) setCreateSaid('], {}],
-        [['if (!jobHolds(held, asked)) setCreateSaid(', 'if (false) setCreateSaid('], SCHED],
-        [["if (held.status === 'unscheduled') setSelectedJobId(held.id);", 'setSelectedJobId(held.id);'], SCHED],
-        [["if (held.status === 'unscheduled') setSelectedJobId(held.id);", ''], {}],
-        [['setJobsRaw(prev => [held, ...prev.filter(j => j.id !== held.id)]);', ''], {}],
-        [['if (held) return { ok: true, status: r.status };', ''], {}],
-        [['setCreateSaid(null);', ''], {}],
-    ]) {
-        const [out, is] = [await heldJobPress({ over, edit: line }), await heldJobPress({ over })];
-        const bare = (d) => JSON.stringify(seen(d)).split(d.stored.id).join('ID');
-        assert.notEqual(bare(out), bare(is), `taken out, it is red: ${line[0]}`);
-    }
-    for (const line of ['setJobs(prev => [row, ...prev.filter(j => j.id !== row.id)]);', 'setJobsRaw(prev => [held, ...prev.filter(j => j.id !== held.id)]);', 'setJobs(prev => [optimistic, ...prev.filter(j => j.id !== optimistic.id)]);']) {
-        const did = await newJob({ answers: [line.includes('optimistic') ? onceOf(201, { job: { id: 'djob_k' } }) : (b) => NJ_IN_USE('job', NJ_STORED(b))], uuid: () => 'k',
-            listed: [{ id: 'djob_k' }], rawListed: [{ id: 'djob_k' }], edit: [line, line.replace(/\.\.\.prev\.filter\(.*?\)\]/, '...prev]')] });
-        assert.equal(did.jobs.length + did.raw.length, 3, `taken out, it is red: ${line}`);
-    }
-    const link = await heldJobPress({ form: { accountId: 'acc_1' }, over: { accountId: null }, edit: ['const { id: _id, accountId: _account, opportunityId: _deal, ...asked } = sent;', 'const { id: _id, ...asked } = sent;'] });
-    assert.equal(link.said.length, 2, 'taken out, it is red: the account left out of what is compared');
-});
-
-test('§0.290: New Job — the customer, the address, then the job an earlier press made: each taken as stored, the next step sent on it; the customer made in this press names the job; after an org switch nothing — RUN', async () => {
-    const typed = { customerId: '', customer: 'New Co', address: '1 Main St', city: 'Austin', accountId: 'acc_1' };
-    // As the server stored the customer an earlier press made — another member gave it a plan and took its account off since.
-    const CUST = (b, over = {}) => ({ id: b.id, name: b.name, accountId: b.accountId ?? null, customerNumber: 'CUST-0007', servicePlanId: null, ...over });
-    const THEIRS = { accountId: null, servicePlanId: 'plan_1', name: 'New Co Inc' };
-    const LOCATION = (b) => ({ ...b, isDefault: false });
-    let cust = null, loc = null, job = null;
-    const all = await newJob({ form: typed, answers: [(b) => NJ_IN_USE('customer', cust = CUST(b, THEIRS)), (b) => NJ_IN_USE('location', loc = LOCATION(b)), (b) => NJ_IN_USE('job', job = NJ_STORED(b))] });
-    assert.deepEqual(all.sent.map(([u]) => u), ['/.netlify/functions/dispatch-customers', '/.netlify/functions/dispatch-customers?resource=locations', '/.netlify/functions/dispatch-jobs']);
-    assert.deepEqual([all.errors, all.shown, all.custs], [[''], [false], [NJ_CUST, cust]], 'REGRESSION: a customer an earlier press made said as refused, or listed as the form had it');
-    assert.deepEqual([all.sent[1][2].customerId, all.sent[1][2].isDefault, all.sent[2][2].customerId, all.sent[2][2].locationId, all.sent[2][2].accountId], [cust.id, true, cust.id, loc.id, null],
-        'the address and the job are the customer\'s as stored — its account too');
-    const made = all.forms.find((x) => x.madeCustomerId);
-    assert.deepEqual([made.customer, made.customerId, made.accountId, made.madeCustomerId], ['New Co Inc', cust.id, '', cust.id], 'a Save refused after this point reuses it');
-    assert.ok(all.forms.some((x) => x.madeLocation?.id === loc.id), 'and the address');
-    // The board's row names the customer made in this press — the list the Save read has none of it yet.
-    assert.deepEqual([all.jobs[0].customer, all.jobs[0].customerId, all.raw[0], all.said], ['New Co Inc', cust.id, job, [null]], 'REGRESSION: the job\'s title shown as its customer');
-    const noName = (b) => NJ_IN_USE('job', NJ_STORED(b));
-    const nameOf = async (edit) => (await newJob({ form: { ...typed, address: '', city: '' }, answers: [(b) => onceOf(201, { customer: CUST(b) }), noName], edit })).jobs[0].customer;
-    assert.deepEqual([await nameOf(null), await nameOf(['boardJobOf(held, [...customers, createdCust].filter(Boolean))', 'boardJobOf(held, customers)'])], ['New Co', 'Boiler service'], 'taken out, it is red');
-    // Listed already: once, as stored.
-    const dupe = await newJob({ form: typed, answers: [(b) => NJ_IN_USE('customer', CUST(b, THEIRS)), (b) => onceOf(201, { location: LOCATION(b) }), (b) => onceOf(201, { job: NJ_STORED(b) })], uuid: () => 'k', custsListed: [{ id: 'dcust_k', name: 'New Co' }, NJ_CUST] });
-    assert.deepEqual(dupe.custs.map((c) => [c.id, c.name]), [['cust_1', 'Acme'], ['dcust_k', 'New Co Inc']], 'REGRESSION: the customer listed twice');
-    // The ids given up once held: another New Job of the same customer, address or job makes its own.
-    const held = { current: {} }, maybe = { current: new Set() };
-    await newJob({ form: typed, answers: [(b) => NJ_IN_USE('customer', CUST(b)), (b) => NJ_IN_USE('location', LOCATION(b)), (b) => NJ_IN_USE('job', NJ_STORED(b))], heldNewJobIds: held, maybeNewJobIds: maybe });
-    assert.deepEqual([held.current, maybe.current.size], [{}, 0]);
-    // Held, then a later step refused: the form open on what was made, said about that step.
-    const jobRefused = await newJob({ form: typed, answers: [(b) => NJ_IN_USE('customer', CUST(b)), (b) => NJ_IN_USE('location', LOCATION(b)), onceOf(404, { error: 'That deal is not in this organization.' })] });
-    assert.deepEqual([jobRefused.errors, jobRefused.shown, jobRefused.jobsSame, jobRefused.custs.length], [['', 'That deal is not in this organization.'], [], true, 2]);
-    // Never a row of another id, or a body with none.
-    for (const row of [{ id: 'other' }, null]) {
-        const c = await newJob({ form: typed, answers: [NJ_IN_USE('customer', row)] });
-        assert.deepEqual([c.errors, c.sent.length, c.custsSame, c.forms], [['', 'The customer was not created — That customer id is already in use.'], 1, true, []], 'REGRESSION: a customer that is not the one sent taken');
-        const l = await newJob({ form: { ...typed, customerId: 'cust_1' }, answers: [NJ_IN_USE('location', row)] });
-        assert.deepEqual([l.errors, l.sent.length, l.forms], [['', 'The job address was not saved — That location id is already in use.'], 1, []], 'REGRESSION: an address that is not the one sent taken');
-    }
-    // After an org switch, at either step: no next request, nothing listed or said.
-    const atCust = await newJob({ form: typed, answers: [(b) => NJ_IN_USE('customer', CUST(b))], switchAt: 0 });
-    assert.deepEqual([atCust.sent.length, atCust.errors, atCust.custsSame, atCust.forms], [1, [''], true, []]);
-    const atLoc = await newJob({ form: { ...typed, customerId: 'cust_1' }, answers: [(b) => NJ_IN_USE('location', LOCATION(b))], switchAt: 0 });
-    assert.deepEqual([atLoc.sent.length, atLoc.errors, atLoc.forms, atLoc.shown], [1, [''], [], []]);
-    // Red, each over the Save as extracted with its one line changed in memory.
-    const run = (edit) => newJob({ form: typed, uuid: () => 'k', custsListed: [{ id: 'dcust_k', name: 'New Co' }], edit, answers: [(b) => NJ_IN_USE('customer', CUST(b, THEIRS)), (b) => NJ_IN_USE('location', LOCATION(b)), (b) => NJ_IN_USE('job', NJ_STORED(b))] });
-    const seen = (d) => [d.errors, d.sent.map(([, , b]) => b), d.custs, d.shown];
-    for (const line of [["heldCreate(r.status, refused, 'customer', newCustId);", 'null;'], ["lheld = heldCreate(lres.status, lr.body, 'location', locId);", 'lheld = null;'],
-        ['if (cheld) { cdata = { customer: cheld }; return', 'if (cheld) { return'], ['setCustomers(prev => [...prev.filter(c => c.id !== createdCust.id), createdCust]);', 'setCustomers(prev => [...prev, createdCust]);']]) {
-        assert.notDeepEqual(seen(await run(line)), seen(await run(null)), `taken out, it is red: ${line[0]}`);
-    }
-    for (const line of ['custHeld.landed();', 'locAsk.landed();', 'jobAsk.landed();']) {
-        const h = { current: {} };
-        await newJob({ form: typed, heldNewJobIds: h, edit: [line, ''], answers: [(b) => NJ_IN_USE('customer', CUST(b)), (b) => NJ_IN_USE('location', LOCATION(b)), (b) => NJ_IN_USE('job', NJ_STORED(b))] });
-        assert.equal(Object.keys(h.current).length, 1, `taken out, it is red: ${line}`);
-    }
+        [['if (words) setCreateSaid(', 'if (true) setCreateSaid('], {}], [['if (words) setCreateSaid(', 'if (false) setCreateSaid('], SCHED],
+        [["if (stored.status === 'unscheduled') setSelectedJobId(stored.id);", 'setSelectedJobId(stored.id);'], SCHED],
+        [["if (stored.status === 'unscheduled') setSelectedJobId(stored.id);", ''], {}],
+        [['setJobsRaw(prev => [stored, ...prev.filter(j => j.id !== stored.id)]);', ''], {}],
+        [['if (held) { data = refused; return { ok: true, status: r.status }; }', ''], {}], [['setCreateSaid(null);', ''], {}],
+    ]) assert.notEqual(seen(await heldJobPress({ over, edit: line })), seen(await heldJobPress({ over })), `taken out, it is red: ${line[0]}`);
 });
 
 test('§0.290: New Job\'s banner — a create answered with a job that stands otherwise, above every view until its Close; Open job closes it and opens the record; the Save itself never moves the view — RUN and WIRING', () => {
@@ -6938,9 +6700,8 @@ test('§0.290: New Job\'s banner — a create answered with a job that stands ot
     const save = between(d, '    const handleSaveNewJob = async () => {', '\n    };');
     assert.ok(!/setView\(|openJobRecord\(|setOpenJobRequest\(/.test(save), 'REGRESSION: the Save moves the view');
     order(save, "setNewJobError('');", 'setCreateSaid(null);', 'const askedOrg = requestOrg();');
-    // The one id rule: each create asks askHeld, gives up on a refusal heard, lets go once landed.
-    assert.equal(count(save, 'askHeld('), 3);
-    assert.ok(!save.includes('heldNewJobIds'), 'REGRESSION: an id held or given up outside askHeld');
+    // Moved in §0.444: one request, by one body — no customer or address made on its own (the ids: run above).
+    assert.equal(count(save, 'dbFetch('), 1);
 });
 
 // The mass schedule: the first refusal's words, with the job they are about.
@@ -7082,12 +6843,12 @@ test('Part 11: the shift pattern\'s save and the job card\'s update throw the ho
     const hours = async (answer) => {
         const did = { sent: [] };
         const start = [{ id: 'dtech_1', workingHours: null }, { id: 'dtech_2' }];
-        const raw = stateOf(start);
-        const fn = p10Fn(DISPATCH, '    const saveWorkingHours = async (techId, workingHours) => {', '\n    };', ['dbFetch', 'readRefusal', 'setTechsRaw', ...U4_NAMES], 'saveWorkingHours')(
-            p11Fetch(did, answer, { now: 'org_a' }), readRefusal, raw.set, ...U4);
+        const raw = stateOf(start), board = stateOf([{ id: 'dtech_1', name: 'Ann', workingHours: {} }, { id: 'dtech_2' }]);   // §0.444: the board's copy too
+        const fn = p10Fn(DISPATCH, '    const saveWorkingHours = async (techId, workingHours) => {', '\n    };', ['dbFetch', 'readRefusal', 'setTechsRaw', ...U4_NAMES, 'setTechs', 'normaliseTech'], 'saveWorkingHours')(
+            p11Fetch(did, answer, { now: 'org_a' }), readRefusal, raw.set, ...U4, board.set, (t) => ({ id: t.id, workingHours: t.workingHours || {} }));
         let thrown = null;
         try { await fn('dtech_1', { mon: null }); } catch (e) { thrown = e; }
-        return { ...did, said: thrown ? failureWords(thrown) : null, unknown: thrown ? unknownOf(thrown) : null, raw: raw.value, same: raw.value === start };
+        return { ...did, said: thrown ? failureWords(thrown) : null, unknown: thrown ? unknownOf(thrown) : null, raw: raw.value, same: raw.value === start, board: board.value };
     };
     const card = async (answer) => {
         const did = { sent: [], busy: [] };
@@ -7119,6 +6880,7 @@ test('Part 11: the shift pattern\'s save and the job card\'s update throw the ho
     assert.deepEqual([bare.said, bare.same], [null, true]);
     const hl = await hours(onceOf(200, { technician: { id: 'dtech_1', workingHours: { mon: null } } }));
     assert.deepEqual([hl.said, hl.raw[0].workingHours, hl.sent[0][2]], [null, { mon: null }, { id: 'dtech_1', workingHours: { mon: null } }]);
+    assert.deepEqual(hl.board, [{ id: 'dtech_1', name: 'Ann', workingHours: { mon: null } }, { id: 'dtech_2' }], 'REGRESSION: the board read the old shift until a reload');
     const hu = await hours(P11_UNREADABLE());
     assert.deepEqual([hu.said, hu.same], [null, true], 'landed with no answer read: nothing changes, as before');
     const cl = await card(onceOf(200, { job: { id: 'job_1', status: 'en_route' } }));
@@ -13946,20 +13708,19 @@ test('§0.266 / §0.290 / §0.291 Dispatch: a create sent again writes nothing, 
     const custPost = between(cust, "\n        if (event.httpMethod === 'POST') {", "\n        if (event.httpMethod === 'PUT') {");
     const locPost = between(cust, "\n            if (event.httpMethod === 'POST') {", "\n            if (event.httpMethod === 'PUT') {");
     const inUse = (what) => `return { statusCode: 409, headers, body: JSON.stringify({ error: 'That ${what} id is already in use.' }) };`;
-    // The job: held look, links (asked of no row), the insert alone, nothing written — held again, then the words — and only
-    // then the history (once, 'Job created'), the notice (from no job) and the audit.
+    // Moved in §0.444: the job's create is one batch with the customer and the address it makes — plain, so an id already used
+    // aborts it whole. Its look, its links, its loss answered with the job, its history and its audits are RUN in
+    // tests/job-create.test.mjs (JC1, JC10, JC11); held here: the look before the links, and the audits before the notice.
     order(jobPost, "return { statusCode: 400, headers, body: JSON.stringify({ error: 'id, customerId, title required' }) };", '\n            const landed = await heldJob(orgId, data.id);\n            if (landed) return landed;',
-        'const linked = await checkLinks(JOB_LINKS, data, null, orgId);', 'if (linked.error) return', 'await withNumberRetry(async () => {', 'const r = buildRow(await nextJobNumber(orgId, requestYear(event)));',
-        'const [w] = await db.insert(dispatchJobs).values(r).onConflictDoNothing({ target: dispatchJobs.id }).returning();', 'return { row: r, written: w };',
-        '\n            if (!written) {\n                const beside = await heldJob(orgId, data.id);\n                if (beside) return beside;\n            }', `if (!written) ${inUse('job')}`,
-        "\n            await recordStatusChange(orgId, data.id, null, row.status, userId, 'Job created');", "await auditAs(orgId, userId, { action: 'dispatch_job.created'", 'await notifyCustomer({ orgId, before: null, after: written,');   // the audit row before the notice since §0.439
-    assert.equal(count(jobPost, 'recordStatusChange('), 1, 'REGRESSION: a status-history write the re-POST makes');
+        'await checkLinks(JOB_LINKS, data, null, orgId);', 'if (linked.error) return', 'await withNumberRetry(async () => {', 'db.insert(dispatchJobs).values(row).returning(),',
+        'const beside = await heldJob(orgId, data.id);', 'if (beside) return beside;', 'if (lost instanceof JobIdTaken) return { statusCode: 409,', 'await writeAudits(orgId, userId, [', 'await notifyCustomer({ orgId, before: null, after: written,');   // the audit row before the notice since §0.439
+    assert.equal(count(jobPost, "'Job created'"), 1, 'REGRESSION: a status-history write the re-POST makes');
     // Who made it is the caller; nothing is taken from a row it would have written over.
     order(jobPost, 'createdBy:        userId ?? null,', 'dispatchedBy:     null,');
     // The customer.
     order(custPost, "return { statusCode: 400, headers, body: JSON.stringify({ error: 'id and name required' }) };", '\n            const landed = await heldCustomer(orgId, data.id);\n            if (landed) return landed;',
         'const linked = await checkLinks(CUSTOMER_LINKS, data, null, orgId);', 'if (linked.error) return', 'if (data.accountId) {', 'const other = await accountTaken(orgId, data.accountId, data.id);', 'if (other) return takenReply(other);',
-        'await withNumberRetry(async () => {', 'const [made] = await db.insert(dispatchCustomers).values(buildRow(await nextCustomerNumber(orgId)))', '.onConflictDoNothing({ target: dispatchCustomers.id }).returning();',
+        'await withNumberRetry(async () => {', 'const row = buildRow(await nextCustomerNumber(orgId));', 'const [, [made]] = await db.batch([', 'customersLock(orgId),', 'db.insert(dispatchCustomers).values(row).onConflictDoNothing({ target: dispatchCustomers.id }).returning(),',   // behind the customers' lock since §0.444
         '\n            if (!inserted) {\n                const beside = await heldCustomer(orgId, data.id);\n                if (beside) return beside;\n            }', `if (!inserted) ${inUse('customer')}`, "await auditAs(orgId, auth.userId, { action: 'dispatch_customer.created'");
     // The location: its row looked for before its customer is asked (one deleted since is no refusal of a create that landed).
     order(locPost, "return { statusCode: 400, headers, body: JSON.stringify({ error: 'id, customerId, name, address, city required' }) };", '\n                const landed = await heldLocation(orgId, data.id);\n                if (landed) return landed;',
@@ -13991,7 +13752,6 @@ test('§0.266 / §0.290 / §0.291 Dispatch: a create sent again writes nothing, 
             `\n            await auditAs(orgId, ${who}, { action: '${entity}.created'`, `return { statusCode: 201, headers, body: JSON.stringify({ ${answered} }) };`);
     }
     for (const [name, post, held, table, entity, src, fn, words, key, shown] of [
-        ['the job', jobPost, 'heldJob(', 'dispatchJobs', 'dispatch_job', jobs, 'heldJob', 'job', 'job', 'normaliseJob(held)'],
         ['the customer', custPost, 'heldCustomer(', 'dispatchCustomers', 'dispatch_customer', cust, 'heldCustomer', 'customer', 'customer', 'normaliseCust(held)'],
         ['the location', locPost, 'heldLocation(', 'dispatchServiceLocations', 'dispatch_location', cust, 'heldLocation', 'location', 'location', 'normaliseLoc(held)'],
         // Moved in §0.291: and the five.
@@ -14055,7 +13815,9 @@ test('§0.268 THE CLASS — no Dispatch POST or PUT reads its row again after it
     // job's locked read a with-list the update joins, returning the job as written and as it was — pinned here by its lines.
     // Moved in §0.318 (18 → 17): the customer edit's update sits in a try — the index's refusal said (accountTakenAfter) — so
     // `const [updated] = …` reads `[updated] = …` after a `let`; it still answers from its own write, pinned here by its lines.
-    assert.ok(answered >= 17, `the answered writes scanned (${answered}) — one the scan stops reaching fails here (the §0.268 review)`);
+    // Moved in §0.444 (17 → 15): the job's create and the customer's each answer from their insert inside a batch — RUN in
+    // tests/job-create.test.mjs (JC1, JC14).
+    assert.ok(answered >= 15, `the answered writes scanned (${answered}) — one the scan stops reaching fails here (the §0.268 review)`);
     assert.ok(code(read('netlify/functions/dispatch-customers.mjs')).includes("                [updated] = await db.update(dispatchCustomers).set(updates)\n                    .where(and(eq(dispatchCustomers.id, id), eq(dispatchCustomers.orgId, orgId))).returning();\n"),
         'the customer edit answered from its own write (§0.318: in a try)');
     {
@@ -14064,8 +13826,9 @@ test('§0.268 THE CLASS — no Dispatch POST or PUT reads its row again after it
         // Moved in §0.289 (its argument was fromStatus alone, `seen` the status condition): it takes all the save's screen saw
         // (`saw`), and the locked read finds the job only while its status, its appointment — each column — and its crew stand
         // as named, one not named never compared; the crew's list compared as the list it is, however stored (coCrew).
-        const ow = between(code(read('netlify/functions/dispatch-jobs.mjs')), 'async function officeWrite(orgId, id, updates, saw = {}) {', '\n}\n');
-        order(ow, 'const a = saw.appointment, c = saw.crew;', 'const seen = and(', "saw.status === undefined ? undefined : textIs(dispatchJobs.status, 'unscheduled', saw.status),",
+        const ow = between(code(read('netlify/functions/dispatch-jobs.mjs')), 'async function officeWrite(orgId, id, updates, saw = {}, pair = null) {', '\n}\n');
+        // Since §0.444 the job's customer and deal too, as the save judged them (`pair`; RUN in tests/job-create.test.mjs JC12).
+        order(ow, 'const a = saw.appointment, c = saw.crew;', 'const seen = and(', 'pair ? sql`${dispatchJobs.customerId} is not distinct from', ' : undefined,', "saw.status === undefined ? undefined : textIs(dispatchJobs.status, 'unscheduled', saw.status),",
             "a && and(textIs(dispatchJobs.scheduledDate, '', a.scheduledDate), textIs(dispatchJobs.scheduledStart, '', a.scheduledStart),",
             // Moved in §0.289's review: and the length every end, shift and clash is worked out from, as text — none is ''.
             "textIs(dispatchJobs.scheduledEnd, '', a.scheduledEnd), textIs(dispatchJobs.timeSlot, 'anytime', a.timeSlot),",
@@ -14112,9 +13875,9 @@ test('§0.268 THE CLASS — no Dispatch POST or PUT reads its row again after it
     // Moved in §0.290: the insert is a create alone (it was an upsert). What it reads after a write is only ever after one that
     // took nothing (heldJob / heldCustomer / heldLocation inside the miss's own branch, pinned whole in §0.266 / §0.290 above):
     // a write that landed still answers from itself.
-    order(jobs, '\n                const [w] = await db.insert(dispatchJobs).values(r).onConflictDoNothing({ target: dispatchJobs.id }).returning();\n                return { row: r, written: w };',
-        '\n            if (!written) {\n                const beside = await heldJob(orgId, data.id);', "if (!written) return { statusCode: 409, headers, body: JSON.stringify({ error: 'That job id is already in use.' }) };",
-        "\n            await recordStatusChange(orgId, data.id, null, row.status, userId, 'Job created');");
+    // Moved in §0.444: the insert, its history with it, is a batch; its loss reads the job it met, and no write follows one.
+    order(jobs, 'db.insert(dispatchJobs).values(row).returning(),', "db.insert(dispatchJobStatusHistory).values(statusRow(orgId, data.id, null, row.status, userId, 'Job created')),",
+        '\n            } catch (lost) {', 'const beside = await heldJob(orgId, data.id);', "if (lost instanceof JobIdTaken) return { statusCode: 409, headers, body: JSON.stringify({ error: 'That job id is already in use.' }) };", 'await writeAudits(orgId, userId, [');
     // An update whose row went since it was read: 404 before its status history or notice — each path by its own lines (the
     // §0.268 review: 12-space needles also matched the field path's 16-space lines, so a 404 moved after the dispatcher's
     // notice passed). A needle's leading newline holds it to its own indent.
@@ -14123,8 +13886,8 @@ test('§0.268 THE CLASS — no Dispatch POST or PUT reads its row again after it
     // (gone a 404, else 'already' or 'stale') — still before the history and the notice.
     // Moved in §0.289: handed all the screen saw (named.seen — seenIn's, its refusal a 400 before any write), its miss too.
     order(jobs, '\n            const named = seenIn(data);', '\n            if (named.error) return { statusCode: 400, headers, body: JSON.stringify({ error: named.error, field: named.field }) };',
-        '\n            const { before: replaced, written } = await officeWrite(orgId, id, updates, named.seen);');
-    const dispatcherPut = between(jobs, '\n            const { before: replaced, written } = await officeWrite(orgId, id, updates, named.seen);', '\n            const updated = await jobAfterNotice(orgId, id, written);');
+        '\n            const { before: replaced, written } = await officeWrite(orgId, id, updates, named.seen, pair);');
+    const dispatcherPut = between(jobs, '\n            const { before: replaced, written } = await officeWrite(orgId, id, updates, named.seen, pair);', '\n            const updated = await jobAfterNotice(orgId, id, written);');
     order(dispatcherPut, '\n            if (!written) return await missedOfficeJob(orgId, id, updates, named.seen);',
         '\n            const fromStatus = replaced.status;', '\n            if (toStatus && toStatus !== fromStatus) {', '\n            await notifyCustomer({ orgId, before: replaced, after: written,');
     const fieldPut = between(jobs, '\n                const [written] = await db.update(dispatchJobs).set(updates)', '\n                const updatedRow = await jobAfterNotice(orgId, id, written);');
@@ -14149,7 +13912,7 @@ test('§0.269 quote → job: the customer it makes, the job, its lines and its h
     // Every refusal before any write: the 404s, the 422, the 409s (already, and two customers).
     const firstWrite = post.indexOf('await withNumberRetry(');
     assert.ok(firstWrite > 0, 'the one write');
-    for (const refusal of ["return reply(404, { error: 'Quote not found' });", 'return reply(422,', "code: 'already', job: existing });", "return reply(409, { error: dealCustomerRefusal(found, 'server'),"]) {
+    for (const refusal of ["return reply(404, { error: 'Quote not found' });", 'return reply(422,', "code: 'already', job: existing });", 'if (found.refusal) return reply(409, await refusalOf(auth, found, lists));']) {
         assert.ok(post.indexOf(refusal) >= 0 && post.indexOf(refusal) < firstWrite, `REGRESSION: a refusal after the write — ${refusal}`);
     }
     // One write: the retry's batch. No insert, update or read of a written row anywhere else in the POST.
@@ -14160,13 +13923,14 @@ test('§0.269 quote → job: the customer it makes, the job, its lines and its h
     assert.ok(!post.includes('.catch(() => {})'), 'REGRESSION: a write in the batch whose failure is swallowed');
     const batch = between(post, 'const made = await db.batch([', '            ]);');
     // Since §0.441 the batch opens with the quote locked and no job of it (oneJobOf, run in tests/quote-server.test.mjs).
-    order(batch, '...oneJobOf(orgId, quote.id),', "...(customerCreated ? [db.insert(dispatchCustomers).values({", 'db.insert(dispatchJobs).values({', '}).returning(),',
+    // Since §0.444 what opens it holds the org's customers as read, or the customer it takes, too (`opening`).
+    order(batch, '...opening,', "...(customerCreated ? [db.insert(dispatchCustomers).values({", 'db.insert(dispatchJobs).values({', '}).returning(),',
         '...(rows.length ? [db.insert(dispatchJobLineItems).values(rows)] : []),', 'db.insert(dispatchJobStatusHistory).values({');
-    assert.ok(post.includes('return made[customerCreated ? 3 : 2][0];'), 'the job, from its own insert — after the customer when one is made');
+    assert.ok(post.includes('return made[opening.length + (customerCreated ? 1 : 0)][0];'), 'the job, from its own insert — after the customer when one is made');
     // Both numbers are taken inside the retry, so a collision runs the whole batch again on fresh numbers.
     // Moved in §0.318: `written` is declared before a try — the index's refusal of the customer it makes said (JOB_CUSTOMER_RACE).
     const retry = between(post, 'written = await withNumberRetry(async () => {', "}, { label: 'job or customer number' });");
-    order(retry, 'const customerNumber = customerCreated ? await nextCustomerNumber(orgId) : null;', 'const jobNumber = await nextJobNumber(orgId, requestYear(event));', 'const made = await db.batch([');
+    order(retry, 'const customerNumber = customerCreated ? await nextCustomerNumber(orgId) : null;', 'const jobNumber = await nextJobNumber(orgId, requestYear(event));', 'const opening = [...oneJobOf(orgId, quote.id),', 'const made = await db.batch([');
     // The audits only after it all landed.
     order(post, "}, { label: 'job or customer number' });", "if (customerCreated) await auditAs(orgId, userId, { action: 'dispatch_customer.created'", "action: 'dispatch_job.created_from_quote'");
 });

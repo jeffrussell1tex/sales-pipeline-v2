@@ -157,6 +157,7 @@ test("WIRING: each read that decides is this org's alone, and the caller's is ke
 const methodsOf = (list) => list.flatMap((x) => x.split(' ').slice(1).map((m) => `${x.split(' ')[0]} ${m}`)).sort();
 const EXPECT_THREW = [
     'accounts DELETE GET POST PUT', 'activities DELETE GET POST PUT', 'ai-score POST', 'contacts DELETE GET POST PUT',
+    'dispatch-jobs GET POST PUT',   // §0.444: whether they may read the deal a job names, or New Job asks of
     'dispatch-plan-visits POST', 'documents DELETE GET PATCH POST PUT', 'duplicates GET',
     'lead-requests DELETE GET POST PUT', 'leads DELETE GET POST PUT', 'opportunities DELETE GET POST PUT',
     'quote-email POST', 'quote-pdf POST', 'quote-to-job GET POST', 'quotes GET POST PUT', 'recommendation-log GET',

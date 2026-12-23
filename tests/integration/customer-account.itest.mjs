@@ -11,7 +11,7 @@
 //   C4  a merge that would leave the survivor two customers (red first): 409 in words naming both, nothing written —
 //       no merge log, the account merged away still live, each customer where it stood.
 //   C5  CONTROL: a merge where only the account merged away has a customer moves it to the survivor; its Undo moves
-//       it back.
+//       it back. It keeps its own name, and the merge says so (state §0.444).
 //   C6  a backup restore (red first): a file customer on an account another customer holds lands with no account, and
 //       the restore says so; of two file customers on one free account, the first keeps it.
 //   C7  org B's rows are as seeded.
@@ -191,6 +191,10 @@ test('C5 — CONTROL: a merge where only the account merged away has a customer 
     const r = await call(mergeFn, 'POST', { body: { entityType: 'account', survivorId: LONE_SURV, archivedId: LONE_OLD, performedBy: 'Cacct Admin' } });
     assert.equal(r.status, 200, JSON.stringify(r.body));
     assert.deepEqual(await onAccount(LONE_SURV), [ID('c_lone')], 'moved to the survivor');
+    assert.deepEqual(r.body.customerMoved, { name: 'Cacct Lone Customer', customerNumber: 'CUST-0903' }, 'and named: its name is not the survivor\'s (state §0.444)');
+    assert.equal((await one(dispatchCustomers, ID('c_lone'))).name, 'Cacct Lone Customer', 'no customer renamed');
+    const [said] = (await rowsOf(auditLog)).filter((x) => x.action === 'account.merged' && x.entityId === LONE_SURV);
+    assert.match(said.detail, / · Dispatch customer “Cacct Lone Customer” \(CUST-0903\) moved too, keeping its own name · undo mrg_/);
     const u = await call(mergeFn, 'POST', { body: { reverse: true, mergeLogId: r.body.mergeLogId } });
     assert.equal(u.status, 200, JSON.stringify(u.body));
     assert.deepEqual([await onAccount(LONE_OLD), await onAccount(LONE_SURV)], [[ID('c_lone')], []], 'back on the account merged away');

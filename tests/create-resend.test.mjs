@@ -253,7 +253,7 @@ const VIEW_PROPS = (() => {
     assert.equal(uses.length, 1, 'CustomersView drawn once');
     return Object.fromEntries(uses[0].attributes.map((a) => [a.name.name, a.value?.expression]));
 })();
-const parentOnSaved = (setCustomers) => new Function('setCustomers', `return ${textOf(VIEW_PROPS.onSaved)};`)(setCustomers);
+const parentOnSaved = (setCustomers) => new Function('setCustomers', 'setJobs', 'boardJobOf', `return ${textOf(VIEW_PROPS.onSaved)};`)(setCustomers, () => {}, () => ({}));   // moved in §0.444: the board's cards of that customer follow (tests/dispatch-board.test.mjs DB6)
 const parentOnSaid = (setCreateSaid) => new Function('setCreateSaid', `return ${textOf(VIEW_PROPS.onSaid)};`)(setCreateSaid);
 
 const answerOf = (status, body) => ({ ok: status >= 200 && status < 300, status, json: async () => (body === undefined ? JSON.parse('<html>') : clone(body)) });
@@ -340,17 +340,17 @@ const GONE_WORDS = 'The customer was already created by an earlier press. What y
 const CUSTOMERS = read('netlify/functions/dispatch-customers.mjs');
 const JOBS = read('netlify/functions/dispatch-jobs.mjs');
 const fnNode = (src, ast, name) => {
-    const all = ast.program.body.filter((n) => n.type === 'FunctionDeclaration' && n.id.name === name);
+    const all = ast.program.body.map((n) => (n.type === 'ExportNamedDeclaration' && n.declaration ? n.declaration : n)).filter((n) => n.type === 'FunctionDeclaration' && n.id.name === name);
     assert.equal(all.length, 1, `one ${name}`);
     return all[0];
 };
 const CUSTOMERS_AST = parseOf(CUSTOMERS);
 const JOBS_AST = parseOf(JOBS);
 const storedAs = (() => {
-    let build = null;
-    walk(CUSTOMERS_AST.program, (n) => { if (n.type === 'VariableDeclarator' && n.id.name === 'buildRow') { assert.equal(build, null, 'one buildRow'); build = n.init; } });
+    let build = null;   // customerRowOf since §0.444: New Job's one request stores its customer by it too
+    walk(CUSTOMERS_AST.program, (n) => { if (n.type === 'VariableDeclarator' && n.id.name === 'customerRowOf') { assert.equal(build, null, 'one customerRowOf'); build = n.init; } });
     const norm = fnNode(CUSTOMERS, CUSTOMERS_AST, 'normaliseCust');
-    return (data) => clone(new Function('data', 'orgId', `${CUSTOMERS.slice(norm.start, norm.end)}\nreturn normaliseCust((${CUSTOMERS.slice(build.start, build.end)})('CUST-0007'));`)(clone(data), 'org_a'));
+    return (data) => clone(new Function('data', 'orgId', 'defaultPropertyTypeOf', `${CUSTOMERS.slice(norm.start, norm.end)}\nreturn normaliseCust((${CUSTOMERS.slice(build.start, build.end)})(orgId, data, 'CUST-0007', {}));`)(clone(data), 'org_a', defaultPropertyTypeOf));
 })();
 
 test('V1 — landed: the customer as stored joins the list, selected, the form closed, "Saved."; an answer that cannot be read keeps the copy sent — RUN', async () => {
@@ -714,12 +714,13 @@ const BLOCKS = sourceOf('dispatch-schedule-blocks.mjs'), PLANS = sourceOf('dispa
 // own — the file's own helpers the block reads, taken from the source; after — what its held answer reads besides the row.
 const CREATES = [
     { what: 'job', src: JOBS, ast: JOBS_AST, held: 'heldJob', table: 'dispatchJobs', key: 'job', normalise: 'normaliseJob', made: 'written', links: 'const linked = await checkLinks(JOB_LINKS, data, null, orgId);',
+        batched: true,   // since §0.444 one batch with its customer and address: its held answer, its order, its losses are RUN in tests/job-create.test.mjs
         asks: 'if (!isRecordId(data?.id) ||', list: 'JOB_LINKS', own: ['JOB_SHAPES'], number: 'await nextJobNumber(orgId, requestYear(event))', words: 'That job id is already in use.', first: "await recordStatusChange(orgId, data.id, null, row.status, userId, 'Job created');" },
     { what: 'customer', src: CUSTOMERS, ast: CUSTOMERS_AST, held: 'heldCustomer', table: 'dispatchCustomers', key: 'customer', normalise: 'normaliseCust', made: 'inserted', links: 'const linked = await checkLinks(CUSTOMER_LINKS, data, null, orgId);',
-        asks: 'if (!isRecordId(data?.id) ||', list: 'CUSTOMER_LINKS', number: 'await nextCustomerNumber(orgId)', words: 'That customer id is already in use.', first: "await auditAs(orgId, auth.userId, { action: 'dispatch_customer.created'" },
+        asks: 'if (!isRecordId(data?.id) ||', list: 'CUSTOMER_LINKS', own: ['customerRowOf'], number: 'await nextCustomerNumber(orgId)', words: 'That customer id is already in use.', first: "await auditAs(orgId, auth.userId, { action: 'dispatch_customer.created'" },
     { what: 'location', src: CUSTOMERS, ast: CUSTOMERS_AST, held: 'heldLocation', table: 'dispatchServiceLocations', key: 'location', normalise: 'normaliseLoc', made: 'inserted',
         links: 'const [ownCust] = await db.select({ id: dispatchCustomers.id }).from(dispatchCustomers) .where(and(eq(dispatchCustomers.id, data.customerId), eq(dispatchCustomers.orgId, orgId)));',
-        asks: 'if (!isRecordId(data?.id) ||', list: null, number: null, words: 'That location id is already in use.', first: "await auditAs(orgId, auth.userId, { action: 'dispatch_location.created'" },
+        asks: 'if (!isRecordId(data?.id) ||', list: null, own: ['locationRowOf'], number: null, words: 'That location id is already in use.', first: "await auditAs(orgId, auth.userId, { action: 'dispatch_location.created'" },
     // §0.291's five.
     { what: 'technician', ...TECHS, held: 'heldTechnician', table: 'dispatchTechnicians', key: 'technician', normalise: 'normalise', made: 'inserted', links: 'const linked = await checkLinks(TECH_LINKS, data, null, orgId);',
         asks: 'if (!isRecordId(data?.id)) return { statusCode: 400,', list: 'TECH_LINKS', own: ['techName', 'loginOf', 'memberIdOf', 'TECH_SHAPES'], after: ['read'],
@@ -789,7 +790,7 @@ test('G1 — THE GUARD: the functions that answer a held id with its row are the
     assert.deepEqual(found, ['dispatch-customers.mjs heldCustomer', 'dispatch-customers.mjs heldLocation', 'dispatch-equipment.mjs heldEquipment', 'dispatch-jobs.mjs heldJob',
         'dispatch-schedule-blocks.mjs heldBlock', 'dispatch-service-plans.mjs heldPlan', 'dispatch-technicians.mjs heldTechnician', 'dispatch-vehicles.mjs heldVehicle']);
     assert.deepEqual([CREATES.length, new Set(TABLES).size, new Set(CREATES.map((c) => c.held)).size], [8, 8, 8]);
-    for (const c of CREATES) {
+    for (const c of CREATES.filter((x) => !x.batched)) {
         const fn = fnNode(c.src, c.ast, c.held);
         const asked = [];
         // Moved in §0.291: the file's own row builder and helpers, as its source has them; a technician's answer carries its login's member.
@@ -837,6 +838,8 @@ test('G2 — THE GUARD: the held id is asked before any link, the insert names i
         for (const s of c.between || []) { const at = only(s); assert.ok(at > links && at < insertAt, `${c.what}: between its links and its write: ${s}`); }
         // The insert: on its id alone — a taken number is the retry's, never a create that wrote nothing.
         const chain = chainOf(trail, node);
+        // A job's is plain, in its batch: a taken id refuses the batch whole (state §0.444).
+        if (c.batched) { assert.deepEqual(chain.map(([n]) => n), ['values', 'returning'], `${c.what}: REGRESSION — the create is an insert, never an upsert`); continue; }
         assert.deepEqual(chain.map(([n]) => n), ['values', 'onConflictDoNothing', 'returning'], `${c.what}: REGRESSION — the create is an insert, never an upsert`);
         assert.equal(codeOf(c.src, chain[1][1][0]), `{ target: ${c.table}.id }`);
         assert.equal(chain[1][1].length, 1);
@@ -873,7 +876,7 @@ test('G2 — THE GUARD: the held id is asked before any link, the insert names i
         });
     }
     assert.deepEqual(inserts.sort(), ['dispatch-customers.mjs dispatchCustomers values.onConflictDoNothing.returning', 'dispatch-customers.mjs dispatchServiceLocations values.onConflictDoNothing.returning',
-        'dispatch-equipment.mjs dispatchEquipment values.onConflictDoNothing.returning', 'dispatch-jobs.mjs dispatchJobs values.onConflictDoNothing.returning',
+        'dispatch-equipment.mjs dispatchEquipment values.onConflictDoNothing.returning', 'dispatch-jobs.mjs dispatchCustomers values', 'dispatch-jobs.mjs dispatchJobs values.returning', 'dispatch-jobs.mjs dispatchServiceLocations values',
         'dispatch-schedule-blocks.mjs dispatchScheduleBlocks values.onConflictDoNothing.returning', 'dispatch-service-plans.mjs dispatchServicePlans values.onConflictDoNothing.returning',
         'dispatch-technicians.mjs dispatchTechnicians values.onConflictDoNothing.returning', 'dispatch-vehicles.mjs dispatchVehicles values.onConflictDoNothing.returning', 'quote-to-job.mjs dispatchCustomers values', 'quote-to-job.mjs dispatchJobs values.returning']);
 });
@@ -889,6 +892,7 @@ const runPost = async (c, { body, heldReads = [], madeRows, linksAnswer = { set:
             log.push(['read', t.name, w]);
             return t.name === 'users' ? members : t.name === c.table ? holders : owner;
         } }) }),
+        batch: (list) => Promise.all(list),
         insert: (t) => ({ values: (v) => ({ onConflictDoNothing: (o) => ({ returning: async () => {
             log.push(['insert', t.name, o.target, v]);
             if (tries++ < numberTaken) throw Object.assign(new Error('taken'), { code: '23505' });
@@ -914,6 +918,7 @@ const runPost = async (c, { body, heldReads = [], madeRows, linksAnswer = { set:
         isRecordId, fitRefusal: () => null,   // likewise (state §0.419): what a row may hold is tests/create-inputs.test.mjs's, over the real tables
         checkLinks: async (l, d, stored, org) => { log.push(['links', l, stored, org]); return linksAnswer; },
         accountTaken: async (org, acc) => { log.push(['account', acc]); return null; }, takenReply: () => ({ statusCode: 409, taken: true }),
+        customersLock: async () => [],   // the lock every customer is made behind (state §0.444)
         accountLinkOf, accountTakenAfter: async (err) => { throw err; },   // since §0.318: a blank account is none; the index's refusal (not met here)
         withNumberRetry: async (attempt) => { for (;;) try { return await attempt(); } catch (e) { if (e.code !== '23505') throw e; } },
         requestYear: () => '2026', nextJobNumber: async () => `JOB-${++n}`, nextCustomerNumber: async () => `CUST-${++n}`,
@@ -946,8 +951,9 @@ const FRESH = {
     plan: ['held', 'links', 'insert', 'audit'],
 };
 
-test('G3 — THE GUARD: the eight creates — a fresh id made once; a held one answered with its row, no link asked, nothing written; two at once; another org\'s id the words alone — RUN', async () => {
-    for (const c of CREATES) {
+test('G3 — THE GUARD: the seven creates of one row (a job\'s batch: tests/job-create.test.mjs) — a fresh id made once; a held one answered with its row, no link asked, nothing written; two at once; another org\'s id the words alone — RUN', async () => {
+    assert.deepEqual(CREATES.filter((c) => c.batched).map((c) => c.what), ['job']);
+    for (const c of CREATES.filter((x) => !x.batched)) {
         const body = BODIES[c.what];
         const byIdAndOrg = ['held', ['and', [`${c.table}.id`, 'x1'], [`${c.table}.org_id`, 'org_a']]];
         // Fresh.
@@ -1067,8 +1073,8 @@ test('G5 — THE GUARD: every screen that reads a create that had landed names t
         walk(parseOf(src).program, (n) => { if (isCall(n) && n.callee.name === 'heldCreate') calls.push(`${f.split('/').at(-1)} ${n.arguments.slice(2).map((a) => codeOf(src, a)).join(' ')}`); });
     }
     assert.deepEqual(calls.sort(), ["DispatchServicePlansDetail.jsx 'plan' draft.id",
-        "DispatchTab.jsx 'block' blk.id", "DispatchTab.jsx 'customer' draft.id", "DispatchTab.jsx 'customer' newCustId", "DispatchTab.jsx 'job' body.id",
-        "DispatchTab.jsx 'location' locId", "DispatchTab.jsx 'location' locId", "DispatchTab.jsx 'technician' draft.id",
+        "DispatchTab.jsx 'block' blk.id", "DispatchTab.jsx 'customer' draft.id", "DispatchTab.jsx 'job' body.id",   // moved in §0.444: New Job makes its customer and address with the job
+        "DispatchTab.jsx 'location' locId", "DispatchTab.jsx 'technician' draft.id",
         "DispatchVehiclesDetail.jsx 'item' eDraft.id", "DispatchVehiclesDetail.jsx 'vehicle' vDraft.id", 'DispatchVehiclesDetail.jsx key row.id']);
     const named = new Set(calls.map((c) => c.match(/'(\w+)'/)?.[1]).filter(Boolean));
     assert.deepEqual([...named].sort(), CREATES.map((c) => c.key).sort(), 'REGRESSION — a key no function answers: the create that landed is never read');

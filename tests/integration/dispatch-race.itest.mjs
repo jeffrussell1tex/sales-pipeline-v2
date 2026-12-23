@@ -68,7 +68,7 @@ QueryPromise.prototype.then = function (ok, bad) {
 const { db } = await import('../../db/index.js');
 const { handler: jobsFn } = await import('../../netlify/functions/dispatch-jobs.mjs');
 const { notifyCustomer } = await import('../../netlify/functions/_customerNotify.mjs');
-const { settings, dispatchJobs, dispatchJobStatusHistory, dispatchCustomers, dispatchTechnicians, auditLog } = await import('../../db/schema.js');
+const { settings, opportunities, dispatchJobs, dispatchJobStatusHistory, dispatchCustomers, dispatchTechnicians, auditLog } = await import('../../db/schema.js');
 const { eq, and, sql } = await import('drizzle-orm');
 
 // ORG NAMESPACE: this file owns 'itest_dispatch_race_*', and only this file writes to it.
@@ -103,6 +103,7 @@ const cleanup = async () => {
     for (const o of [A, B]) {
         await db.delete(dispatchJobStatusHistory).where(eq(dispatchJobStatusHistory.orgId, o));
         await db.delete(dispatchJobs).where(eq(dispatchJobs.orgId, o));
+        await db.delete(opportunities).where(eq(opportunities.orgId, o));
         await db.delete(dispatchCustomers).where(eq(dispatchCustomers.orgId, o));
         await db.delete(dispatchTechnicians).where(eq(dispatchTechnicians.orgId, o));
         await db.delete(settings).where(eq(settings.orgId, o));
@@ -175,6 +176,31 @@ test("§0.285 with nothing moved, the office's save lands and records its move f
     assert.equal(res2.statusCode, 200, res2.body);
     const job = await jobOf(id2);
     assert.deepEqual([job.scheduledDate, job.techNotes], ['2026-11-27', 'the field']);
+});
+
+// The deal and the customer are judged together (state §0.319), and each save judged its own half against a job the other was
+// moving: a job came to rest on a deal and a customer that is not one of its two (state §0.444).
+test("§0.444 a deal named over a customer another member moved since the read is judged again on the job as it stands: refused, nothing written — and one that still fits lands", async () => {
+    const TWO = ['dcust_itest_dispatch_race_t1', 'dcust_itest_dispatch_race_t2'], DEAL = 'opp_itest_dispatch_race_twin';
+    await db.insert(dispatchCustomers).values(TWO.map((id, n) => ({ id, orgId: A, name: n ? 'ITEST RACE TWIN.' : 'Itest Race Twin', customerNumber: 'CUST-T' + n, customerType: 'commercial' })));
+    await db.insert(opportunities).values({ id: DEAL, orgId: A, pipelineId: 'pipe_itest', stage: 'Closed Won', opportunityName: 'Twin', account: 'Itest Race Twin' });
+    const id = await seed('pair', 'scheduled');
+    await db.update(dispatchJobs).set({ customerId: TWO[0] }).where(and(eq(dispatchJobs.id, id), eq(dispatchJobs.orgId, A)));
+    ranAtRead = false;
+    armedAtRead = otherMove(id, { customerId: CUST[A] });   // off the deal's two, by a save that saw no deal on the job
+    const res = await put(A, { id, opportunityId: DEAL });
+    assert.equal(ranAtRead, true, 'the move ran between the read and the write');
+    assert.deepEqual([res.statusCode, JSON.parse(res.body).code], [409, 'dealCustomers'], res.body);
+    let j = await jobOf(id);
+    assert.deepEqual([j.customerId, j.opportunityId], [CUST[A], null], 'REGRESSION: a job on a deal and a customer that is not one of its two');
+    // The other of the two instead: the pair still fits, so the save lands on it.
+    await db.update(dispatchJobs).set({ customerId: TWO[0] }).where(and(eq(dispatchJobs.id, id), eq(dispatchJobs.orgId, A)));
+    ranAtRead = false;
+    armedAtRead = otherMove(id, { customerId: TWO[1] });
+    const ok = await put(A, { id, opportunityId: DEAL });
+    assert.deepEqual([ranAtRead, ok.statusCode], [true, 200], ok.body);
+    j = await jobOf(id);
+    assert.deepEqual([j.customerId, j.opportunityId], [TWO[1], DEAL]);
 });
 
 test('§0.285 two office moves sent at once to en route: one move recorded, the customer told once (two live requests; the lock itself is proven below)', async () => {

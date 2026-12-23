@@ -30,6 +30,17 @@ export const REACH = {
     'dispatch-jobs': [
         { what: 'a job made on a day, its customer told: the notice, the status link and the trail', method: 'POST', qs: {}, body: { id: 'x1', customerId: 'c1', title: 'Tune-up', status: 'scheduled', scheduledDate: '2026-12-28', assignedTechId: 'tech_me' },
             rows: creating('dispatch_jobs', { settings: [{ ...o, extra: { dispatchEnabled: true, customerNotifications: { enabled: true, confirmationEmail: true, confirmationSms: true, statusLink: true } } }], ...TECH, ...CUST, dispatch_jobs: [JOB] }) },
+        // New Job as one request (state §0.444), and what its batch opens with.
+        { what: 'a job with a new customer on an account, and a new address: the customers held as read, the account still live', method: 'POST', qs: {}, body: { id: 'x1', title: 'Tune-up', newCustomer: { name: 'Acme Plant', accountId: 'acc1' }, newLocation: { address: '1 Main St', city: 'Dallas' } },
+            rows: creating('dispatch_jobs', { ...ON, accounts: [{ id: 'acc1', ...o, name: 'Acme Plant' }], dispatch_jobs: [{ ...JOB, locationId: 'l1' }] }) },
+        { what: "a job for a won deal nobody stands for: its customer named by the deal's account", method: 'POST', qs: {}, body: { id: 'x1', title: 'Tune-up', opportunityId: 'opp1', newCustomer: { name: 'Acme', forDeal: true } },
+            rows: creating('dispatch_jobs', { ...ON, accounts: [{ id: 'acc1', ...o, name: 'Acme Plant' }], opportunities: [{ id: 'opp1', ...o, account: 'Acme', accountId: 'acc1', stage: 'Closed Won' }], dispatch_jobs: [JOB] }) },
+        { what: "a job at one of its customer's addresses: both held, still there", method: 'POST', qs: {}, body: { id: 'x1', customerId: 'c1', locationId: 'l1', title: 'Tune-up' },
+            rows: creating('dispatch_jobs', { ...ON, ...CUST, dispatch_service_locations: [{ id: 'l1', ...o, customerId: 'c1', name: 'Dock 4', address: '1 Main St', city: 'Dallas' }], dispatch_jobs: [{ ...JOB, locationId: 'l1' }] }) },
+        { what: 'a create whose id the org holds (409): its customer and address beside it', method: 'POST', qs: {}, body: { id: 'x1', customerId: 'c1', title: 'Tune-up' },
+            rows: { ...ON, ...CUST, dispatch_service_locations: [{ id: 'l1', ...o, customerId: 'c1', name: 'Dock 4', address: '1 Main St', city: 'Dallas' }], dispatch_jobs: [{ ...JOB, locationId: 'l1' }] } },
+        { what: 'a job moved to another customer: the pair held as it was judged', method: 'PUT', qs: { id: 'x1' }, body: { customerId: 'c2' },
+            rows: { ...ON, dispatch_customers: [{ id: 'c2', ...o, name: 'Beta' }], dispatch_jobs: [JOB] } },
         { what: "a move, the office's and the technician's, of a job changed meanwhile (409)", method: 'PUT', qs: { id: 'x1' }, body: { status: 'en_route' }, rows: beaten({ ...ON, ...TECH, ...CUST, dispatch_jobs: [JOB] }) },
     ],
     'dispatch-plan-visits': [

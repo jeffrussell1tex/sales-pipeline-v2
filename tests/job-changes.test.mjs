@@ -196,7 +196,7 @@ test('THE GUARD — every Dispatch office save of a job sends a jobChanges body;
 test('THE GUARD — the parent adopts every job a press is answered with, and keeps an unreadable one as sent; the senders guard their status', () => {
     const d = readFileSync(new URL('../src/Tabs/DispatchTab.jsx', import.meta.url), 'utf8').split('\r\n').join('\n');
     const inOrder = (...needles) => { let at = 0; for (const n of needles) { const i = d.indexOf(n, at); assert.ok(i >= 0, `REGRESSION: missing or out of order — ${n}`); at = i + n.length; } };
-    inOrder('const adoptJob = (row) => {', 'setJobsRaw(prev => prev.map(j => (j.id === row.id ? row : j)));', 'setJobs(prev => prev.map(j => (j.id === row.id ? { ...j, ...boardJobOf(row, customers) } : j)));',
+    inOrder('const adoptJob = (row) => {', 'prev.map(j => (j.id === row.id ? row : j)) : [row, ...prev]));', 'prev.map(j => (j.id === row.id ? { ...j, ...boardJobOf(row, customers) } : j)) : [boardJobOf(row, customers), ...prev]));',
         'const keepSent = (id, sent) => {', 'setJobsRaw(prev => prev.map(j => (j.id === id ? { ...j, ...sent } : j)));', "_raw: { ...(j._raw || {}), ...sent } }");
     inOrder('onSaved={saved => { adoptJob(saved);', 'onAdopt={adoptJob}', 'onHeld={({ jobId, jobName, techIds, crewNames, serverJob, sent }) => {', 'if (serverJob) adoptJob(serverJob);', 'else keepSent(jobId, sent);',
         'onScheduled={({', 'if (serverJob) adoptJob(serverJob);', 'else keepSent(jobId, sent);');
@@ -216,7 +216,7 @@ test("the job endpoint refuses a fromStatus or a status outside the job statuses
     // Each line once in the file, by its position against the write (the line items' own PUT comes first in the file).
     const at = (n) => { const i = f.indexOf(n); assert.ok(i >= 0, `REGRESSION: missing — ${n}`); assert.equal(f.indexOf(n, i + 1), -1, `once: ${n}`); return i; };
     // Moved in §0.289: seenIn reads all three (its own refusals: J8).
-    const write = at('const { before: replaced, written } = await officeWrite(orgId, id, updates, named.seen);');
+    const write = at('const { before: replaced, written } = await officeWrite(orgId, id, updates, named.seen, pair);');
     const from = at("const named = seenIn(data);\n            if (named.error) return { statusCode: 400, headers, body: JSON.stringify({ error: named.error, field: named.field }) };");
     const st = at("if ('status' in data && !JOB_STATUSES.includes(data.status)) {\n                return { statusCode: 400, headers, body: JSON.stringify({ error: `status is one of: ${JOB_STATUSES.join(', ')}.`, field: 'status' }) };");
     const officeLinks = f.lastIndexOf('const linked = await checkLinks(JOB_LINKS, data, current, orgId);');
@@ -226,16 +226,16 @@ test("the job endpoint refuses a fromStatus or a status outside the job statuses
     // refusal, the held look, the links (asked against none), the insert, the look again, the words alone — before any status
     // history, customer notice or audit.
     const steps = ['const landed = await heldJob(orgId, data.id);\n            if (landed) return landed;', 'const linked = await checkLinks(JOB_LINKS, data, null, orgId);',
-        'const [w] = await db.insert(dispatchJobs).values(r).onConflictDoNothing({ target: dispatchJobs.id }).returning();',
-        'if (!written) {\n                const beside = await heldJob(orgId, data.id);\n                if (beside) return beside;\n            }',
-        "if (!written) return { statusCode: 409, headers, body: JSON.stringify({ error: 'That job id is already in use.' }) };",
-        "await recordStatusChange(orgId, data.id, null, row.status, userId, 'Job created');",
+        // Moved in §0.444: the job and its history are one batch, and the look again is over whatever refused it.
+        'db.insert(dispatchJobs).values(row).returning(),', "db.insert(dispatchJobStatusHistory).values(statusRow(orgId, data.id, null, row.status, userId, 'Job created')),",
+        'const beside = await heldJob(orgId, data.id);\n                if (beside) return beside;\n',
+        "if (lost instanceof JobIdTaken) return { statusCode: 409, headers, body: JSON.stringify({ error: 'That job id is already in use.' }) };",
         "action: 'dispatch_job.created'", 'await notifyCustomer({ orgId, before: null, after: written, actorName: await getCallerName(userId, orgId) });'].map(at);   // the audit row before the notice since §0.439
     assert.ok(p < steps[0], 'the create refuses before it reads or writes');
     for (let i = 1; i < steps.length; i++) assert.ok(steps[i - 1] < steps[i], `REGRESSION: the create's steps out of order — ${i}`);
     // Reversed in §0.290: POST was an upsert that kept the number and the maker of the job it found; a create writes neither over one.
     assert.ok(!f.includes('priorJob'), 'no create reads the job it would write over');
-    assert.ok(f.includes("body: JSON.stringify({ error: 'That job id is already in use.', code: 'idInUse', job: normaliseJob(held) })"), 'the job as stored');
+    assert.ok(f.includes("body: JSON.stringify({ error: 'That job id is already in use.', code: 'idInUse', job: normaliseJob(held), ...(await standsOn(orgId, held)) })"), 'the job as stored');
     assert.ok(f.includes('from(dispatchJobs).where(and(eq(dispatchJobs.id, id), eq(dispatchJobs.orgId, orgId)));\n    return held ? {'), 'the held look in its org');
 });
 
@@ -347,7 +347,7 @@ test('J12 — an editor refused over another appointment shows the stored one wh
 // The database's half, by its lines (tests/integration/dispatch-race.itest.mjs runs them; this file is the harness's).
 test('THE GUARD — the office write finds the job only where the save saw it: its status, its appointment and its crew, in the locked read; a miss is said by what moved', () => {
     const f = readFileSync(new URL('../netlify/functions/dispatch-jobs.mjs', import.meta.url), 'utf8').split('\r\n').join('\n');
-    const at = f.indexOf('async function officeWrite(orgId, id, updates, saw = {}) {');
+    const at = f.indexOf('async function officeWrite(orgId, id, updates, saw = {}, pair = null) {');
     assert.ok(at > 0);
     const write = f.slice(at, f.indexOf('\n}\n', at));
     for (const line of ["saw.status === undefined ? undefined : textIs(dispatchJobs.status, 'unscheduled', saw.status),",

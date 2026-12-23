@@ -159,12 +159,13 @@ test('THE GUARD: the POST upserts and the helper upserts are the named ones', ()
 test('RUN (§0.291): each of the eight Dispatch creates writes nothing over an id it finds — and one turned back into an upsert is one more than the guard names', () => {
     for (const [file, table] of DISPATCH_CREATES) {
         const src = readFileSync(new URL(file, FN_DIR), 'utf8');
-        const line = `.onConflictDoNothing({ target: ${table}.id }).returning();`;
+        // A job's insert is plain since §0.444, one of a batch: a taken id refuses the batch whole.
+        const plain = table === 'dispatchJobs', line = plain ? '.values(row).returning(),' : `.onConflictDoNothing({ target: ${table}.id }).returning()`;
         assert.equal(src.split(line).length - 1, 1, `${file}: the create's insert, on its id alone (${table})`);
         assert.equal(src.split(`db.insert(${table})`).length - 1, 1, `${file}: one insert of ${table}`);
         const key = `${file} POST upsert`, named = POST_UPSERTS[key] || 0;
         assert.equal(tally(file, src).get(key) || 0, named, `${file}: as named`);
-        const back = src.replace(line, () => `.onConflictDoUpdate({ target: ${table}.id, set: { ...row, createdAt: undefined } }).returning();`);
+        const back = src.replace(line, () => `${plain ? '.values(row)' : ''}.onConflictDoUpdate({ target: ${table}.id, set: { ...row, createdAt: undefined } }).returning()${plain ? ',' : ''}`);
         assert.equal(tally(file, back).get(key), named + 1, `${file}: a guard blind to the upsert put back (${table})`);
     }
 });

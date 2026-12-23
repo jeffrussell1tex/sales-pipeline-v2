@@ -112,7 +112,7 @@ const CREATES = [
 // words say and its normaliser are each the file's own (an equipment unit's answer is 'item'); row — what the normaliser is
 // handed; answer — the insert's answer; action — the one audit a create writes.
 const HELD_CREATES = [
-    { file: 'dispatch-jobs', name: 'heldJob', table: 'dispatchJobs', key: 'job', words: 'job', normalise: 'normaliseJob', answer: 'written', action: 'dispatch_job' },
+    { file: 'dispatch-jobs', name: 'heldJob', table: 'dispatchJobs', key: 'job', words: 'job', normalise: 'normaliseJob', batched: true },   // since §0.444 one batch with its customer and address: RUN in tests/job-create.test.mjs
     { file: 'dispatch-customers', name: 'heldCustomer', table: 'dispatchCustomers', key: 'customer', words: 'customer', normalise: 'normaliseCust', answer: 'inserted', action: 'dispatch_customer' },
     { file: 'dispatch-customers', name: 'heldLocation', table: 'dispatchServiceLocations', key: 'location', words: 'location', normalise: 'normaliseLoc', answer: 'inserted', action: 'dispatch_location' },
     { file: 'dispatch-technicians', name: 'heldTechnician', table: 'dispatchTechnicians', key: 'technician', words: 'technician', normalise: 'normalise', answer: 'inserted', action: 'dispatch_technician',
@@ -131,7 +131,7 @@ const holdsCreate = (s, { name, table, key, words, normalise, answer, action, ro
     // The create: the look and its answer, the insert on its id alone, the look again, the words alone.
     const create = between(s, `const landed = await ${name}(orgId, data.id);`, `return { statusCode: 409, headers, body: JSON.stringify({ error: 'That ${words} id is already in use.' }) };`);
     assert.ok(/^const landed = await \w+\(orgId, data\.id\);\n {12,16}if \(landed\) return landed;\n/.test(create), `${name}: answered at once`);
-    const wrote = create.indexOf(`.onConflictDoNothing({ target: ${table}.id }).returning();`);
+    const wrote = create.indexOf(`.onConflictDoNothing({ target: ${table}.id }).returning()`);
     assert.ok(wrote > 0, `${name}: a taken id writes nothing`);
     const squeezed = create.slice(wrote).replace(/\s+/g, ' ');
     assert.ok(squeezed.endsWith(`if (!${answer}) { const beside = await ${name}(orgId, data.id); if (beside) return beside; } if (!${answer}) `), `${name}: nothing written — the same create beside this one, else the words alone`);
@@ -147,7 +147,8 @@ const holdsCreate = (s, { name, table, key, words, normalise, answer, action, ro
 // row's (a technician's also reads its login's member).
 test('WIRING (§0.290, §0.291): a Dispatch create answers a taken id idInUse with the row as stored only for an id THIS org holds — before the write and after one that wrote nothing; another org\'s is the words alone; audited as a create alone', () => {
     assert.equal(HELD_CREATES.length, 8);
-    for (const spec of HELD_CREATES) {
+    assert.deepEqual(HELD_CREATES.filter((c) => c.batched).map((c) => c.name), ['heldJob']);
+    for (const spec of HELD_CREATES.filter((c) => !c.batched)) {
         const s = read(`netlify/functions/${spec.file}.mjs`);
         holdsCreate(s, spec);
         // Red with each line taken out, in memory: in the look, then in the create.
@@ -174,7 +175,7 @@ test('WIRING (§0.290, §0.291): a Dispatch create answers a taken id idInUse wi
 });
 test('WIRING (§0.291): each screen takes the stored row by the key its server answers — a key that is not the server\'s reads as a refusal, the create never taken', () => {
     const SCREENS = [
-        ['src/Tabs/DispatchTab.jsx', { customer: 2, location: 2, job: 1, technician: 1, block: 1 }],
+        ['src/Tabs/DispatchTab.jsx', { customer: 1, location: 1, job: 1, technician: 1, block: 1 }],
         ['src/Tabs/settings/dispatch/DispatchServicePlansDetail.jsx', { plan: 1 }],
         ['src/Tabs/settings/dispatch/DispatchVehiclesDetail.jsx', { vehicle: 1, item: 1, key: 1 }],   // key: the old list's import, handed each
     ];
@@ -646,23 +647,11 @@ test('RUN (Part 4): maybeFreedWords — each job that may have been returned to 
     assert.ok(notFreedWords([{ id: 'job_1', words: 'Forbidden' }], jobs, 'Ann Lee', 2).includes('was not returned to the queue'));
 });
 
-test('WIRING (Part 4): Dispatch\'s creates keep their ids — New Job\'s customer, address and job, held by what each sends; the job record\'s new address, per job', () => {
+test('WIRING (Part 4): Dispatch\'s creates keep their ids — New Job\'s one, its form\'s; the job record\'s new address, per job', () => {
     const d = read('src/Tabs/DispatchTab.jsx');
-    assert.equal((d.match(/const heldNewJobIds = useRef\(\{\}\);/g) || []).length, 1);
-    // Moved in §0.290: the three ask their id through askHeld (run below) — held by its key, given up only where no earlier
-    // press may have landed.
-    assert.ok(d.includes("const custHeld = askHeld(custKey, () => 'dcust_' + crypto.randomUUID());\n                const newCustId = custHeld.id;"));
-    assert.ok(d.includes("const locAsk = askHeld(locHeld, () => 'dloc_' + crypto.randomUUID());\n                const locId = locAsk.id;"));
-    assert.ok(d.includes("const jobAsk = askHeld(jobKey, () => 'djob_' + crypto.randomUUID());\n            const jobId = payload.id = jobAsk.id;"));
-    assert.equal(d.split('askHeld(').length - 1, 3, 'the three creates');
-    for (const [ask, heard] of [['custHeld', 'cheard'], ['locAsk', 'lr.heard'], ['jobAsk', 'jheard']]) {
-        const refused = `if (${heard}) ${ask}.giveUp();`, landed = `${ask}.landed();`;
-        assert.deepEqual([d.split(refused).length - 1, d.split(`${ask}.giveUp(`).length - 1, d.split(landed).length - 1], [1, 1, 1], `${ask}: given up on the server's own refusal alone, let go once landed`);
-        assert.ok(d.includes(refused) && d.indexOf(refused) < d.indexOf(landed), `${ask}: a refusal throws before it is let go`);
-    }
-    assert.ok(d.includes('const custKey = `cust|${custLabel}|${custAccountId}`;') && d.includes('const locHeld = `loc|${locKey}`;')
-        // Moved in §0.290: the payload is made with no id, and takes its own after the key.
-        && d.includes("            const payload = {\n                id:              null,\n") && d.includes('const jobKey = `job|${JSON.stringify(payload)}`;\n            const jobAsk = askHeld(jobKey,'), 'keyed by what each create sends');
+    // Moved in §0.444: New Job is one request, its id the form's — RUN in tests/refusal-sweep.test.mjs (§0.263 Part 4) and pressed in
+    // tests/dispatch-board.test.mjs (DB18, DB18b); it was one for each of three creates, by what each sent (askHeld, gone).
+    assert.ok(!d.includes('askHeld') && !d.includes("'dcust_' + crypto"), 'no customer made apart from its job');
     assert.equal((d.match(/const newLocIds = useRef\(\{\}\);/g) || []).length, 1);
     assert.ok(d.includes("const locId = loc.id || newLocIds.current[draft.id] || (newLocIds.current[draft.id] = 'dloc_' + crypto.randomUUID());"));
     // Moved in §0.290: and only while the editor still shows that job.
@@ -676,37 +665,6 @@ test('WIRING (Part 4): Dispatch\'s creates keep their ids — New Job\'s custome
         const i = jobs.indexOf(line, at + 1);
         assert.ok(i > at, `in order: ${line}`);
         at = i;
-    }
-});
-
-test('RUN (§0.290): askHeld — a create keeps its id by what it sends; the server\'s refusal of the first press gives it up, one after a press that may have landed does not (a 401 on the second press and the third made a second job); landed lets it go', () => {
-    const src = between(read('src/Tabs/DispatchTab.jsx'), '    const heldNewJobIds = useRef({});', '    // A create answered with a record');
-    const probe = (text) => {
-        let n = 0;
-        const { askHeld, held, maybe } = new Function('useRef', `${text}\nreturn { askHeld, held: heldNewJobIds, maybe: maybeNewJobIds };`)((v) => ({ current: v }));
-        const ask = (key) => askHeld(key, () => `id${++n}`);
-        const out = [];
-        let a = ask('k'); a.giveUp(); out.push([a.id, { ...held.current }, maybe.current.size]);   // refused at once: nothing made
-        a = ask('k'); out.push(a.id);                                        // a new id; its answer proves nothing
-        a = ask('k'); a.giveUp(); out.push([a.id, { ...held.current }]);      // the second press refused: the first may have landed
-        a = ask('k'); out.push(a.id);                                        // the third: the same create
-        out.push(ask('other').id);                                           // what it sends changed: another create
-        a.landed(); out.push([{ ...held.current }, [...maybe.current]]);      // landed: let go
-        a = ask('k'); a.giveUp(); out.push([a.id, { ...held.current }]);      // the next create's first refusal gives it up
-        return out;
-    };
-    const RIGHT = [['id1', {}, 0], 'id2', ['id2', { k: 'id2' }], 'id2', 'id3', [{ other: 'id3' }, ['id3']], ['id4', { other: 'id3' }]];
-    assert.deepEqual(probe(src), RIGHT);
-    // Red with each line taken out, in memory.
-    const giveUp = 'if (!mayBe) { delete heldNewJobIds.current[key]; maybeNewJobIds.current.delete(id); }', landed = 'landed: () => { delete heldNewJobIds.current[key]; maybeNewJobIds.current.delete(id); }';
-    for (const [line, without] of [
-        ['const mayBe = maybeNewJobIds.current.has(id);', 'const mayBe = false;'], ['maybeNewJobIds.current.add(id);', ''],
-        ['heldNewJobIds.current[key] || (heldNewJobIds.current[key] = make())', '(heldNewJobIds.current[key] = make())'],
-        [giveUp, ''], [giveUp, 'if (!mayBe) { delete heldNewJobIds.current[key]; }'], [giveUp, 'if (!mayBe) { maybeNewJobIds.current.delete(id); }'],
-        [landed, 'landed: () => {}'], [landed, 'landed: () => { delete heldNewJobIds.current[key]; }'],
-    ]) {
-        assert.equal(src.split(line).length - 1, 1, line);
-        assert.notDeepEqual(probe(src.replace(line, () => without)), RIGHT, `a probe blind to: ${line}`);
     }
 });
 

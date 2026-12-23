@@ -526,7 +526,9 @@ test('JOB: the batch opens with the quote locked, then asks that it is accepted 
     assert.equal(r.status, 201, JSON.stringify(r.body));
     assert.equal(r.body.job.quoteId, 'q1', 'REGRESSION: answered by another statement of the batch');
     const batch = r.ops.find((x) => x.kind === 'batch').list;
-    assert.deepEqual(batch.slice(0, 3).map((x) => `${x.kind} ${x.table}`), ['execute ', 'execute ', 'insert dispatch_jobs']);
+    // Then, since §0.444, what its customer stands on — held, or the org's customers as read — and the job.
+    const opens = batch.findIndex((x) => x.kind !== 'execute');
+    assert.ok(opens >= 4 && `${batch[opens].kind} ${batch[opens].table}`.match(/^insert dispatch_(customers|jobs)$/), JSON.stringify(batch.map((x) => `${x.kind} ${x.table}`)));
     const [lock, one] = batch.slice(0, 2).map((x) => x.sql());
     assert.match(lock.text, /from "quotes" where "quotes"\."id" = \$1 and "quotes"\."org_id" = \$2 for update$/);
     assert.match(one.text, /^select 1 \/ \(case when exists \(select 1 from "quotes" where "quotes"\."id" = \$1 and "quotes"\."org_id" = \$2 and "quotes"\."status" = 'Accepted'\)\s+and not exists \(select 1 from "dispatch_jobs" where "dispatch_jobs"\."org_id" = \$3 and "dispatch_jobs"\."quote_id" = \$4\) then 1 else 0 end\)$/);
@@ -545,7 +547,9 @@ test('JOB: the second of two presses is told of the first\'s job — 409 already
     const gone = await toJob({ execute: aborts }, { on: (op) => (op.kind === 'select' && op.table === 'quotes' ? [{ ...ACCEPTED, status: aborted ? 'Draft' : 'Accepted' }] : undefined) });
     assert.deepEqual([gone.status, gone.body.error], [422, 'Only an accepted quote becomes a job — this one is Draft.']);
     aborted = 0;
-    assert.deepEqual([(await toJob({ execute: aborts })).status, aborted > 0 && aborted < 5], [500, true]);
+    // Refused twice: said, nothing written — a 500 until §0.444. Two presses' batches, no more.
+    const twice = await toJob({ execute: aborts });
+    assert.deepEqual([twice.status, twice.body.code, twice.ops.filter((x) => x.kind === 'batch').length], [409, 'stale', 2]);
 });
 
 // ── one copy of the words ────────────────────────────────────────────────────

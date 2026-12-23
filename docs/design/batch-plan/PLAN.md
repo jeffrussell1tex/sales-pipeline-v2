@@ -1909,7 +1909,7 @@ From Jeff: Words; inactive holders. Decided 15 Dec: ANSWERS-2.md Q93 A (inactive
 
 ### 100. Dispatch board bugs
 
-*dispatch · M · medium*
+*dispatch · M · medium* · **BUILT 23 Dec (§0.444; harness deferred; not pushed)**
 
 Dispatch board bugs.
 
@@ -1922,7 +1922,7 @@ After: Held select values.
 
 ### 101. New Job in one transaction and dispatch customers
 
-*dispatch · L · medium*
+*dispatch · L · medium* · **BUILT 23 Dec (§0.444, with step 100; harness deferred; not pushed)**
 
 New Job create path and the customer rule.
 
@@ -2007,7 +2007,7 @@ From Jeff: Plan template column; dangling deletes. Decided 15 Dec: ANSWERS-2.md 
 - `4.4/licence-drop-race` — A technician or job given a licence level between a licence save's read and its write keeps a dropped or renamed level *(§4.4 line 3233 (Left by §0.324 (b)) and line 3236 (Left by §0.325 (a)))*
 - `4.4/closed-job-level-rename` — After a rename onto a dropped level's name, a closed job reads as the other level *(§4.4 line 3234 (Left by §0.324 (c)))*
 - `4.4/equipmentids-note` — DispatchTab's job-template note calls equipmentIds FK ids; they are kinds *(§4.4 line 3462)*
-- `4.4/crewbuilder-unused` — CrewBuilderView's unscheduledJobs / scheduledJobs are computed and never read *(§4.4 line 3484)*
+- (done in §0.444) `4.4/crewbuilder-unused` — CrewBuilderView's unscheduledJobs / scheduledJobs are computed and never read *(§4.4 line 3484)*
 - `4.4/dispatch-delete-dangling` — Deletes leave Dispatch links dangling (technician, vehicle, unit, plan, job) *(§4.4 line 3486)* Decided 15 Dec: ANSWERS-2.md Q99 A.
 - `4.4/renewal-no-plan` — A customer's plan that names no plan still counts as covered for renewals *(§4.4 line 3510)*
 - `4.4/plan-template-varchar` — A plan's visit template id is varchar(50): a longer list id is a 500 *(§4.4 line 3520)*

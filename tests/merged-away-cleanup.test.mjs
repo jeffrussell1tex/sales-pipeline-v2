@@ -47,6 +47,7 @@ import {
 } from '../src/utils/pickLink.js';
 import { CANT_OPEN } from '../src/utils/documentLinks.js';
 import { customerForText, typedCustomerRefusal } from '../src/utils/dispatchCustomer.js';
+import { newJobBody } from '../src/utils/newJobBody.js';
 import { matchSearch, searchKey } from '../src/utils/searchMatch.js';
 import { contactLogs, linkedToContact, taskDay } from '../src/utils/historyFeed.js';
 import { dealDayOf, dealEventOf, whoseOf } from '../src/utils/historyEvents.js';
@@ -500,7 +501,7 @@ const DISPATCH = 'src/Tabs/DispatchTab.jsx';
 test('C8 — Dispatch → New Job → Customer: no merged-away account offered; a name only one has offers no Create, the line under the field names the account to pick, and Save Job refuses it — unless a dispatch customer has the name (run as written)', () => {
     const d = code(read(DISPATCH));
     assert.ok(d.includes("import { isMergeArchived, unarchived, heldAccountOption, accountForDeal } from '../utils/pickLink.js';"));
-    assert.ok(d.includes("import { customerForDeal, customerForText, dealCustomerRefusal, typedCustomerRefusal, refusalLeads } from '../utils/dispatchCustomer.js';"));
+    assert.ok(d.includes("import { customerForText, typedCustomerRefusal, refusalLeads, customerLabel } from '../utils/dispatchCustomer.js';"));
     const ROWS = [
         S(4) + 'const { shown: acctFound, more: acctMore } = matchSearch((accounts || [])',
         S(8) + '.filter(a => !holdAccounts && !acctLeadSet.has(a.id) && !isMergeArchived(a) && !linkedAccountIds.has(a.id)), query, byName);',
@@ -513,42 +514,30 @@ test('C8 — Dispatch → New Job → Customer: no merged-away account offered; 
     // under it naming the account to pick.
     const FIELD = [
         S(4) + 'const typed = q ? customerForText(query, customers, accounts) : null;',
-        S(4) + "const showCreate = !refusal && typed?.how === 'create';",
+        S(4) + "const showCreate = !refusal && !dealLine && typed?.how === 'create';",
         S(4) + "const typedRefusal = typed?.refusal ? typedCustomerRefusal(typed) : '';",
     ];
     order(d, ...FIELD);
-    const field = (query, customers = [], accounts = ACCOUNTS) => run(FIELD, ['q', 'query', 'customers', 'accounts', 'customerForText', 'typedCustomerRefusal', 'refusal'],
-        [query.trim().toLowerCase(), query, customers, accounts, customerForText, typedCustomerRefusal, ''], '{ showCreate, typedRefusal }');
+    const field = (query, customers = [], accounts = ACCOUNTS) => run(FIELD, ['q', 'query', 'customers', 'accounts', 'customerForText', 'typedCustomerRefusal', 'refusal', 'dealLine'],
+        [query.trim().toLowerCase(), query, customers, accounts, customerForText, typedCustomerRefusal, '', ''], '{ showCreate, typedRefusal }');
     assert.deepEqual(field('Resinall, Inc.'), { showCreate: false, typedRefusal: '“Resinall, Inc.” was merged into “Resinall” — pick “Resinall”.' });
     assert.deepEqual(field('resinall inc'), { showCreate: false, typedRefusal: '“resinall inc” was merged into “Resinall” — pick “Resinall”.' }, 'the text as typed, as the account picker words it');
     assert.deepEqual(field('Resinall, Inc.', [{ id: 'dcust_1', name: 'Resinall Inc' }]), { showCreate: false, typedRefusal: '' }, 'a dispatch customer has the name: it saves as that customer');
     assert.deepEqual(field('Resinall'), { showCreate: false, typedRefusal: '' }, 'a live name: that account');
     assert.deepEqual(field('Brand New Co'), { showCreate: true, typedRefusal: '' }, 'a new name: Create, as before');
     assert.deepEqual(field('Resinall, Inc.', [], undone(ACCOUNTS, 'acc_resinall_inc')), { showCreate: false, typedRefusal: '' }, 'Undo: a live account again');
-    once(d, S(20) + '{refusal || typedRefusal || typedCustomerLine(typed)}');
+    once(d, S(20) + '{refusal || dealLine || typedRefusal || typedCustomerLine(typed)}');
     once(d, S(20) + '{showCreate && (');
-    // Save Job: refused in the same words, nothing sent.
-    const SAVE = [
-        S(8) + 'let typed = null;',
-        S(8) + 'if (!newJobForm.customerId && !newJobForm.accountId) {',
-        S(12) + 'if (newJobForm.customerRefusal && placeholderOn(newJobForm)) { setNewJobError(newJobForm.customerRefusal); return; }',
-        S(12) + 'typed = customerForText(custName, customers, accounts);',
-        S(8) + '}',
-    ];
-    // Since §0.319 the typed name's refusal is said inside the press, after the deal's hold (the deal's words first): a
-    // job naming no deal, as here, meets no hold.
-    const TYPED = S(12) + 'if (typed?.refusal) { setNewJobError(typedCustomerRefusal(typed)); return; }';
-    order(d, S(8) + "if (address && !city) { setNewJobError('City is required when a job address is entered.'); return; }", ...SAVE, S(8) + 'setNewJobSaving(true);',
-        S(12) + 'if (newJobForm.opportunityId) {', TYPED, S(12) + "let customerId  = newJobForm.customerId || typed?.customer?.id || '';");
-    const save = (custName, form = {}) => {
-        let said = null;
-        const out = run([...SAVE, TYPED], ['newJobForm', 'customerForText', 'custName', 'customers', 'accounts', 'setNewJobError', 'typedCustomerRefusal', 'placeholderOn'],
-            [form, customerForText, custName, [], ACCOUNTS, (m) => { said = m; }, typedCustomerRefusal, () => false], "'sent'");
-        return [out ?? 'refused', said];
+    // Save Job: refused in the same words, nothing sent — moved in §0.444: read by newJobBody, the one reader of the form, and
+    // the server makes the customer itself, by the same rule (tests/job-create.test.mjs).
+    once(d, S(8) + "const built = newJobBody(newJobForm, { customers, accounts, jobId: '' });");
+    const save = (customer, form = {}) => {
+        const { body, error } = newJobBody({ title: 'x', customer, customerId: '', accountId: '', opportunityId: '', forDeal: '', durationHrs: 2, ...form }, { customers: [], accounts: ACCOUNTS, jobId: 'j1' });
+        return [body ? body.customerId || body.newCustomer.name : 'refused', error ?? null];
     };
     assert.deepEqual(save('Resinall, Inc.'), ['refused', '“Resinall, Inc.” was merged into “Resinall” — pick “Resinall”.'], 'REGRESSION: Save Job makes a second customer for Resinall');
-    assert.deepEqual(save('Resinall, Inc.', { customerId: 'dcust_1' }), ['sent', null], 'a customer picked');
-    assert.deepEqual(save('Brand New Co'), ['sent', null]);
+    assert.deepEqual(save('Resinall, Inc.', { customerId: 'dcust_1' }), ['dcust_1', null], 'a customer picked');
+    assert.deepEqual(save('Brand New Co'), ['Brand New Co', null]);
     // The line as it stood offered the row.
     const OLD_ROWS = [ROWS[0], S(8) + ".filter(a => !linkedAccountIds.has(a.id) && !linkedNames.has((a.name || '').trim().toLowerCase())), query, byName);"];
     assert.ok(ids(run(OLD_ROWS, ['matchSearch', 'accounts', 'linkedAccountIds', 'linkedNames', 'query', 'byName'],
@@ -960,7 +949,7 @@ test("C22 — Dispatch's New Job Customer field opens only with a row to show: a
     const field = (query, customers = []) => {
         const q = (query || '').trim().toLowerCase();
         const typed = runSlice(initOf(src, 'CustomerTypeahead', 'typed'), { q, query, customers, accounts: accts, customerForText });
-        const showCreate = runSlice(initOf(src, 'CustomerTypeahead', 'showCreate'), { typed, refusal: '' });
+        const showCreate = runSlice(initOf(src, 'CustomerTypeahead', 'showCreate'), { typed, refusal: '', dealLine: '' });
         return { custMatches: [], acctMatches: [], showCreate, typed };
     };
     const near = field('test undo inc');
