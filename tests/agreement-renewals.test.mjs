@@ -20,12 +20,11 @@ test('pipeline-alerts: a renewal pass per org — recipients are that org\'s Adm
     const s = code(read('netlify/functions/pipeline-alerts.mjs'));
     assert.ok(s.includes("import { buildRenewalQueue }                          from '../../src/utils/planVisits.js';"), 'one arithmetic with the queue');
     assert.ok(s.includes('    agreementRenewal: { enabled: true  },'), 'the preference defaults on');
-    assert.ok(s.includes("u.orgId === orgId && reachable(u) && (u.role === 'Admin' || u.role === 'Manager'));"), 'recipients are the org\'s Admins and Managers, active, with an address that is no placeholder (§0.306)');
+    assert.ok(s.includes("u.orgId === orgId && reachable(u) && (u.role === 'Admin' || u.role === 'Manager') && wantsAlert(u.profile, 'agreementRenewal'));"), 'recipients who ask for it (Q65 A: one who does not is not planned — RUN, tests/job-days.test.mjs) are the org\'s Admins and Managers, active, with an address that is no placeholder (§0.306)');
     // Since §0.348 each notice is planned (planRenewals), then sent in its org's turn (sendRenewal, postRenewal).
-    assert.ok(s.includes("                mails: wantsAlert(resolvedProfile, 'agreementRenewal'),") && s.includes('        if (it.mails) {\n            await sendEmail({ to: u.email, ...emailTemplates.agreementRenewal('), 'the email is behind the recipient\'s preference');
-    assert.ok(s.includes("                dedupe: { who: u.name, id: cust.id, type: 'renewal' } });"), 'one email per recipient per customer per DEDUP_DAYS');
+    assert.ok(s.includes("dedupe: { who: u.name, id: r.cust.id, type: 'renewal' } });"), 'one email per recipient per customer per DEDUP_DAYS');
     assert.ok(s.includes("sendSlackToOrg(it.orgId, slackTemplates.agreementRenewal(it.detail), 'agreementRenewal');"), 'the post carries its type, so the company switch applies');
-    assert.ok(s.includes("dedupe: { who: '__org__', id: cust.id, type: 'renewal-slack' } });"), 'one post per customer per DEDUP_DAYS');
+    assert.ok(s.includes("dedupe: { who: '__org__', id: r.cust.id, type: 'renewal-slack' } });"), 'one post per customer per DEDUP_DAYS');
     assert.ok(s.includes('        if (await wasRecentlyAlerted(orgId, it.dedupe.who, it.dedupe.id, it.dedupe.type)) {'), 'every notice asks the ledger first');
     // Each pass of an org on its own: a throw in its deal pass cannot stop its renewals (each section its own try).
     const sec = "    const section = (failed, plan) => { if (failed.has(orgId)) return; try { items.push(...plan()); } catch (err) { failed.add(orgId);";

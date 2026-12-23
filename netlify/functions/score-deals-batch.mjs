@@ -24,7 +24,7 @@ const run = async () => {
         const orgRows = await db.selectDistinct({ orgId: opportunities.orgId }).from(opportunities);
         for (const { orgId } of orgRows) {
             try {
-                const r = await scoreOrgDeals(orgId, { train: true });
+                const r = await scoreOrgDeals(orgId, { train: true, ahead: true });   // read tomorrow (state §0.424)
                 orgsProcessed++;
                 dealsUpdated += r.dealsUpdated;
                 if (r.model?.trained && r.modelWritten) modelsTrained++;

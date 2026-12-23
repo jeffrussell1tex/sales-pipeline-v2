@@ -16,7 +16,7 @@
 
 export const SCHEDULED_JOBS = Object.freeze([
     Object.freeze({ job: 'pipeline-alerts',   label: 'Pipeline alerts',  cron: '*/15 * * * *', cadenceMs: 900000 }),   // four passes an hour since §0.348
-    Object.freeze({ job: 'digest',            label: 'Daily digest',     cron: '0 * * * *', cadenceMs: 3600000 }),
+    Object.freeze({ job: 'digest',            label: 'Daily digest',     cron: '*/15 * * * *', cadenceMs: 900000 }),   // each member's own quarter hour, §0.424
     Object.freeze({ job: 'task-reminders',    label: 'Task reminders',   cron: '* * * * *', cadenceMs: 60000 }),
     Object.freeze({ job: 'score-leads-batch', label: 'Lead scoring',     cron: '0 6 * * *', cadenceMs: 86400000 }),
     Object.freeze({ job: 'report-deliveries', label: 'Report delivery',  cron: '*/5 * * * *', cadenceMs: 300000 }),   // every five minutes since §0.140

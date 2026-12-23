@@ -794,7 +794,7 @@ test('WIRING: every Slack post and every mail the server sends is built where th
     }
     // A floor stands at its count, raised by the batch that adds to it.
     assert.ok(count.slack >= 14, `the posts read: ${count.slack}`);
-    assert.ok(count.mail >= 16, `the mails read: ${count.mail}`);
+    assert.ok(count.mail >= 14, `the mails read: ${count.mail}`);   // §0.424: the four digests' and two of the alerts' go through one sender each, what builds them followed to every caller
 });
 
 test('WIRING: the wiring itself — what it finds and what it passes, on made-up sources', () => {

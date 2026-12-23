@@ -69,7 +69,7 @@ test('Train now: an Admin\'s alone, the org from the token, never a body; the ni
     assert.ok(t.includes("action: 'deal_model.trained', entityType: 'deal_model'"));
     const b = code(read('netlify/functions/score-deals-batch.mjs'));
     assert.ok(b.includes("export const handler = withHeartbeat('score-deals-batch', run);"));
-    assert.ok(b.includes('const r = await scoreOrgDeals(orgId, { train: true });'));
+    assert.ok(b.includes('const r = await scoreOrgDeals(orgId, { train: true, ahead: true });'));
     const d = code(read('netlify/functions/_dealScore.mjs'));
     assert.ok(d.includes("sql`(${settingsTable.extra}->'dealModel') is not distinct from ((${srow.asRead}::jsonb)->'dealModel')`"), 'the model written only as this run read it');
     assert.equal(count(d, '.where(eq(opportunities.orgId, orgId))') + count(d, 'eq(opportunities.orgId, orgId)'), 4, 'every read and write of deals in the org');

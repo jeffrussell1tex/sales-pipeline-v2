@@ -55,13 +55,15 @@ const KEYS = { RESEND_API_KEY: 're_test_alerts', TWILIO_ACCOUNT_SID: 'ACtest', T
 
 // The rows each statement answers: a read naming an org answers that org's rows alone (each org's turn reads its own again);
 // a read naming the job's events answers the rules on them. `refreshed` answers an org's turn in place of the first read.
+// The run's first reads name every org due this hour (state §0.424: `in (…)`); an org's turn names its own (`=`).
+const turnOf = (op, org = null) => { const q = op.kind === 'select' && op.sql?.(); return !!q && /"org_id" = \$/.test(q.text) && q.params.some((x) => (org ? x === org : typeof x === 'string' && x.startsWith('org_'))); };
 const rowsOf = (tables, refreshed = {}) => (op) => {
     if (op.kind !== 'select') return [];
     const p = op.sql?.()?.params || [];
-    const org = p.find((x) => typeof x === 'string' && x.startsWith('org_'));
+    const orgs = p.filter((x) => typeof x === 'string' && x.startsWith('org_'));
     if (typeof tables[op.table] === 'function') return tables[op.table](op, p);
-    let rows = (org && refreshed[op.table]) || tables[op.table] || [];
-    if (org) rows = rows.filter((r) => r.orgId === org);
+    let rows = (turnOf(op) && refreshed[op.table]) || tables[op.table] || [];
+    if (orgs.length) rows = rows.filter((r) => orgs.includes(r.orgId));
     if (op.table === 'automations') { const ev = p.filter((x) => typeof x === 'string' && /^(opportunity|task)\./.test(x)); if (ev.length) rows = rows.filter((r) => ev.includes(r.triggerEvent)); }
     return rows;
 };
@@ -145,8 +147,7 @@ test('AS2 §0.348: each step\'s worst case from the sends\' own bounds; an org\'
     assert.equal(AS.itemCostMs({ kind: 'task', rulesMs: 40_000 }), 1_000 + AS.RULE_FLOOR_MS);
     assert.equal(AS.TURN_READS_MS, 6_000, 'people, rules, deals, activities, tasks, stages');
     assert.equal(AS.itemCostMs({ kind: 'task', rulesMs: 2_000 }), 3_000);
-    assert.equal(AS.itemCostMs({ kind: 'renewal', mails: true }), 6_000);
-    assert.equal(AS.itemCostMs({ kind: 'renewal', mails: false }), 1_000);
+    assert.equal(AS.itemCostMs({ kind: 'renewal' }), 6_000, 'planned only for a recipient who is mailed (§0.424)');
     assert.equal(AS.itemCostMs({ kind: 'renewal-slack' }), 6_000);
     assert.throws(() => AS.itemCostMs({ kind: 'other' }), /no cost for an item of kind other/);
     assert.equal(AS.ITEM_FLOOR_MS, AS.TURN_READS_MS + 1_000 + AS.itemCostMs({ kind: 'deal', mailsRep: true, textsRep: true, mailsManager: true, textsManager: true, rulesMs: AS.RULE_FLOOR_MS }),
@@ -205,6 +206,13 @@ test('AS4 §0.348: the rep\'s email that gets no answer leaves no ledger row (th
     // The rep's email: no answer in time — nothing recorded, nothing after it sent; the next alert hour sends it again.
     const repMail = await run(tables, { hook: ({ to }) => { if (to === rep.email) throw timedOut(); } });
     assert.deepEqual([repMail.status, ledger(repMail.ops), repMail.sent, repMail.body.mayNotHaveGone], [200, [], [], { managerEmails: 0, texts: 0 }]);
+    // Refused outright (state §0.424; Jeff, 15 Dec, Q68 A): counted, recorded, and everything after it goes. The next pass
+    // would be refused again: until then a rep with a bad address had none of this said, every quarter hour, all week.
+    const bad = await run(tables, { hook: ({ to }) => (to === rep.email ? { ok: false, status: 422, text: async () => 'bad address' } : null) });
+    assert.deepEqual([bad.status, bad.body.emailsRefused, bad.body.emailsSent, ledger(bad.ops), bad.sent], [200, 1, 1, ['lapsed opp_org_a_1'], [`mail ${mgr.email}`, 'sms +15550100002']]);
+    // "Too many requests" is for now alone: nothing recorded, the next pass sends it all.
+    const many = await run(tables, { hook: ({ to }) => (to === rep.email ? { ok: false, status: 429, text: async () => 'slow down' } : null) });
+    assert.deepEqual([many.body.emailsRefused, ledger(many.ops), many.sent], [0, [], []]);
     // Each send carries its bound.
     const signals = [];
     await run(tables, { hook: ({ kind, signal }) => { signals.push(`${kind} ${signal instanceof AbortSignal}`); } });
@@ -282,7 +290,7 @@ test('AS8 §0.348: a member\'s alert hour is read at the run\'s own instant — 
     const rep = person('org_a', 'rep', 'User', { alertTime: '08:00', timezone: 'America/Chicago' });
     const deal = lapsed('org_a', 1, rep, { forecastedCloseDate: '2026-10-20' });
     const due = (iso) => PA.planDeals('org_a', { opps: [deal], roster: rosterOf('org_a', [rep]), avgDays: {}, actsByDeal: activitiesByDeal([{ orgId: 'org_a', opportunityId: deal.id, date: iso.slice(0, 10) }]), rulesOf: () => 1_000 }, PA.hourOf(new Date(iso))).length;
-    // 31 Oct: Chicago is UTC-5, 08:00 is 13:00 UTC; 2 Nov: UTC-6, 08:00 is 14:00 UTC.
+    // 31 Oct: Chicago is UTC-5, 08:00 is 13:00 UTC; 2 Nov: UTC-6, 08:00 is 14:00 UTC. The hour after it: four passes.
     assert.deepEqual([due('2026-10-31T13:00:00Z'), due('2026-10-31T14:00:00Z'), due('2026-11-02T14:00:00Z'), due('2026-11-02T13:00:00Z')], [1, 0, 1, 0]);
 });
 
@@ -294,7 +302,7 @@ test('AS9 §0.348: a run with no time left starts no org — each counted from t
     assert.equal(x.status, 500);
     assert.deepEqual([x.body.orgs, x.body.orgsNotStarted, x.body.orgsOutOfTime, x.body.notExamined, x.sent], [1, 1, 0, { deals: 2, tasks: 0, renewals: 0, perishable: 1 }, []]);
     assert.equal(x.body.error, AS.outOfTimeWords({ orgs: 1, deals: 2, tasks: 0, renewals: 0, perishable: 1 }));
-    assert.equal(x.ops.filter((o) => o.kind === 'select' && o.sql?.()?.params?.includes('org_a')).length, 0, 'no read of the org again');
+    assert.equal(x.ops.filter((o) => turnOf(o, 'org_a')).length, 0, 'no read of the org again');
     await assert.rejects(PA.runPipelineAlerts({ started: NaN }), /no deadline/);
     await assert.rejects(PA.runPipelineAlerts({ budgetMs: Infinity }), /no deadline/);
 });
@@ -311,7 +319,7 @@ test('AS10 §0.348: an org\'s turn reads its own people, deals and tasks again b
     const fine = await run(tables);
     assert.deepEqual([fine.sent, ledger(fine.ops)], [[`mail ${rep.email}`], ['lapsed opp_org_a_1']]);
     // The turn's reads: by its org (and the planned ids), never another's.
-    const turn = fine.ops.filter((o) => o.kind === 'select' && ['users', 'opportunities', 'activities', 'automations'].includes(o.table) && o.sql?.()?.params?.includes('org_a')).map((o) => o.table);
+    const turn = fine.ops.filter((o) => o.kind === 'select' && ['users', 'opportunities', 'activities', 'automations'].includes(o.table) && turnOf(o, 'org_a')).map((o) => o.table);
     assert.deepEqual(turn.slice(0, 4), ['users', 'opportunities', 'activities', 'automations']);
     // The run narrowed to its orgs (a test's): another org planned nothing.
     const other = await run(tables, { orgIds: ['org_z'] });
@@ -335,7 +343,7 @@ test('AS12 §0.348 WIRING: the trigger hands the tick on; the background runs th
     const pa = read('netlify/functions/pipeline-alerts.mjs');
     assert.ok(pa.includes("export const handler = async () => dispatchJob(ALERTS_JOB, { timeoutMs: DISPATCH_TIMEOUT_MS });"));
     assert.ok(pa.includes("        await sendSms({ to: phone, body, signal: AbortSignal.timeout(SMS_TIMEOUT_MS) });"), 'a text bounded');
-    assert.equal(pa.split('signal: AbortSignal.timeout(MAIL_TIMEOUT_MS)').length - 1, 3, 'the rep\'s mail, the manager\'s, a renewal\'s');
+    assert.equal(pa.split('signal: AbortSignal.timeout(MAIL_TIMEOUT_MS)').length - 1, 2, 'a member\'s mail — a rep\'s, a renewal\'s — and the manager\'s copy');
     assert.equal(pa.split('{ deadline: run.orgEnd - followMs(it), clock: run.clock, rules: run.orgRules }').length - 1, 5, 'each deal alert\'s rules: the share less what follows');
     assert.equal(pa.split('{ deadline: run.orgEnd, clock: run.clock, rules: run.orgRules }').length - 1, 1, 'an overdue task\'s rules: the share');
     // The gates, in their order, on every item: room for the ledger read, the read, room for the item's worst case.
@@ -356,7 +364,7 @@ test('AS14 §0.348: an item whose ledger read no longer fits its org\'s share is
     // 4 s of 4.5 — room to start it, not for the deal's ledger read.
     let t = 0;
     const x = await run({ users: [rep], opportunities: [deal], activities: workedYesterday([deal]) },
-        { clock: () => t, budgetMs: 4_500, onRead: (op) => { if (op.kind === 'select' && op.sql?.()?.params?.includes('org_a')) t += 1_000; } });
+        { clock: () => t, budgetMs: 4_500, onRead: (op) => { if (turnOf(op, 'org_a')) t += 1_000; } });
     assert.deepEqual([x.status, x.body.orgsNotStarted, x.body.orgsOutOfTime, x.body.notExamined.deals, x.sent], [500, 0, 1, 1, []]);
     assert.equal(x.ops.filter((o) => o.kind === 'select' && o.table === 'recommendation_log').length, 0, 'the ledger not read');
 });
@@ -367,7 +375,7 @@ test('AS15 §0.348: a momentum candidate whose org has no room left for its stag
     const young = lapsed('org_a', 1, rep, { forecastedCloseDate: null, createdDate: '2026-12-01', stageHistory: [{ stage: 'A' }, { stage: 'B' }] });
     let t = 0;
     const x = await run({ users: [rep], opportunities: [young], activities: workedYesterday([young]) },
-        { clock: () => t, budgetMs: 4_500, onRead: (op) => { if (op.kind === 'select' && op.sql?.()?.params?.includes('org_a')) t += 1_000; } });
+        { clock: () => t, budgetMs: 4_500, onRead: (op) => { if (turnOf(op, 'org_a')) t += 1_000; } });
     assert.deepEqual([x.status, x.body.orgsOutOfTime, x.body.notExamined], [500, 1, { deals: 1, tasks: 0, renewals: 0, perishable: 1 }]);
     assert.equal(x.ops.filter((o) => o.kind === 'select' && o.table === 'settings' && /funnelStages/.test(o.sql?.()?.text || '')).length, 0, 'the stages not read');
     // With room: read once, the deal in an early stage, its momentum said.

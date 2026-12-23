@@ -206,7 +206,7 @@ async function digestAt(hour, { deals = DEALS, day = MON, extra = null, at: inst
     const boss = rep('boss', 0, { name: 'Ada Admin', role: 'Admin', userType: 'Admin', profile: { timezone: zone, digestTime: hour, notificationPrefs: {} } });
     const mails = [], was = { fetch: globalThis.fetch, sql: G.sql, key: process.env.RESEND_API_KEY };
     G.ops = []; G.sql = true;
-    G.rows = (op) => ({ users: [boss, ...reps.map((r) => ({ ...r, profile: { ...r.profile, digestTime: '03:00' } }))], opportunities: deals, tasks: TASKS, activities: LOGS, settings: [{ orgId: ORG, fiscalYearStart: '1', quotaPeriods: extra }] }[op.table] || []);
+    G.rows = (op) => ({ users: [boss, ...reps.map((r) => ({ ...r, profile: { ...r.profile, digestTime: '03:00' } }))], opportunities: deals, tasks: TASKS, activities: LOGS, settings: [{ orgId: ORG, fiscalYearStart: '1', quotaPeriods: extra }], digest_sends: op.kind === 'insert' ? [{ day }] : [] }[op.table] || []);   // a digest claimed (§0.424)
     globalThis.fetch = async (_url, init) => { mails.push(JSON.parse(init.body)); return new Response('{"id":"m"}', { status: 200, headers: { 'Content-Type': 'application/json' } }); };
     process.env.RESEND_API_KEY = 're_test';
     try { const res = await runDigest({ now: new Date(instant || `${day}T${hour}:00Z`) }); assert.equal(res.statusCode, 200, res.body); }
@@ -268,9 +268,19 @@ test('DG1 the team digest: its team figures are sums, its words one set with the
 });
 
 test('DG2 the digest is judged on the manager\'s own day, and a company by month by its months', async () => {
-    // Monday 23:00 UTC is Tuesday in Tokyo: a task due Monday is overdue there, and day 55 of the quarter is due.
-    const tokyo = await digestAt('08:00', { at: MON + 'T23:00:00Z', zone: 'Asia/Tokyo' });
-    assert.deepEqual([tokyo.by.made[1], tokyo.by.onpace[6], tokyo.by.behind[7]], ['95', '98%', '0 this week'], 'REGRESSION: the scores counted days in UTC');
+    // Tokyo's Monday 08:00 is Sunday 23:00 UTC: the same Monday, so the same figures — a task due Sunday is overdue there, and
+    // the quarter's days are Monday's. (Until §0.424 the Monday was UTC's too: this email went on Tokyo's Tuesday.)
+    // A rep whose zone is not known is judged on the manager's day.
+    const noZone = REPS.map((r) => ({ ...r, profile: { ...r.profile, timezone: undefined } }));
+    const utc = await digestAt('08:00'), tokyo = await digestAt('08:00', { at: plus(MON, -1) + 'T23:00:00Z', zone: 'Asia/Tokyo', reps: noZone });
+    assert.deepEqual(tokyo.by, utc.by, 'REGRESSION: the scores counted days in UTC');
+    assert.ok(/Week of November 23, 2026/.test(tokyo.text), tokyo.text.slice(0, 200));
+    // A rep's overdue tasks are judged on the rep's own day (Jeff, 15 Dec, Q66 B): in Honolulu it is still Sunday, and a task
+    // due Sunday is not late yet.
+    const away = REPS.map((r) => (r.id === 'usr_noplan' ? { ...r, profile: { ...r.profile, timezone: 'Pacific/Honolulu' } } : r));
+    const late = await digestAt('08:00', { reps: away });
+    assert.ok(Number(late.by.noplan[1]) > Number(utc.by.noplan[1]), `${late.by.noplan[1]} against ${utc.by.noplan[1]}`);
+    assert.deepEqual({ ...late.by, noplan: 0 }, { ...utc.by, noplan: 0 }, 'every other rep the same');
     const months = [0, 0, 0, 0, 0, 0, 0, 0, 0, 10000, 30000, 52000];
     const ramp = { reps: [rep('onpace', 0, { profile: { ...planOf([0, 0, 0, 92000], months), timezone: 'UTC' } })] };
     assert.equal((await digestAt('08:00', { ...ramp, extra: 'months' })).by.onpace[6], '164%');

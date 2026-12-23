@@ -264,10 +264,10 @@ const AutomationModal = ({ rule, onClose, onSaved, heldWords = '', onHeld }) => 
                         <div key={group} style={{ marginBottom:14 }}>
                             <div style={{ fontSize:10, fontWeight:700, color:T.inkMuted, letterSpacing:0.6, textTransform:'uppercase', marginBottom:6, fontFamily:T.sans }}>{group}</div>
                             {group === 'Tasks' && (
-                                <div style={{ fontSize:11.5, color:T.inkMid, marginBottom:8 }}>Task completed fires the moment a task is ticked. Task overdue is checked every hour: a rule fires once per task per week, at the assignee's alert hour, for an open task whose due date has passed.</div>
+                                <div style={{ fontSize:11.5, color:T.inkMid, marginBottom:8 }}>Task completed fires the moment a task is ticked. Task overdue is checked every 15 minutes: a rule fires once per task per week, at the assignee's alert hour, for an open task whose due date has passed.</div>
                             )}
                             {group === 'Deal health' && (
-                                <div style={{ fontSize:11.5, color:T.inkMid, marginBottom:8 }}>Checked every hour. A rule fires once per deal per signal per week, at the deal rep's alert hour — the same moment the signal is emailed and posted.</div>
+                                <div style={{ fontSize:11.5, color:T.inkMid, marginBottom:8 }}>Checked every 15 minutes. A rule fires once per deal per signal per week, at the deal rep's alert hour — the same moment the signal is emailed and posted.</div>
                             )}
                             <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:8 }}>
                                 {AUTOMATION_TRIGGERS.filter(e => e.group===group).map(ev => (
@@ -325,7 +325,7 @@ const AutomationModal = ({ rule, onClose, onSaved, heldWords = '', onHeld }) => 
                         </div>
                         <div style={{ background:T.surface2, borderRadius:6, padding:'14px 18px' }}>
                             <div style={{ fontSize:10.5, fontWeight:700, color:T.inkMuted, letterSpacing:0.6, textTransform:'uppercase', marginBottom:8 }}>Trigger</div>
-                            <div style={{ fontSize:13, fontWeight:600, color:T.ink }}>{triggerOf(trigger)?.label || trigger}{HOURLY_TRIGGERS.includes(trigger) ? ' · checked hourly' : ''}</div>
+                            <div style={{ fontSize:13, fontWeight:600, color:T.ink }}>{triggerOf(trigger)?.label || trigger}{HOURLY_TRIGGERS.includes(trigger) ? ' · checked every 15 minutes' : ''}</div>
                             <span style={{ fontFamily:'ui-monospace,Menlo,monospace', fontSize:11, color:T.info }}>{trigger}</span>
                         </div>
                         {conditions.length > 0 && (
@@ -678,7 +678,7 @@ export const AutomationsDetail = ({ onBack }) => {
             </div>
 
             <div style={{ marginTop:16, padding:'12px 16px', background:'rgba(58,90,122,0.07)', borderLeft:`3px solid ${T.info}`, borderRadius:4, fontSize:12.5, color:T.inkMid }}>
-                <b style={{ color:T.info }}>Triggers:</b> opportunity created / stage changed / won / lost; deal gone silent, stuck in a stage, close date lapsed, gaining momentum, AI score dropped (checked hourly, once per deal per week); lead created / converted; task completed.
+                <b style={{ color:T.info }}>Triggers:</b> opportunity created / stage changed / won / lost; deal gone silent, stuck in a stage, close date lapsed, gaining momentum, AI score dropped (checked every 15 minutes, once per deal per week); lead created / converted; task completed.
                 Actions: create task (linked to the deal and owned by the assignee), send email, post to Slack, fire webhook, update field (forecast category, probability, next steps, vertical, territory, team). Merge fields such as {'{{account}}'} render from the event. Run history is logged per execution.
             </div>
         </div>

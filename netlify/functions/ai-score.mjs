@@ -50,7 +50,8 @@ import { MIN_ATTEMPT_MS, anthropicHeaders, attemptTime, scoreRequestBody, attemp
 import { activityContactIds, dealCommittee, engagedContacts, engagedLabel, personLabel } from '../../src/utils/dealEngagement.js';
 // The number is the deal's win chance, the server's (AI scoring batch 2B, state §0.257 — Jeff, 17 Nov, Q1: Claude's own
 // number retires now); Claude explains it. It is worked out again here, so Claude explains the number as it stands.
-import { rescoreDeals } from './_dealScore.mjs';
+import { rescoreDeals, dealDays } from './_dealScore.mjs';
+import { calendarDays } from '../../src/utils/dateLocal.js';
 // Each next action Claude gives is logged, and the nightly pass judges whether the deal moved after it (AI scoring
 // batch 3 — Jeff, 17 Nov, Q1, Q2; recommendation-log.mjs judgePending).
 import { recommendationLog } from '../../db/schema.js';
@@ -146,16 +147,15 @@ export const handler = async (event) => {
         const recentActs = oppActivities.slice(0, 10);
 
         // ── Build scoring prompt ──────────────────────────────────────────────
-        const today = new Date().toISOString().split('T')[0];
-        const daysSince = (d) => d ? Math.floor((Date.now() - new Date(d + 'T12:00:00').getTime()) / 86400000) : null;
+        // Counted to the day the win chance beside it is (dealDays: the deal's owner's), in whole calendar days (state §0.424).
+        const today = (await dealDays(orgId, [opp]))(opp);
+        const daysSince = (d) => calendarDays(d, today);
 
         const dealAge        = daysSince(opp.createdDate);
         const daysInStage    = daysSince(opp.stageChangedDate || opp.createdDate);
         const daysSilent     = recentActs[0]?.date ? daysSince(recentActs[0].date) : dealAge;
         const closeDate      = opp.forecastedCloseDate;
-        const daysToClose    = closeDate
-            ? Math.floor((new Date(closeDate + 'T12:00:00').getTime() - Date.now()) / 86400000)
-            : null;
+        const daysToClose    = calendarDays(today, closeDate);
         const stageHistory   = (Array.isArray(opp.stageHistory) ? opp.stageHistory : []).filter(h => h?.stage).map(h => `${h.prevStage || '?'} → ${h.stage} on ${h.date}`).join('; ');
         const activitySummary = recentActs.map(a => `${a.date}: ${a.type}${a.outcome ? ' (' + a.outcome + ')' : ''}${a.notes ? ' — ' + a.notes.slice(0, 80) : ''}`).join('\n');
         // The deal's people, and who its activities were logged with — by contact id (state
@@ -202,7 +202,7 @@ DEAL DATA:
 - Deal age: ${dealAge !== null ? dealAge + ' days' : 'unknown'}
 - Days in current stage: ${daysInStage !== null ? daysInStage + ' days' : 'unknown'}
 - Days since last activity: ${daysSilent !== null ? daysSilent + ' days' : 'unknown'}
-- Forecasted close: ${closeDate || 'not set'}${daysToClose !== null ? ` (${daysToClose > 0 ? daysToClose + ' days away' : Math.abs(daysToClose) + ' days PAST DUE'})` : ''}
+- Forecasted close: ${closeDate || 'not set'}${daysToClose !== null ? ` (${daysToClose > 0 ? daysToClose + ' days away' : daysToClose === 0 ? 'today' : -daysToClose + ' days PAST DUE'})` : ''}
 - Contacts listed: ${listedPeople.length ? listedPeople.map(personLabel).join(', ') : 'none'}
 - Contacts engaged: ${engagedPeople.length ? engagedPeople.map(engagedLabel).join(', ') : 'none'}
 - Stage history: ${stageHistory || 'none'}

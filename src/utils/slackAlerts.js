@@ -25,7 +25,7 @@ export const SLACK_ALERT_TYPES = Object.freeze([
     Object.freeze({ key: 'stageChanged',   kind: 'event',  label: 'Deal stage changed' }),
     Object.freeze({ key: 'dealClosedWon',  kind: 'event',  label: 'Deal closed won' }),
     Object.freeze({ key: 'webLead',        kind: 'event',  label: 'New lead from the web form' }),
-    // Checked every hour by the pipeline-alerts job
+    // Checked every 15 minutes by the pipeline-alerts job
     Object.freeze({ key: 'dealSilent',     kind: 'hourly', label: 'Deal gone silent (no activity for 14 days)' }),
     Object.freeze({ key: 'dealStuck',      kind: 'hourly', label: 'Deal stuck in a stage past the average' }),
     Object.freeze({ key: 'closeLapsed',    kind: 'hourly', label: 'Close date lapsed' }),

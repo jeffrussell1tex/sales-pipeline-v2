@@ -56,8 +56,10 @@ test('REGRESSION: wantsSms reads the profile it is handed', () => {
 test('neither helper names the loop-scoped binding; the rep loop hands them resolvedProfile; the manager loop reads its own row', () => {
     assert.doesNotMatch(fnSrc('wantsDigest'), /\bprofile\b/, 'wantsDigest reads only its parameter');
     assert.doesNotMatch(fnSrc('wantsSms'),    /\bprofile\b/, 'wantsSms reads only its parameter');
-    assert.equal((code.match(/wantsDigest\(resolvedProfile, '/g) || []).length, 5, 'the five rep-side digests check the rep\'s resolved profile');
-    assert.equal((code.match(/wantsSms\(resolvedProfile, 'digest'\)/g) || []).length, 2, 'the two SMS follow-ups check the rep\'s SMS preference');
+    // Since §0.424 one question for each of the five preferences: the rep's own, and not gone today.
+    assert.ok(code.includes('const wants = (kind, pref = kind) => wantsDigest(resolvedProfile, pref) && !went.has(kind);'), 'every rep-side digest checks the rep\'s resolved profile');
+    for (const x of ["wants('taskDigest') ||", "wants('overdueTaskNudge')) {", "['opportunityUpdated', 'stageChanged', 'commentAdded'].some((pref) => wants('opportunityDigest', pref))"]) assert.ok(code.includes(x), x);
+    assert.equal((code.match(/wantsSms\(resolvedProfile, 'digest'\)/g) || []).length, 1, 'the text after a digest checks the rep\'s SMS preference');
     // The manager block: its own `profile` (declared the line above), never the rep loop's const.
     assert.match(code, /const profile = mgr\.profile \|\| \{\};\n\s*if \(!wantsDigest\(profile, 'managerTeamDigest'\)\) continue;/, 'REGRESSION: the manager check reads the manager\'s profile — it had read resolvedProfile, out of scope');
     const managerBlock = code.slice(code.indexOf('const isMonday'));
@@ -66,7 +68,7 @@ test('neither helper names the loop-scoped binding; the rep loop hands them reso
 
 test('REGRESSION: managers and reps are selected by the role COLUMN — userType is a profile-jsonb key the row never carries', () => {
     assert.doesNotMatch(code, /\.userType\b/, 'no read of userType on a users row');
-    assert.ok(code.includes("            const managers = allUsers.filter(u =>\n                reachable(u) &&\n                (u.role === 'Manager' || u.role === 'Admin')\n"), 'the Monday managers are Manager or Admin by role, reachable (§0.306)');
+    assert.ok(code.includes("        const managers = allUsers.filter(u =>\n            reachable(u) &&\n            (u.role === 'Manager' || u.role === 'Admin')\n"), 'the Monday managers are Manager or Admin by role, reachable (§0.306)');
     assert.ok(code.includes('            if (!reachable(user)) continue;'), 'a member with no address, or a placeholder, is mailed no digest (§0.306)');
     // Since §0.159 the reps come from _jobRoster.mjs's teamRepsOf — since §0.359 whoever sells (sellers.js: role User, or
     // an owner of one of the org's deals), and only the manager's OWN org's (the old line read every org's; job-roster.test.mjs RUNS it).
@@ -96,18 +98,9 @@ test('§0.310 the record of what went: a table of its own, added by a script tha
     assert.ok(apply.includes("if (pk.length !== 1 || pk[0].def !== 'PRIMARY KEY (org_id, user_id, kind)') throw"), 'read back: its key');
     assert.ok(read('tests/integration/_schema-guard.mjs').includes("['digest_sends', 'day'],"), 'the test-schema guard names it');
     // The record is read and written in the member's own org, by app id (the fake answers every row, so the text holds it).
-    assert.ok(code.includes('.where(and(eq(digestSends.orgId, row.orgId), eq(digestSends.userId, row.id), eq(digestSends.kind, kind))).limit(1);'));
-    assert.ok(code.includes('.values({ orgId: row.orgId, userId: row.id, kind, day, sentAt: now })'));
-    assert.ok(code.includes('setWhere: eq(digestSends.orgId, row.orgId) });'));
-    // Each send asks the record first — outside its send's catch, so a failed read is the member's, counted — and records
-    // itself once its email went, before its text.
-    for (const [kind, list] of [['taskDigest', 'dueTodayTasks'], ['overdueTaskNudge', 'overdueTasks'], ['opportunityDigest', 'updatedRecently']]) {
-        assert.ok(code.includes('if (' + list + ".length > 0 && !(await sentOn(user, '" + kind + "', day))) {"), kind);
-        assert.equal(code.split("await recordSent(user, '" + kind + "', day, now);").length - 1, 1, kind + ' recorded once');
-    }
-    assert.ok(code.indexOf("await recordSent(user, 'taskDigest', day, now);") > -1 && code.indexOf("await recordSent(user, 'taskDigest', day, now);") < code.indexOf('taskCount: dueTodayTasks.length'), 'the record before the text');
-    assert.ok(code.includes("await recordSent(user, 'overdueTaskNudge', day, now);") && code.includes('overdueCount: overdueTasks.length') && code.indexOf("await recordSent(user, 'overdueTaskNudge', day, now);") < code.indexOf('overdueCount: overdueTasks.length'), "the overdue nudge's record before its text");
-    assert.ok(code.includes("if (await sentOn(mgr, 'managerTeamDigest', day)) continue;") && code.includes("await recordSent(mgr, 'managerTeamDigest', day, now);"));
-    const send = code.indexOf('                    sending = true;\n                    await sendEmail({\n                        to: mgr.email,');
-    assert.ok(send > -1 && code.includes("const allActs  = await db.select().from(activities)") && code.indexOf("const allActs  = await db.select().from(activities)") < send && code.includes('const html = ') && code.indexOf('const html = ') < send, 'the team digest is counted until its send: its record, its reads and its build before it');
+    // What went is read, claimed and given back in the member's own org, by app id — RUN, and read as SQL, in
+    // tests/job-days.test.mjs. Every digest goes through the one send, which claims it before its email (state §0.424).
+    assert.equal((code.match(/await sendDigest\((?:user|mgr), '/g) || []).length, 4, 'the four digests');
+    assert.equal((code.match(/await sendEmail\(/g) || []).length, 1, 'one send');
+    assert.ok(code.includes("if ((await sentOn(mgr, day)).has('managerTeamDigest')) continue;"));
 });

@@ -328,7 +328,7 @@ test('the panel renders the shared vocabulary — no local trigger list, a field
     assert.ok(s.includes("const defaultParams = (type) => type === 'create_task' ? { title:'', dueOffsetDays:1, priority:'Medium' }"), 'switching to create_task keeps the defaults the inputs show');
     assert.ok(s.includes("    const triggerLabel = (ev) => triggerOf(ev)?.label || ev;"));
     assert.ok(s.includes("{triggerLabel(rule.triggerEvent)}{triggerOf(rule.triggerEvent) ? '' : ' (never fires)'}"), 'a rule saved under a retired trigger says so');
-    assert.ok(s.includes('deal gone silent, stuck in a stage, close date lapsed, gaining momentum, AI score dropped (checked hourly, once per deal per week)'));
+    assert.ok(s.includes('deal gone silent, stuck in a stage, close date lapsed, gaining momentum, AI score dropped (checked every 15 minutes, once per deal per week)'));
     assert.ok(!s.includes('task overdue/completed'), 'the old footer is gone');
 });
 
@@ -488,9 +488,8 @@ test('the hourly job scans overdue tasks for orgs that have a rule, at the assig
     assert.ok(s.includes('            if (orgsWithRule.size > 0) allTasks = await db.select().from(tasks).where(inArray(tasks.orgId, [...orgsWithRule]));'));
     assert.ok(s.includes("    if (orgRules.some(r => r.triggerEvent === 'task.overdue')) section(run.taskOrgsFailed, () => planTasks("), 'the org\'s own rule, as read in its turn');
     assert.ok(s.includes("        if (task.completed || task.status === 'Completed') continue;"), 'open tasks only');
-    assert.ok(s.includes('        if (!task.dueDate || task.dueDate >= todayStr) continue;'), 'past the due date only');
+    assert.ok(s.includes('const day = dueDay(assignee), daysOverdue = day ? calendarDays(task.dueDate, day) : null;\n        if (daysOverdue === null || daysOverdue <= 0) continue;'), 'past the due date only, on the assignee\'s own day, at their alert hour (§0.424; RUN, tests/job-days.test.mjs)');
     assert.ok(s.includes('        if (assignee.orgId !== task.orgId) continue;'), 'cross-tenant: the assignee is THIS org\'s user');
-    assert.ok(s.includes('        if (localHourToUtc(aAlertHour, aTz, now) !== nowHour) continue;'), 'at the assignee\'s alert hour');
     // In its org's turn: the ledger read (one line for every item), then the send — the ledger row, then the rule.
     const dedup = s.indexOf("        if (await wasRecentlyAlerted(orgId, it.dedupe.who, it.dedupe.id, it.dedupe.type)) {");
     const send  = s.indexOf("        else if (it.kind === 'task') await sendOverdue(it, run);");
@@ -499,7 +498,7 @@ test('the hourly job scans overdue tasks for orgs that have a rule, at the assig
     const fire  = s.indexOf("        await dispatchAutomations(orgId, 'task.overdue', taskEventData(task, { days_overdue: daysOverdue }), { deadline: run.orgEnd, clock: run.clock, rules: run.orgRules });", sendFn);
     assert.ok(gate > 0 && dedup > 0 && dedup < send && sendFn > 0 && sendFn < log && log < fire, 'gate → dedup → ledger → the rule');
     assert.ok(s.includes("            dedupe: { who: assignee.name, id: task.id, type: 'taskOverdue' },"), 'once per task per week, by its assignee');
-    assert.ok(s.includes('            kind: \'task\', orgId, task, assignee, daysOverdue: daysBetween(task.dueDate, todayStr),'), 'days overdue = today minus the due date');
+    assert.ok(s.includes('            kind: \'task\', orgId, task, assignee, daysOverdue,'), 'the days, as judged');
     const section = s.slice(s.indexOf('export function planTasks('), s.indexOf('export function planRenewals(')) + s.slice(sendFn, s.indexOf('async function sendRenewal('));
     assert.ok(section.length > 500 && section.length < 4000, 'the task section is bounded');
     assert.ok(!/sendEmail|sendSms|trySendSms|sendSlackToOrg/.test(section), 'no email, SMS or Slack of its own — the rule is the switch');
@@ -536,7 +535,7 @@ test('the engine posts the Block Kit shape through the send-slack template, with
     assert.ok(slack.includes('        automationSlackMessage({ message, ruleName, triggerLabel, subject, outside, appUrl: APP_URL }),'), 'the template delegates to the pure helper with the app url');
     const panel = code(read('src/Tabs/settings/integrations/AutomationsDetail.jsx'));
     assert.ok(panel.includes("                            {group === 'Tasks' && ("), 'the Tasks group says how its triggers fire');
-    assert.ok(panel.includes('Task overdue is checked every hour: a rule fires once per task per week, at the assignee\'s alert hour, for an open task whose due date has passed.'));
+    assert.ok(panel.includes('Task overdue is checked every 15 minutes: a rule fires once per task per week, at the assignee\'s alert hour, for an open task whose due date has passed.'));
 });
 
 test('the modal\'s error renders on WHICHEVER step raised it — "Name is required" on step 1 was invisible inside step 4 and Next looked dead (Jeff, 14 Sep)', () => {

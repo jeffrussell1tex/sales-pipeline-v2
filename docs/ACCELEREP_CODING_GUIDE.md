@@ -1,6 +1,6 @@
 # Accelerep — Claude Coding Guide
 
-**Updated:** December 21, 2026 · rules current through **§18b237** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
+**Updated:** December 21, 2026 · rules current through **§18b238** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
 A missing date line here is why a reader once judged this file stale from its
 header while the body was current — check the highest §18b number, not the date.
 
@@ -4942,6 +4942,21 @@ THE GUARD: tests/gate-matrix.test.mjs.
 6. **A dedupe is the one read whose failure is an answer, by Jeff's choice** (§0.293, 23 Nov: "Send alert again"): an alert or a reminder not known to have gone goes again, the org's rules with it (pipeline-alerts.mjs `wasRecentlyAlerted`, task-reminders.mjs `wasReminderSent`; held by tests/own-key.test.mjs) — never skipped on a failed read, and no other read takes this shape without his word.
 
 THE GUARD: tests/failed-reads.test.mjs (every function as every role, the caller's read rejected; each other read rejected alone); tests/integration/failed-reads.itest.mjs.
+
+## 18b238. A Member's Time And Day Are Their Own, And A Daily Send Is Claimed First (hard rule)
+
+**Origin (§0.424, 22 Dec 2026; the batch plan's step 78; Jeff, 15 Dec, Q65 A, Q66 B, Q68 A).** Two jobs each worked out a member's hour by an offset that was wrong for half-hour zones and clock changes, counted days in UTC, and recorded a digest only after sending it.
+
+1. **A job that reaches a member at their time asks `dueDayOf`** (src/utils/localHour.js): it answers the member's own day while their time came within the last hour, else null. No job turns a member's hour into a UTC hour. What it reads of a profile is text or none, and never throws.
+2. **Every day in what it sends is that day**: due today, days overdue, days silent, days to a close. Whole calendar days, by `calendarDays`. An org's own post, which no one member reads, is UTC's.
+3. **What is sent once a day is claimed before it is sent**, in one statement answered a row (digest.mjs `claimed`). It is given back only when it is known not sent and the next pass could send it: no service, or 429.
+4. **A job stops itself before its platform does**: it starts no read and no send whose worst case does not fit; what it left is counted, the run a 500.
+5. **A refused email is not retried, and stops nothing after it.** An alert's 429, no answer, or no service here is tried again; a digest's no answer is not, it may have gone.
+6. **What a daily message covers runs from one day's time to the next** (`coveredBy`), never back from the run.
+7. **What a night job writes for the next day is judged on the next day** (`dealDays` with `ahead`).
+8. **A preference that is off records nothing**, so turning it on brings the notice.
+
+THE GUARD: tests/job-days.test.mjs (JD1-JD12), tests/local-hour.test.mjs; tests/integration/scheduled-job-orgs.itest.mjs.
 
 ## 18b237. The Save Sends The Text (hard rule)
 

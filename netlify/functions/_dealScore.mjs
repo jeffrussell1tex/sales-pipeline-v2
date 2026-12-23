@@ -11,11 +11,12 @@
 // the server's alone: no body names `dealScore` (opportunities.mjs sanitize leaves it out) and no body names
 // `dealModel` (settings.mjs keeps the stored one, as it keeps integrationRequests).
 import { db } from '../../db/index.js';
-import { opportunities, activities, settings as settingsTable } from '../../db/schema.js';
+import { opportunities, activities, users, settings as settingsTable } from '../../db/schema.js';
 import { eq, and, inArray, sql } from 'drizzle-orm';
 import { scoreDeal, trainDealModel, sameDealScore, withBandChange } from '../../src/utils/dealScore.js';
 import { DEFAULT_SETTINGS } from '../../src/utils/settingsDefaults.js';
 import { CLOSED_STAGES } from '../../src/utils/stageOrder.js';
+import { dayInZone } from '../../src/utils/dateLocal.js';
 import { extraPatched } from './_settingsRevs.mjs';
 
 // The org's funnel as the settings GET reads it (settings.mjs — `funnelStages:` in the GET's answer): a saved list
@@ -35,8 +36,20 @@ export function scoredStagesOf(row) {
     return list.some(isOpenStage) ? list : [...DEFAULT_SETTINGS.funnelStages.filter(isOpenStage), ...list];
 }
 
-// Today as the server reads it: the UTC day (OPEN_ITEMS §4.2 — the server's day counts are UTC's, filed).
-export const serverToday = (now = new Date()) => now.toISOString().slice(0, 10);
+/**
+ * The day each deal's counts are to (state §0.424): its owner's own, where they are, as their deal window counts them; the UTC
+ * day for a deal with no owner, or an owner whose zone is not known. It was the UTC day for all: from 6 pm Central the score's
+ * reasons were a day longer than the window beside them. `ahead` is the nightly pass's: 06:00 UTC is still the evening before
+ * on the US west coast, and what it writes is read the day after — the later of the owner's day and UTC's. → (deal) => yyyy-mm-dd
+ */
+export async function dealDays(orgId, deals, now = new Date(), { ahead = false } = {}) {
+    const ids = [...new Set(deals.map((d) => d.ownerId).filter(Boolean))];
+    const rows = ids.length ? await db.select({ id: users.id, timezone: sql`${users.profile}->>'timezone'` }).from(users)
+        .where(and(eq(users.orgId, orgId), inArray(users.id, ids))) : [];
+    const zones = new Map(rows.map((u) => [u.id, u.timezone]));
+    const utc = dayInZone(now);
+    return (deal) => { const day = dayInZone(now, zones.get(deal.ownerId)); return ahead && day < utc ? utc : day; };
+}
 
 async function settingsOf(orgId) {
     const [row] = await db.select({ id: settingsTable.id, extra: settingsTable.extra, stages: settingsTable.stages, asRead: sql`${settingsTable.extra}::text` })
@@ -58,13 +71,13 @@ export const SCORE_CHUNK = 100;
 
 // Score `deals` (rows of this org) and keep each score that changed — one statement per chunk, each deal's own score
 // by its id, in the org. → { [id]: score | null } for every deal given.
-async function keepScores(orgId, deals, actsByDeal, { funnelStages, model, now }) {
-    const today = serverToday(now);
+async function keepScores(orgId, deals, actsByDeal, { funnelStages, model, now, ahead }) {
+    const todayOf = await dealDays(orgId, deals, now, { ahead });
     const out = {};
     const changed = [];
     for (const d of deals) {
         // The band's last move noted (2C): the score-drop alert fires on a fall into Critical, not on a level.
-        const next = withBandChange(d.dealScore, scoreDeal(d, actsByDeal[d.id] || [], { funnelStages, model, today, now }), now);
+        const next = withBandChange(d.dealScore, scoreDeal(d, actsByDeal[d.id] || [], { funnelStages, model, today: todayOf(d), now }), now);
         if (sameScore(d.dealScore, next)) { out[d.id] = d.dealScore ?? null; continue; }
         out[d.id] = next;
         changed.push([d.id, next]);
@@ -109,7 +122,7 @@ export async function rescoreDeals(orgId, dealIds, { now = new Date(), orThrow =
  * run wrote meanwhile is never put back (the §0.224 shape; score-leads-batch.mjs). A database failure propagates.
  * → { dealsUpdated, model, modelWritten }
  */
-export async function scoreOrgDeals(orgId, { train = true, now = new Date() } = {}) {
+export async function scoreOrgDeals(orgId, { train = true, now = new Date(), ahead = false } = {}) {
     const srow = await settingsOf(orgId);
     const deals = await db.select().from(opportunities).where(eq(opportunities.orgId, orgId));
     const acts = await db.select().from(activities).where(eq(activities.orgId, orgId));
@@ -129,7 +142,7 @@ export async function scoreOrgDeals(orgId, { train = true, now = new Date() } = 
             model = fresh?.extra?.dealModel || null;
         }
     }
-    const kept = await keepScores(orgId, deals, actsByDeal, { funnelStages, model, now });
+    const kept = await keepScores(orgId, deals, actsByDeal, { funnelStages, model, now, ahead });
     const dealsUpdated = deals.filter((d) => kept[d.id] !== (d.dealScore ?? null)).length;
     return { dealsUpdated, model, modelWritten };
 }

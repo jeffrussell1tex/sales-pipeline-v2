@@ -81,7 +81,7 @@ test('the Monday team digest lists whom the tab lists — an Admin everyone who 
 
 test('digest.mjs: the org\'s deals are read before its reps are listed, after the record of a digest already sent', () => {
     const d = read('netlify/functions/digest.mjs');
-    const lines = ["if (await sentOn(mgr, 'managerTeamDigest', day)) continue;", 'const allOpps = await db.select().from(opportunities).where(eq(opportunities.orgId, mgr.orgId));',
+    const lines = ["if ((await sentOn(mgr, day)).has('managerTeamDigest')) continue;", 'const allOpps = await db.select().from(opportunities).where(eq(opportunities.orgId, mgr.orgId));',
         'const visibleReps = teamRepsOf(mgr, allUsers, teamsRow?.teams, allOpps);', 'if (visibleReps.length === 0) continue;', 'const allTasks = await db.select().from(tasks).where(eq(tasks.orgId, mgr.orgId));'];
     const at = lines.map((l) => { assert.equal(d.split(l).length, 2, l); return d.indexOf(l); });
     assert.deepEqual(at, [...at].sort((a, b) => a - b), 'in this order');

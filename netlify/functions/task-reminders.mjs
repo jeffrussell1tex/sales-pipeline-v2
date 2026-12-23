@@ -29,6 +29,7 @@ import { sendSms, smsTemplates, normalizePhone } from './send-sms.mjs';
 import { withHeartbeat } from './_heartbeat.mjs';
 // A member's own tasks, inside their org (state §0.159).
 import { ownedBy } from './_jobRoster.mjs';
+import { dayInZone } from '../../src/utils/dateLocal.js';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -89,23 +90,6 @@ function getCurrentLocalTime(timezone, now) {
     } catch {
         // Fallback to UTC
         return { hour: now.getUTCHours(), minute: now.getUTCMinutes() };
-    }
-}
-
-/**
- * Get today's date string (YYYY-MM-DD) in a given IANA timezone.
- */
-function getTodayInTimezone(timezone, now) {
-    try {
-        const formatter = new Intl.DateTimeFormat('en-CA', { // en-CA gives YYYY-MM-DD
-            timeZone: timezone,
-            year: 'numeric',
-            month: '2-digit',
-            day: '2-digit',
-        });
-        return formatter.format(now);
-    } catch {
-        return now.toISOString().slice(0, 10);
     }
 }
 
@@ -185,7 +169,7 @@ export const runTaskReminders = async ({ now = new Date() } = {}) => {
 
             // What time is it right now in this user's timezone?
             const { hour: localHour, minute: localMinute } = getCurrentLocalTime(userTz, now);
-            const todayLocal = getTodayInTimezone(userTz, now);
+            const todayLocal = dayInZone(now, userTz);
 
             // This member's OWN tasks due today with a time set — their app id as the
             // owner, in their own org (state §0.159). Matched by name with no org, a

@@ -49,16 +49,17 @@ test('jobHealth: never / ok / stalled / error, per job, against the given clock'
     const by = Object.fromEntries(h.map(j => [j.job, j]));
     assert.equal(by['pipeline-alerts'].status, 'ok');
     assert.equal(by['pipeline-alerts'].okCount, 3);
-    assert.equal(by['digest'].status, 'stalled', 'REGRESSION: an hourly job last finished 3h ago reads ok');
+    assert.equal(by['digest'].status, 'stalled', 'REGRESSION: a job due every quarter hour, last finished 3h ago, reads ok');
     assert.equal(by['digest'].okCount, 7, 'a string count is a number');
     assert.equal(by['task-reminders'].status, 'error');
     assert.equal(by['task-reminders'].lastError, 'boom');
     assert.equal(by['score-leads-batch'].status, 'ok', 'a daily job 20h old is on time');
     assert.equal(h.length, 9, 'an unknown row is ignored');
     assert.equal(by['pipeline-alerts'].ageMs, 4 * MIN);
-    // Boundaries for the hourly window: 2h10m.
-    assert.equal(jobHealth([{ job: 'digest', lastFinishedAt: at(2 * H + 9 * MIN), lastStatus: 'ok' }], NOW)[1].status, 'ok');
-    assert.equal(jobHealth([{ job: 'digest', lastFinishedAt: at(2 * H + 11 * MIN), lastStatus: 'ok' }], NOW)[1].status, 'stalled');
+    // Boundaries for the hourly window: 2h10m (the approval reminders); the digest's, every quarter hour since §0.424: 40m.
+    const statusOf = (job, ago) => jobHealth([{ job, lastFinishedAt: at(ago), lastStatus: 'ok' }], NOW).find((j) => j.job === job).status;
+    assert.deepEqual([statusOf('quote-reminders', 2 * H + 9 * MIN), statusOf('quote-reminders', 2 * H + 11 * MIN)], ['ok', 'stalled']);
+    assert.deepEqual([statusOf('digest', 39 * MIN), statusOf('digest', 41 * MIN)], ['ok', 'stalled']);
     // Started and never finished: recent is "never" (still running or died mid-run once), old is stalled.
     assert.equal(jobHealth([{ job: 'pipeline-alerts', lastStartedAt: at(2 * MIN), lastStatus: 'running' }], NOW)[0].status, 'never');
     assert.equal(jobHealth([{ job: 'pipeline-alerts', lastStartedAt: at(5 * H), lastStatus: 'running' }], NOW)[0].status, 'stalled');

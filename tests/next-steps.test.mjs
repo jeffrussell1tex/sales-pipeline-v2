@@ -29,7 +29,7 @@ test('the outcome pass: exported, run each night after the scores, org by org โ€
     assert.ok(r.includes("        ...recommended(),\n        gte(recommendationLog.dismissedAt, new Date(now.getTime() - 30 * 86400000)),"), 'renewal rows and rows past 30 days left alone');
     assert.ok(!r.includes('evaluated') && !/db\.insert\(/.test(r), 'no request runs the pass or writes the log (state ยง0.419)');
     const b = code(read('netlify/functions/score-deals-batch.mjs'));
-    const scoreAt = b.indexOf('const r = await scoreOrgDeals(orgId, { train: true });'), judgeAt = b.indexOf('try { judged += (await judgePending(orgId)).length; }');
+    const scoreAt = b.indexOf('const r = await scoreOrgDeals(orgId, { train: true, ahead: true });'), judgeAt = b.indexOf('try { judged += (await judgePending(orgId)).length; }');
     assert.ok(scoreAt > -1 && judgeAt > scoreAt, 'judged after the scores, so a score drop reads the band as it now stands');
     // A next step: resolved the moment the deal moves; ignored only when its window has passed. An alert: judged at 3 days.
     assert.ok(r.includes("        if (await checkResolved(log, orgId)) return 'resolved';\n        return ageDays >= NEXT_STEP_DAYS ? 'ignored' : null;"));

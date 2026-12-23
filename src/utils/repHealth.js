@@ -4,7 +4,8 @@
 // today turned overdue at noon), and their labels were two sets of words — one rep, two scores.
 //
 // The rows handed in are the member's own already (by owner id, in their org — recordOwner.js); this file asks whose of
-// nothing. `day` is the day it is judged on: the browser's, or the manager's own. It returns figures and a band, never a
+// nothing. `day` is the day it is judged on: the browser's, or the manager's own; `overdueDay` the one their tasks are overdue
+// by, where it is another (the Monday digest's: the rep's own; state §0.424). It returns figures and a band, never a
 // colour or markup — each screen draws its own.
 // Pure: no React, no db.
 import { calendarDays } from './dateLocal.js';
@@ -27,13 +28,13 @@ function quotaPoints({ state, pacePct, early }) {
  * { score, band, trend, daysSinceAct, act7d, stuck, overdue } for one member on `day`. `pace` is paceOf's, `attainPct`
  * quarterAttainment's: a quota made is read off the whole quarter, everything else about the quota off the pace.
  */
-export function repHealth({ activities, openDeals, tasks, day, attainPct, pace }) {
+export function repHealth({ activities, openDeals, tasks, day, overdueDay = day, attainPct, pace }) {
     // Days since each logged touch — one dated after `day` is a plan, not a touch.
     const ages = activities.map((a) => calendarDays(a.date, day)).filter((n) => n !== null && n >= 0);
     const daysSinceAct = ages.length ? ages.reduce((a, b) => Math.min(a, b)) : null;
     const act7d = ages.filter((n) => n < 7).length;   // today and the six days before it
     const stuck = openDeals.filter((o) => (calendarDays(o.stageChangedDate, day) ?? 0) >= STUCK_DAYS).length;
-    const overdue = tasks.filter((t) => !t.completed && t.status !== 'Completed' && (calendarDays(t.dueDate, day) ?? 0) > 0).length;
+    const overdue = tasks.filter((t) => !t.completed && t.status !== 'Completed' && (calendarDays(t.dueDate, overdueDay) ?? 0) > 0).length;
 
     let score = 100;
     if (daysSinceAct === null || daysSinceAct >= 21) score -= 30;

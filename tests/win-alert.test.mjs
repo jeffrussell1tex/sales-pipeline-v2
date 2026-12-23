@@ -34,7 +34,7 @@ test('the fall rule (Q1): Healthy or At Risk to Critical since the window\'s sta
     assert.equal(fellToCritical({ ...S(12, 'Critical'), previousStatus: 'Critical', statusChangedAt: '2026-11-17T13:00:00.000Z' }, since), false, 'from Critical is no fall');
     assert.equal(fellToCritical(null, since), false);
     // The server notes the band on every write (_dealScore.mjs keepScores).
-    assert.ok(code(read('netlify/functions/_dealScore.mjs')).includes('const next = withBandChange(d.dealScore, scoreDeal(d, actsByDeal[d.id] || [], { funnelStages, model, today, now }), now);'));
+    assert.ok(code(read('netlify/functions/_dealScore.mjs')).includes('const next = withBandChange(d.dealScore, scoreDeal(d, actsByDeal[d.id] || [], { funnelStages, model, today: todayOf(d), now }), now);'));
     assert.equal(managerCopied(S(14, 'Critical')), true, 'below a quarter of 60');
     assert.equal(managerCopied(S(15, 'Critical')), false, 'a quarter is not below');
 });

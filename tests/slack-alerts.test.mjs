@@ -126,9 +126,9 @@ test("the five hourly signals fire on the signal alone; the rep's preference gat
     assert.ok(s.includes("        if (daysLapsed !== null && daysLapsed > 0) items.push(alertOf('lapsed', true, { daysLapsed }));"), 'lapsed');
     // The owner by app id (state §0.306): a deal with an active owner, greeted and deduped by their name now; the address
     // asked only of the owner's own email and the manager's copy — the log, Slack, the rules and the texts go on.
-    for (const x of ["        if (opp.stage === 'Closed Won' || opp.stage === 'Closed Lost' || !opp.ownerId) continue;\n", '        if (!repUser?.active) continue;', "        const repName = repUser.name || '';\n",
+    for (const x of ["        if (!isOpenDeal(opp) || !opp.ownerId) continue;\n", '        if (!repUser?.active) continue;', "        const repName = repUser.name || '';\n",
         '                mailsRep:     wanted && reachable(repUser),\n', '                mailsManager: managerOn && reachable(manager),\n',
-        '    const mailRep = async (msg) => { if (!it.mailsRep) return; await sendEmail({ to: repUser.email, ...msg, signal: AbortSignal.timeout(MAIL_TIMEOUT_MS) }); run.emailsSent++; };\n',
+        '    const mailRep = async (msg) => { if (it.mailsRep) await mailMember({ to: repUser.email, ...msg }, run); };\n',
         '        if (!it.mailsManager) return;\n        try { await sendEmail({ to: manager.email, ...msg, signal: AbortSignal.timeout(MAIL_TIMEOUT_MS) }); run.emailsSent++; }\n']) assert.equal(count(s, x), 1, x);
     assert.equal(count(s, 'await mailRep('), 5, 'the five signals mail the rep through the one gate');
     assert.equal(count(s, 'await mailManager('), 4, 'the four manager copies through the one gate');
@@ -149,7 +149,7 @@ test("the five hourly signals fire on the signal alone; the rep's preference gat
     // The preference wraps the rep's own email (five) — and the log + Slack post sit outside it: each signal's own preference
     // (SIGNAL_PREF) decides mailsRep, which mailRep alone asks.
     assert.ok(s.includes("const SIGNAL_PREF = Object.freeze({ stale: 'dealSilent', stuck: 'dealStuck', lapsed: 'closeLapsed', velocity: 'dealMomentum', scoreDrop: 'scoreDropAlert' });"), 'each signal its preference');
-    assert.ok(s.includes("mails: wantsAlert(resolvedProfile, 'agreementRenewal'),"), 'agreementRenewal: the email behind the recipient\'s preference');
+    assert.ok(s.includes("&& wantsAlert(u.profile, 'agreementRenewal'));"), 'agreementRenewal: planned only for a recipient who asks for it (§0.424)');
     for (const [key, action] of [['dealSilent', 'stale'], ['dealStuck', 'stuck'], ['closeLapsed', 'lapsed'], ['dealMomentum', 'velocity'], ['scoreDropAlert', 'scoreDrop']]) {
         const at   = s.indexOf(`        case '${action}': {`);
         const mail = s.indexOf('await mailRep(', at);
@@ -170,7 +170,7 @@ test('the Configure Slack modal renders the two groups as checkboxes, says the c
     const s = code(read('src/Tabs/settings/integrations/ConnectedAppsDetail.jsx'));
     assert.ok(s.includes("import { SLACK_ALERT_TYPES, cleanSlackAlerts, slackAlertsOnCount } from '../../../utils/slackAlerts.js';"));
     assert.ok(s.includes('useState(() => cleanSlackAlerts(existing?.alerts))'), 'seeded from the stored config, absent = on');
-    assert.ok(s.includes("{[['event', 'Posted the moment it happens'], ['hourly', 'Checked every hour']].map(([kind, heading]) => ("), 'two groups');
+    assert.ok(s.includes("{[['event', 'Posted the moment it happens'], ['hourly', 'Checked every 15 minutes']].map(([kind, heading]) => ("), 'two groups');
     assert.ok(s.includes('{SLACK_ALERT_TYPES.filter(t => t.kind === kind).map(t => ('), 'one checkbox per type, in its group');
     assert.ok(s.includes('<input type="checkbox" checked={alerts[t.key] !== false}'));
     assert.ok(s.includes("the company's choice. A user's own notification preferences decide what they are emailed or texted, never what posts to the channel."));

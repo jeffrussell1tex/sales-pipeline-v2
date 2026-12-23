@@ -22,6 +22,7 @@ import {
 } from '../netlify/functions/_jobRoster.mjs';
 import { teamIdOfMember, teamMemberIds } from '../src/utils/teamMembership.js';
 import { SCHEDULED_JOBS } from '../src/utils/jobHealth.js';
+import { calendarDays } from '../src/utils/dateLocal.js';
 
 const read = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const code = (src) => src.split('\n').filter(l => !l.trim().startsWith('//')).join('\n');
@@ -105,13 +106,13 @@ const fnSrc = (name) => {
     assert.ok(m, `${name} is a top-level function declaration in pipeline-alerts.mjs`);
     return m[0];
 };
-const buildAvgDaysInStage = new Function(`${fnSrc('daysBetween')}\n${fnSrc('buildAvgDaysInStage')}\nreturn buildAvgDaysInStage;`)();
+const buildAvgDaysInStage = new Function('calendarDays', `${fnSrc('buildAvgDaysInStage')}\nreturn buildAvgDaysInStage;`)(calendarDays);
 
 test('perOrg: a stage\'s average is each org\'s own — one org\'s slow history never moves another\'s threshold', () => {
     const won = (org, createdDate, date) => ({ orgId: org, stage: 'Closed Won', createdDate, stageHistory: [{ stage: 'Proposal', prevStage: 'Qualification', date }] });
-    // daysBetween reads LOCAL noon, so a span across one DST change is an hour short
-    // off UTC; 1 Feb → 28 Nov crosses both changes (US, EU and southern), and nets zero.
-    const opps = [won(A, '2026-01-01', '2026-01-06'), won(B, '2025-02-01', '2025-11-28'), { orgId: B, stage: 'Proposal' }];
+    // Whole calendar days (state §0.424): a clock change between them costs none — it cost one, spring to autumn. A move whose
+    // day cannot be read is no days, never NaN for its stage.
+    const opps = [won(A, '2026-01-01', '2026-01-06'), won(B, '2025-05-01', '2026-02-25'), { orgId: B, stage: 'Proposal' }, won(B, '2026-01-01', 'soon')];
     const avg = perOrg(opps, buildAvgDaysInStage);
     assert.deepEqual(avg.get(A), { Qualification: 5 }, 'org A: five days');
     assert.deepEqual(avg.get(B), { Qualification: 300 }, 'org B: three hundred');
@@ -213,13 +214,13 @@ test('pipeline-alerts: the rep is the deal\'s owner, the manager and the average
 test('digest: a member\'s digest reads what they own; the team digest\'s reps are the manager\'s org\'s, each counted by app id', () => {
     const s = code(read('netlify/functions/digest.mjs'));
     assert.ok(s.includes("import { teamRepsOf } from './_jobRoster.mjs';"));
-    assert.equal((s.match(/eq\(tasks\.orgId, user\.orgId\), eq\(tasks\.ownerId, user\.id\)/g) || []).length, 2, 'the task digest and the overdue nudge');
+    assert.equal((s.match(/eq\(tasks\.orgId, user\.orgId\), eq\(tasks\.ownerId, user\.id\)/g) || []).length, 1, 'the task digest and the overdue nudge: one read (§0.424)');
     assert.equal((s.match(/eq\(opportunities\.orgId, user\.orgId\), eq\(opportunities\.ownerId, user\.id\)/g) || []).length, 1, 'the deal digest');
     // since §0.351 a Manager's team over the org's teams list, read in the manager's org (row-matrix names it unreached: a
     // scheduled job past its off switch — this is the pin that it is held to the org)
-    for (const line of ["                    const [teamsRow] = mgr.role === 'Admin' ? []",
-        "                        : await db.select({ teams: sql`${settings.extra}->'teams'` }).from(settings).where(eq(settings.orgId, mgr.orgId)).limit(1);",
-        '                    const visibleReps = teamRepsOf(mgr, allUsers, teamsRow?.teams, allOpps);']) assert.ok(s.includes(line), line);
+    for (const line of ["                const [teamsRow] = mgr.role === 'Admin' ? []",
+        "                    : await db.select({ teams: sql`${settings.extra}->'teams'` }).from(settings).where(eq(settings.orgId, mgr.orgId)).limit(1);",
+        '                const visibleReps = teamRepsOf(mgr, allUsers, teamsRow?.teams, allOpps);']) assert.ok(s.includes(line), line);
     assert.ok(s.indexOf('const [teamsRow]') > -1 && s.indexOf('const [teamsRow]') < s.indexOf('const visibleReps = teamRepsOf('), 'the list read before the reps');
     assert.equal((s.match(/o\.ownerId === rep\.id/g) || []).length, 2, 'a rep\'s open and closed deals');
     assert.equal((s.match(/a\.ownerId === rep\.id/g) || []).length, 1, 'a rep\'s activities — this week\'s are counted from them (repHealth.js, state §0.370)');
@@ -242,10 +243,11 @@ test('each of the three runs at an instant a test can hand it; the schedule\'s r
     assert.ok(pa.includes('export const runPipelineAlerts = async ({ now = new Date(), orgIds = null, clock = Date.now, started = clock(), budgetMs = BACKGROUND_BUDGET_MS } = {}) => {'), 'pipeline-alerts: the run takes its instant');
     assert.ok(code(read('netlify/functions/pipeline-alerts-background.mjs')).includes('        const run = async () => runPipelineAlerts({ now: tick.atDate, started: tick.atMs, budgetMs: BACKGROUND_BUDGET_MS });'), 'pipeline-alerts: the scheduled run is the tick\'s instant');
     assert.ok(!/^const (today|todayStr) = /m.test(pa), 'pipeline-alerts: no module-level clock — a warm container kept the first run\'s');
-    for (const [file, fn] of [['digest', 'runDigest'], ['task-reminders', 'runTaskReminders']]) {
+    // The digest takes its time too (state §0.424): none starts that could not end by the function's 30 seconds.
+    for (const [file, fn, more, left, before] of [['digest', 'runDigest', ', clock = Date.now, until = Infinity', '{ until: Date.now() + RUN_MS }', 'const RUN_MS = 28_000;\n'], ['task-reminders', 'runTaskReminders', '', '', '']]) {
         const s = code(read(`netlify/functions/${file}.mjs`));
-        assert.ok(s.includes(`export const ${fn} = async ({ now = new Date() } = {}) => {`), `${file}: the run takes its instant`);
-        assert.ok(s.includes(`const run = async () => {\n    return ${fn}();\n};`), `${file}: the scheduled run is the instant now`);
+        assert.ok(s.includes(`export const ${fn} = async ({ now = new Date()${more} } = {}) => {`), `${file}: the run takes its instant`);
+        assert.ok(s.includes(`${before}const run = async () => {\n    return ${fn}(${left});\n};`), `${file}: the scheduled run is the instant now`);
         assert.ok(!/^const (today|todayStr) = /m.test(s), `${file}: no module-level clock — a warm container kept the first run's`);
     }
     const itest = read('tests/integration/scheduled-job-orgs.itest.mjs');

@@ -6,7 +6,8 @@
  * Each user's alertTime preference (stored in profile.alertTime, defaults to
  * "08:00" in their local timezone) determines when they receive alerts.
  * If no alertTime is set, falls back to firing once daily at the user's
- * digestTime, or 08:00 local time.
+ * digestTime, or 08:00 local time. Every day count is of whole calendar days, to the
+ * member's own day (state §0.424).
  *
  * Netlify schedule config in netlify.toml:
  *   [functions."pipeline-alerts"]
@@ -64,6 +65,10 @@ import { funnelInOrg }                                from './_links.mjs';
 // Who can be mailed (state §0.306): active, an address that is no placeholder — the deal emails' rule (§0.304).
 import { reachable }                                  from '../../src/utils/approvalNotices.js';
 import { commitStagesOf }                             from '../../src/utils/stages.js';
+import { isOpenDeal }                                 from '../../src/utils/stageOrder.js';
+// Each member's own hour and day (state §0.424, guide §18b238).
+import { dueDayOf }                                   from '../../src/utils/localHour.js';
+import { calendarDays, dayInZone }                    from '../../src/utils/dateLocal.js';
 
 const DEDUP_DAYS = 7;
 export const ALERTS_JOB = 'pipeline-alerts';
@@ -125,47 +130,7 @@ async function trySendSms(to, body, label) {
     }
 }
 
-// ── Timezone helper (mirrors digest.mjs) ─────────────────────────────────────
-/**
- * Convert a user's local hour to UTC for cron comparison.
- * Uses Intl.DateTimeFormat to compute the UTC-local offset at the run's own
- * instant (state §0.348: the tick's, so its hour and its daylight-saving offset
- * are one instant's), then applies it to the desired local hour.
- */
-function localHourToUtc(localHour, timezone, now = new Date()) {
-    try {
-        const localFormatter = new Intl.DateTimeFormat('en-US', {
-            timeZone: timezone,
-            hour: 'numeric',
-            hour12: false,
-        });
-        const rawLocal = parseInt(localFormatter.format(now), 10);
-        const currentLocalHour = rawLocal === 24 ? 0 : rawLocal;
-        const currentUtcHour = now.getUTCHours();
-
-        // UTC offset = how many hours ahead UTC is relative to local time
-        const utcOffsetHours = ((currentUtcHour - currentLocalHour) + 24) % 24;
-        const targetUtcHour = (localHour + utcOffsetHours) % 24;
-
-        console.log(`pipeline-alerts: timezone=${timezone} localHour=${localHour} offset=${utcOffsetHours} → targetUTC=${targetUtcHour}`);
-        return targetUtcHour;
-    } catch (err) {
-        console.warn(`pipeline-alerts: unrecognized timezone "${timezone}", treating as UTC. Error: ${err.message}`);
-        return localHour;
-    }
-}
-
-// ── Date helpers ──────────────────────────────────────────────────────────────
-// `today` is the run's instant (state §0.159) — a module-level `new Date()` until
-// then, frozen at the first run of a warm container.
-function daysSince(dateStr, today) {
-    if (!dateStr) return null;
-    return Math.floor((today - new Date(dateStr + 'T12:00:00')) / 86400000);
-}
-
-function daysBetween(a, b) {
-    return Math.floor((new Date(b + 'T12:00:00') - new Date(a + 'T12:00:00')) / 86400000);
-}
+const alertTimeOf = (u) => u.alertTime || u.digestTime || u.profile?.alertTime || u.profile?.digestTime;
 
 // Build avg days per stage from Closed Won stageHistory
 function buildAvgDaysInStage(allOpps) {
@@ -178,12 +143,13 @@ function buildAvgDaysInStage(allOpps) {
                 if (!from || !h.date) return;
                 const stageName = h.prevStage || h.stage;
                 if (!map[stageName]) map[stageName] = [];
-                map[stageName].push(daysBetween(from, h.date));
+                const days = calendarDays(from, h.date);
+                if (days !== null) map[stageName].push(days);
             });
         });
     const result = {};
     Object.entries(map).forEach(([s, arr]) => {
-        result[s] = Math.round(arr.reduce((a, b) => a + b, 0) / arr.length);
+        if (arr.length) result[s] = Math.round(arr.reduce((a, b) => a + b, 0) / arr.length);
     });
     return result;
 }
@@ -242,11 +208,14 @@ const SIGNAL_EVENT = Object.freeze({ stale: 'opportunity.silent', stuck: 'opport
 const SIGNAL_PREF = Object.freeze({ stale: 'dealSilent', stuck: 'dealStuck', lapsed: 'closeLapsed', velocity: 'dealMomentum', scoreDrop: 'scoreDropAlert' });
 const TEXTED = new Set(['stale', 'stuck', 'lapsed']);   // the signals that text the rep, and the manager with their copy
 
-// The run's hour and day, from its one instant (state §0.159): read once, handed to every plan.
+// The run's one instant (state §0.159), and whose alert hour it is (state §0.424): a member's own day while their time came
+// within the last hour on their own clock, else null — asked once a member, handed to every plan.
 export function hourOf(now) {
-    const today    = now;
-    const todayStr = today.toISOString().split('T')[0];
-    return { now, nowHour: now.getUTCHours(), today, todayStr };
+    const days = new WeakMap();
+    return { now, dueDay: (u) => {
+        if (!days.has(u)) days.set(u, dueDayOf(alertTimeOf(u), u.timezone || u.profile?.timezone, now));
+        return days.get(u);
+    } };
 }
 
 // One org's rules on the job's events, as read in its turn (state §0.348), each event's priced as the engine runs them
@@ -262,12 +231,12 @@ const rulesOfOrg = (rows) => {
  * the org, at the owner's alert hour, each signal its conditions hold — a momentum alert a candidate, its org's last two
  * open stages asked when its turn comes (state §0.303). A throw (an alert time that cannot be read) is the org's alone.
  */
-export function planDeals(orgId, { opps, roster, avgDays, actsByDeal, rulesOf }, { now, nowHour, today, todayStr }) {
+export function planDeals(orgId, { opps, roster, avgDays, actsByDeal, rulesOf }, { now, dueDay }) {
     const items = [];
     for (const opp of opps) {
         if (opp.orgId !== orgId) continue;
         // An open deal with an OWNER (state §0.306): by the Sales Rep name, an owned deal carrying none was never alerted.
-        if (opp.stage === 'Closed Won' || opp.stage === 'Closed Lost' || !opp.ownerId) continue;
+        if (!isOpenDeal(opp) || !opp.ownerId) continue;
         // The deal's rep is its OWNER, by app user id, on its own org's roster —
         // never the display name, which another member of this org or another
         // can share. An unassigned deal has no rep to alert.
@@ -276,6 +245,9 @@ export function planDeals(orgId, { opps, roster, avgDays, actsByDeal, rulesOf },
         // Cross-tenant safety: the rep is THIS org's member (ownerOf refuses any
         // other; kept as the last line, and it fails closed).
         if (repUser.orgId !== orgId) continue;
+        // The rep's own day, while it is their alert hour: every count below is to it (state §0.424).
+        const day = dueDay(repUser);
+        if (!day) continue;
         // The rep by their name now (state §0.306) — the greeting, the ledger and its weekly dedup; never the name the deal
         // carries, which a rename leaves behind.
         const repName = repUser.name || '';
@@ -284,8 +256,6 @@ export function planDeals(orgId, { opps, roster, avgDays, actsByDeal, rulesOf },
         // not nested inside user.profile. Read top-level first, fall back to
         // user.profile for any older records that may have nested values.
         const profile           = repUser.profile || {};
-        const userTz            = repUser.timezone          || profile.timezone          || 'UTC';
-        const alertTimeStr      = repUser.alertTime          || repUser.digestTime        || profile.alertTime || profile.digestTime || '08:00';
         const smsNotifications  = repUser.smsNotifications  || profile.smsNotifications  || {};
         const notificationPrefs = repUser.notificationPrefs || profile.notificationPrefs || {};
         const mobile            = repUser.mobile            || profile.mobile            || null;
@@ -294,15 +264,11 @@ export function planDeals(orgId, { opps, roster, avgDays, actsByDeal, rulesOf },
         // Normalized profile for wantsAlert/wantsSms helpers
         const resolvedProfile = {
             ...profile,
-            timezone: userTz,
             smsNotifications,
             notificationPrefs,
             mobile,
             phone,
         };
-        const [alertHour]  = String(alertTimeStr).split(':').map(Number);
-        const targetUtcHour = localHourToUtc(alertHour, userTz, now);
-        if (targetUtcHour !== nowHour) continue;
 
         const arr      = parseFloat(opp.arr) || 0;
         const name     = opp.opportunityName || opp.account || 'Unnamed deal';
@@ -317,14 +283,12 @@ export function planDeals(orgId, { opps, roster, avgDays, actsByDeal, rulesOf },
         const oppActs = actsByDeal.get(dealKey(orgId, opp.id)) || [];
 
         const lastActDate    = oppActs[0]?.date || opp.createdDate;
-        const daysSilent     = daysSince(lastActDate, today);
-        const daysInStage    = daysSince(opp.stageChangedDate || opp.createdDate, today);
+        const daysSilent     = calendarDays(lastActDate, day);
+        const daysInStage    = calendarDays(opp.stageChangedDate || opp.createdDate, day);
         const avgForStage    = (avgDays || {})[opp.stage] || null;
         const stuckThreshold = avgForStage ? avgForStage * 2 : 21;
-        const daysLapsed     = opp.forecastedCloseDate
-            ? -daysBetween(todayStr, opp.forecastedCloseDate)
-            : null;
-        const createdDays    = daysSince(opp.createdDate, today);
+        const daysLapsed     = calendarDays(opp.forecastedCloseDate, day);
+        const createdDays    = calendarDays(opp.createdDate, day);
         const stageCount     = (opp.stageHistory || []).length;
         const winScore       = opp.dealScore;
 
@@ -375,24 +339,21 @@ export function planDeals(orgId, { opps, roster, avgDays, actsByDeal, rulesOf },
  * Slack of its own: the rule is the switch. Only an org with an active task.overdue rule holds any (its tasks are read
  * only then). An open task past its due date whose assignee is an active member of THAT org, at the assignee's alert hour.
  */
-export function planTasks(orgId, { tasks: orgTasks, roster, rulesOf }, { now, nowHour, todayStr }) {
+export function planTasks(orgId, { tasks: orgTasks, roster, rulesOf }, { dueDay }) {
     const items = [];
     for (const task of orgTasks) {
         if (task.orgId !== orgId) continue;
         if (task.completed || task.status === 'Completed') continue;
-        if (!task.dueDate || task.dueDate >= todayStr) continue;
         // The assignee is the task's OWNER, by app user id, in the task's own org (§0.159).
         const assignee = ownerOf(task, roster);
         if (!assignee?.active) continue;   // an active member — the rules ask any address themselves (send_email: ownerToMail; state §0.307), one address alone (oneAddress; state §0.343)
         // Cross-tenant safety: the assignee must be THIS org's user.
         if (assignee.orgId !== task.orgId) continue;
-        const aProfile      = assignee.profile || {};
-        const aTz           = assignee.timezone || aProfile.timezone || 'UTC';
-        const aAlertTimeStr = assignee.alertTime || assignee.digestTime || aProfile.alertTime || aProfile.digestTime || '08:00';
-        const [aAlertHour]  = String(aAlertTimeStr).split(':').map(Number);
-        if (localHourToUtc(aAlertHour, aTz, now) !== nowHour) continue;
+        // Overdue on the assignee's own day, at their alert hour (state §0.424: it was the UTC day).
+        const day = dueDay(assignee), daysOverdue = day ? calendarDays(task.dueDate, day) : null;
+        if (daysOverdue === null || daysOverdue <= 0) continue;
         items.push({
-            kind: 'task', orgId, task, assignee, daysOverdue: daysBetween(task.dueDate, todayStr),
+            kind: 'task', orgId, task, assignee, daysOverdue,
             dedupe: { who: assignee.name, id: task.id, type: 'taskOverdue' },
             rulesMs: rulesOf('task.overdue'),
         });
@@ -404,46 +365,45 @@ export function planTasks(orgId, { tasks: orgTasks, roster, rulesOf }, { now, no
  * One org's renewal notices (state §0.110): a DISPATCH signal, not a deal one. Every customer whose maintenance agreement
  * is inside its plan's renewal window (or past it) goes to the org's active Admins and Managers by email — each at their
  * own alert hour, behind their 'agreementRenewal' preference — and once to the org's Slack under the company's switch,
- * at the first run after it enters the window, whatever the hour. Deduped through the same ledger as the deal signals,
+ * at the first run after it enters the window, whatever the hour. The days left are to each recipient's own day (state
+ * §0.424), the org's post to the UTC day. One whose preference is off is not planned at all: nothing is kept of a notice
+ * they were not sent, so turning it on brings it (Jeff, 15 Dec, Q65 A). Deduped through the same ledger as the deal signals,
  * keyed on the customer: one alert per customer per recipient per DEDUP_DAYS. Cross-tenant safety: the recipients are
  * THIS org's roster only.
  */
-export function planRenewals(orgId, { customers, plans, users: orgUsers }, { now, nowHour, todayStr }) {
-    const queue = buildRenewalQueue(
-        customers.filter(c => c.orgId === orgId),
-        plans.filter(p => p.orgId === orgId),
-        todayStr);
-    if (!queue.length) return [];
+export function planRenewals(orgId, { customers, plans, users: orgUsers }, { now, dueDay }) {
+    const mine = [customers.filter(c => c.orgId === orgId), plans.filter(p => p.orgId === orgId)];
+    const queueOn = (day) => buildRenewalQueue(...mine, day).map((r) => renewalOf(r));
     const recipients = orgUsers.filter(u =>
-        u.orgId === orgId && reachable(u) && (u.role === 'Admin' || u.role === 'Manager'));
+        u.orgId === orgId && reachable(u) && (u.role === 'Admin' || u.role === 'Manager') && wantsAlert(u.profile, 'agreementRenewal'));
     const items = [];
-    for (const r of queue) {
-        const cust = r.customer;
-        const detail = {
+    for (const u of recipients) {
+        const day = dueDay(u);
+        if (!day) continue;
+        for (const r of queueOn(day)) items.push({ kind: 'renewal', orgId, u, ...r, dedupe: { who: u.name, id: r.cust.id, type: 'renewal' } });
+    }
+    // The org's channel: once per customer per DEDUP_DAYS, at the
+    // first run after it enters the window, whatever the hour.
+    for (const r of queueOn(dayInZone(now))) items.push({ kind: 'renewal-slack', orgId, ...r, dedupe: { who: '__org__', id: r.cust.id, type: 'renewal-slack' } });
+    return items;
+}
+
+// One customer due for renewal, in the words its notices carry.
+function renewalOf(r) {
+    const cust = r.customer;
+    return {
+        cust,
+        detail: {
             customerName:   cust.name,
             customerNumber: cust.customerNumber || null,
             planName:       r.plan?.name || cust.serviceAgreement || 'Maintenance agreement',
             expiry:         r.expiry,
             daysLeft:       r.daysLeft,
             expired:        r.state === 'expired',
-        };
-        const asOpp  = { id: cust.id, opportunityName: cust.name, arr: null, stage: null };
-        const signal = `Agreement ${r.state} — ends ${r.expiry}`;
-        for (const u of recipients) {
-            const profile         = u.profile || {};
-            const resolvedProfile = { ...profile, notificationPrefs: profile.notificationPrefs || {} };
-            const alertTimeStr    = profile.alertTime || profile.digestTime || '08:00';
-            const [alertHour]     = String(alertTimeStr).split(':').map(Number);
-            if (localHourToUtc(alertHour, profile.timezone || 'UTC', now) !== nowHour) continue;
-            items.push({ kind: 'renewal', orgId, u, cust, r, detail, asOpp, signal,
-                mails: wantsAlert(resolvedProfile, 'agreementRenewal'),
-                dedupe: { who: u.name, id: cust.id, type: 'renewal' } });
-        }
-        // The org's channel: once per customer per DEDUP_DAYS, at the
-        // first run after it enters the window, whatever the hour.
-        items.push({ kind: 'renewal-slack', orgId, cust, detail, asOpp, signal, dedupe: { who: '__org__', id: cust.id, type: 'renewal-slack' } });
-    }
-    return items;
+        },
+        asOpp:  { id: cust.id, opportunityName: cust.name, arr: null, stage: null },
+        signal: `Agreement ${r.state} — ends ${r.expiry}`,
+    };
 }
 
 // ── The sends: one item, its steps in their order, each bounded (state §0.348) ──
@@ -453,9 +413,24 @@ export function planRenewals(orgId, { customers, plans, users: orgUsers }, { now
 // 9 Dec: "Tick every 15 min"). A text, and the manager's copy, go
 // with the alert recorded: one that got no answer may have gone, is counted so, and is never sent again (Jeff, 9 Dec:
 // "Say it, don't resend"). The rules spend only the org's share, less what follows them.
+//
+// An email the service refused is known not sent, and would be refused again: counted, and the rest of the alert goes on —
+// its record, its text, Slack, the rules, the manager's copy (state §0.424; Jeff, 15 Dec, Q68 A: "Record and carry on, except
+// 'too many'"). "Too many requests" is for now alone, and an email service not set up here refused nothing: each throws, as
+// no answer does, and the next pass sends the alert.
+async function mailMember(msg, run) {
+    try { await sendEmail({ ...msg, signal: AbortSignal.timeout(MAIL_TIMEOUT_MS) }); run.emailsSent++; return true; }
+    catch (err) {
+        if (err.notSent || err.status === 429 || outcomeOfSend(err) !== 'refused') throw err;
+        run.emailsRefused++;
+        console.error('pipeline-alerts: a member\'s email was refused —', err.message);
+        return false;
+    }
+}
+
 async function sendDealAlert(it, run) {
     const { orgId, opp, repUser, repName, manager, arr, name, smsPhone, mgPhone, avgForStage, createdDays, stageCount, winScore } = it;
-    const mailRep = async (msg) => { if (!it.mailsRep) return; await sendEmail({ to: repUser.email, ...msg, signal: AbortSignal.timeout(MAIL_TIMEOUT_MS) }); run.emailsSent++; };
+    const mailRep = async (msg) => { if (it.mailsRep) await mailMember({ to: repUser.email, ...msg }, run); };
     const mailManager = async (msg) => {
         if (!it.mailsManager) return;
         try { await sendEmail({ to: manager.email, ...msg, signal: AbortSignal.timeout(MAIL_TIMEOUT_MS) }); run.emailsSent++; }
@@ -607,16 +582,12 @@ async function sendOverdue(it, run) {
     }
 }
 
-// A renewal notice to a member: the email (behind their preference), then the ledger row. The next pass sends again only
+// A renewal notice to a member (one who asks for them: planRenewals): the email, then the ledger row. The next pass sends again only
 // what its ledger row did not record (state §0.311; every 15 minutes since §0.348).
 async function sendRenewal(it, run) {
-    const { orgId, u, cust, r, detail, asOpp, signal } = it;
+    const { orgId, u, cust, detail, asOpp, signal } = it;
     try {
-        if (it.mails) {
-            await sendEmail({ to: u.email, ...emailTemplates.agreementRenewal({ orgId, recipientName: u.name, ...detail }), signal: AbortSignal.timeout(MAIL_TIMEOUT_MS) });
-            run.emailsSent++; run.renewalsSent++;
-            console.log(`agreementRenewal → ${u.email} (${cust.name}, ${r.state} ${r.expiry})`);
-        }
+        if (await mailMember({ to: u.email, ...emailTemplates.agreementRenewal({ orgId, recipientName: u.name, ...detail }) }, run)) run.renewalsSent++;
         await logAlert(orgId, u.name, 'renewal', asOpp, signal, run);
     } catch (err) {
         console.error(`agreementRenewal error (${cust.name}):`, err.message);
@@ -704,8 +675,11 @@ export const runPipelineAlerts = async ({ now = new Date(), orgIds = null, clock
 
     try {
         const allUsers = await db.select().from(users);
-        const allOpps  = await db.select().from(opportunities);
-        const allActs  = await db.select().from(activities);
+        // Only an org where it is someone's alert hour has a deal or a task to say (state §0.424): its rows alone are read.
+        const at      = hourOf(now);                                 // the run's instant, and whose hour it is
+        const dueOrgs = [...new Set(allUsers.filter(u => u.active && at.dueDay(u)).map(u => u.orgId))];
+        const allOpps  = dueOrgs.length ? await db.select().from(opportunities).where(inArray(opportunities.orgId, dueOrgs)) : [];
+        const allActs  = dueOrgs.length ? await db.select().from(activities).where(inArray(activities.orgId, dueOrgs)) : [];
 
         // Every org's rows arrive together — a scheduled job is the one reader
         // across tenants — so every lookup below is keyed by org (state §0.159,
@@ -715,7 +689,6 @@ export const runPipelineAlerts = async ({ now = new Date(), orgIds = null, clock
         const rosters      = rostersByOrg(allUsers);                 // org → its people
         const avgDaysByOrg = perOrg(allOpps, buildAvgDaysInStage);   // org → its own stage averages
         const actsByDeal   = activitiesByDeal(allActs);              // org + deal → its activities, newest first
-        const at           = hourOf(now);                            // the run's hour and day, once
         const unpriced     = () => rulesMs([]);                      // the plan that orders the orgs prices no rule
 
         // The overdue-task scan's reads (state §0.132): the rules, then the tasks, each once for every org — only an org
@@ -725,7 +698,7 @@ export const runPipelineAlerts = async ({ now = new Date(), orgIds = null, clock
         try {
             const ruleRows = await db.select({ orgId: automations.orgId }).from(automations)
                 .where(and(eq(automations.triggerEvent, 'task.overdue'), eq(automations.active, true)));
-            const orgsWithRule = new Set(ruleRows.map(r => r.orgId));
+            const orgsWithRule = new Set(ruleRows.map(r => r.orgId).filter(o => dueOrgs.includes(o)));
             if (orgsWithRule.size > 0) allTasks = await db.select().from(tasks).where(inArray(tasks.orgId, [...orgsWithRule]));   // assigned only once read
         } catch (err) {
             overdueUnread = true;
@@ -747,7 +720,7 @@ export const runPipelineAlerts = async ({ now = new Date(), orgIds = null, clock
         // The run's state: its counts, its words, the org now in its turn.
         const run = {
             now, at, clock, orgEnd: runDeadline,
-            emailsSent: 0, smsSent: 0, overdueFired: 0, skipped: 0, renewalsSent: 0,
+            emailsSent: 0, emailsRefused: 0, smsSent: 0, overdueFired: 0, skipped: 0, renewalsSent: 0,
             mayNotHaveGone: { managerEmails: 0, texts: 0 }, unrecorded: 0,
             unreadOrgs: new Set(), lateByOrg: new Map(),
             dealOrgsFailed: new Set(), taskOrgsFailed: new Set(), renewalOrgsFailed: new Set(), turnOrgsFailed: new Set(),
@@ -801,8 +774,8 @@ export const runPipelineAlerts = async ({ now = new Date(), orgIds = null, clock
             }
         }
 
-        const { emailsSent, smsSent, overdueFired, skipped, renewalsSent, mayNotHaveGone, notExamined } = run;
-        const summary = `${emailsSent} emails sent (${renewalsSent} renewals), ${smsSent} SMS sent, ${overdueFired} overdue-task rules fired, ${skipped} skipped (dedup)`;
+        const { emailsSent, emailsRefused, smsSent, overdueFired, skipped, renewalsSent, mayNotHaveGone, notExamined } = run;
+        const summary = `${emailsSent} emails sent (${renewalsSent} renewals), ${emailsRefused} refused, ${smsSent} SMS sent, ${overdueFired} overdue-task rules fired, ${skipped} skipped (dedup)`;
         console.log('pipeline-alerts: complete —', summary);
         if (mayNotHaveGone.managerEmails || mayNotHaveGone.texts) {
             console.warn(`pipeline-alerts: ${mayNotHaveGone.managerEmails} manager copy(ies) and ${mayNotHaveGone.texts} text(s) may have gone (no answer in time, or the service's own failure) — they are not sent again`);
@@ -822,7 +795,7 @@ export const runPipelineAlerts = async ({ now = new Date(), orgIds = null, clock
             ranOut && outOfTimeWords({ orgs: ranOut, ...notExamined }),
             run.unrecorded && `${run.unrecorded} alert(s) said but not recorded in the ledger: they may be said again at the next pass`,
         ].filter(Boolean);
-        const body = { emailsSent, smsSent, overdueFired, skipped, orgs: order.length, orgsOutOfTime: run.orgsOutOfTime, orgsNotStarted: run.orgsNotStarted, notExamined, mayNotHaveGone, unrecorded: run.unrecorded };
+        const body = { emailsSent, emailsRefused, smsSent, overdueFired, skipped, orgs: order.length, orgsOutOfTime: run.orgsOutOfTime, orgsNotStarted: run.orgsNotStarted, notExamined, mayNotHaveGone, unrecorded: run.unrecorded };
         if (unsaid.length) return { statusCode: 500, body: JSON.stringify({ ...body, error: unsaid.join('; ') }) };
         return { statusCode: 200, body: JSON.stringify(body) };
 

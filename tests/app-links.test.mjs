@@ -173,7 +173,7 @@ test('WIRING: every sender hands its record\'s org — the deal emails\' helper,
     assert.ok(calls.length >= 19, `the alerts' deal calls (${calls.length})`);
     for (const c of calls) assert.ok(/\borgId\b/.test(c[1]) && /opportunityId: opp\.id/.test(c[1]), `REGRESSION: ${c[0].slice(0, 60)} without its deal and org`);
     const dg = code(read('netlify/functions/digest.mjs'));
-    assert.equal((dg.match(/orgId: user\.orgId/g) || []).length >= 4, true, 'the task emails and texts name the org');
+    assert.equal((dg.match(/orgId: user\.orgId/g) || []).length, 3, 'the two task emails and the texts after them name the org');
     assert.ok(dg.includes("{ kind: 'notifications', org: mgr.orgId }"), 'the weekly digest\'s preferences link');
     const ms = code(read('netlify/functions/_memberTexts.mjs'));
     assert.equal((ms.match(/orgId: ctx\.orgId/g) || []).length, 3, 'the owners\' texts open their record, in its org (§0.423)');

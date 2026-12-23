@@ -851,7 +851,7 @@ export default function AppHeader({
                                                 <div style={{ fontWeight: 600, fontSize: '0.8125rem', color: T.ink, fontFamily: T.sans }}>Daily digest time</div>
                                                 <div style={{ fontSize: '0.75rem', color: T.inkMid, marginTop: 2, fontFamily: T.sans }}>Your local time — <span style={{ fontWeight: 600, color: T.ink }}>{userTimezone}</span></div>
                                             </div>
-                                            {/* On the hour: the digest reads the hour alone. A minute stored before is drawn as itself. */}
+                                            {/* On the hour. A minute stored before is drawn as itself, and kept to since §0.424 (localHour.js). */}
                                             <div style={{ width: 140, flexShrink: 0 }}>
                                                 <TimeDropdown value={digestTime} onChange={v => { if (v && v !== digestTime) saveProfile({ digestTime: v, timezone: browserZone }); }} stepMinutes={60} clearable={false} ariaLabel="Daily digest time"/>
                                             </div>

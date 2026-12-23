@@ -1509,7 +1509,7 @@ Before the digest batch if possible (4xx ledger, renewal pref-off, whose day, ti
 
 ### 78. Texts, digest, alert job and the server's days
 
-*jobs/days · L · medium* · **first half built 22 Dec (§0.423; harness deferred; not pushed): the four text items (`rep-handoff-not-texted`, `stage-texts-window-only`, `gate-matrix-own-text`, `stage-text-no-author`)**
+*jobs/days · L · medium* · **BUILT 22 Dec (§0.423, the four text items; §0.424, the rest; harness deferred; not pushed). `alert-worst-case-prices` stands as designed (§0.348); `automations-signal-only-job` too: it is what the trigger means**
 
 The alert job's texts (mention-sms), the digest and alert job, and the server's day counts - the texts are the alert job's sends. The screens' day fixes went to 'Days on screens' (n=17). Added 22 Dec: the digest prints a raw deal id as the deal's name (digest.mjs:234, :275 read `relatedTo`, where Quick log and the meeting panel store the id) — name it by its id, in the org.
 

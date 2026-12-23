@@ -435,16 +435,14 @@ test('the report deliveries: a report that cannot be run is counted, the reports
 });
 
 test('the hourly digest: what went is recorded for the member\'s own day, so a retry of a 500 mails no one twice; a member whose rows cannot be read is counted and left, the members after them served, in any org; a team digest likewise (state §0.310)', async () => {
-    const { runDigest, localDayOf } = await fn('digest');
-    // The member's own date, by the run's instant.
-    assert.deepEqual([localDayOf(new Date('2026-11-23T23:00:00Z'), 'Asia/Tokyo'), localDayOf(new Date('2026-11-24T03:00:00Z'), 'America/Chicago'), localDayOf(new Date('2026-11-24T03:00:00Z'), 'Not/AZone'), localDayOf(new Date('2026-11-24T03:00:00Z'), '')], ['2026-11-24', '2026-11-23', '2026-11-24', '2026-11-24']);
+    const { runDigest } = await fn('digest');
     const member = (id, orgId, role, profile = {}) => ({ id, orgId, role, name: id, email: id + '@test.local', active: true, profile: { digestTime: '08:00', timezone: 'UTC', ...profile } });
     const deals = { notificationPrefs: { opportunityUpdated: { enabled: true, mode: 'digest' } } };
     const TUE = new Date('2026-11-24T08:00:00Z'), WED = new Date('2026-11-25T08:00:00Z'), MON = new Date('2026-11-23T08:00:00Z');
     // A run: every member's tasks (one due today, one overdue) and deals (one updated an hour ago) answered; the record kept in
     // 'store' (org|member|kind → day) across runs, as the table keeps it; 'fails(op, n)' rejects a statement; 'refused' are the
-    // addresses whose mail the service refuses.
-    const run = async (now, people, store, { fails = () => false, refused = [], tasks = null } = {}) => {
+    // addresses whose mail the service refuses, 'answer' its status.
+    const run = async (now, people, store, { fails = () => false, refused = [], answer = 422, tasks = null } = {}) => {
         const sent = [], counts = {}, realFetch = globalThis.fetch, was = G.sql;
         G.ops = []; G.sql = true;
         G.rows = (op) => {
@@ -454,11 +452,20 @@ test('the hourly digest: what went is recorded for the member\'s own day, so a r
             if (op.table === 'users') return people;
             if (op.table === 'tasks') return tasks || [{ id: 't1', title: 'Due', dueDate: today, completed: false }, { id: 't2', title: 'Late', dueDate: '2026-11-01', completed: false }];
             if (op.table === 'opportunities') return [{ id: 'o1', opportunityName: 'Deal', stage: 'Proposal', updatedAt: new Date(now.getTime() - 3600000) }];
-            if (op.table === 'digest_sends' && op.kind === 'select') { const day = store.get(op.sql().params.slice(0, 3).join('|')); return day ? [{ day }] : []; }
+            if (op.table === 'digest_sends' && op.kind === 'select') { const [org, who, day] = op.sql().params; return [...store].filter(([k, d]) => k.startsWith(`${org}|${who}|`) && d === day).map(([k]) => ({ kind: k.split('|')[2] })); }
             if (op.table === 'digest_sends' && op.kind === 'insert') {
                 const key = [op.given.orgId, op.given.userId, op.given.kind].join('|');
-                // A row already there takes the day only if the statement's conflict update sets it — as the database would.
-                if (!store.has(key) || /do update set .*"day" = /.test(op.sql().text)) store.set(key, op.given.day);
+                // A row already there takes the day only if the statement's conflict update sets it, and only where its own
+                // condition holds — as the database would; a row it did not write is not returned.
+                const { text } = op.sql();
+                if (store.has(key) && !/do update set .*"day" = /.test(text)) return [];
+                if (store.get(key) === op.given.day && /"day" <> \$/.test(text)) return [];
+                store.set(key, op.given.day);
+                return [{ day: op.given.day }];
+            }
+            if (op.table === 'digest_sends' && op.kind === 'update') {
+                const p = op.sql().params;
+                for (const [k, d] of store) if (k.split('|').every((x) => p.includes(x)) && p.includes(d)) store.set(k, op.given.day);
                 return [];
             }
             return [];
@@ -466,7 +473,7 @@ test('the hourly digest: what went is recorded for the member\'s own day, so a r
         globalThis.fetch = async (url, init) => {
             if (String(url).includes('api.twilio.com')) { sent.push('text ' + new URLSearchParams(init.body).get('To')); return new Response('{"sid":"s"}', { status: 201, headers: { 'Content-Type': 'application/json' } }); }
             const m = JSON.parse(init.body);
-            if (refused.includes(m.to[0])) return new Response('no', { status: 422 });
+            if (refused.includes(m.to[0])) return new Response('no', { status: answer });
             const kind = /Weekly team health/.test(m.subject) ? 'team' : /pipeline digest/.test(m.subject) ? 'deals' : /overdue/i.test(m.subject) ? 'overdue' : 'tasks';
             sent.push(m.to[0].split('@')[0] + ' ' + kind);
             mails.push({ to: m.to[0], kind, html: m.html });
@@ -482,7 +489,7 @@ test('the hourly digest: what went is recorded for the member\'s own day, so a r
         } finally { globalThis.fetch = realFetch; G.sql = was; for (const k of ['RESEND_API_KEY', 'TWILIO_ACCOUNT_SID', 'TWILIO_AUTH_TOKEN', 'TWILIO_FROM_NUMBER']) delete process.env[k]; }
     };
     const mails = [];
-    const said = (m, t) => ({ error: m + ' member digest(s) and ' + t + ' team digest(s) could not be read', membersFailed: m, managersFailed: t });
+    const said = (m, t) => ({ error: m + ' member digest(s) and ' + t + ' team digest(s) could not be read', membersFailed: m, managersFailed: t, left: 0, givenBack: 0 });
     const all = (ids) => ids.flatMap((id) => [id + ' deals', id + ' overdue', id + ' tasks']).sort();
     const TWO = [member('usr_a', 'org_1', 'User', deals), member('usr_b', 'org_2', 'User', deals)];
 
@@ -496,7 +503,7 @@ test('the hourly digest: what went is recorded for the member\'s own day, so a r
     assert.deepEqual((await run(WED, TWO, store)).sent, [], 'and a retry of the second day sends none');
 
     // One member's read fails: counted and left, the other served; the retry serves that one alone.
-    for (const [what, n] of [['select tasks', 1], ['select tasks', 2], ['select opportunities', 1], ['select digest_sends', 1], ['select digest_sends', 3]]) {
+    for (const [what, n] of [['select tasks', 1], ['select opportunities', 1], ['select digest_sends', 1], ['insert digest_sends', 1], ['insert digest_sends', 2]]) {
         store = new Map();
         const first = await run(TUE, TWO, store, { fails: (op, k) => op.kind + ' ' + op.table === what && k === n });
         assert.deepEqual([first.status, first.body], [500, said(1, 0)], what + ' #' + n);
@@ -507,24 +514,22 @@ test('the hourly digest: what went is recorded for the member\'s own day, so a r
     }
     // Both members' reads fail: both counted.
     assert.deepEqual((await run(TUE, TWO, new Map(), { fails: (op) => op.table === 'tasks' })).body, said(2, 0));
-    // A record that cannot be written: logged, the email stands, the run fine — and that one alone goes again on a rerun.
-    store = new Map();
-    const unrecorded = await run(TUE, TWO, store, { fails: (op, k) => op.kind === 'insert' && op.table === 'digest_sends' && k === 1 });
-    assert.deepEqual([unrecorded.status, unrecorded.sent], [200, all(['usr_a', 'usr_b'])]);
-    assert.deepEqual((await run(TUE, TWO, store)).sent, ['usr_a tasks']);
+    // A record that cannot be written: nothing is sent on it (state §0.424: it was, and went again a pass later).
+    assert.deepEqual((await run(TUE, TWO, new Map(), { fails: (op) => op.kind === 'insert' && op.table === 'digest_sends' })).sent, [], 'REGRESSION (§0.424): a digest no record holds was mailed');
     const texting = [member('usr_s', 'org_1', 'User', { mobile: '+15551230000', smsNotifications: { enabled: true, digest: true } })];
-    const textRun = await run(TUE, texting, new Map(), { fails: (op) => op.kind === 'insert' && op.table === 'digest_sends' });
-    assert.deepEqual([textRun.status, textRun.sent], [200, ['text +15551230000', 'text +15551230000', 'usr_s overdue', 'usr_s tasks']], 'REGRESSION (§0.310): a record not written stopped the text after its email');
-    // A send the mail service refuses: not recorded, not a failure of the run — a rerun of that hour sends it (Netlify's retry of a
-    // 500 another failure caused); otherwise it does not go that day, as before.
+    assert.deepEqual((await run(TUE, texting, new Map())).sent, ['text +15551230000', 'text +15551230000', 'usr_s overdue', 'usr_s tasks'], 'a text after each email');
+    // A send the mail service refuses outright is no failure of the run. Refused outright, it would be refused every pass: once a day
+    // (state §0.424). "Too many requests" (429) is given back: the next pass sends it.
     store = new Map();
     const refusedRun = await run(TUE, TWO, store, { refused: ['usr_a@test.local'] });
     assert.deepEqual([refusedRun.status, refusedRun.sent], [200, all(['usr_b'])]);
-    assert.ok(![...store.keys()].some((k) => k.includes('usr_a')), 'what did not go is not recorded');
-    assert.deepEqual((await run(TUE, TWO, store)).sent, all(['usr_a']));
-    // A digest time stored as a number fires at its hour; as an object, never — neither throws.
+    assert.deepEqual((await run(TUE, TWO, store)).sent, [], 'REGRESSION (§0.424): refused outright, asked again each pass');
+    store = new Map();
+    const busy = await run(TUE, TWO, store, { refused: ['usr_a@test.local'], answer: 429 });
+    assert.deepEqual([busy.status, busy.sent, (await run(TUE, TWO, store)).sent], [500, all(['usr_b']), all(['usr_a'])], 'said, and the next pass sends it');
+    // A digest time that is no string is no time: the default, 08:00 — it never throws.
     assert.deepEqual(await run(TUE, [member('usr_n', 'org_1', 'User', { digestTime: 8 }), member('usr_o', 'org_1', 'User', { digestTime: { at: 8 } }), member('usr_a', 'org_1', 'User')], new Map()),
-        { status: 200, body: 'Digest complete', sent: ['usr_a overdue', 'usr_a tasks', 'usr_n overdue', 'usr_n tasks'] }, 'REGRESSION (§0.310): a digest time that is no string ended the run for everyone after it');
+        { status: 200, body: 'Digest complete', sent: ['usr_a overdue', 'usr_a tasks', 'usr_n overdue', 'usr_n tasks', 'usr_o overdue', 'usr_o tasks'] }, 'REGRESSION (§0.310): a digest time that is no string ended the run for everyone after it');
     // The member's own day: Tokyo's 08:00 is 23:00 UTC the day before — recorded for Tokyo's date.
     store = new Map(); mails.length = 0;
     await run(new Date('2026-11-23T23:00:00Z'), [member('usr_t', 'org_1', 'User', { timezone: 'Asia/Tokyo' })], store,
@@ -552,25 +557,27 @@ test('the hourly digest: what went is recorded for the member\'s own day, so a r
         assert.equal(team(first).length, 1, what + ' #' + n + ': the other Admin\'s sent');
         assert.deepEqual([...team(first), ...team(await run(MON, FOUR, store))].sort(), ['usr_m1 team', 'usr_m2 team'], what + ' #' + n + ': each once across the retry');
     }
-    // The team digest's record read, failing: counted (the members' record reads come first — four members, two digests each).
-    const teamRecord = await run(MON, FOUR, new Map(), { fails: (op, k) => op.kind === 'select' && op.table === 'digest_sends' && k === 9 });
+    // The team digest's record read, failing: counted (the members' record reads come first — four members, one each).
+    const teamRecord = await run(MON, FOUR, new Map(), { fails: (op, k) => op.kind === 'select' && op.table === 'digest_sends' && k === 5 });
     assert.deepEqual([teamRecord.status, teamRecord.body, team(teamRecord).length], [500, said(0, 1), 1]);
-    // A team digest the mail service refuses is no failed read: the run fine, nothing recorded for it.
+    // A team digest the mail service refuses is no failed read: the run fine, and once that day (state §0.424).
     store = new Map();
     const refusedTeam = await run(MON, FOUR, store, { refused: ['usr_m1@test.local'] });
     assert.deepEqual([refusedTeam.status, team(refusedTeam)], [200, ['usr_m2 team']]);
-    assert.equal(store.get('org_1|usr_m1|managerTeamDigest'), undefined);
+    assert.deepEqual(team(await run(MON, FOUR, store)), []);
     // Both halves at once: counted apart.
     assert.deepEqual((await run(MON, FOUR, new Map(), { fails: (op) => op.table === 'tasks' })).body, said(4, 2));
-    // An Admin whose digest time is no string: as a number, their team digest at its hour; as an object, none — neither throws.
+    // An Admin whose digest time is no string: the default, 08:00 — never a throw.
     const odd = (digestTime) => [{ ...FOUR[0], profile: { ...FOUR[0].profile, digestTime } }, ...FOUR.slice(1)];
     assert.deepEqual(team(await run(MON, odd(8), new Map())), ['usr_m1 team', 'usr_m2 team']);
     const objectTime = await run(MON, odd({ at: 8 }), new Map());
-    assert.deepEqual([objectTime.status, team(objectTime)], [200, ['usr_m2 team']], 'REGRESSION (§0.310): a manager\'s digest time that is no string ended the run for every manager after them');
-    // The team digest's day is the Admin's own: Tokyo's 05:00 on Tuesday is Monday 20:00 UTC.
+    assert.deepEqual([objectTime.status, team(objectTime)], [200, ['usr_m1 team', 'usr_m2 team']], 'REGRESSION (§0.310): a manager\'s digest time that is no string ended the run for every manager after them');
+    // The team digest's Monday is the Admin's own (state §0.424: it was UTC's): Tokyo's 05:00 on Monday is Sunday 20:00 UTC.
+    const tokyoTeam = [member('usr_mt', 'org_3', 'Admin', { timezone: 'Asia/Tokyo', digestTime: '05:00' }), member('usr_rt', 'org_3', 'User')];
     store = new Map();
-    await run(new Date('2026-11-23T20:00:00Z'), [member('usr_mt', 'org_3', 'Admin', { timezone: 'Asia/Tokyo', digestTime: '05:00' }), member('usr_rt', 'org_3', 'User')], store);
-    assert.equal(store.get('org_3|usr_mt|managerTeamDigest'), '2026-11-24', 'the Admin\'s own date, not the run\'s UTC date');
+    assert.deepEqual(team(await run(new Date('2026-11-22T20:00:00Z'), tokyoTeam, store)), ['usr_mt team']);
+    assert.equal(store.get('org_3|usr_mt|managerTeamDigest'), '2026-11-23', 'the Admin\'s own date, not the run\'s UTC date');
+    assert.deepEqual(team(await run(new Date('2026-11-23T20:00:00Z'), tokyoTeam, new Map())), [], 'REGRESSION (§0.424): Tuesday in Tokyo');
 });
 
 test('the hourly alerts: the overdue and renewal scans say a read that failed, the renewal scan settles each org on its own, the run a 500; an alert time that is no string never throws (state §0.311)', async () => {
@@ -580,7 +587,7 @@ test('the hourly alerts: the overdue and renewal scans say a read that failed, t
     const customer = (id, orgId) => ({ id, orgId, name: 'Customer ' + id, serviceAgreement: 'Gold', agreementExpiry: soon });
     // A run on the gate matrix's engine: 'people' the roster, 'fails(op, n)' rejects a statement; the renewal Slack dedupe
     // read is asked once per customer whose org's pass got that far — its org read off drizzle's own SQL.
-    const run = async (people, { fails = () => false, customers = [customer('c1', 'org_1'), customer('c2', 'org_2')], overdue = true, deals = [], tasks = [] } = {}) => {
+    const run = async (people, { fails = () => false, customers = [customer('c1', 'org_1'), customer('c2', 'org_2')], plans = [], overdue = true, deals = [], tasks = [] } = {}) => {
         const counts = {}, slackAsked = [], was = G.sql;
         G.ops = []; G.sql = true;
         G.rows = (op) => {
@@ -592,6 +599,7 @@ test('the hourly alerts: the overdue and renewal scans say a read that failed, t
             if (op.table === 'tasks') return tasks;
             if (op.table === 'opportunities') return deals;
             if (op.table === 'dispatch_customers') return customers;
+            if (op.table === 'dispatch_service_plans') return plans;
             if (op.table === 'recommendation_log' && op.kind === 'select') { const p = op.sql()?.params || []; if (p.includes('__org__')) slackAsked.push(p[0]); return []; }
             return [];
         };
@@ -621,20 +629,21 @@ test('the hourly alerts: the overdue and renewal scans say a read that failed, t
         const x = await run(TWO, { fails: (op) => op.kind + ' ' + op.table === what });
         assert.deepEqual([x.status, x.body.error, x.slackAsked], [500, RENEWALS, []], 'REGRESSION (§0.311): ' + what + ' failed under a 200');
     }
-    // One org's renewal pass failing (here: its Admin's alert time cannot be read as words) — counted, the next org said.
-    const unreadable = { toString() { throw new Error('TEST unreadable alert time'); } };
-    const oneOrg = await run([admin('usr_a', 'org_1', { alertTime: unreadable }), admin('usr_b', 'org_2')], { overdue: false });
+    // One org's renewal pass failing (here: a plan whose notice days cannot be read as a number) — counted, the next org said.
+    const badPlan = (orgId) => ({ id: 'p_' + orgId, orgId, name: 'Plan', renewalLeadDays: { toString() { throw new Error('TEST unreadable notice days'); } } });
+    const onPlan = (id, orgId) => ({ ...customer(id, orgId), servicePlanId: 'p_' + orgId });
+    const oneOrg = await run(TWO, { overdue: false, customers: [onPlan('c1', 'org_1'), customer('c2', 'org_2')], plans: [badPlan('org_1')] });
     assert.deepEqual([oneOrg.status, oneOrg.body.error, oneOrg.slackAsked], [500, 'renewals not said for 1 org(s): their pass failed', ['org_2']], 'REGRESSION (§0.311): one org\'s renewals stopped every org after it');
     // Two failures at once — the overdue scan's read and both orgs' renewal passes — each said, in order, joined (the order of
     // all four words is held by agreement-renewals.test.mjs's source pin; a failed customers read leaves no org's pass to fail).
-    const all = await run([admin('usr_a', 'org_1', { alertTime: unreadable }), admin('usr_b', 'org_2', { alertTime: unreadable })], { fails: (op, n) => op.kind + ' ' + op.table === 'select tasks' && n === 1 });
+    const all = await run(TWO, { customers: [onPlan('c1', 'org_1'), onPlan('c2', 'org_2')], plans: [badPlan('org_1'), badPlan('org_2')], fails: (op, n) => op.kind + ' ' + op.table === 'select tasks' && n === 1 });
     assert.deepEqual([all.status, all.body.error], [500, OVERDUE + '; renewals not said for 2 org(s): their pass failed']);
-    // An alert time stored as a number fires at its hour, as an object never — neither throws, in the deal loop or the scans:
-    // the overdue task fires for the number, not for the object.
-    for (const alertTime of [8, { at: 8 }]) {
+    // An alert time that is no string is no time — the default, 08:00 — and never throws, in the deal loop or the scans: a member's
+    // row that cannot be read as words ended their org's alerts (until §0.424, their org's renewals).
+    for (const alertTime of [8, { at: 8 }, { toString() { throw new Error('TEST unreadable alert time'); } }]) {
         const x = await run([admin('usr_a', 'org_1', { alertTime }), admin('usr_b', 'org_2')], { deals: [{ id: 'd1', orgId: 'org_1', ownerId: 'usr_a', salesRep: 'usr_a', opportunityName: 'Deal', stage: 'Proposal', arr: '1000', forecastedCloseDate: '2026-11-01' }],
             tasks: [{ id: 't1', orgId: 'org_1', ownerId: 'usr_a', title: 'Late task', dueDate: '2026-11-01', completed: false }] });
-        assert.deepEqual([x.status, x.body.error, x.slackAsked, x.body.overdueFired], [200, undefined, ['org_1', 'org_2'], typeof alertTime === 'number' ? 1 : 0], 'REGRESSION (§0.311): an alert time that is no string — ' + JSON.stringify(alertTime));
+        assert.deepEqual([x.status, x.body.error, x.slackAsked, x.body.overdueFired], [200, undefined, ['org_1', 'org_2'], 1], 'REGRESSION (§0.311): an alert time that is no string — ' + JSON.stringify(alertTime));
     }
 });
 

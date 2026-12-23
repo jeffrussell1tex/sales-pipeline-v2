@@ -72,7 +72,7 @@ export const followMs = (item) => (item?.mailsManager ? MAIL_TIMEOUT_MS : 0) + (
  *   a deal alert — the rep's mail and text (each only when it goes), its ledger row, the Slack post, its rules (as their
  *     gate asks: rulesGateMs), the manager's copy;
  *   an overdue task — its ledger row, then its rules (rulesGateMs);
- *   a renewal notice to a member — the mail (when it goes), then its ledger row;
+ *   a renewal notice to a member — the mail, then its ledger row;
  *   a renewal post to the org's channel — the post, then its ledger row.
  */
 export function itemCostMs(item) {
@@ -82,7 +82,7 @@ export function itemCostMs(item) {
         case 'task':
             return DB_STEP_MS + rulesGateMs(item);
         case 'renewal':
-            return (item.mails ? MAIL_TIMEOUT_MS : 0) + DB_STEP_MS;
+            return MAIL_TIMEOUT_MS + DB_STEP_MS;
         case 'renewal-slack':
             return SLACK_MS + DB_STEP_MS;
         default:

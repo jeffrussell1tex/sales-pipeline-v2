@@ -12,8 +12,9 @@
   command = "npm run dev"
   targetPort = 5173
 
+# Every quarter of an hour (state §0.424): a half-hour zone is reached on time, and each member has four passes.
 [functions."digest"]
-schedule = "0 * * * *"
+schedule = "*/15 * * * *"
 
 # The hourly alerts (state §0.348): the scheduled function only signs its tick and hands it to pipeline-alerts-background
 # (a background function: 15 minutes, no schedule of its own), which runs the hour under a lease, each org in its own

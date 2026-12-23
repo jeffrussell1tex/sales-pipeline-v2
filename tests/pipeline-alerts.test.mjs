@@ -53,9 +53,9 @@ test('neither helper names the loop-scoped binding, and every rep-side call hand
     assert.doesNotMatch(fnSrc('wantsAlert'), /\bprofile\b/, 'wantsAlert reads only its parameter');
     assert.doesNotMatch(fnSrc('wantsSms'),   /\bprofile\b/, 'wantsSms reads only its parameter');
     // Since §0.348 each deal alert's recipients are decided once, in the plan (alertOf), for every signal — and RUN, signal by
-    // signal, in tests/alert-share.test.mjs AS1. The five deal signals plus the agreement-renewal pass (state §0.110), which
-    // resolves each Admin/Manager recipient's profile the same way.
-    assert.equal((src.match(/wantsAlert\(resolvedProfile, /g) || []).length, 3, 'its declaration, the deal signals and the renewal pass check the recipient\'s resolved profile');
+    // signal, in tests/alert-share.test.mjs AS1. The agreement-renewal pass (state §0.110) asks each
+    // recipient's own row in its plan (state §0.424) — RUN in tests/job-days.test.mjs.
+    assert.equal((src.match(/wantsAlert\(resolvedProfile, /g) || []).length, 2, 'its declaration and the deal signals check the rep\'s resolved profile');
     assert.ok(src.includes("            const wanted    = wantsAlert(resolvedProfile, SIGNAL_PREF[signal]);\n"), 'each deal signal, by its own preference');
     assert.ok(src.includes("                textsRep:     wanted && TEXTED.has(signal) && wantsSms(resolvedProfile) && !!smsPhone,\n") && src.includes("const TEXTED = new Set(['stale', 'stuck', 'lapsed']);"), 'signals 1–3 (silent, stuck, lapsed) check the rep\'s SMS preference; momentum and score drop send no SMS');
     assert.ok(src.includes("                textsManager: managerOn && TEXTED.has(signal) && wantsSms(mgProfile) && !!mgPhone,\n"), 'and their manager copies check the manager\'s');

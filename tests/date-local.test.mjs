@@ -688,11 +688,8 @@ test('the count scan sees a day rounded against now (the 0.240 review, gap 2)', 
 // named here with why, and its count: one gone is dropped, one more is a new site.
 const fnDir = fileURLToPath(new URL('../netlify/functions/', import.meta.url));
 const SERVER_4_2 = "OPEN_ITEMS §4.2, the server's day counts are UTC's";
-const ZONE_FALLBACK = 'a zone that cannot be read falls back to UTC';
 const SCREEN_DAY = "the bound a screen's day is held to (moveDayOf: within one day of the server's)";
 const SERVER_UTC_DAY = [
-    { file: /[\\/]ai-score\.mjs$/,        line: /^\s*const today = new Date\(\)\.toISOString\(\)\.split\('T'\)\[0\];$/, count: 1, why: SERVER_4_2 },
-    { file: /[\\/]digest\.mjs$/,          line: /catch \{ return at\.toISOString\(\)\.slice\(0, 10\); \}/, count: 1, why: ZONE_FALLBACK },
     { file: /[\\/]email-inbound\.mjs$/,   line: /^\s*const today = new Date\(\)\.toISOString\(\)\.slice\(0, 10\);$/, count: 1, why: SERVER_4_2 },
     { file: /[\\/]export-runs\.mjs$/,     line: /moveDayOf\(data\.today, new Date\(\)\.toISOString\(\)\.slice\(0, 10\)\)/, count: 1, why: SCREEN_DAY },
     { file: /[\\/]export-dsr\.mjs$/,      line: /moveDayOf\(data\.today, new Date\(\)\.toISOString\(\)\.slice\(0, 10\)\)/, count: 1, why: SCREEN_DAY },
@@ -701,10 +698,7 @@ const SERVER_UTC_DAY = [
     { file: /[\\/]opportunities\.mjs$/,   line: /const importDate = new Date\(\)\.toISOString\(\)\.slice\(0, 10\);/, count: 1, why: SERVER_4_2 },
     { file: /[\\/]opportunities\.mjs$/,   line: /^\s*const serverDay = now\.slice\(0, 10\);$/, count: 1, why: SCREEN_DAY + ' (a stage move\'s and a close-date move\'s; `now` is the instant\'s text, bound the line before)' },
     { file: /[\\/]tasks\.mjs$/,           line: /^const dayNow = \(\) => new Date\(\)\.toISOString\(\)\.slice\(0, 10\);$/, count: 1, why: SERVER_4_2 + ' (a completion that names no day; every screen names one)' },
-    { file: /[\\/]pipeline-alerts\.mjs$/, line: /const todayStr = today\.toISOString\(\)\.split\('T'\)\[0\];/, count: 1, why: SERVER_4_2 },
     { file: /[\\/]report-prompt\.mjs$/,   line: /const today = DAY_RE\.test\(body\.today \|\| ''\) \? body\.today : new Date\(\)\.toISOString\(\)\.slice\(0, 10\);/, count: 1, why: 'a request that sends no day of its own' },
-    { file: /[\\/]task-reminders\.mjs$/,  line: /^\s*return now\.toISOString\(\)\.slice\(0, 10\);$/, count: 1, why: ZONE_FALLBACK },
-    { file: /[\\/]_dealScore\.mjs$/,      line: /^export const serverToday = \(now = new Date\(\)\) => now\.toISOString\(\)\.slice\(0, 10\);$/, count: 1, why: SERVER_4_2 },
     { file: /[\\/]_stage\.mjs$/,          line: /new Date\(a\)\.toISOString\(\)\.slice\(0, 10\) !== s\) return serverDay;/, count: 1, why: 'a day parsed as UTC midnight, checked by its own round trip' },
 ];
 const UTC_FIELD = /\bgetUTC(?:FullYear|Month|Date|Day)\(/;
@@ -764,8 +758,7 @@ const isServerClock = (line, rest = line, names = new Set()) => {
 const SERVER_CLOCK = [
     { file: /[\\/]calendar-events\.mjs$/, line: /defaultEnd\.setDate\(defaultStart\.getDate\(\) \+ 7\);/, count: 1, why: "the calendar read's default window of instants, a week from the function's midnight — no day shown" },
     { file: /[\\/]calendar-events\.mjs$/, line: /const defaultStart = new Date\(now\); defaultStart\.setHours\(0, 0, 0, 0\);/, count: 1, why: "that window's start, the function's midnight — no day shown" },
-    { file: /[\\/]digest\.mjs$/,          line: /const isMonday = now\.getUTCDay\(\) === 1;/, count: 1, why: SERVER_4_2 + ' (the Monday check, "Found by §0.337\'s map" (25))' },
-    { file: /[\\/]digest\.mjs$/,          line: /Week of \$\{escHtml\(now\.toLocaleDateString\(/, count: 1, why: SERVER_4_2 + ' (the "Week of")' },
+    { file: /[\\/]digest\.mjs$/,          line: /const isMonday = \(day\) => day !== null && parseLocalDate\(day\)\.getDay\(\) === 1;/, count: 1, why: "a member's own day read at local noon, its weekday read back on the same clock (§0.424)" },
     { file: /[\\/]dispatch-jobs\.mjs$/,   line: /^\s*const year\s+= new Date\(\)\.getFullYear\(\);$/, count: 1, why: SERVER_4_2 + " (a record number's year)" },
     { file: /[\\/]invoices\.mjs$/,        line: /^\s*const year\s+= new Date\(\)\.getFullYear\(\);$/, count: 1, why: SERVER_4_2 + " (a record number's year)" },
     { file: /[\\/]quotes\.mjs$/,          line: /^\s*const year\s+= new Date\(\)\.getFullYear\(\);$/, count: 1, why: SERVER_4_2 + " (a record number's year)" },
@@ -776,10 +769,6 @@ const SERVER_CLOCK = [
     { file: /[\\/]_quotePdf\.mjs$/,       line: /const date = new Date\(\)\.toLocaleDateString\('en-US'/, count: 1, why: SERVER_4_2 + " (the quote PDF's date line)" },
 ];
 const SERVER_COUNT = [
-    { file: /[\\/]ai-score\.mjs$/,        line: /const daysSince = \(d\) => d \? Math\.floor\(\(Date\.now\(\) - new Date\(d \+ 'T12:00:00'\)/, count: 1, why: SERVER_4_2 },
-    { file: /[\\/]ai-score\.mjs$/,        line: /\? Math\.floor\(\(new Date\(closeDate \+ 'T12:00:00'\)\.getTime\(\) - Date\.now\(\)\) \/ 86400000\)/, count: 1, why: SERVER_4_2 },
-    { file: /[\\/]digest\.mjs$/,          line: /^\s*\(now - new Date\(t\.dueDate\)\) \/ \(1000 \* 60 \* 60 \* 24\)$/, count: 1, why: SERVER_4_2 + ' (daysOverdue)' },
-    { file: /[\\/]pipeline-alerts\.mjs$/, line: /return Math\.floor\(\((?:today - new Date\(dateStr|new Date\(b) \+ 'T12:00:00'\)/, count: 2, why: SERVER_4_2 },
     { file: /[\\/]recommendation-log\.mjs$/, line: /const daysToResolve = resolved \? Math\.floor\(\(now\.getTime\(\) - new Date\(log\.dismissedAt\)\.getTime\(\)\) \/ 86400000\) : null;/, count: 1, why: "an instant's age in 24-hour spans (dismissedAt is an instant)" },
 ];
 

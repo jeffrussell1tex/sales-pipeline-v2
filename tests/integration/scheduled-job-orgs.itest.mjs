@@ -194,7 +194,8 @@ before(async () => {
     await assertTestSchema(db);
     await cleanup();
     await db.insert(users).values(MEMBERS);
-    await db.insert(opportunities).values(DEALS);
+    // Updated ten hours before the run: inside the day a digest covers, from yesterday's time to today's (state §0.424).
+    await db.insert(opportunities).values(DEALS.map((d) => ({ ...d, updatedAt: new Date(NOW.getTime() - 10 * 3600000) })));
     await db.insert(activities).values(ACTS);
     await db.insert(tasks).values(TASKS);
     await db.insert(automations).values(RULES);
