@@ -883,58 +883,10 @@ export const ROWS = {
     ],
 };
 
-// The db statements of each file no request reaches (tests/row-matrix.test.mjs): a count that only falls.
+// The db statements of each file no request reaches (tests/row-matrix.test.mjs), each with why: every other one is asked, its SQL
+// held to its org (state §0.440 — 155 before it). A new statement no request reaches fails there: write the request, in
+// tests/gates/requests-*.mjs, or in tests/gates/reach/ where the gate matrix has nothing to pin.
 export const UNREACHED = {
-    '_callerRole.mjs': 1,
-    '_customerNotify.mjs': 4,
-    '_dealScore.mjs': 1,
-    '_exportRun.mjs': 1,   // §0.342: the retention sweep's update of the files it removed — the gate's store never removes one (its head always finds the file), so no request lands a remove; read as SQL, held to its org, by tests/export-schedule-runs.test.mjs
-    // '_heartbeat.mjs': every statement reached since §0.341 D — the backup job's trigger stamps its error, its background takes and gives back the lease
-    '_lib.mjs': 2,
-    '_links.mjs': 4,   // §0.436: a restored quote's lines and a member's links, two fewer; §0.435: a restore naming merged records, and a settings list's Clerk id, two fewer; §0.318: the restore's request reaches one more; §0.326: its technician-and-job restore three more; §0.340: its member restore one more; §0.341: its erasure restore one more
-    'accounts.mjs': 6,
-    'ai-score.mjs': 4,
-    'api-keys.mjs': 1,
-    'audit-stream.mjs': 1,
-    // 'automations.mjs': every statement reached since §0.346 — its aimed requests (a rule's webhook) reach its POST and PUT
-    'backup-runs.mjs': 13,   // §0.340: a scheduled job past its off switch — each statement read as SQL, held to its org, by tests/backup-store.test.mjs BS13; its one read across orgs named in BS14. 8 -> 9 (the review's #4, #6/#23): the stale sweep reads its rows first, as many as the run's time can say. 9 -> 11 (the second review's #1, #2): the failures an earlier run did not mail, read by org (BS23), and the newest 'backup.retention_failed' row, read by org (BS22). 11 -> 12 (the third review's #3): a failure's row and a mail's mark written by recordAudit's own insert, which throws (BS23, BS28). 12 -> 14 (the fourth review's #2): a failed row set failed by this file's own update in one db.batch with its audit row's insert (failWithRecords) — the claim's too, which _backupStore.mjs takeSnapshot no longer sets failed for it (settleFailed false) (BS28). 14 -> 13 (§0.341 D): its background run, reached by a signed tick (requests-rest.mjs), reads which orgs are due
-    'backup.mjs': 1,   // §0.318: a restore of a dispatch customer reached; §0.340: a restore that throws, settled 'failed' in its catch (no request makes one throw past its own catches)
-    'calendar-add-event.mjs': 2,
-    'coaching-notes.mjs': 1,
-    'dashboard-configs.mjs': 1,
-    'digest.mjs': 12,   // §0.424: a claim given back, and the names of the deals a member's tasks are on (tests/job-days.test.mjs reads both as SQL); §0.310: the digest's record of what went, read and written (digest_sends); §0.328: the team digest's fiscal start; §0.351: a Manager's teams list, in the manager's org (tests/job-roster.test.mjs pins its WHERE) — a scheduled job past its off switch
-    'dispatch-automations.mjs': 3,   // §0.428: a member's row is read for every event with an owner
-    'dispatch-customers.mjs': 1,
-    'dispatch-jobs.mjs': 2,
-    'dispatch-plan-visits.mjs': 1,
-    'dispatch-technicians.mjs': 2,
-    'documents.mjs': 1,
-    'email-inbound.mjs': 2,
-    'export-dsr.mjs': 1,
-    // 'export-runs.mjs': every statement reached since §0.342 — its rewrite, asked by requests-rest.mjs
-    // 'export-schedules.mjs': every statement reached since §0.342 — its rewrite, asked by requests-rest.mjs
-    'integration-requests.mjs': 5,
-    'invoices.mjs': 2,
-    // 'lead-intake.mjs': every statement reached since §0.430 — a submission stored (requests-rest.mjs)
-    'lead-requests.mjs': 7,
-    'merge.mjs': 22,   // §0.318: a merge refused over a second customer reached; §0.376: a contact merge; §0.391: an account merge
-    'opportunities.mjs': 2,
-    // 'pipeline-alerts.mjs': every statement reached since §0.348 — its background run, reached by a signed tick at an hour its member is due (requests-rest.mjs)
-    'products.mjs': 1,
-    'quote-email.mjs': 4,   // §0.314: the fallback recipient's read of the org's contacts is reached now (the deal's link, read)
-    'quote-reminders.mjs': 5,
-    'quote-to-job.mjs': 2,
-    'quotes.mjs': 5,
-    'recommendation-log.mjs': 10,   // §0.419: its PUT, which ran the nightly pass, went — the pass is run in tests/failed-reads.test.mjs and next-steps.itest.mjs
-    'report-deliveries.mjs': 2,
-    'report-prompt.mjs': 1,
-    'saved-reports.mjs': 1,
-    'score-deals-batch.mjs': 1,
-    'score-leads-batch.mjs': 2,
-    'settings.mjs': 3,
-    'spiff-claims.mjs': 1,
-    'task-reminders.mjs': 4,
-    'users-sync.mjs': 2,
-    'users.mjs': 4,
-    'webhooks.mjs': 1,
+    '_callerRole.mjs': 1,   // rosterRoleOf: called by auth.mjs's sign-in alone, which the engine stands in for; its where is pinned by tests/org-roles.test.mjs
+    'backup.mjs': 1,   // a restore's last catch, its own row settled failed: every step before it has a catch of its own, so no request throws that far; its where names the id and the org
 };

@@ -5,6 +5,7 @@
 //   faked       db/index.js (the import hook's DB), auth.mjs's sign-in (AUTH: the role helpers it hands on are the real
 //               ones), @clerk/backend, the file store's client, fetch, the one sender's network leg (_outbound.mjs)
 import { registerHooks, stripTypeScriptTypes } from 'node:module';
+import { mock } from 'node:test';
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { parse } from '@babel/parser';
@@ -72,7 +73,8 @@ const READS = /^(get|list)/;
 const call = (path) => new Proxy(function () {}, { get: (_, k) => (k === 'then' ? undefined : call([...path, k])), apply: (_, __, [a]) => {
     const name = String(path.at(-1));
     G.ops.push({ kind: READS.test(name) ? 'clerk-read' : 'clerk', table: name });
-    if (G.clerkCall) return Promise.resolve().then(() => G.clerkCall(name, a));   // what Clerk answers, call by call, when a suite says (§0.406)
+    const says = G.auth?.clerkCall || G.clerkCall;   // what Clerk answers, call by call, when a request or a suite says (§0.406, §0.440)
+    if (says) return Promise.resolve().then(() => says(name, a));
     if (name === 'getUser' && G.clerkUser) return Promise.resolve(G.clerkUser);   // who signs in, when a suite names them
     const orgs = name === 'getOrganizationMembershipList' && a?.userId ? (G.clerk || {})[a.userId] || [] : [];
     return Promise.resolve({ data: orgs.map((id) => ({ organization: { id }, role: 'org:member' })), totalCount: orgs.length });
@@ -111,7 +113,7 @@ registerHooks({
 // No secret or key of the machine's own, and no job switched on: a request names what it needs (`env`).
 for (const k of Object.keys(process.env)) if (/SECRET|_KEY|TOKEN|DATABASE|JOBS_|^R2_|GOOGLE|MICROSOFT|RESEND|TWILIO|INBOUND|^URL$|^SITE|^APP_URL$|CLERK|ANTHROPIC/.test(k)) delete process.env[k];
 process.env.CLERK_SECRET_KEY = 'sk_test_gates';
-globalThis.fetch = async () => { G.ops.push({ kind: 'fetch', table: '' }); throw new Error('no network in this test'); };
+globalThis.fetch = async (...a) => { G.ops.push({ kind: 'fetch', table: '' }); if (G.net) return G.net(...a); throw new Error('no network in this test'); };
 // The one sender's network leg (state §0.345): a post to a customer's address is a send — a write — answered as the suite
 // asks (G.outbound, given the parsed address and { headers, body }), else not reached. Its real leg is never run here.
 const { replaceOutboundNetwork } = await import(new URL('netlify/functions/_outbound.mjs', ROOT).href);
@@ -142,6 +144,8 @@ const PLAIN_ROWS = { settings: [{ orgId: 'org_a', extra: { dispatchEnabled: true
 const WRITES = new Set(['insert', 'update', 'delete', 'batch', 'execute', 'store', 'clerk', 'fetch']);   // a file, a send and a Clerk write too
 // What a request gives as a function is made as it is asked (a signature's time).
 const made = (v) => (typeof v === 'function' ? v() : v);
+// Beside its rows a request may say (state §0.440): orgRole, the caller's role in Clerk; clerkCall, what Clerk answers; fetch, what
+// the network answers; at, the instant it is asked.
 // One request as one role (null: signed out; TURNED_OFF: refused by sign-in as a deactivated member is): { refused, status, said, wrote, asked } — asked: the statements it made.
 export async function ask(handler, f, r, role) {
     invalidateRoster(); invalidateAuditStream();
@@ -149,9 +153,11 @@ export async function ask(handler, f, r, role) {
     G.rows = r.rows || PLAIN_ROWS;
     G.clerk = r.clerk || {};
     G.execute = r.execute || null;
+    G.net = r.fetch || null;
     G.auth = role === null ? { error: 'Unauthorized: no token', status: 401 }
         : role === TURNED_OFF ? { error: 'Your access to this organization has been turned off.', status: 403, code: 'deactivated' }
-        : { userId: r.userId || 'user_me', orgId: 'org_a', userRole: role, managedReps: r.managedReps || [], orgRole: null, error: null };
+        : { userId: r.userId || 'user_me', orgId: 'org_a', userRole: role, managedReps: r.managedReps || [], orgRole: r.orgRole || null, clerkCall: r.clerkCall || null, error: null };
+    if (r.at) mock.timers.enable({ apis: ['Date'], now: new Date(r.at) });
     const event = { httpMethod: r.method, headers: made(r.headers) || {}, queryStringParameters: made(r.qs) || { id: 'x1' }, path: `/.netlify/functions/${f}`,
         body: r.method === 'GET' ? null : typeof made(r.body) === 'string' ? made(r.body) : JSON.stringify(made(r.body) || { id: 'x1' }) };   // made after the headers: a signed tick's body is the one its header signed (§0.341)
     const env = Object.entries(r.env || {}), before = env.map(([k]) => [k, process.env[k]]);
@@ -159,6 +165,7 @@ export async function ask(handler, f, r, role) {
     let res;
     try { res = await handler(event, {}); } catch (e) { res = { statusCode: 'threw', body: JSON.stringify({ error: e.message }) }; }
     await new Promise((done) => setImmediate(done));   // what a handler leaves running ends before the next ask
+    if (r.at) mock.timers.reset();
     for (const [k, v] of before) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
     let body = {};
     try { body = JSON.parse(res.body); } catch { /* a page */ }

@@ -27,6 +27,15 @@ import { ROWS, UNREACHED } from './gates/rows.mjs';
 
 const REQUESTS = {};
 for (const n of ['crm', 'sales', 'quotes', 'dispatch', 'people', 'rest']) Object.assign(REQUESTS, (await import(`./gates/requests-${n}.mjs`)).REQUESTS);
+// The requests made to reach a statement no other does (state §0.440) — asked here alone: the gate matrix pins no answer of
+// theirs. tests/gates/reach/<group>.mjs: REACH { <function>: [requests] }, and OTHERWISE, its statements that find their org by
+// something else (as below); REACH_ONLY names one group, to write it by.
+const REACH = {}, REACH_OTHERWISE = [];
+for (const n of readdirSync(new URL('tests/gates/reach/', ROOT)).filter((x) => x.endsWith('.mjs') && (!process.env.REACH_ONLY || x === `${process.env.REACH_ONLY}.mjs`))) {
+    const group = await import(`./gates/reach/${n}`);
+    for (const [f, list] of Object.entries(group.REACH)) REACH[f] = [...(REACH[f] || []), ...list];
+    REACH_OTHERWISE.push(...(group.OTHERWISE || []));
+}
 const G = globalThis.__gates;
 G.sql = true;
 const schema = await import(new URL('db/schema.ts', ROOT).href);
@@ -113,7 +122,8 @@ EXTRA['dispatch-status'] = [{ method: 'GET', label: "the customer's page", qs: {
 EXTRA['quote-to-job'] = ['mine', 'theirs'].map((w) => ({ label: `the job of the quote ${w}`, qs: { quoteId: `quotes:${w}` }, rows: { ...SEED, quotes: SEED.quotes.filter((q) => q.id === `quotes:${w}`), opportunities: SEED.opportunities.filter((d) => d.id === `opportunities:${w}`) } }));
 
 // ── 1. Every statement names its org ─────────────────────────────────────────────────────────────────────────────────
-// Where a statement finds its org by something else: [function, the gap, what its text holds, why].
+// Where a statement finds its org by something else: [function, the gap, what its text holds — words, or a pattern it is matched
+// by, ended where nothing may follow (state §0.440) — why].
 const OTHERWISE = [
     ['dispatch-status', 'dispatch_jobs', '"public_token" = $1', "the customer's status page: the job's own token names the job, and its org"],
     ['documents', 'documents', 'select "id" from "documents" where "documents"."id" = $1', 'a new id held by any org is refused before its file is stored; the answer says only that it is taken'],
@@ -133,7 +143,7 @@ const OTHERWISE = [
     // §0.348: the hourly alert job's background run, reached by a signed tick — its reads across orgs (state §0.159): every org's
     // people, deals, activities, customers and plans, the orgs with an overdue rule and those orgs' tasks, each planned by its
     // own org (tests/integration/scheduled-job-orgs.itest.mjs); each org's turn then reads its own again by its id.
-    ...[['users', 'from "users"'], ['opportunities', 'from "opportunities"'], ['activities', 'from "activities"'], ['dispatch_customers', 'from "dispatch_customers"'], ['dispatch_service_plans', 'from "dispatch_service_plans"']]
+    ...[['users', / from "users"$/], ['opportunities', / from "opportunities" where "opportunities"."org_id" in \([$\d, ]+\)$/], ['activities', / from "activities" where "activities"."org_id" in \([$\d, ]+\)$/], ['dispatch_customers', / from "dispatch_customers"$/], ['dispatch_service_plans', / from "dispatch_service_plans"$/]]
         .map(([t, holds]) => ['pipeline-alerts-background', t, holds, "the hourly alert job's one read of every org's rows, each planned by its own org; its turn reads its own again by its id (§0.348)"]),
     ['pipeline-alerts-background', 'automations', 'select "org_id" from "automations" where ("automations"."trigger_event" = $1', "the hourly alert job: which orgs have an active task.overdue rule, nothing of theirs (§0.348)"],
     ['pipeline-alerts-background', 'tasks', 'from "tasks" where "tasks"."org_id" in (', "the hourly alert job: the tasks of the orgs the rule read found, each planned by its own org; its turn reads its own again by its id (§0.348)"],
@@ -141,8 +151,9 @@ const OTHERWISE = [
     // the reads after it are each held to the org.
     ...['export-runs', 'export-schedules', 'export-schedule-runs-background']
         .map((f) => [f, '(not read)', 'set local statement_timeout = ', "an export read's own timeout, set first in its transaction: a SET reads and writes no rows (§0.342)"]),
+    ...REACH_OTHERWISE,
 ];
-const everyRequest = (f) => [...['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].map((method) => ({ method })), ...(REQUESTS[f] || []), ...shapesOf(sourceOf(f)), ...(EXTRA[f] || []).map((r) => ({ method: 'GET', ...r }))];
+const everyRequest = (f) => [...['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].map((method) => ({ method })), ...(REQUESTS[f] || []), ...(REACH[f] || []), ...shapesOf(sourceOf(f)), ...(EXTRA[f] || []).map((r) => ({ method: 'GET', ...r }))];
 
 test('THE GUARD: every statement a function makes, as any role, is held to the caller\'s org — drizzle\'s own SQL, read; each row it stores is the caller\'s org\'s; or it is named', async () => {
     G.sites = new Set();
@@ -166,7 +177,7 @@ test('THE GUARD: every statement a function makes, as any role, is held to the c
                     if (!given.length || given.some((x) => x?.orgId !== 'org_a')) gaps.push(`${op.table} (stored)`);
                 }
                 for (const gap of gaps) {
-                    const i = OTHERWISE.findIndex(([fn, g, holds]) => fn === f && g === gap && q.text.includes(holds));
+                    const i = OTHERWISE.findIndex(([fn, g, holds]) => fn === f && g === gap && (holds instanceof RegExp ? holds.test(q.text) : q.text.includes(holds)));
                     if (i >= 0) { used.add(i); continue; }
                     const key = `${f} — ${gap}: ${q.text.slice(0, 260)}`;
                     if (!loose.has(key)) loose.set(key, `${r.method}${r.what || r.label ? ` (${r.what || r.label})` : ''} as ${role}`);
@@ -179,10 +190,10 @@ test('THE GUARD: every statement a function makes, as any role, is held to the c
     assert.ok(read >= 55000, `the statements read (${read}) — fewer means the engine lost its SQL`);
     assert.ok(stored.size >= 75, `the inserts read (${stored.size})`);
     // What no request reached, by file: a count that only falls — a new statement is asked by a request (tests/gates/requests-*.mjs).
-    const unreached = {};
-    for (const [file, line] of statementSites()) if (!G.sites.has(`${file}:${line}`)) unreached[file] = (unreached[file] || 0) + 1;
+    const unreached = {}, reached = G.sites;
+    for (const [file, line] of statementSites()) if (!reached.has(`${file}:${line}`)) unreached[file] = (unreached[file] || 0) + 1;
     G.sites = null;
-    if (process.env.ROWS_OUT) (await import('node:fs')).writeFileSync(process.env.ROWS_OUT + '.unreached', JSON.stringify(unreached));
+    if (process.env.ROWS_OUT) (await import('node:fs')).writeFileSync(process.env.ROWS_OUT + '.unreached', statementSites().filter((s) => !reached.has(s.join(':'))).map((s) => s.join(':')).join('\n'));
     const more = Object.entries(unreached).filter(([f, n]) => n > (UNREACHED[f] || 0)).map(([f, n]) => `${f}: ${n}, ${UNREACHED[f] || 0} written`);
     assert.deepEqual(more, [], 'a statement no request of the gate matrix reaches: add one that does');
     assert.deepEqual(Object.entries(UNREACHED).filter(([f, n]) => (unreached[f] || 0) < n).map(([f, n]) => `${f}: ${unreached[f] || 0}, ${n} written`), [], 'reached now: bring the number down');

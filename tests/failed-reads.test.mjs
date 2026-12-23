@@ -686,7 +686,7 @@ test('a recommendation whose outcome cannot be read stays pending; read and not 
     await assert.rejects(judgePending('org_a', null, now), /1 of 2 recommendations/);
     assert.equal(written(), 'update recommendation_log', 'the other is kept');
     // Every kind's every read.
-    for (const actionType of ['stale', 'stuck', 'lapsed', 'coverage', 'velocity', 'next_step', 'scoreDrop', 'task']) {
+    for (const actionType of ['stale', 'stuck', 'lapsed', 'velocity', 'next_step', 'scoreDrop']) {
         const log = { ...LOG, actionType, dismissedAt: new Date('2026-11-01T12:00:00Z') };
         const reads = async (failAt) => { let k = 0; G.ops = []; G.rows = (op) => { if (op.kind !== 'select') return []; if (op.table === 'recommendation_log') return [log]; if (k++ === failAt) down(); return []; }; const out = await judgePending('org_a', null, now).then((v) => v, (e) => e.message); return [out, k]; };
         const [out, count] = await reads(-1);

@@ -1,5 +1,5 @@
 import { db } from '../../db/index.js';
-import { recommendationLog, opportunities, activities, tasks, users } from '../../db/schema.js';
+import { recommendationLog, opportunities, activities, users } from '../../db/schema.js';
 import { eq, and, desc, gte, lte, notInArray, notLike, sql } from 'drizzle-orm';
 import { verifyAuth, canSeeAll } from './auth.mjs';
 import { serverErrorBody, resolveCaller } from './_lib.mjs';
@@ -42,6 +42,7 @@ async function stageMoved(oppId, orgId, since, until) {
 }
 
 // ── Resolution check per action type ─────────────────────────────────────────
+// The kinds the alerts and Claude log (state §0.440: 'coverage' and 'task', logged by Home until 20 Apr 2026, are judged no more).
 // Returns true if the underlying signal has been resolved since dismissedAt. A read that failed throws (state §0.292):
 // its row stays pending, to be judged by the next pass (judgePending settles each row on its own) — false there kept
 // 'ignored' for good.
@@ -74,15 +75,6 @@ async function checkResolved(log, orgId) {
                 const isClosedOrUpdated = ['Closed Won','Closed Lost'].includes(opp.stage) || new Date(opp.updatedAt) >= new Date(since);
                 return isClosedOrUpdated;
             }
-            case 'coverage': {
-                // Resolved if any activity was logged on the deal since dismissal (no writer logs a 'coverage' row; Home's Missing stakeholder card is client-side)
-                if (!oppId) return false;
-                const acts = await db.select({ id: activities.id })
-                    .from(activities)
-                    .where(and(eq(activities.opportunityId, oppId), eq(activities.orgId, orgId), gte(activities.createdAt, since)))
-                    .limit(1);
-                return acts.length > 0;
-            }
             case 'velocity': {
                 // Resolved if the stage changed since dismissal
                 return stageMoved(oppId, orgId, since);
@@ -106,15 +98,6 @@ async function checkResolved(log, orgId) {
                     .where(and(eq(opportunities.id, oppId), eq(opportunities.orgId, orgId)));
                 if (!opp) return false;
                 return ['Closed Won', 'Closed Lost'].includes(opp.stage) || (!!opp.win?.status && opp.win.status !== 'Critical');
-            }
-            case 'task': {
-                // Resolved if the task is now completed
-                const taskId = log.opportunityId; // we store taskId in opportunityId for task actions
-                if (!taskId) return false;
-                const [task] = await db.select({ completed: tasks.completed, status: tasks.status })
-                    .from(tasks)
-                    .where(and(eq(tasks.id, taskId), eq(tasks.orgId, orgId)));
-                return task?.completed || task?.status === 'Completed';
             }
             default:
                 return false;

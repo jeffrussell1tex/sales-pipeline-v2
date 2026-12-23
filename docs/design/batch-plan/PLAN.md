@@ -1795,7 +1795,7 @@ After: Integration suites test the real role gate.
 
 ### 93. Row matrix reaches every statement
 
-*tests · L · medium*
+*tests · L · medium* · **BUILT 23 Dec (§0.440; harness deferred; not pushed)**
 
 Row matrix.
 

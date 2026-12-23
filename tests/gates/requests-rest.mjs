@@ -206,6 +206,7 @@ const merge = [
 ];
 // A restore of a dispatch customer: this org's customers read first, a held account left to its customer. A restore from a
 // file names no id (state §0.340: `?id=` restores a stored snapshot), so each asks with no query.
+const idsAlone = (op) => op.kind === 'select' && Object.keys(op.fields || {}).join() === 'id';   // which of the file's rows are here already: none (state §0.440)
 const backup = [
     { what: 'a restore of a dispatch customer reads the org\'s customers first', method: 'PATCH', qs: {},
         body: { orgId: 'org_a', entities: { dispatch: { customers: [{ id: 'dc9', name: 'Acme', accountId: 'x1', customerNumber: 'CUST-0009', customerType: 'commercial', tags: [] }] } } },
@@ -213,11 +214,11 @@ const backup = [
     // A restore of a technician and a job: the org's licence list and their levels read once they land (state §0.326).
     { what: 'a restore of a technician and a job reads their licence levels against the org\'s list', method: 'PATCH', qs: {},
         body: { orgId: 'org_a', entities: { dispatch: { technicians: [{ id: 'dt9', firstName: 'Ann', lastName: 'Lee', licenseLevel: 'Senior' }], jobs: [{ id: 'dj9', customerId: 'dc1', title: 'Fix', minLicense: 'Senior', status: 'scheduled' }] } } },
-        rows: { settings: [{ orgId: 'org_a', extra: { dispatchEnabled: true, dispatchLicenses: ['Apprentice'] } }], dispatch_technicians: [{ id: 'dt9', licenseLevel: 'Senior' }], dispatch_jobs: [{ id: 'dj9', minLicense: 'Senior', status: 'scheduled' }], dispatch_customers: [{ id: 'dc1' }] } },
+        rows: (op) => ({ settings: [{ orgId: 'org_a', extra: { dispatchEnabled: true, dispatchLicenses: ['Apprentice'] } }], dispatch_technicians: idsAlone(op) ? [] : [{ id: 'dt9', licenseLevel: 'Senior' }], dispatch_jobs: idsAlone(op) ? [] : [{ id: 'dj9', minLicense: 'Senior', status: 'scheduled' }], dispatch_customers: [{ id: 'dc1' }] })[op.table] || [] },
     // A restore of a member: the org's teams list read to pair their team, each landing inactive (state §0.340, revision 1, 8).
     { what: 'a restore of a member reads the teams list to pair their team', method: 'PATCH', qs: {},
         body: { orgId: 'org_a', entities: { users: [{ id: 'usr_back', name: 'Back Member', email: 'back@itest.invalid', role: 'User', clerkUserId: 'user_back', team: 'Old', profile: { teamId: 't1' } }] } },
-        rows: { settings: [{ orgId: 'org_a', extra: { teams: [{ id: 't1', name: 'East' }] } }], users: [{ id: 'usr_back', orgId: 'org_a', name: 'Back Member' }] } },
+        rows: (op) => ({ settings: [{ orgId: 'org_a', extra: { teams: [{ id: 't1', name: 'East' }] } }], users: idsAlone(op) ? [] : [{ id: 'usr_back', orgId: 'org_a', name: 'Back Member' }] })[op.table] || [] },
     // A chunk the database did not answer: the restore goes row by row (state §0.205), each row's own insert.
     { what: 'a restore whose chunk is not answered goes row by row', method: 'PATCH', qs: {},
         body: { orgId: 'org_a', entities: { products: [{ id: 'p9', name: 'Widget', listPrice: '10.00' }] } },
@@ -231,8 +232,8 @@ const backup = [
     // link moved and an account placed again.
     { what: 'a restore of rows naming records merged away since', method: 'PATCH', qs: {},
         body: { orgId: 'org_a', entities: { accounts: [{ id: 'a_kid', name: 'Kid', accountTier: 'site', parentAccountId: 'a_old' }], opportunities: [{ id: 'd_r', opportunityName: 'D', stage: 'Discovery', accountId: 'a_old' }] } },
-        rows: (op) => ({ settings: [{ orgId: 'org_a', extra: {} }], accounts: op.kind === 'insert' ? [{ id: 'a_kid' }] : [{ id: 'a_kept', name: 'Kept', accountTier: 'account' }, { id: 'a_old', name: 'Old', accountTier: 'account', mergeArchived: true, mergedIntoId: 'a_kept' }, { id: 'a_kid', name: 'Kid', accountTier: 'site', parentAccountId: 'a_old' }],
-            opportunities: [{ id: 'd_r', accountId: 'a_old', account: 'Old', contactIds: null, contacts: null }] })[op.table] || [] },
+        rows: (op) => ({ settings: [{ orgId: 'org_a', extra: {} }], accounts: op.kind === 'insert' ? [{ id: 'a_kid' }] : [{ id: 'a_kept', name: 'Kept', accountTier: 'account' }, { id: 'a_old', name: 'Old', accountTier: 'account', mergeArchived: true, mergedIntoId: 'a_kept' }, ...(idsAlone(op) ? [] : [{ id: 'a_kid', name: 'Kid', accountTier: 'site', parentAccountId: 'a_old' }])],
+            opportunities: idsAlone(op) ? [] : [{ id: 'd_r', accountId: 'a_old', account: 'Old', contactIds: null, contacts: null }] })[op.table] || [] },
     // A restored settings list naming a member by their Clerk id: asked of this org's members before it is a stray (§0.435).
     { what: 'a restore of a settings list naming a member by their Clerk id', method: 'PATCH', qs: {},
         body: { orgId: 'org_a', entities: { settings: [{ id: 's', extra: { teams: [{ id: 't1', name: 'East', repIds: ['user_ann'] }] } }] } },
@@ -245,7 +246,7 @@ const backup = [
     // A member back under a number: their restored records take the new name (state §0.436); their manager and a quote's product, neither of this org, cleared.
     { what: 'a restore of a renamed member\'s records and a quote', method: 'PATCH', qs: {},
         body: { orgId: 'org_a', entities: { users: [{ id: 'usr_b', name: 'Ann', email: 'b@itest.invalid', role: 'User' }], contacts: [{ id: 'c9', firstName: 'Bo', ownerId: 'usr_b', assignedRep: 'Ann' }], quotes: [{ id: 'q9', quoteNumber: 'Q-9', opportunityId: 'o9', lineItems: [{ productId: 'p_gone' }] }] } },
-        rows: (op) => ({ settings: [{ orgId: 'org_a', extra: {} }], users: op.kind === 'select' && Object.keys(op.fields || {}).join() === 'id' ? [] : [{ id: 'usr_a', orgId: 'org_a', name: 'Ann' }, { id: 'usr_b', orgId: 'org_a', name: 'Ann (2)', kind: 'object', profile: { managerId: 'usr_gone' } }], contacts: op.kind === 'insert' ? [{ id: 'c9' }] : [], quotes: op.kind === 'insert' || op.fields?.lineItems ? [{ id: 'q9', lineItems: [{ productId: 'p_gone' }] }] : [] })[op.table] || [] },
+        rows: (op) => ({ settings: [{ orgId: 'org_a', extra: {} }], users: idsAlone(op) ? [] : [...(op.kind === 'insert' ? [] : [{ id: 'usr_a', orgId: 'org_a', name: 'Ann' }]), { id: 'usr_b', orgId: 'org_a', name: 'Ann (2)', kind: 'object', profile: { managerId: 'usr_gone' } }], contacts: op.kind === 'insert' ? [{ id: 'c9' }] : [], quotes: op.kind === 'insert' || op.fields?.lineItems ? [{ id: 'q9', lineItems: [{ productId: 'p_gone' }] }] : [] })[op.table] || [] },
     // A file from another workspace, or one naming none, is refused before anything is read (state §0.341 C5; Jeff, 8 Dec:
     // "Refuse it"): each a 400, no import row, no erasure read.
     { what: 'a restore of another workspace\'s file is refused', method: 'PATCH', qs: {}, body: { orgId: 'org_b', entities: { products: [{ id: 'p9', name: 'Widget' }] } } },
