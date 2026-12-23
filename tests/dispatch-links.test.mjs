@@ -301,7 +301,7 @@ test("THE GUARD: an Admin's restore clears Dispatch's strays on the rows it rest
     assert.ok(l.includes('const SWEPT = Object.freeze({ ...TABLES, quote: quotes });'));
     assert.ok(inOrder(l, "    const inOrg = kind === 'login'",
         '        ? (expr) => sql`EXISTS (${db.select({ one: sql`1` }).from(users).where(and(eq(users.orgId, orgId), sql`${users.clerkUserId} = ${expr}`))})`',
-        '        : (expr) => sql`EXISTS (SELECT 1 FROM ${named} AS link_parent WHERE link_parent.id = ${expr} AND link_parent.org_id = ${orgId})`;'),
+        'const here = sql`EXISTS (SELECT 1 FROM ${named} AS link_parent WHERE link_parent.id = ${expr} AND link_parent.org_id = ${orgId})`, or = waitsIn(waiting, named, expr);'),
         "a login names a member of this org by their Clerk identity — the users table read where it is named");
     assert.ok(inOrder(l, '    const unheld = new Set();', '            if (table === dispatchEquipment) for (const id of done.ids || []) unheld.add(id);',
         '    if (unheld.size) {', "            await db.update(dispatchEquipment).set({ status: 'available', checkedOutAt: null })",
@@ -309,11 +309,11 @@ test("THE GUARD: an Admin's restore clears Dispatch's strays on the rows it rest
         "                    sql`coalesce(${dispatchEquipment.checkedOutToId}, '') = ''`, sql`coalesce(${dispatchEquipment.checkedOutJobId}, '') = ''`));",
         '            shelfFailed = true;'),
         'a unit whose holder the clean-up cleared, now held by no one, is back on the shelf — only those, in this org; a failure said apart');
-    assert.ok(l.includes('    return { cleared, jobsWithoutCustomer, quotesWithoutDeal, locationsWithoutCustomer, lineItemsWithoutJob, historyWithoutJob, shelfFailed, failed };'));
+    assert.ok(l.includes('    return { cleared, jobsWithoutCustomer, quotesWithoutDeal, locationsWithoutCustomer, lineItemsWithoutJob, historyWithoutJob, visitsWithoutCustomer, visitsWithoutPlan, timeOffWithoutTech, timeOffTypesOff, shelfFailed, failed };'));
     for (const [name, line] of [
-        ['a location\'s customer', "const locationsWithoutCustomer = await countRequired(orgId, restored, dispatchServiceLocations, 'customerId', dispatchCustomers, failed);"],
-        ['a line item\'s job', "const lineItemsWithoutJob = await countRequired(orgId, restored, dispatchJobLineItems, 'jobId', dispatchJobs, failed);"],
-        ['a history entry\'s job', "const historyWithoutJob = await countRequired(orgId, restored, dispatchJobStatusHistory, 'jobId', dispatchJobs, failed);"],
+        ['a location\'s customer', "const locationsWithoutCustomer = await countRequired(orgId, restored, dispatchServiceLocations, 'customerId', dispatchCustomers, failed, waiting);"],
+        ['a line item\'s job', "const lineItemsWithoutJob = await countRequired(orgId, restored, dispatchJobLineItems, 'jobId', dispatchJobs, failed, waiting);"],
+        ['a history entry\'s job', "const historyWithoutJob = await countRequired(orgId, restored, dispatchJobStatusHistory, 'jobId', dispatchJobs, failed, waiting);"],
     ]) assert.ok(l.includes(line), `${name}: required, counted`);
 
     const b = code(read('netlify/functions/backup.mjs'));

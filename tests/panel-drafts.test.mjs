@@ -476,6 +476,30 @@ test('PD22 a schedule change not saved is asked about before a restore window op
     assert.ok(st.confirms.at(-1).words.startsWith('The backup schedule has a change that is not saved.'), st.confirms.at(-1).words);
 });
 
+test('PD21b a restore that stopped before its end says so, with no tick, and goes on from its own button in both windows — one count of every run — until one ends it; an answer that proves nothing keeps what was said', async () => {
+    const part = (more) => ({ ok: true, imported: 40, unreached: 0, unfinished: true, errors: ['3 records are not restored yet'], notes: ['Slack'], ...more });
+    for (const [name, opens, id] of [['Restore', async (s) => { press(s, 'Restore from backup'); await s.turns(2); s.type(box(s, 'RESTORE'), 'RESTORE'); s.all((n) => n.type === 'button' && s.textOf(n) === 'Restore')[0].props.onClick(); await s.turns(2); }, 'bk_1'],
+        ['Import', async (s, st) => { press(s, 'Import from file'); await s.turns(2); await pick(s, theFile('a.json', BACKUP(3))); await st.press('Import records'); }, null]]) {
+        const st = await backups(), { s } = st, done = `${name} complete`, not = `${name} not finished`, ticked = () => s.all((n) => n.type === 'div' && s.textOf(n) === '✓').length > 0;
+        await opens(s, st);
+        await st.out[0].give(name === 'Restore' ? 200 : 500, part(name === 'Restore' ? {} : { ok: false, imported: 0 }));
+        assert.ok(s.text().includes(not) && !s.text().includes(done) && !ticked() && s.text().includes('3 records are not restored yet'), `REGRESSION: ${name}: a restore part done read as done: ${s.text().slice(0, 500)}`);
+        await st.press('Restore the rest');
+        assert.deepEqual([st.out[1].method, st.out[1].url === st.out[0].url, st.out[1].body === st.out[0].body], ['PATCH', true, true], 'the same restore, sent again');
+        assert.ok(s.button('Close').props.disabled && s.text().includes(not), 'it stays while it runs');
+        await st.out[1].give(502, null);
+        assert.ok(s.text().includes('No answer from the server') && s.text().includes('Slack') && s.text().includes(not), 'the first answer stands beside it');
+        await st.press('Restore the rest');
+        await st.out[2].give(200, part({ imported: 3, unfinished: false, unreached: 1, errors: ['1 may not have been written'] }));
+        assert.ok(!s.text().includes('No answer from the server') && s.text().includes(not), s.text().slice(0, 500));
+        await st.press('Restore again');
+        await st.out[3].give(200, part({ imported: 1, unfinished: false, errors: [], notes: ['1 record in the file was already here — x'] }));
+        assert.ok(s.text().includes(done) && ticked() && s.text().includes(`${name === 'Restore' ? 44 : 4} records restored`) && !s.text().includes('already here — x'), s.text().slice(-500));
+        assert.ok(!s.all((n) => n.type === 'button' && /^Restore (the rest|again)$/.test(s.textOf(n))).length && (id === null || st.out[0].url.includes(id)));
+        await st.press('Close'); assert.equal(st.reloads, 1);
+    }
+});
+
 test('PD23 a backup file is read by its bytes, the last one picked is the one restored, and none is picked while a restore runs', async () => {
     const st = await backups(), { s } = st;
     press(s, 'Import from file'); await s.turns(2);

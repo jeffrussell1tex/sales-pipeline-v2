@@ -230,7 +230,7 @@ test('§0.318 a restore whose read of this org\'s customers fails restores none 
         customers: [{ id: 'dc9', name: 'Acme', accountId: 'x1', customerNumber: 'CUST-0009', customerType: 'commercial', tags: [] }],
         vehicles: [{ id: 'dv1', name: 'Van 1' }],
     } } }, rows: (op) => { if (op.table === 'dispatch_customers' && op.kind === 'select') throw Object.assign(new Error('read failed'), { code: '57014' }); return []; } });
-    assert.ok((r.body.errors || []).includes('dispatch.customers: not restored — their accounts could not be checked (read failed)'), JSON.stringify(r.body));
+    assert.ok((r.body.errors || []).some((e) => e.startsWith('1 record was not sent — the database stopped answering. It may be here already. ')) && r.body.unfinished, JSON.stringify(r.body));   // the next run sends them (state §0.436)
     assert.equal(r.ops.filter((o) => o.kind === 'insert' && o.table === 'dispatch_customers').length, 0, 'no customer inserted over a failed read');
     assert.equal(r.ops.filter((o) => o.kind === 'insert' && o.table === 'dispatch_vehicles').length, 1, 'the rest of Dispatch restored');
 });

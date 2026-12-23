@@ -1,6 +1,6 @@
 // _backupStore.mjs — where a backup's file is kept, and how one is taken (state §0.340, batch 4d; Jeff, 7 Dec: snapshots
 // stored in the R2 bucket Documents uses, org-keyed, downloaded by a short signed link, Admin only; a snapshot holds the
-// 19 tables the restore takes, no credential in it).
+// tables the restore takes, no credential in it).
 //
 // The key is `backups/<orgId>/<id>.json`, built only here (keyOf) from a row's own org and id. A document's key always
 // starts with its org id (documents.mjs buildKey: `org_…/…`), so no presigned PUT a member is handed can reach
@@ -17,6 +17,7 @@ import {
     dispatchTechnicians, dispatchVehicles, dispatchEquipment,
     dispatchCustomers, dispatchServiceLocations,
     dispatchJobs, dispatchJobLineItems, dispatchJobStatusHistory,
+    dispatchServicePlans, dispatchPlanVisits, dispatchScheduleBlocks,
 } from '../../db/schema.js';
 import { and, eq, getTableColumns, sql } from 'drizzle-orm';
 import { QueryBuilder } from 'drizzle-orm/pg-core';
@@ -29,7 +30,7 @@ import { CRM_TABLES, DISPATCH_TABLES, SNAPSHOT_SCHEMA, snapshotRows, erasedEmail
 const TABLES = {
     opportunities, accounts, contacts, leads, tasks, activities, users, settings: settingsTable, quotes, products, pipelines,
     dispatchTechnicians, dispatchVehicles, dispatchEquipment, dispatchCustomers, dispatchServiceLocations,
-    dispatchJobs, dispatchJobLineItems, dispatchJobStatusHistory,
+    dispatchJobs, dispatchJobLineItems, dispatchJobStatusHistory, dispatchServicePlans, dispatchPlanVisits, dispatchScheduleBlocks,
 };
 export const SNAPSHOT_TABLES = Object.freeze([
     ...CRM_TABLES.map((t) => Object.freeze({ ...t, dispatch: false, table: TABLES[t.schema] })),
@@ -211,9 +212,9 @@ const fieldsOf = (table) => Object.fromEntries(Object.entries(getTableColumns(ta
     .map(([k, c]) => [k, (c.dataType === 'date' ? sql`${c}::text` : sql`${c}`).as(k)]));
 
 /**
- * The org's 19 tables, read in ONE read-only RepeatableRead transaction (revision 6): every table as of one moment, so a
+ * The org's tables, read in ONE read-only RepeatableRead transaction (revision 6): every table as of one moment, so a
  * deal and the account it names agree. Drizzle builds each statement (no database), the neon client sends them together.
- * Since §0.341 (C4) a 20th statement after them, in the same read: the org's COMPLETED erasures, under ERASURES — never
+ * Since §0.341 (C4) one more statement after them, in the same read: the org's COMPLETED erasures, under ERASURES — never
  * a table of the file.
  * @returns {Promise<Map<string, object[]>>}  the file's entity key → rows; ERASURES → { subject, type, status }
  */
@@ -259,7 +260,7 @@ export async function readOrgRows(orgId, entries, { erasures = false, statementT
 }
 
 /**
- * The file a snapshot stores: { json, recordCount, erasedLeftOut } — every row of the 19 tables, credentials stripped,
+ * The file a snapshot stores: { json, recordCount, erasedLeftOut } — every row of the tables, credentials stripped,
  * compact JSON. An erased person is left out, with what is theirs (state §0.341 C4; Jeff, 8 Dec: "Leave them out"): the
  * restore's one rule (erasedPlan) over the org's completed erasures (ERASURES), an address the file's own ACTIVE members
  * hold never left out; held none — every parent in the file is live. The file and the answer carry its counts.

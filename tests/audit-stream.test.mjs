@@ -198,7 +198,8 @@ test('the view never carries the ciphertext, and the status is computed from the
 test('every audit write site streams the inserted rows after the insert', () => {
     const lib = code(read('netlify/functions/_lib.mjs'));
     assert.ok(lib.includes("import { streamAudit } from './_auditStream.mjs';"));
-    assert.ok(lib.includes('}).returning();\n        await streamAudit(orgId, row);'), '_lib.writeAudit');
+    assert.ok(lib.includes('}).returning();\n        await streamAudit(orgId, row, { started });'), '_lib.writeAudit');   // the stream's time its caller's, where one names it (state §0.436)
+    assert.ok(code(read('netlify/functions/backup.mjs')).includes("const started = Math.min(Date.now(), startedAt + RESTORE_END_MS + DELIVERY_TIMEOUT_MS - STREAM_MS);\n            await auditAs(orgId, userId, { started, action: 'backup.restored',"), 'a restore\'s post ends inside its request');
     // The rows of one save together (state §0.416): one insert, one delivery.
     assert.ok(lib.includes('auditValues(orgId, { ...f, userId, userName }))).returning();\n        await streamAudit(orgId, rows);'), '_lib.writeAudits');
     // A destination's own pause, said to the org's others (state §0.416; run in tests/audit-saves.test.mjs).

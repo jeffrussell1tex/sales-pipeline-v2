@@ -248,10 +248,10 @@ test('backup.mjs: the schedule save keeps each field the body leaves out — the
 // the scan above reads: held here at the three they are — none writes over a row.
 test("backup.mjs: the restore's inserts are its own row and the file's rows, each kept off a row already here (onConflictDoNothing) — no upsert", () => {
     const s = code(read('netlify/functions/backup.mjs'));
-    const restore = between(s, 'async function restoreEntities(orgId, userId, payload, { source = null, sizeBytes = 0 } = {}) {', '\nexport const handler = ');
-    assert.equal(restore.split('db.insert(').length - 1, 3, "the import's own row, a chunk and a row");
+    const restore = between(s, 'function restoreEntities(orgId, userId, payload, ', '\nexport const handler = ');
+    assert.equal(restore.split('db.insert(').length - 1, 2, "the import's own row, and the one sender of a chunk or a row");
     assert.ok(restore.includes("await db.insert(backups).values({ id: snapId, orgId, type: 'import', status: 'running', recordCount: 0, sizeBytes, durationMs: 0, triggeredBy: userId });"), "the restore's own row, a new id each");
-    assert.equal(restore.split('.onConflictDoNothing().returning({ id: table.id })').length - 1, 2, "the file's rows: a row already here is kept, never written over");
+    assert.equal(restore.split('.onConflictDoNothing().returning({ id: table.id })').length - 1, 1, "the file's rows: a row already here is kept, never written over");
     assert.ok(!restore.includes('onConflictDoUpdate'), 'REGRESSION: a restore that writes over a row');
     const patch = between(s, "if (event.httpMethod === 'PATCH') {", "return { statusCode: 405");
     assert.equal(patch.split('db.insert(').length - 1, 0, 'the PATCH block itself inserts nothing — it hands the file to restoreEntities');

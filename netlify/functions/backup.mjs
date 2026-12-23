@@ -1,4 +1,6 @@
 import { db } from '../../db/index.js';
+import { withinTime } from '../../db/withinTime.js';
+import { RESTORE_LAND_MS, RESTORE_CLEAN_MS, RESTORE_END_MS, RESTORE_STEP_MS, RESTORE_SPARE_MS } from '../../src/utils/jobTime.js';
 import {
     backups, backupSchedule, auditLog, dsrQueue,
     opportunities, accounts, contacts, leads, tasks, activities,
@@ -6,15 +8,17 @@ import {
     dispatchTechnicians, dispatchVehicles, dispatchEquipment,
     dispatchCustomers, dispatchServiceLocations,
     dispatchJobs, dispatchJobLineItems, dispatchJobStatusHistory,
+    dispatchServicePlans, dispatchPlanVisits, dispatchScheduleBlocks,
 } from '../../db/schema.js';
 import { eq, and, desc, getTableColumns, inArray, sql } from 'drizzle-orm';
 import { randomUUID } from 'crypto';
 import { verifyAuth, requireRole } from './auth.mjs';
 import { serverErrorBody, auditAs, memberNamesOf, getCallerName } from './_lib.mjs';
-import { streamAudit } from './_auditStream.mjs';
+import { streamAudit, STREAM_MS } from './_auditStream.mjs';
+import { DELIVERY_TIMEOUT_MS } from '../../src/utils/outboundOutcome.js';
 // One name per member of an org (state §0.196).
 import { restoreNotes, droppedErrors } from '../../src/utils/memberName.js';
-import { clearOwners, clearStrayLinks, followMerged, funnelInOrg, pipelinesInOrg } from './_links.mjs';
+import { clearOwners, clearStrayLinks, followMerged, ownersRenamed, funnelInOrg, pipelinesInOrg } from './_links.mjs';
 import { isRecordId } from './_inputs.mjs';
 // Backups stored, scheduled and restored (state §0.340, batch 4d): the store and the snapshot, the schedule's one rule,
 // and what a restore lands.
@@ -22,7 +26,9 @@ import { takeSnapshot, newBackupId, storeGet, storeHead, storeLink, keyOf, JOB_M
 import { scheduleRefusal, scheduleMerged, readSchedule, scheduleWords, backupFileName, DEFAULT_SCHEDULE, SCHEDULE_FIELDS } from '../../src/utils/backupSchedule.js';
 import {
     keysOff, withoutSlack, fileHadSlack, SLACK_NOTE, restoredDateOf, instantOfText,
-    erasedEmailsOf, erasedUnreadOf, erasedUnreadWords, erasedPlan, erasedPlanNotes, erasedLanded, activeAddressesOf, cutFormsOf, membersLanding, membersOffWords,
+    erasedEmailsOf, erasedUnreadOf, erasedUnreadWords, erasedPlan, erasedPlanNotes, erasedLanded, activeAddressesOf, cutFormsOf, membersLanding, membersOffWords, memberBackShown, ownManagersWords,
+    sqlStateOf, isRefusal, isAppFault, isSilent, refusedCause,
+    refusedWords, appFaultWords, alreadyWords, unreachedWords, unsentWords, LINKS_KEPT_WORDS, LINKS_KEPT_FAULT_WORDS, LISTS_WAIT_WORDS, SCORES_WAIT_WORDS,
     datesFellBackWords, stagesOffWords, pipelinesOffWords, ownersOffWords, withoutJobTokens,
 } from '../../src/utils/backupRestore.js';
 import { teamNamesOf } from '../../src/utils/teamMembership.js';
@@ -60,13 +66,14 @@ const TOUCHED_TABLES = Object.freeze({
     contacts, leads, users, technicians: dispatchTechnicians, customers: dispatchCustomers,
     activities, tasks, opportunities, quotes,
     serviceLocations: dispatchServiceLocations, jobs: dispatchJobs, jobLineItems: dispatchJobLineItems, jobStatusHistory: dispatchJobStatusHistory,
+    planVisits: dispatchPlanVisits, scheduleBlocks: dispatchScheduleBlocks,
 });
 
 // A file's rows as the app holds them (state §0.435): a list or an object a file gives as JSON text — a hand-made one's, or a
 // row the app itself stored so — read back to it, by each table's own jsonb columns, before anything reads the rows. As text
 // it landed as a jsonb string: a member's profile the clean-up could not read, a technician's skills no SQL could; and an
 // activity's addresses, as text, were not seen by an erasure. The restore wrote lists as text itself.
-const FILE_TABLES = Object.freeze({ ...TOUCHED_TABLES, accounts, settings: settingsTable, products, pipelines, vehicles: dispatchVehicles, equipment: dispatchEquipment });
+const FILE_TABLES = Object.freeze({ ...TOUCHED_TABLES, accounts, settings: settingsTable, products, pipelines, vehicles: dispatchVehicles, equipment: dispatchEquipment, servicePlans: dispatchServicePlans });
 const jsonKeysOf = (table) => Object.entries(getTableColumns(table)).filter(([, c]) => c.dataType === 'json').map(([k]) => k);
 function rowsRead(table, rows) {
     const keys = jsonKeysOf(table);
@@ -86,29 +93,20 @@ function entitiesRead(entities) {
     return { ...read(entities), ...(dispatch && typeof dispatch === 'object' && !Array.isArray(dispatch) ? { dispatch: read(dispatch) } : {}) };
 }
 
-// What a restore says of a table's rows the database would not take, of the rows it never answered for, and of the
-// file's rows already here (state §0.205 — 15 Oct "Fix both in 4b-2", 16 Oct "Fix both"; the review). Never which
-// organization holds a row: ids are global.
-const refusedWords = (label, n) => `${label}: ${n} record${n === 1 ? '' : 's'} could not be restored — ${n === 1 ? 'it has' : 'each has'} a value that cannot be stored, or lacks one that is required.`;
-const alreadyWords = (n) => (n === 1
-    ? '1 record in the file was already here — a record holds the same id, or a detail only one record may have, such as a number, an email or a login — and was left as it is.'
-    : `${n} records in the file were already here — for each, a record holds the same id, or a detail only one record may have, such as a number, an email or a login — and were left as they are.`);
-// The rows not reached, said once for the restore (state §0.205 — the review; the re-check): the database did not
-// answer for them, or did not take them for a reason of its own — any failure isRefusal (below) does not lay on the
-// file's data: no answer, a timeout, a connection, its resources, or any other code. Only what is known is said: not
-// that they were not written — an insert that landed while its answer was lost wrote its row — and not which of the
-// two. Run again, a row written is already here and left as it is, and the rest are sent again.
-const unreachedWords = (n) => `${n} record${n === 1 ? '' : 's'} may not have been written — the database did not answer, or did not take ${n === 1 ? 'it' : 'them'} for a reason of its own. Restore the file again: a record already here is left as it is.`;
-// A row is the file's — refused (state §0.205 — the review) — only when it held a value the driver cannot encode (a
-// TypeError, thrown as the query is built: a number in a date column) or the database refused its data: a Postgres code
-// (SQLSTATE) of class 22, a data exception (a value of the wrong kind, too long, out of range), or 23, an integrity
-// constraint (a value required and missing, a link to no row). The code rides the driver's error drizzle wraps (e.cause
-// — @neondatabase/serverless sets it only on a 400, from the database's own answer) or the error itself. Any other
-// failure says nothing of the row and is counted not reached: no code (a fetch that failed, a server error), a code
-// about the database's own state — a connection (08), a transaction rolled back (40), its resources (53), an operator's
-// intervention or a timeout (57), the system (58), an internal error (XX) — or any other code.
-// A code is five characters: a call timed out reading its answer carries the number 23 (a DOMException's own; state §0.435).
-const isRefusal = (e) => e instanceof TypeError || /^2[23][0-9A-Z]{3}$/.test(String(e?.cause?.code || e?.code || ''));
+// What went wrong, for the function log: the database's code, never its words — they quote a row's values (state §0.436).
+const causeOf = (e) => sqlStateOf(e) || e?.cause?.message || e?.message;
+// A column's name in the file, from the name the database gives it.
+const fieldOf = (table) => (name) => Object.entries(getTableColumns(table)).find(([, c]) => c.name === name)?.[0] ?? null;
+const SILENT_MAX = 4;   // statements in a row with no answer, and the restore stops sending
+// A restore that failed before its own first write (state §0.436): nothing landed, and the answer says so — a 500 with a
+// requestId alone was read as one that may have written records.
+const notStarted = (e, what = null) => {
+    const ref = randomUUID();
+    console.error(`[backup] a restore did not start ${ref}:`, causeOf(e));
+    const silent = isSilent(e);
+    const why = what || (silent ? 'the database did not answer while this workspace was being read' : 'this workspace could not be read');
+    return { statusCode: silent || what ? 503 : 500, headers, body: JSON.stringify({ code: 'notStarted', error: `Nothing was restored — ${why}. Try again.${silent && !what ? '' : ` If it happens again, the reference is ${ref}.`}` }) };
+};
 
 function formatDuration(ms) {
     if (!ms) return '0m 00s';
@@ -208,7 +206,18 @@ const zoneShown = (zone) => JSON.stringify(String(zone ?? '').slice(0, 60));
 // inside the handler, so the lines the harness quotes still match (revision 19). Recorded BEFORE its first insert
 // (revision 7): an import row 'running', settled at the end — ready, partial (some rows written, errors), or failed.
 // `source`: null for a file, else { id, createdAt } of the snapshot; `sizeBytes`: the file's.
-async function restoreEntities(orgId, userId, payload, { source = null, sizeBytes = 0 } = {}) {
+// Its time runs from the request's start (state §0.436; jobTime.js): the host ends a request at 60 s with no answer, no record of
+// the restore, and the links of what landed never checked.
+function restoreEntities(orgId, userId, payload, { startedAt = Date.now(), ...what } = {}) {
+    const clock = { until: startedAt + RESTORE_LAND_MS, stepMs: RESTORE_STEP_MS };
+    const run = { startedAt, clock, begun: false };
+    return withinTime(clock, async () => {
+        try { return await restoreRun(orgId, userId, payload, what, run); }
+        catch (e) { if (run.begun) throw e; return notStarted(e); }
+    });
+}
+async function restoreRun(orgId, userId, payload, { source = null, sizeBytes = 0 }, run) {
+    const { startedAt, clock } = run;
     const filed = payload && typeof payload === 'object' && !Array.isArray(payload) ? payload.entities : null;
     if (!filed || typeof filed !== 'object') {
         return { statusCode: 400, headers, body: JSON.stringify({ error: 'Missing entities key' }) };
@@ -217,8 +226,9 @@ async function restoreEntities(orgId, userId, payload, { source = null, sizeByte
     // Which of these ids this org holds.
     const idsHeld = async (table, ids) => {
         const list = [...new Set(ids.map(String))];
-        if (!list.length) return new Set();
-        return new Set((await db.select({ id: table.id }).from(table).where(and(eq(table.orgId, orgId), inArray(table.id, list)))).map((r) => r.id));
+        const here = new Set();
+        for (let i = 0; i < list.length; i += 5000) for (const r of await db.select({ id: table.id }).from(table).where(and(eq(table.orgId, orgId), inArray(table.id, list.slice(i, i + 5000))))) here.add(r.id);
+        return here;
     };
     // An erased person never comes back (Jeff, 7 Dec: "Skip and count"; 8 Dec: "skipping a wider set of erased people"):
     // the org's COMPLETED erasure requests, read before anything is written — a read that fails throws, to the handler's
@@ -246,6 +256,7 @@ async function restoreEntities(orgId, userId, payload, { source = null, sizeByte
             leads: await idsHeld(leads, pre.left.leads),
             customers: await idsHeld(dispatchCustomers, pre.left.customers),
             jobs: await idsHeld(dispatchJobs, pre.left.jobs),
+            technicians: await idsHeld(dispatchTechnicians, pre.left.technicians),
         };
         const names = new Set();
         if (pre.outNames.length) {
@@ -283,25 +294,46 @@ async function restoreEntities(orgId, userId, payload, { source = null, sizeByte
     const ents = plan ? plan.entities : given;
     let erasedSkipped = plan ? erasedLanded(plan.touched, { held: heldTouched }).people : 0;    // the people left out for it — not one still here
     let heldByLogin = 0;      // member rows whose login a member here holds: already here (revision 1)
-    let datesFellBack = 0;    // dates the file held that could not be read (revision 5)
     let slackInFile = false;  // the file's settings held a Slack connection (revision 9)
+
+    // One name per member of an org (state §0.196): a member the file brings in under a name a member here already has is
+    // restored numbered, "Pat Smith (2)" — nobody can be asked mid-restore — and said so below once the row has landed. A row
+    // whose id or address is blank or not text, or that no free name is left for, is not restored, and is an error.
+    // Since §0.340 (revision 1) each lands inactive, with no login link, its profile 'Deactivated' — a first
+    // sign-in by its address keeps it off (users.mjs) — named below once landed; a row whose login a member here
+    // holds is already here; an erased person is left out (membersLanding). Its team name is the one the org's
+    // teams list gives its team id (revision 8): the list as the restore leaves it — this org's row, else the
+    // file's, which then lands. Both read before anything is written (§0.436): one that fails starts no restore.
+    const filedMembers = Array.isArray(ents.users) ? ents.users : [];
+    let members = null;
+    if (filedMembers.length) {
+        const [row] = await db.select({ teams: sql`${settingsTable.extra}->'teams'` }).from(settingsTable).where(eq(settingsTable.orgId, orgId)).limit(1);
+        const filedRow = Array.isArray(ents.settings) ? ents.settings.find((s) => s && typeof s === 'object') : null;
+        const teamNames = teamNamesOf(row ? row.teams : filedRow?.extra?.teams);
+        members = membersLanding(await memberNamesOf(orgId), filedMembers, { erased, teamNames });
+        ents.users = members.rows;
+        heldByLogin = members.heldByLogin;
+        erasedSkipped += members.erased;
+    }
 
     const snapId = newBackupId();
     const startMs = Date.now();
     await db.insert(backups).values({ id: snapId, orgId, type: 'import', status: 'running', recordCount: 0, sizeBytes, durationMs: 0, triggeredBy: userId });
+    run.begun = true;
     try {
             // Stamp orgId, write each date column's value by restoredDateOf (state §0.340, revision 5: the table's own date
             // columns, §0.205). A date as Postgres prints it — a 2.0 file's — or a 1.0 file's
             // ISO instant with Z, read as UTC, is written as that text, never later than now; never a Date (the driver reads a
             // `timestamp without time zone` in the process's own zone, state §0.91). Anything else takes the column's
-            // default — the time of the restore, or none — and is counted (datesFellBack); null stays null.
+            // default — the time of the restore, or none — and is counted where its row landed (fellBack); null stays null.
+            const fellBack = new Map();   // the dates the file held that could not be read (revision 5): a table's rows' ids, one each
             const stamp = (table, rows) => (rows || []).map(r => {
                 const out = { ...r, orgId };
                 dateKeysOf(table).forEach(k => {
                     if (!(k in out) || out[k] === undefined) return;
                     const d = restoredDateOf(out[k]);
                     if (d.text) out[k] = sql`least(${d.text}::timestamp, localtimestamp)`;
-                    else if (d.fellBack) { out[k] = undefined; datesFellBack++; }
+                    else if (d.fellBack) { out[k] = undefined; add(fellBack, table, [r.id]); }
                 });
                 return out;
             });
@@ -315,69 +347,81 @@ async function restoreEntities(orgId, userId, payload, { source = null, sizeByte
                 restored.set(table, ids);
                 return (rows || []).length;
             };
-            // Each table's rows — sent, written, refused by the database, not reached (the database did not answer, or
-            // did not take them for a reason of its own: isRefusal) — and the first cause of a refusal and of a row not
-            // reached, for the function log only (state §0.205): the rest were already here.
+            // Each table's rows — sent, written, refused by the database, refused for a fault of the app's — and the first cause of a
+            // refusal (state §0.205); not reached and not sent, by id, beside them: the rest were already here.
+            const waits = new Map();        // the rows not taken for a fault of the app's, by table: what names them is kept
             const tally = new Map();
-            const firstCause = new Map();
-            const firstMiss = new Map();
+            const firstCause = new Map();   // the first row a table's refusal was of: { id, why }
+            const faults = new Map();       // the code a table's rows met that is the app's own fault
             const unanswered = new Map();   // the tables an insert of which got no answer, each with the ids of its rows that got none (landRows)
+            const unsent = new Map();       // …and those of its rows not sent: the restore stopped first
+            const add = (map, table, ids) => map.set(table, [...(map.get(table) || []), ...ids]);
+            const idsOf = (rows) => rows.map((r) => r.id);
+
+            // When the restore stops sending (state §0.436): out of time, or four statements in a row with no answer. What it has
+            // not sent is counted apart and sent by the next run; the time left is for what landed.
+            let stop = null, silent = 0;
+            const cleanFrom = (why) => { stop = why; clock.until = startedAt + RESTORE_CLEAN_MS; };
+            const stopped = () => {
+                if (!stop && Date.now() > clock.until - RESTORE_SPARE_MS) cleanFrom('time');
+                if (!stop && silent >= SILENT_MAX) cleanFrom('gone');
+                return stop;
+            };
+            // onConflictDoNothing: a row already here — its id (any org's), a number, an email, a login or a link token another
+            // row holds, or a settings row where this org has one — is left as it is; the insert answers only the rows it wrote,
+            // and only those count.
+            const send = async (table, rows) => {
+                try {
+                    const wrote = await db.insert(table).values(rows).onConflictDoNothing().returning({ id: table.id });
+                    silent = 0;
+                    return keepRestored(table, wrote);
+                } catch (e) { silent = isRefusal(e) ? 0 : silent + 1; throw e; }
+            };
 
             const CHUNK = 50;
             async function upsertChunked(table, rows) {
-                if (!rows || rows.length === 0) return 0;
                 // A row with no id that names it — none, '' or no text — is no record: refused, never landed and never cleaned (state §0.435).
                 const all = stamp(table, rows);
                 const stamped = all.filter((r) => isRecordId(r.id));
-                let count = 0;
-                let refused = all.length - stamped.length;
-                if (refused) firstCause.set(table, 'a row with no id');
-                let unreached = 0;
+                let count = 0, refused = all.length - stamped.length, ours = 0;
+                if (refused) firstCause.set(table, { id: null, why: 'it names no record' });
+                const refuse = (row, e) => { refused++; if (!firstCause.has(table)) firstCause.set(table, { id: row.id, ...refusedCause(e, fieldOf(table)) }); };
                 for (let i = 0; i < stamped.length; i += CHUNK) {
+                    if (stopped()) { add(unsent, table, idsOf(stamped.slice(i))); break; }
                     const chunk = stamped.slice(i, i + CHUNK);
-                    try {
-                        // onConflictDoNothing: a row already here — its id (any org's), a number, an email, a login or a
-                        // link token another row holds, or a settings row where this org has one — is left as it is; the
-                        // insert answers only the rows it wrote, and only those count
-                        count += keepRestored(table, await db.insert(table).values(chunk).onConflictDoNothing().returning({ id: table.id }));
-                    } catch (e) {
-                        if (!isRefusal(e) && !unanswered.has(table)) unanswered.set(table, []);
-                        // Bulk failed — fall back row-by-row: a row the database refuses is counted, and said by its table;
-                        // a row not reached — no answer, or a reason of the database's own — is counted apart: never the
-                        // file's fault, never already here (§0.205)
-                        for (const row of chunk) {
-                            try {
-                                count += keepRestored(table, await db.insert(table).values(row).onConflictDoNothing().returning({ id: table.id }));
-                            } catch (e) {
-                                if (!isRefusal(e)) {
-                                    unreached++;
-                                    unanswered.set(table, [...(unanswered.get(table) || []), row.id]);
-                                    if (!firstMiss.has(table)) firstMiss.set(table, e?.cause?.message || e?.message);
-                                    continue;
-                                }
-                                refused++;
-                                if (!firstCause.has(table)) firstCause.set(table, e?.cause?.message || e?.message);
-                            }
-                        }
+                    let bulk = null;
+                    try { count += await send(table, chunk); continue; } catch (e) { bulk = e; }
+                    // The app's own fault meets every row of the table: none of the rest is sent, and what names them is kept.
+                    if (isAppFault(bulk)) { faults.set(table, sqlStateOf(bulk)); ours = stamped.length - i; add(waits, table, idsOf(stamped.slice(i))); break; }
+                    if (!isRefusal(bulk)) add(unanswered, table, []);
+                    // Row by row: one the database refuses is counted, and said by its table; one it does not answer for is counted
+                    // apart: never the file's fault, never already here (§0.205).
+                    for (const [n, row] of chunk.entries()) {
+                        if (stopped()) { add(isRefusal(bulk) ? unsent : unanswered, table, idsOf(chunk.slice(n))); break; }
+                        try { count += await send(table, row); }
+                        catch (e) { if (isRefusal(e)) refuse(row, e); else add(unanswered, table, [row.id]); }
                     }
                 }
-                tally.set(table, { sent: all.length, written: count, refused, unreached });
+                tally.set(table, { sent: all.length, written: count, refused, ours });
                 return count;
             }
-            // A table's rows landed, and known for it (state §0.435). An insert whose answer was lost may have written its rows:
-            // sent again each reads as already here, or gets no answer, and was counted so and never cleaned. What the org
-            // holds after, and did not before, this restore wrote. A read that fails leaves the count as the answers gave it.
+            // A table's rows landed, and known for it (state §0.435). Only a row this org does not hold is sent (§0.436): a run after
+            // one that stopped goes on from there. An insert whose answer was lost may have written its rows: what the org holds
+            // after, and did not before, this restore wrote. A read that fails sends every row, or leaves the count as answered.
             async function landRows(table, rows) {
-                const ids = [...new Set((rows || []).map((r) => r?.id).filter(isRecordId))];
-                const held = () => idsHeld(table, ids).catch((e) => { console.warn('backup: which rows are here could not be read:', e?.cause?.message || e?.message); return null; });
-                const before = await held();
-                const count = await upsertChunked(table, rows);
+                const ids = [...new Set(rows.map((r) => r?.id).filter(isRecordId))];
+                const held = () => idsHeld(table, ids).catch((e) => { console.warn('backup: which rows are here could not be read:', causeOf(e)); return null; });
+                const before = stopped() === 'gone' ? null : await held();
+                const fresh = before ? rows.filter((r) => !before.has(r?.id)) : rows;
+                const count = await upsertChunked(table, fresh);
+                const t = tally.get(table);
+                t.sent = rows.length;
                 const after = before && unanswered.has(table) ? await held() : null;
                 if (!after) return count;
                 const known = new Set(restored.get(table) || []);
                 const more = ids.filter((id) => after.has(id) && !before.has(id) && !known.has(id));
-                const t = tally.get(table);
-                tally.set(table, { ...t, written: t.written + more.length, unreached: unanswered.get(table).filter((id) => !after.has(id)).length });
+                t.written += more.length;
+                unanswered.set(table, unanswered.get(table).filter((id) => !after.has(id)));
                 keepRestored(table, more.map((id) => ({ id })));
                 return count + more.length;
             }
@@ -410,60 +454,36 @@ async function restoreEntities(orgId, userId, payload, { source = null, sizeByte
 
             let imported = 0;
             const errs = [];
-            // One name per member of an org (state §0.196): a member the file brings in
-            // under a name a member here already has is restored numbered, "Pat Smith
-            // (2)" — nobody can be asked mid-restore — and said so below once the row has
-            // landed. A row whose id or address is blank or not text, or that no free
-            // name is left for, is not restored, and is an error. Fails closed: names
-            // that cannot be checked restore no member.
             const notes = [];
-            let renamedMembers = [];
-            let waiting = [];   // the file's members this restore did not reach: what is theirs waits for them (clearOwners)
-            // Since §0.340 (revision 1) each lands inactive, with no login link, its profile 'Deactivated' — a first
-            // sign-in by its address keeps it off (users.mjs) — named below once landed; a row whose login a member here
-            // holds is already here; an erased person is left out (membersLanding). Its team name is the one the org's
-            // teams list gives its team id (revision 8): the list as the restore leaves it — this org's row, else the
-            // file's, which then lands. A list that cannot be read pairs none, and is said.
-            if (Array.isArray(ents.users) && ents.users.length) {
-                const filed = ents.users.map((u) => u?.id).filter(isRecordId);
-                let teamNames = null;
-                try {
-                    const [held] = await db.select({ teams: sql`${settingsTable.extra}->'teams'` }).from(settingsTable).where(eq(settingsTable.orgId, orgId)).limit(1);
-                    const filedRow = Array.isArray(ents.settings) ? ents.settings.find((s) => s && typeof s === 'object') : null;
-                    teamNames = teamNamesOf(held ? held.teams : filedRow?.extra?.teams);
-                } catch (e) {
-                    console.warn('backup: the teams list could not be read:', e?.cause?.message || e?.message);
-                    errs.push('users: their team names were not checked against the teams list — each as the file had it.');
-                }
-                try { const own = membersLanding(await memberNamesOf(orgId), ents.users, { erased, teamNames }); ents.users = own.rows; renamedMembers = own.renamed; heldByLogin = own.heldByLogin; erasedSkipped += own.erased; errs.push(...droppedErrors(own.dropped)); }
-                catch (e) { ents.users = []; waiting = filed; console.warn('backup: the names of the members could not be read:', e.message); errs.push('users: not restored — the names of the members could not be checked. Try again.'); }
-            }
+            const ofFile = [];   // the notes that say something of the whole file: a second run says them again (answersJoined)
+            if (members) errs.push(...droppedErrors(members.dropped));
 
             // A table's rows the database would not take, said by the table (state §0.205 — Jeff, 15 Oct: "Fix both in
-            // 4b-2": they were dropped silently); the cause — the driver's words — to the function log only. Its rows the
+            // 4b-2": they were dropped silently); the first named, with why in fixed words (§0.436). Its rows the
             // database never answered for are said once for the restore, below. Each table's count of either is kept for
             // the audit row (notWritten): the window's answer is never stored.
             const notWritten = [];
             const sayRefused = (label, table) => {
-                const u = tally.get(table)?.unreached || 0;
-                const n = tally.get(table)?.refused || 0;
-                if (n || u) notWritten.push({ label, refused: n, unreached: u });
-                if (u) console.warn('backup: rows not reached', label, u, firstMiss.get(table));
-                if (!n) return;
-                errs.push(refusedWords(label, n));
-                console.warn('backup: rows refused', label, n, firstCause.get(table));
+                const { refused = 0, ours = 0 } = tally.get(table) || {}, u = (unanswered.get(table) || []).length, left = (unsent.get(table) || []).length;
+                if (refused || ours || u || left) {
+                    notWritten.push({ label, table, refused: refused + ours, unreached: u, unsent: left });
+                    console.warn('backup: rows not restored', label, { refused, ours, unreached: u, unsent: left }, faults.get(table) || firstCause.get(table)?.code || '');
+                }
+                if (refused) errs.push(refusedWords(label, refused, firstCause.get(table)));
+                if (ours) errs.push(appFaultWords(label, ours, faults.get(table)));
             };
 
             // Standard CRM entities
+            // The members first (state §0.436): one who comes back under a number is here before the records that name them, whichever run lands those.
             const crmEntities = [
+                { key: 'users',         table: users         },
+                { key: 'settings',      table: settingsTable },
                 { key: 'opportunities', table: opportunities },
                 { key: 'accounts',      table: accounts      },
                 { key: 'contacts',      table: contacts      },
                 { key: 'leads',         table: leads         },
                 { key: 'tasks',         table: tasks         },
                 { key: 'activities',    table: activities    },
-                { key: 'users',         table: users         },
-                { key: 'settings',      table: settingsTable },
                 { key: 'quotes',        table: quotes        },
                 { key: 'products',      table: products      },
                 { key: 'pipelines',     table: pipelines     },
@@ -476,7 +496,7 @@ async function restoreEntities(orgId, userId, payload, { source = null, sizeByte
                 // A deal's histories land only as entries in the shape the server writes (state §0.239; Jeff's Q4): a
                 // file's junk or a bare entry never lands — the shape is checked, not who made it.
                 try { imported += await landRows(table, key === 'settings' ? ownSettings(rows) : key === 'opportunities' ? rows.map(restoredDeal) : rows); }
-                catch (e) { errs.push(`${key}: ${e.message}`); }
+                catch (e) { console.error('backup: a table was not restored', key, causeOf(e)); errs.push(`${key}: not restored — its records could not be read.`); }
                 sayRefused(key, table);
             }
             // Members restored: this function's caller cache is dropped, as after any write of users in a request (state
@@ -488,10 +508,11 @@ async function restoreEntities(orgId, userId, payload, { source = null, sizeByte
             if (Array.isArray(ents.users) && ents.users.length) invalidateRoster(orgId);
             // A renamed member is reported only once its row is here — a row whose id
             // another org holds was skipped by the insert, and was never restored.
-            if (renamedMembers.length) {
+            if (members?.renamed.length) {
                 try {
-                    const landed = new Set((await memberNamesOf(orgId)).map((u) => u.id));
-                    notes.push(...restoreNotes(renamedMembers.filter((m) => landed.has(m.id))));
+                    const here = await memberNamesOf(orgId), landed = new Set(here.map((u) => u.id));
+                    ofFile.push(...restoreNotes(members.renamed.filter((m) => landed.has(m.id)), here));
+                    notes.push(...ofFile);
                 } catch { /* the restore stands; only its note is lost */ }
             }
 
@@ -504,11 +525,14 @@ async function restoreEntities(orgId, userId, payload, { source = null, sizeByte
                     { key: 'technicians',      table: dispatchTechnicians      },
                     { key: 'vehicles',         table: dispatchVehicles         },
                     { key: 'equipment',        table: dispatchEquipment        },
+                    { key: 'servicePlans',     table: dispatchServicePlans     },
                     { key: 'customers',        table: dispatchCustomers        },
                     { key: 'serviceLocations', table: dispatchServiceLocations },
                     { key: 'jobs',             table: dispatchJobs             },
                     { key: 'jobLineItems',     table: dispatchJobLineItems     },
                     { key: 'jobStatusHistory', table: dispatchJobStatusHistory },
+                    { key: 'planVisits',       table: dispatchPlanVisits       },
+                    { key: 'scheduleBlocks',   table: dispatchScheduleBlocks   },
                 ];
                 for (const { key, table } of dispatchEntities) {
                     let rows = dispatch[key];
@@ -520,12 +544,13 @@ async function restoreEntities(orgId, userId, payload, { source = null, sizeByte
                     // customer stands for — or an earlier one of the file — lands with no account, and the restore says so
                     // once the insert wrote it (the review: said before, a row the insert skipped was said twice).
                     let unlinkedIds = [], strayIds = [], followedIds = [];
-                    if (key === 'customers') {
+                    if (key === 'customers' && !stopped()) {
                         try {
                             const held = await db.select({ id: dispatchCustomers.id, accountId: dispatchCustomers.accountId, customerNumber: dispatchCustomers.customerNumber })
                                 .from(dispatchCustomers).where(eq(dispatchCustomers.orgId, orgId));
                             const orgAccounts = await db.select({ id: accounts.id, mergeArchived: accounts.mergeArchived, mergedIntoId: accounts.mergedIntoId }).from(accounts).where(eq(accounts.orgId, orgId));
-                            const orgAccountIds = new Set(orgAccounts.map((a) => a.id));
+                            // An account the restore still waits for counts as this org's: the link is judged after, as every other (§0.436).
+                            const orgAccountIds = new Set([...orgAccounts.map((a) => a.id), ...[unanswered, unsent, waits].flatMap((m) => m.get(accounts) || [])]);
                             const live = survivorsOf(orgAccounts);
                             followedIds = rows.filter((r) => live.has(r?.accountId)).map((r) => r.id);
                             rows = rows.map((r) => (live.has(r?.accountId) ? { ...r, accountId: live.get(r.accountId).id } : r));
@@ -533,10 +558,16 @@ async function restoreEntities(orgId, userId, payload, { source = null, sizeByte
                             rows = linked.rows;
                             unlinkedIds = linked.unlinkedIds;
                             strayIds = linked.strayIds;
-                        } catch (e) { errs.push(`dispatch.customers: not restored — their accounts could not be checked (${e?.cause?.message || e?.message})`); continue; }
+                        } catch (e) {   // their accounts could not be read: none is sent, the next run sends them (state §0.436)
+                            console.warn('backup: the customers\' accounts could not be read:', causeOf(e));
+                            add(unsent, table, idsOf(rows.filter((r) => isRecordId(r?.id))));
+                            tally.set(table, { sent: unsent.get(table).length, written: 0, refused: 0, ours: 0 });
+                            sayRefused(`dispatch.${key}`, table);
+                            continue;
+                        }
                     }
                     try { imported += await landRows(table, rows); }
-                    catch (e) { errs.push(`dispatch.${key}: ${e.message}`); }
+                    catch (e) { console.error('backup: a table was not restored', key, causeOf(e)); errs.push(`dispatch.${key}: not restored — its records could not be read.`); }
                     if (unlinkedIds.length || strayIds.length || followedIds.length) {
                         const written = new Set(restored.get(table) || []);
                         const n = unlinkedIds.filter((id) => written.has(id)).length;
@@ -551,13 +582,35 @@ async function restoreEntities(orgId, userId, payload, { source = null, sizeByte
             // The rows not reached — the database did not answer for them, or did not take them for a reason of its own —
             // said once (state §0.205 — the review): an error — the snapshot 'partial', and a restore that wrote nothing
             // and found nothing already here a 500, as with any error — and counted in the answer (unreached, below).
-            const missed = [...tally.values()].reduce((n, t) => n + t.unreached, 0);
+            const countOf = (map) => [...map.values()].reduce((n, ids) => n + ids.length, 0);
+            clock.until = startedAt + RESTORE_CLEAN_MS;   // from here, what landed: each check past its time fails, and is said as any that fails
+            // The rows that did not land and still may, by table: what names one keeps it (clearStrayLinks, clearOwners) — a row here is
+            // never cleaned again. One that is here after all is not waited for, nor — where it was never sent — said as not restored; a read
+            // that fails waits for them all, and what it could not tell is said.
+            const waiting = new Map();
+            let unsure = false;
+            for (const table of tally.keys()) {
+                const ids = [unanswered, unsent, waits].flatMap((map) => map.get(table) || []);
+                if (!ids.length) continue;
+                const here = await idsHeld(table, ids).catch(() => { unsure = unsure || unsent.has(table); return new Set(); });
+                if (unsent.has(table)) {
+                    unsent.set(table, unsent.get(table).filter((id) => !here.has(id)));
+                    for (const t of notWritten) if (t.table === table) t.unsent = unsent.get(table).length;
+                }
+                const still = ids.filter((id) => !here.has(id));
+                if (still.length) waiting.set(table, still);
+            }
+            const missed = countOf(unanswered), left = countOf(unsent);
             if (missed) errs.push(unreachedWords(missed));
+            if (left) errs.push(unsentWords(left, stop, unsure));
+            if (waiting.size && imported) errs.push(missed + left ? LINKS_KEPT_WORDS : LINKS_KEPT_FAULT_WORDS);
+            const listsWait = waiting.has(settingsTable);
+            if (listsWait && imported) errs.push(LISTS_WAIT_WORDS);
 
             // The file's rows already here — the same id (any org's), a number, an email, a login or a link token a row holds,
             // or a settings row where this org has one; the insert leaves each as it is — are said apart, never counted as
-            // restored (state §0.205 — Jeff, 16 Oct: "Fix both"): the rows sent, less those written, refused or not reached.
-            const already = [...tally.values()].reduce((n, t) => n + t.sent - t.written - t.refused - t.unreached, 0) + heldByLogin;
+            // restored (state §0.205 — Jeff, 16 Oct: "Fix both"): the file's rows, less those written, refused, not reached or not sent.
+            const already = [...tally.values()].reduce((n, t) => n + t.sent - t.written - t.refused - t.ours, 0) - missed - left + heldByLogin;
             if (already) notes.push(alreadyWords(already));
 
             // On the rows it restored, every link that names no row of this org is cleared, and the answer says
@@ -566,7 +619,7 @@ async function restoreEntities(orgId, userId, payload, { source = null, sizeByte
             // a history entry's job are required: such rows are counted, not changed.
             let swept = null;
             try {
-                swept = await clearStrayLinks(orgId, restored);
+                swept = await clearStrayLinks(orgId, restored, waiting);
                 const cleared = swept.cleared + customerStrays;   // the customers' strays cleared before their insert too (state §0.318)
                 if (cleared) notes.push(`${cleared} link${cleared === 1 ? '' : 's'} that named no record of this organization ${cleared === 1 ? 'was' : 'were'} cleared.`);
                 if (swept.jobsWithoutCustomer) notes.push(`${swept.jobsWithoutCustomer} job${swept.jobsWithoutCustomer === 1 ? ' names' : 's name'} a customer that is not in this organization — a job's customer can't be cleared, so ${swept.jobsWithoutCustomer === 1 ? 'it was' : 'they were'} left as restored.`);
@@ -574,9 +627,16 @@ async function restoreEntities(orgId, userId, payload, { source = null, sizeByte
                 if (swept.locationsWithoutCustomer) notes.push(`${swept.locationsWithoutCustomer} service location${swept.locationsWithoutCustomer === 1 ? ' names' : 's name'} a customer that is not in this organization — a location's customer can't be cleared, so ${swept.locationsWithoutCustomer === 1 ? 'it was' : 'they were'} left as restored.`);
                 if (swept.lineItemsWithoutJob) notes.push(`${swept.lineItemsWithoutJob} job line item${swept.lineItemsWithoutJob === 1 ? ' names' : 's name'} a job that is not in this organization — a line item's job can't be cleared, so ${swept.lineItemsWithoutJob === 1 ? 'it was' : 'they were'} left as restored.`);
                 if (swept.historyWithoutJob) notes.push(`${swept.historyWithoutJob} status-history entr${swept.historyWithoutJob === 1 ? 'y names' : 'ies name'} a job that is not in this organization — an entry's job can't be cleared, so ${swept.historyWithoutJob === 1 ? 'it was' : 'they were'} left as restored.`);
+                const kept = (n, one, many, of) => { if (n) notes.push(`${n} ${n === 1 ? `${one} names` : `${many} name`} a ${of} that is not in this organization — it can't be cleared there, so ${n === 1 ? 'it was' : 'they were'} left as restored.`); };
+                kept(swept.visitsWithoutCustomer, 'plan visit', 'plan visits', 'customer');
+                kept(swept.visitsWithoutPlan, 'plan visit', 'plan visits', 'service plan');
+                kept(swept.timeOffWithoutTech, 'time-off entry', 'time-off entries', 'technician');
+                if (swept.timeOffTypesOff) notes.push(`${swept.timeOffTypesOff} time-off entr${swept.timeOffTypesOff === 1 ? 'y has a reason' : 'ies have a reason'} your list no longer has — each shows as "Unlisted type" until its reason is changed.`);
                 if (swept.failed.length) errs.push(`links: not checked on ${swept.failed.join(', ')} — the restore stands, those links as the file had them.`);
                 if (swept.shelfFailed) errs.push('equipment: the units whose holder was cleared could not be marked available — they show as checked out to no one. Set them to Available in Settings → Dispatch → Vehicles & equipment.');
-            } catch (e) { errs.push(`links: not checked — ${e?.cause?.message || e?.message}`); }
+            } catch (e) { console.error('backup: the restored links could not be checked:', causeOf(e)); errs.push('links: not checked — the restore stands, each link as the file had it.'); }
+            const visitsBack = (restored.get(dispatchPlanVisits) || []).length;
+            if (visitsBack) notes.push(`${visitsBack} plan visit${visitsBack === 1 ? ' is' : 's are'} skipped or deferred again, as in the backup — check Service due.`);
             // What names a record merged into another since the backup names that one now (state §0.435; Jeff, 15 Dec, Q83).
             let merged = { followed: 0, atTop: 0, failed: true };
             const hadAccount = new Set([ents.contacts, ents.opportunities].flatMap((rows) => (Array.isArray(rows) ? rows : []).filter((r) => r?.accountId).map((r) => r.id)));
@@ -597,7 +657,7 @@ async function restoreEntities(orgId, userId, payload, { source = null, sizeByte
             // is said, never a count of none (§0.292).
             let levelsOff = null;
             const techIds = restored.get(dispatchTechnicians) || [], jobIds = restored.get(dispatchJobs) || [], settingsIds = restored.get(settingsTable) || [];
-            if (techIds.length || jobIds.length || settingsIds.length) {
+            if (!listsWait && (techIds.length || jobIds.length || settingsIds.length)) {
                 try {
                     const [held] = await db.select({ extra: settingsTable.extra }).from(settingsTable).where(eq(settingsTable.orgId, orgId)).limit(1);
                     const extra = held?.extra && typeof held.extra === 'object' && !Array.isArray(held.extra) ? held.extra : {};
@@ -620,7 +680,7 @@ async function restoreEntities(orgId, userId, payload, { source = null, sizeByte
             const dealsLanded = landedOf('opportunities', opportunities);
             const dealsLeft = dealsLanded.filter(dealLeftOut).length;
             if (dealsLeft) notes.push(dealsLeftOutWords(dealsLeft));
-            if (dealsLanded.length) {
+            if (dealsLanded.length && !listsWait) {
                 try {
                     const stages = orgStages({ funnelStages: await funnelInOrg(orgId) });
                     const pipelineIds = new Set((await pipelinesInOrg(orgId)).map((p) => p.id));
@@ -636,33 +696,37 @@ async function restoreEntities(orgId, userId, payload, { source = null, sizeByte
                 }
             }
             // A member not reached is one the file still holds: what they own keeps them, and the file restored again finds them.
-            waiting = [...waiting, ...(unanswered.get(users) || [])];
-            if (waiting.length) {   // one that is here after all, landed or here before, is not waited for
-                const here = await idsHeld(users, waiting).catch(() => new Set());
-                waiting = waiting.filter((id) => !here.has(id));
-            }
-            const owners = await clearOwners(orgId, restored, waiting);
+            const owners = await clearOwners(orgId, restored, waiting.get(users) || []);
             ownersOffCount = owners.cleared;
             if (ownersOffCount) notes.push(ownersOffWords(ownersOffCount));
             if (owners.failed.length) errs.push(`owners: not checked on ${owners.failed.join(', ')} — the restore stands, each owner there as the file had it.`);
-            if (waiting.length) errs.push('owners: what the members not restored own still names them — restore the file again to bring them back.');
+            const renamed = await ownersRenamed(orgId, restored, filedMembers).catch((e) => { console.warn('backup: the renamed members could not be read:', causeOf(e)); return { moved: 0, failed: ['each record'] }; });
+            if (renamed.moved) notes.push(`${renamed.moved} restored record${renamed.moved === 1 ? ' of a renamed member carries' : 's of renamed members carry'} the new name.`);
+            if (renamed.failed.length) errs.push(`owners: not checked on ${renamed.failed.join(', ')} for a renamed member's old name — the restore stands; it may still show there.`);
             // The members it brought back, by name: each inactive, with no sign-in (revision 1).
             const membersBack = (Array.isArray(ents.users) ? ents.users : []).filter((u) => u && (restored.get(users) || []).includes(u.id));
-            if (membersBack.length) notes.push(membersOffWords(membersBack.map((u) => u.name || u.email || u.id)));
+            if (membersBack.length) notes.push(membersOffWords(membersBack));
+            const ownManagers = membersBack.filter((u) => members.ownManagers.includes(u.id)).length;
+            if (ownManagers) notes.push(ownManagersWords(ownManagers));
             // Slack, only when the settings row landed and the file held a connection (revision 9).
             if (slackInFile && (restored.get(settingsTable) || []).length) notes.push(SLACK_NOTE);
             // What the erasure left out, cleared and kept (state §0.341 C7) — counted by what the insert wrote, a row this org
             // already holds said as still here (review §0.341 #2); and the requests it could not read.
             const planDone = plan ? erasedLanded(plan.touched, { held: heldTouched, landed: Object.fromEntries(Object.entries(TOUCHED_TABLES).map(([key, table]) => [key, new Set((restored.get(table) || []).map(String))])) }) : null;
-            notes.push(...erasedPlanNotes({ ...(plan ? plan.counts : {}), ...(planDone ? { records: planDone.records, fields: planDone.fields, stayed: planDone.stayed, unread: planDone.unread } : {}), people: erasedSkipped }));
-            if (erasedUnread) notes.push(erasedUnreadWords(erasedUnread));
+            const erasedNotes = (c) => { const said = erasedPlanNotes(c); notes.push(...said); return said; };
+            ofFile.push(...erasedNotes({ people: erasedSkipped, records: planDone?.records, activeKept: plan?.counts.activeKept }));
+            erasedNotes({ fields: planDone?.fields });
+            const unreadNote = erasedNotes({ unread: planDone?.unread }), stayedNote = erasedNotes({ stayed: planDone?.stayed });
+            if (erasedUnread) { ofFile.push(erasedUnreadWords(erasedUnread)); notes.push(erasedUnreadWords(erasedUnread)); }
+            const datesFellBack = [...fellBack].reduce((n, [table, ids]) => { const landed = new Set(restored.get(table) || []); return n + ids.filter((id) => landed.has(id)).length; }, 0);
             if (datesFellBack) notes.push(datesFellBackWords(datesFellBack));
 
             // Each deal scored by the server, never the file (AI scoring batch 2A): the restored deals land with none
             // (restoredDeal), and the org's deals are scored on its model as stored. A failure leaves them for the
             // nightly pass and says so.
             try { await scoreOrgDeals(orgId, { train: false }); }
-            catch (e) { errs.push(`deal scores: not worked out — ${e?.cause?.message || e?.message}; the nightly pass will.`); }
+            catch (e) { console.warn('backup: the restored deals could not be scored:', causeOf(e)); errs.push(SCORES_WAIT_WORDS); }
+            clock.until = startedAt + RESTORE_END_MS;   // the restore's own record
 
             // Settle the restore's own row, written 'running' before its first insert (state §0.340, revision 7): ready, or
             // partial — some rows written, errors — or failed, nothing written. A settle that fails leaves it 'running',
@@ -682,16 +746,22 @@ async function restoreEntities(orgId, userId, payload, { source = null, sizeByte
                 swept.locationsWithoutCustomer ? `${swept.locationsWithoutCustomer} location${swept.locationsWithoutCustomer === 1 ? '' : 's'} with a customer not in this org` : '',
                 swept.lineItemsWithoutJob ? `${swept.lineItemsWithoutJob} line item${swept.lineItemsWithoutJob === 1 ? '' : 's'} with a job not in this org` : '',
                 swept.historyWithoutJob ? `${swept.historyWithoutJob} history entr${swept.historyWithoutJob === 1 ? 'y' : 'ies'} with a job not in this org` : '',
+                swept.visitsWithoutCustomer ? `${swept.visitsWithoutCustomer} plan visit${swept.visitsWithoutCustomer === 1 ? '' : 's'} with a customer not in this org` : '',
+                swept.visitsWithoutPlan ? `${swept.visitsWithoutPlan} plan visit${swept.visitsWithoutPlan === 1 ? '' : 's'} with a plan not in this org` : '',
+                swept.timeOffWithoutTech ? `${swept.timeOffWithoutTech} time-off entr${swept.timeOffWithoutTech === 1 ? 'y' : 'ies'} with a technician not in this org` : '',
+                swept.timeOffTypesOff ? `${swept.timeOffTypesOff} time-off entr${swept.timeOffTypesOff === 1 ? 'y' : 'ies'} of a type not in this org` : '',
             ].filter(Boolean).join(' · ') : '';
             // And which tables' rows were refused or not reached, each with its count (state §0.205 — the review): the
             // window's answer is never stored, so this row is the record that outlives it ("· refused: products 1").
             const rowsBy = (k) => notWritten.filter((t) => t[k]).map((t) => `${t.label} ${t[k]}`).join(', ');
             const levelDetail = restoredLevelsDetail(levelsOff);   // the levels off the list, counted (state §0.326)
-            const rowDetail = [rowsBy('refused') && `refused: ${rowsBy('refused')}`, rowsBy('unreached') && `not reached: ${rowsBy('unreached')}`].filter(Boolean).join(' · ');
+            const rowDetail = [rowsBy('refused') && `refused: ${rowsBy('refused')}`, rowsBy('unreached') && `not reached: ${rowsBy('unreached')}`, rowsBy('unsent') && `not sent: ${rowsBy('unsent')}`].filter(Boolean).join(' · ');
             // Since §0.340 its source (a file, or the snapshot by id and time) and what the restore left or brought back
             // inactive (revisions 1, 5, 8; "Skip and count").
             const keptDetail = [
-                membersBack.length ? `${membersBack.length} member${membersBack.length === 1 ? '' : 's'} restored inactive: ${membersBack.map((u) => u.name || u.email || u.id).join(', ')}` : '',
+                membersBack.length ? `${membersBack.length} member${membersBack.length === 1 ? '' : 's'} restored inactive: ${membersBack.map(memberBackShown).map((m) => `${m.name}${m.role}`).join(', ')}` : '',
+                ownManagers ? `${ownManagers} named as their own manager, cleared` : '',
+                renamed.moved ? `${renamed.moved} record${renamed.moved === 1 ? '' : 's'} moved to a renamed member's new name` : '',
                 erasedSkipped ? `${erasedSkipped} erased left out` : '',
                 planDone?.records ? `${planDone.records} record${planDone.records === 1 ? '' : 's'} naming them left out` : '',
                 planDone?.fields ? `${planDone.fields} link${planDone.fields === 1 ? '' : 's'} to them cleared` : '',
@@ -707,16 +777,19 @@ async function restoreEntities(orgId, userId, payload, { source = null, sizeByte
                 slackInFile && (restored.get(settingsTable) || []).length ? 'Slack disconnected' : '',
             ].filter(Boolean).join(' · ');
             const sourceDetail = source ? ` · snapshot of ${source.createdAt || 'an unknown time'}` : '';
-            await auditAs(orgId, userId, { action: 'backup.restored', entityType: 'backup', entityId: snapId, entityName: source ? fromSnapshot(source.id) : FROM_FILE, detail: `${imported} records imported${sourceDetail}${linkDetail ? ` · ${linkDetail}` : ''}${levelDetail ? ` · ${levelDetail}` : ''}${keptDetail ? ` · ${keptDetail}` : ''}${already ? ` · ${already} already here` : ''}${errs.length ? ` · ${errs.length} error${errs.length === 1 ? '' : 's'}` : ''}${rowDetail ? ` · ${rowDetail}` : ''}` });
+            // Its post to an audit stream ends inside the request too: one that waits and tries again would outlast it.
+            const started = Math.min(Date.now(), startedAt + RESTORE_END_MS + DELIVERY_TIMEOUT_MS - STREAM_MS);
+            await auditAs(orgId, userId, { started, action: 'backup.restored', entityType: 'backup', entityId: snapId, entityName: source ? fromSnapshot(source.id) : FROM_FILE, detail: `${imported} records imported${sourceDetail}${linkDetail ? ` · ${linkDetail}` : ''}${levelDetail ? ` · ${levelDetail}` : ''}${keptDetail ? ` · ${keptDetail}` : ''}${already ? ` · ${already} already here` : ''}${errs.length ? ` · ${errs.length} error${errs.length === 1 ? '' : 's'}` : ''}${rowDetail ? ` · ${rowDetail}` : ''}` });
 
             // The answer counts the rows not reached (state §0.205 — the re-check): with any, the restore may have
             // written records no count shows, so the window reloads the page on Close — on a 500 as on a 200.
             return {
                 statusCode: errs.length && imported === 0 && !already ? 500 : 200,
                 headers,
-                body: JSON.stringify({ ok: imported > 0, imported, unreached: missed, errors: errs, notes, snapId }),
+                body: JSON.stringify({ ok: imported > 0, imported, unreached: missed, unfinished: left > 0, errors: errs, notes, joins: { already, ofFile, unread: unreadNote, stayed: stayedNote }, snapId }),
             };
     } catch (e) {
+        clock.until = startedAt + RESTORE_END_MS;
         // A restore that threw is settled 'failed', never left 'running' (which the list reads as failed after 15 minutes).
         try { await db.update(backups).set({ status: 'failed', durationMs: Date.now() - startMs }).where(and(eq(backups.id, snapId), eq(backups.orgId, orgId))); }
         catch (f) { console.warn('backup: the restore\'s row could not be marked failed:', f?.message); }
@@ -725,6 +798,7 @@ async function restoreEntities(orgId, userId, payload, { source = null, sizeByte
 }
 
 export const handler = async (event) => {
+    const startedAt = Date.now();
     if (event.httpMethod === 'OPTIONS') return { statusCode: 204, headers, body: '' };
 
     const auth = await verifyAuth(event);
@@ -857,18 +931,21 @@ export const handler = async (event) => {
         if (event.httpMethod === 'PATCH') {
             const params = event.queryStringParameters || {};
             if (params.id) {
-                // The row by its id AND the caller's org; its key the one keyOf builds for them (revision 2).
-                const [snap] = await db.select(SNAP_FIELDS).from(backups)
-                    .where(and(eq(backups.id, String(params.id)), eq(backups.orgId, orgId))).limit(1);
-                if (!snap) return notFound();
-                const refused = noFileOf(snap, orgId);
-                if (refused) return refused;
-                const text = await storeGet(orgId, snap.id, snap.objectKey);
-                if (text === null) return noFile(NO_FILE.gone);
-                const stored = JSON.parse(text);   // the server's own file: one it cannot read is its 500
+                let snap, text, stored;
+                try {
+                    // The row by its id AND the caller's org; its key the one keyOf builds for them (revision 2).
+                    [snap] = await db.select(SNAP_FIELDS).from(backups)
+                        .where(and(eq(backups.id, String(params.id)), eq(backups.orgId, orgId))).limit(1);
+                    if (!snap) return notFound();
+                    const refused = noFileOf(snap, orgId);
+                    if (refused) return refused;
+                    text = await storeGet(orgId, snap.id, snap.objectKey);
+                    if (text === null) return noFile(NO_FILE.gone);
+                    stored = JSON.parse(text);
+                } catch (e) { return notStarted(e, "the snapshot's stored file could not be read"); }
                 // A stored file that names another workspace is not read (state §0.341 C5): its row and key are this org's.
                 if (!stored || typeof stored !== 'object' || stored.orgId !== orgId) return noFile(NO_FILE.otherOrg);
-                return await restoreEntities(orgId, userId, stored, { source: { id: snap.id, createdAt: instantOfText(snap.createdAt) }, sizeBytes: Buffer.byteLength(text, 'utf8') });
+                return await restoreEntities(orgId, userId, stored, { source: { id: snap.id, createdAt: instantOfText(snap.createdAt) }, sizeBytes: Buffer.byteLength(text, 'utf8'), startedAt });
             }
             let payload;
             try {
@@ -879,7 +956,7 @@ export const handler = async (event) => {
             // Before anything is read or written: another workspace's file, or one naming none, is a 400 (§0.341 C5).
             const otherFile = fileOrgRefusal(payload, orgId);
             if (otherFile) return otherFile;
-            return await restoreEntities(orgId, userId, payload, { sizeBytes: Buffer.byteLength(event.body || '', 'utf8') });
+            return await restoreEntities(orgId, userId, payload, { sizeBytes: Buffer.byteLength(event.body || '', 'utf8'), startedAt });
         }
 
         return { statusCode: 405, headers, body: JSON.stringify({ error: 'Method not allowed' }) };

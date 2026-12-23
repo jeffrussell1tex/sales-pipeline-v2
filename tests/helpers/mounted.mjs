@@ -35,7 +35,7 @@ const REACT = { ...React, ...hooks }; REACT.default = REACT;
 
 /** The app's own files as one bundle, handed the hooks above. `source`: what it exports, paths from the repo's root. */
 export function bundleOf(source) {
-    const out = buildSync({ stdin: { contents: source, resolveDir: ROOT, loader: 'jsx' }, bundle: true, write: false, format: 'cjs', jsx: 'transform', external: ['react', 'react-dom', '@clerk/clerk-react'],
+    const out = buildSync({ stdin: { contents: source, resolveDir: ROOT, loader: 'jsx' }, bundle: true, write: false, format: 'cjs', jsx: 'transform', external: ['react', 'react-dom', '@clerk/clerk-react', 'node:async_hooks'],
         loader: { '.js': 'jsx' }, banner: { js: 'const React = require("react");' }, logLevel: 'silent', define: { 'import.meta.env': '{}' } });
     const m = { exports: {} };
     new Function('require', 'module', 'exports', out.outputFiles[0].text)((id) => (id === 'react' ? REACT : id === 'react-dom' ? { createPortal: (kids) => kids } : id === '@clerk/clerk-react' ? CLERK : requireHere(id)), m, m.exports);

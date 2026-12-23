@@ -1,5 +1,5 @@
 // backupRestore.js — what a backup's file holds, and what a restore of one lands (state §0.340, batch 4d; Jeff, 7 Dec:
-// a snapshot holds the 19 tables the restore takes, no credential in it; a restore never lands one — Slack comes back
+// a snapshot holds the tables the restore takes, no credential in it; a restore never lands one — Slack comes back
 // disconnected and said; a member it brings back lands inactive with no login link, named; "Skip and count": a contact,
 // lead, Dispatch customer or member whose email matches a COMPLETED erasure request of the org is left out and counted —
 // widened in §0.341 to a technician, every record that is theirs alone and every link naming them, in the restore and
@@ -9,18 +9,21 @@
 // strip), netlify/functions/backup.mjs (the restore's dates, members, erased people and words) and the tests
 // (tests/backup-store.test.mjs, tests/backup-tables.test.mjs); src/Tabs/settings/data/BackupDetail.jsx reads the words
 // (TABLE_WORDS, HOLDS_WORDS, NOT_HELD_WORDS, NO_CREDENTIAL_WORDS) and a file's preview (fileCountsOf, fileTakenAt).
-import { restorableMembers } from './memberName.js';
+import { restorableMembers, nameKey } from './memberName.js';
+import { fitText } from './columnFit.js';
+import { isAppRole, roleLabelOf } from './roles.js';
 import { restoredCreated } from './restoredCreated.js';
 import { teamPaired } from './teamMembership.js';
 import { addressOf, subjectAddress, fieldAddresses, emailAddressesIn } from './emailAddresses.js';
 import { legacyContactNames, legacyEntryNames } from './contactDeals.js';   // a deal's legacy names: the one reading (§0.341)
 
-// The file's shape version: 2.0 since §0.340 (every date as Postgres prints it, the 8 Dispatch tables nested, takenAt);
+// The file's shape version: 2.0 since §0.340 (every date as Postgres prints it, the Dispatch tables nested, takenAt);
 // a 1.0 file (exportedAt, dates as ISO instants with Z) is still read by the restore.
 export const SNAPSHOT_SCHEMA = '2.0';
 
-// The 19 tables a snapshot holds and a restore takes, in the order the restore inserts them: { key } the file's entity
-// key, { schema } the export of db/schema.ts. Dispatch's nest under entities.dispatch.
+// The tables a snapshot holds and a restore takes, in the order the restore inserts them: { key } the file's entity
+// key, { schema } the export of db/schema.ts. Dispatch's nest under entities.dispatch; its plans, the visits skipped or
+// deferred and time off since §0.436 — a plan before what names it, a visit and an entry after theirs.
 const entry = (key, schema) => Object.freeze({ key, schema });
 export const CRM_TABLES = Object.freeze([
     entry('opportunities', 'opportunities'),
@@ -39,26 +42,30 @@ export const DISPATCH_TABLES = Object.freeze([
     entry('technicians', 'dispatchTechnicians'),
     entry('vehicles', 'dispatchVehicles'),
     entry('equipment', 'dispatchEquipment'),
+    entry('servicePlans', 'dispatchServicePlans'),
     entry('customers', 'dispatchCustomers'),
     entry('serviceLocations', 'dispatchServiceLocations'),
     entry('jobs', 'dispatchJobs'),
     entry('jobLineItems', 'dispatchJobLineItems'),
     entry('jobStatusHistory', 'dispatchJobStatusHistory'),
+    entry('planVisits', 'dispatchPlanVisits'),
+    entry('scheduleBlocks', 'dispatchScheduleBlocks'),
 ]);
 
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 
 // ── What the Backup page says a snapshot holds (state §0.340, stage C; Jeff, 7 Dec) ───────────────────────────────────
-// The 19 tables in the member's words, by the file's entity key — the "Holds" line and the import window's preview read
+// The tables in the member's words, by the file's entity key — the "Holds" line and the import window's preview read
 // them, so a table added to the snapshot is named on the screen or tests/backup-screen.test.mjs fails.
 export const TABLE_WORDS = Object.freeze({
     opportunities: 'deals', accounts: 'accounts', contacts: 'contacts', leads: 'leads', tasks: 'tasks', activities: 'activities',
     users: 'members', settings: 'settings', quotes: 'quotes', products: 'products', pipelines: 'pipelines',
-    technicians: 'technicians', vehicles: 'vehicles', equipment: 'equipment', customers: 'customers',
+    technicians: 'technicians', vehicles: 'vehicles', equipment: 'equipment', servicePlans: 'service plans', customers: 'customers',
     serviceLocations: 'service locations', jobs: 'jobs', jobLineItems: 'job line items', jobStatusHistory: 'job status history',
+    planVisits: 'skipped or deferred plan visits', scheduleBlocks: 'time off',
 });
 const listed = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
-/** "deals, accounts, … and pipelines; Dispatch's technicians, … and job status history" — the 19, in the restore's order. */
+/** "deals, accounts, … and pipelines; Dispatch's technicians, … and time off" — in the restore's order. */
 export const HOLDS_WORDS = `${listed(CRM_TABLES.map((t) => TABLE_WORDS[t.key]))}; Dispatch's ${listed(DISPATCH_TABLES.map((t) => TABLE_WORDS[t.key]))}`;
 // What a snapshot leaves out (the review's #12): every other table of db/schema.ts with an org, by its export name — why,
 // and the words the page's "Not in a snapshot" line says it in (tests/backup-tables.test.mjs BT2 walks the schema: a new
@@ -68,16 +75,13 @@ export const LEFT_OUT = Object.freeze({
     documents:               { words: 'documents and their files', why: 'a document\'s files live in the bucket, not in a backup; its record goes with them' },
     documentVersions:        { words: 'documents and their files', why: 'a document\'s versions — its files live in the bucket, not in a backup' },
     documentLinks:           { words: 'documents and their files', why: 'what a document is attached to — its files live in the bucket, not in a backup' },
-    automations:             { words: 'automations', why: 'not one of the 19 Jeff named (7 Dec)' },
-    savedReports:            { words: 'saved reports', why: 'not one of the 19 Jeff named (7 Dec)' },
-    dashboardConfigs:        { words: 'dashboard layouts', why: 'a member\'s own layout; not one of the 19' },
-    coachingNotes:           { words: 'coaching notes', why: 'not one of the 19 Jeff named (7 Dec)' },
-    invoices:                { words: 'invoices', why: 'not one of the 19 Jeff named (7 Dec)' },
-    spiffClaims:             { words: 'SPIFF claims', why: 'not one of the 19 Jeff named (7 Dec)' },
-    dispatchServicePlans:    { words: 'service plans and their visits', why: 'not one of the 19; a restored plan link is cleared where the org lacks it (_links.mjs)' },
-    dispatchPlanVisits:      { words: 'service plans and their visits', why: 'not one of the 19; a restored job\'s or customer\'s plan link is cleared where the org lacks it' },
-    dispatchScheduleBlocks:  { words: 'schedule blocks', why: 'not one of the 19 Jeff named (7 Dec)' },
-    exportSchedules:         { words: 'export schedules', why: 'not one of the 19 Jeff named (7 Dec)' },
+    automations:             { words: 'automations', why: 'not one of the tables the restore takes (Jeff, 7 Dec)' },
+    savedReports:            { words: 'saved reports', why: 'not one of the tables the restore takes (Jeff, 7 Dec)' },
+    dashboardConfigs:        { words: 'dashboard layouts', why: 'a member\'s own layout; not one of the tables the restore takes' },
+    coachingNotes:           { words: 'coaching notes', why: 'not one of the tables the restore takes (Jeff, 7 Dec)' },
+    invoices:                { words: 'invoices', why: 'not one of the tables the restore takes (Jeff, 7 Dec)' },
+    spiffClaims:             { words: 'SPIFF claims', why: 'not one of the tables the restore takes (Jeff, 7 Dec)' },
+    exportSchedules:         { words: 'export schedules', why: 'not one of the tables the restore takes (Jeff, 7 Dec)' },
     webhookSubscriptions:    { words: 'webhooks', why: 'holds each webhook\'s signing secret — credentials' },
     auditStreamDestinations: { words: 'the audit stream\'s destinations', why: 'holds the delivery credentials of the audit stream' },
     apiKeys:                 { words: 'API keys', why: 'credentials — a workspace\'s API keys are never in a file' },
@@ -97,7 +101,7 @@ export const LEFT_OUT = Object.freeze({
 const groups = (words) => [...new Set(words)];
 const listedAll = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')}, and ${xs[xs.length - 1]}`);
 export const NOT_HELD_WORDS = listedAll(groups(Object.values(LEFT_OUT).map((t) => t.words)));
-// The credentials inside the 19 tables that no snapshot holds and no restore lands (snapshotExtra, snapshotRows; the
+// The credentials inside those tables that no snapshot holds and no restore lands (snapshotExtra, snapshotRows; the
 // restore's ownSettings and withoutJobTokens), by where each is stored — tests/backup-tables.test.mjs BT3 and BT4 hold
 // every one they strip named here, and the page's "Never in a snapshot" line is built from it. A table left out whole is
 // said in "Not in a snapshot", never here.
@@ -113,7 +117,7 @@ export const CREDENTIALS_OFF = Object.freeze({
 export const NO_CREDENTIAL_WORDS = listed(groups(Object.values(CREDENTIALS_OFF)).map((w) => `no ${w}`));
 
 /**
- * A backup file's records by table, as the import window previews them: the 11 CRM tables at `entities`, the 8 Dispatch
+ * A backup file's records by table, as the import window previews them: the CRM tables at `entities`, the Dispatch
  * ones nested at `entities.dispatch` — [{ key, words, count, dispatch }] for each table holding rows, in the restore's
  * order. A key the restore does not take is not counted (it is not restored).
  */
@@ -317,7 +321,8 @@ const fullNameOf = (r) => `${r?.firstName || ''} ${r?.lastName || ''}`.trim().to
  * What of a backup's entities an erasure leaves out (§0.341 C2) — the restore's and every new snapshot's one rule.
  *   (1) the person, out whole: a contact (email, personalEmail), lead (email), member (email, profile.personalEmail),
  *       technician (email), Dispatch customer (contactEmail);
- *   (2) by the id it hangs on: a left-out customer's service locations and jobs, and those jobs' line items and history;
+ *   (2) by the id it hangs on: a left-out customer's service locations and jobs, and those jobs' line items and history; its
+ *       skipped or deferred plan visits; a left-out technician's time off (§0.436);
  *   (3) a record theirs alone, out whole: an activity whose From, To, Cc or author holds an erased address (To and Cc in
  *       the form inbound cut it too — only when no kept person holds that form, else kept and counted `unread`), or that
  *       names a left-out contact or lead and no one else; a task naming a left-out contact and no other;
@@ -326,7 +331,7 @@ const fullNameOf = (r) => `${r?.firstName || ''} ${r?.lastName || ''}`.trim().to
  *       name); a quote's billing contact holding an erased address, or a left-out contact's or lead's full name; a job's
  *       notification entry whose `to` holds an erased address (its `to` null — a list as text written back as text);
  *   (5) not touched: members' names on records, free text, a chip with no id, a phone, the audit log, the GDPR queue.
- * A left-out record whose id this org still holds (`held`: { contacts, leads, customers, jobs } — the restore's read)
+ * A left-out record whose id this org still holds (`held`: { contacts, leads, customers, jobs, technicians } — the restore's read)
  * takes nothing with it in (2)-(4): it is still here. An address an ACTIVE member holds (`active`) is never left out.
  * `kept` (the restore's read of the org's own rows): { addresses } — the cut forms a person here holds — and { names } —
  * the full names of this org's contacts that a left-out person's name matches; both count as kept people's.
@@ -338,12 +343,12 @@ const fullNameOf = (r) => `${r?.firstName || ''} ${r?.lastName || ''}`.trim().to
  *   touched: each row it left out or changed, by its entity key and id — { people: { key: [id] }, records: { key: [id] },
  *   fields: { key: [[id, n]] }, unread: { activities: [id] } } — so a restore counts only what it did (erasedLanded; review
  *   §0.341 #2; the kept emails' ids since its second review);
- *   left: the ids of the contacts, leads, customers and jobs left out by (1) and (2), held or not — the ids the restore asks
+ *   left: the ids of the contacts, leads, customers, jobs and technicians left out by (1) and (2), held or not — the ids the restore asks
  *   the org about; outNames: the full names (lowercased) of the contacts and leads left out and not held — the names it asks
  */
 export function erasedPlan(entities, erased, { held = null, active = null, kept = null } = {}) {
     const counts = { people: 0, records: 0, fields: 0, unread: 0, activeKept: 0 };
-    const left = { contacts: [], leads: [], customers: [], jobs: [] };
+    const left = { contacts: [], leads: [], customers: [], jobs: [], technicians: [] };
     const touched = { people: {}, records: {}, fields: {}, unread: {} };
     const touch = (kind, key, id) => { (touched[kind][key] ||= []).push(id ?? null); };
     const changed = (key, id, n) => { if (n) (touched.fields[key] ||= []).push([id ?? null, n]); };
@@ -358,7 +363,7 @@ export function erasedPlan(entities, erased, { held = null, active = null, kept 
     const rowsOf = (v) => (Array.isArray(v) ? v : null);
     const isHeld = (kind, id) => !!(held && held[kind] instanceof Set && held[kind].has(String(id)));
     // Left out AND not held: these take what is theirs with them.
-    const out = { contacts: new Set(), leads: new Set(), customers: new Set(), jobs: new Set() };
+    const out = { contacts: new Set(), leads: new Set(), customers: new Set(), jobs: new Set(), technicians: new Set() };
     const outContactNames = new Set(), outPersonNames = new Set();
 
     // (1) the person
@@ -372,7 +377,7 @@ export function erasedPlan(entities, erased, { held = null, active = null, kept 
             if (kind && r.id != null) left[kind].push(r.id);
             if (kind && r.id != null && !isHeld(kind, r.id)) {
                 out[kind].add(r.id);
-                const n = fullNameOf(r);
+                const n = kind === 'technicians' ? '' : fullNameOf(r);   // a technician's name is no billing contact's
                 if (n) { outPersonNames.add(n); if (kind === 'contacts') outContactNames.add(n); }
             }
             return false;
@@ -381,7 +386,7 @@ export function erasedPlan(entities, erased, { held = null, active = null, kept 
     personOut(e, 'contacts', 'contacts');
     personOut(e, 'leads', 'leads');
     personOut(e, 'users', null);
-    if (d) { personOut(d, 'technicians', null); personOut(d, 'customers', 'customers'); }
+    if (d) { personOut(d, 'technicians', 'technicians'); personOut(d, 'customers', 'customers'); }
 
     // (2) by the id it hangs on
     if (d) {
@@ -401,6 +406,8 @@ export function erasedPlan(entities, erased, { held = null, active = null, kept 
         hang('jobs', 'customerId', out.customers, 'jobs');
         hang('jobLineItems', 'jobId', out.jobs);
         hang('jobStatusHistory', 'jobId', out.jobs);
+        hang('planVisits', 'customerId', out.customers);
+        hang('scheduleBlocks', 'techId', out.technicians);
     }
 
     // Who is still here, for the rules that must not take a kept person's record.
@@ -556,7 +563,7 @@ export function erasedPlanNotes(c) {
     const n = (k) => (c && Number.isInteger(c[k]) ? c[k] : 0);
     const out = [];
     if (n('people')) out.push(erasedWords(n('people')));
-    if (n('records')) out.push(`${n('records')} record${n('records') === 1 ? ' that named them was' : 's that named them were'} left out with them — logged emails and activities, tasks, and a Dispatch customer's locations and jobs.`);
+    if (n('records')) out.push(`${n('records')} record${n('records') === 1 ? ' that named them was' : 's that named them were'} left out with them — logged emails and activities, tasks, a Dispatch customer's locations, jobs and plan visits, and a technician's time off.`);
     if (n('fields')) out.push(`${n('fields')} link${n('fields') === 1 ? ' or address naming them was' : 's or addresses naming them were'} cleared on a record that stays.`);
     if (n('unread')) out.push(`${n('unread')} logged email${n('unread') === 1 ? ' names' : 's name'} an address that was cut short when received, and that a kept record also holds — ${n('unread') === 1 ? 'it was' : 'they were'} kept.`);
     if (n('stayed')) out.push(erasedStayedWords(n('stayed')));
@@ -571,16 +578,19 @@ export function erasedPlanNotes(c) {
  * file holds — a row a member here holds by id, email or login goes as it is, so the insert skips it; then a row whose
  * login a member here holds is left out (already here: with its login cleared it would land as a second member); then
  * an erased person is left out; then each row lands inactive, with no login link, its profile 'Deactivated' (users.mjs's
- * first sign-in keeps such a row off), its team name re-paired from its team id where the org's list names it.
+ * first sign-in keeps such a row off), its team name re-paired from its team id where the org's list names it. Since
+ * §0.436 its role is the file's when it is one of the app's, else a Sales Rep's; and one the file names as their own
+ * manager has none (ownManagers: their ids) — the name beside it goes only where it is their own.
  * @param {Array} roster      this org's members: { id, name, email, clerkUserId }
  * @param {Array} rows        the file's users
  * @param {object} [opts]     { erased: Set of addresses, teamNames: Map(team id → name) | null }
- * @returns {{ rows, renamed, dropped, heldByLogin: number, erased: number }}
+ * @returns {{ rows, renamed, dropped, heldByLogin: number, erased: number, ownManagers: string[] }}
  */
 export function membersLanding(roster, rows, { erased = new Set(), teamNames = null } = {}) {
     const own = restorableMembers(roster, rows);
     const logins = new Set((roster || []).map((u) => u && u.clerkUserId).filter(Boolean));
-    const out = [];
+    const out = [], ownManagers = [];
+    const filedName = new Map(own.renamed.map((m) => [m.id, m.from]));
     let heldByLogin = 0, erasedOut = 0;
     for (const r of own.rows) {
         if (isObj(r) && r.clerkUserId && logins.has(r.clerkUserId)) { heldByLogin++; continue; }
@@ -589,17 +599,94 @@ export function membersLanding(roster, rows, { erased = new Set(), teamNames = n
         // A profile the file gives as JSON text is read back to its object, so it lands 'Deactivated' too — users.mjs's
         // first sign-in reads profile.status, and a string has none (it would link the row and switch it on). Any other
         // profile that is no object lands as the status alone.
-        const p = isObj(r.profile) ? r.profile : profileOfText(r.profile);
+        const read = isObj(r.profile) ? r.profile : profileOfText(r.profile);
+        const self = !!r.id && read.managerId === r.id;
+        if (self) ownManagers.push(r.id);
+        const theirs = self && [r.name, filedName.get(r.id)].some((n) => n && nameKey(n) === nameKey(read.manager));
+        const p = self ? { ...read, managerId: null, ...(theirs ? { manager: null } : {}) } : read;
         const paired = teamNames ? teamPaired({ teamId: p.teamId ?? null, team: r.team ?? null }, null, (id) => teamNames.get(id)) : null;
-        out.push({ ...r, ...(paired ? { team: paired.team } : {}), clerkUserId: null, active: false, profile: { ...p, status: 'Deactivated' } });
+        out.push({ ...r, ...(paired ? { team: fitText(paired.team, 255) } : {}), ...(r.role === undefined ? {} : { role: isAppRole(r.role) ? r.role : 'User' }), clerkUserId: null, active: false, profile: { ...p, status: 'Deactivated' } });
     }
-    return { rows: out, renamed: own.renamed, dropped: own.dropped, heldByLogin, erased: erasedOut };
+    return { rows: out, renamed: own.renamed, dropped: own.dropped, heldByLogin, erased: erasedOut, ownManagers };
+}
+export const ownManagersWords = (n) => (n === 1 ? '1 restored member was named as their own manager in the backup — that was cleared.'
+    : `${n} restored members were each named as their own manager in the backup — each was cleared.`);
+
+/** A restored member as its note and its audit row name them: with their role, unless a Sales Rep's (§0.436). */
+export const memberBackShown = (u) => ({ name: u.name || u.email || u.id, role: u.role && u.role !== 'User' ? ` (${roleLabelOf(u.role)})` : '' });
+export const membersOffWords = (rows) => {
+    const n = rows.length;
+    return `${n === 1 ? '1 member was' : `${n} members were`} restored inactive, with no sign-in — turn ${n === 1 ? 'them' : 'each'} on in Settings → Users if they should have access: ${rows.map(memberBackShown).map((m) => `"${m.name}"${m.role}`).join(', ')}.`;
+};
+
+// ── Why the database did not take a row (state §0.205; §0.436) ──────────────────────────────────────────────────────────
+// The code rides the driver's error drizzle wraps (e.cause — @neondatabase/serverless sets it only on a 400, from the
+// database's own answer) or the error itself. A code is five characters: a call timed out reading its answer carries the
+// number 23 (a DOMException's own; state §0.435).
+export const sqlStateOf = (e) => { const c = String(e?.cause?.code || e?.code || ''); return /^[0-9A-Z]{5}$/.test(c) ? c : ''; };
+// A row is refused only when it held a value the driver cannot encode (a TypeError, thrown as the query is built) or the
+// database refused it: a code of class 22 (a value of the wrong kind, too long, out of range), 23 (one required and missing),
+// 54 (one too large) or 42 — the statement itself, such as a column the database lacks: every row of the table meets it, and
+// it is the app's fault, not the file's (Jeff, 15 Dec, Q85: "A" — counted and named, no "try again"). Any other failure says
+// nothing of the row and is counted not reached.
+export const isRefusal = (e) => e instanceof TypeError || /^(22|23|42|54)/.test(sqlStateOf(e));
+export const isAppFault = (e) => sqlStateOf(e).startsWith('42');
+// No answer at all — no code, or one about the database's own state (a connection, its resources, an operator, a timeout).
+export const isSilent = (e) => !(e instanceof TypeError) && /^($|08|53|57)/.test(sqlStateOf(e));
+const CAUSES = Object.freeze({
+    22001: 'a text is longer than its field takes', 22003: 'a number is out of range', 22021: 'a character that cannot be stored', '22P05': 'a character that cannot be stored',
+    '22P02': 'a value is of the wrong kind', 22007: 'a date cannot be read', 22008: 'a date is out of range',
+});
+/** Why, in fixed words and never the driver's: they quote the value, a person's address among them. fieldOf: a column's name in the file. */
+export function refusedCause(e, fieldOf = () => null) {
+    const code = sqlStateOf(e);
+    const field = code === '23502' ? fieldOf(e?.cause?.column ?? e?.column) : null;
+    const why = code === '23502' ? (field ? `"${field}" is required and missing` : 'a required value is missing')
+        : CAUSES[code] || (code.startsWith('54') ? 'a value is too large' : e instanceof TypeError ? 'a value is of the wrong kind' : 'the database refused it');
+    return { code, why: code ? `${why} (${code})` : why };
 }
 
-export const membersOffWords = (names) => {
-    const n = names.length;
-    return `${n === 1 ? '1 member was' : `${n} members were`} restored inactive, with no sign-in — turn ${n === 1 ? 'them' : 'each'} on in Settings → Users if they should have access: ${names.map((s) => `"${s}"`).join(', ')}.`;
-};
+// ── What a restore says of rows that did not land, or were here (state §0.205; §0.436) ───────────────────────────────────
+const records = (n) => `${n} record${n === 1 ? '' : 's'}`;
+/** first: { id, why } of the first row refused. */
+export const refusedWords = (label, n, first) => `${label}: ${records(n)} could not be restored — ${n === 1 ? 'it has' : 'each has'} a value that cannot be stored, or lacks one that is required.${first ? ` First: ${first.id ? String(first.id).slice(0, 60) : 'one with no id'} — ${first.why}.` : ''}`;
+export const appFaultWords = (label, n, code) => `${label}: ${records(n)} could not be restored — the app could not store ${n === 1 ? 'it' : 'them'}. The fault is the app's, not the file's (${code}).`;
+export const alreadyWords = (n) => (n === 1
+    ? '1 record in the file was already here — a record holds the same id, or a detail only one record may have, such as a number, an email or a login — and was left as it is.'
+    : `${n} records in the file were already here — for each, a record holds the same id, or a detail only one record may have, such as a number, an email or a login — and were left as they are.`);
+export const isAlreadyWords = (note) => / in the file (was|were) already here — /.test(note);
+// The rows the database did not answer for, or did not take for a reason of its own. Only what is known is said: an insert
+// that landed while its answer was lost wrote its row. Run again, a row written is already here and the rest are sent again.
+export const unreachedWords = (n) => `${records(n)} may not have been written — the database did not answer, or did not take ${n === 1 ? 'it' : 'them'} for a reason of its own. Restore again: a record already here is left as it is.`;
+// unsure: which of them are here could not be read, so none is said missing.
+export const unsentWords = (n, why, unsure = false) => `${records(n)} ${unsure ? `${n === 1 ? 'was' : 'were'} not sent` : `${n === 1 ? 'is' : 'are'} not restored yet`} — ${why === 'time' ? 'the restore ran out of time' : 'the database stopped answering'}.${unsure ? ` ${n === 1 ? 'It' : 'Some'} may be here already.` : ''} Press Restore the rest: what is restored stays, and a record already here is left as it is.`;
+// Two runs of one restore, said as one (state §0.436): what both restored; what the first said, less what the second tried again;
+// the second's own. A count of what one run did stands beside the other's. `joins`: which notes a second run says again — those of the
+// whole file, once; what names an erased person and was here, the first's, as the second finds the first's own rows; the emails kept
+// for a cut address, the second's, which counts both; and the records already here, less those the runs before wrote.
+const TRIED_AGAIN = /not restored|could not be restored|may not have been written|not sent/;
+export const answersJoined = (first, then) => (!first ? then : { ...then,
+    imported: first.imported + then.imported,
+    errors: [...new Set([...(first.errors || []).map((e) => (e === LISTS_WAIT_WORDS && !(then.errors || []).includes(e) ? LISTS_WAITED_WORDS : e))
+        .filter((e) => !TRIED_AGAIN.test(e) && e !== SCORES_WAIT_WORDS), ...(then.errors || [])])],
+    ...notesJoined(first, then) });
+function notesJoined(first, then) {
+    const a = { ofFile: [], unread: [], already: 0, ...first.joins }, b = { ofFile: [], unread: [], stayed: [], already: 0, ...then.joins };
+    const already = Math.max(a.already, b.already - first.imported);
+    const unread = b.unread.length ? b.unread : a.unread;
+    return { notes: [
+        ...(first.notes || []).filter((n) => !isAlreadyWords(n) && !(b.unread.length && a.unread.includes(n))),
+        ...(then.notes || []).filter((n) => !isAlreadyWords(n) && !b.stayed.includes(n) && !(b.ofFile.includes(n) && a.ofFile.includes(n))),
+        ...(already > 0 ? [alreadyWords(already)] : []),
+    ], joins: { already, ofFile: [...new Set([...a.ofFile, ...b.ofFile])], unread } };
+}
+export const LINKS_KEPT_WORDS = 'links: those naming a record that was not restored were kept — restore again, and they name it once it is here.';
+export const LINKS_KEPT_FAULT_WORDS = 'links: those naming a record that was not restored were kept.';
+export const LISTS_WAIT_WORDS = 'settings: not restored — so the teams, stages, pipelines, licence levels and other lists the restored records name were not checked.';
+// Said once a later run no longer says the one above: it checks only the records it restored itself.
+export const LISTS_WAITED_WORDS = 'lists: the records restored while the settings were missing were not checked against the teams, stages, pipelines, licence levels and other lists.';
+// Every run scores all the org's deals, so a later run that says nothing has worked them out.
+export const SCORES_WAIT_WORDS = 'deal scores: not worked out now — the nightly pass will.';
 
 // ── What a restore says of values the org no longer has (revision 8) ───────────────────────────────────────────────────
 

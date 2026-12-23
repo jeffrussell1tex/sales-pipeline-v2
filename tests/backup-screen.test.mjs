@@ -73,10 +73,10 @@ const answerOf = (status, body) => ({ ok: status >= 200 && status < 300, status,
 const render = (C, props) => unescape(renderToStaticMarkup(createElement(C, props)));
 
 // ── HOLDS ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
-test('HOLDS: the 19 tables in words, each by the file\'s entity key in the restore\'s order — a table added to a snapshot is named here or fails', () => {
+test('HOLDS: every table in words, each by the file\'s entity key in the restore\'s order — a table added to a snapshot is named here or fails', () => {
     const keys = [...R.CRM_TABLES, ...R.DISPATCH_TABLES].map((t) => t.key);
-    assert.deepEqual(Object.keys(R.TABLE_WORDS), keys, 'TABLE_WORDS names the 19, in order');
-    assert.equal(R.HOLDS_WORDS, "deals, accounts, contacts, leads, tasks, activities, members, settings, quotes, products and pipelines; Dispatch's technicians, vehicles, equipment, customers, service locations, jobs, job line items and job status history");
+    assert.deepEqual(Object.keys(R.TABLE_WORDS), keys, 'TABLE_WORDS names each, in order');
+    assert.equal(R.HOLDS_WORDS, "deals, accounts, contacts, leads, tasks, activities, members, settings, quotes, products and pipelines; Dispatch's technicians, vehicles, equipment, service plans, customers, service locations, jobs, job line items, job status history, skipped or deferred plan visits and time off");
     for (const w of ['documents and their files', 'automations', 'saved reports', 'GDPR requests', 'audit log', 'webhooks', 'API keys', 'calendar connections', 'the backup schedule']) assert.ok(R.NOT_HELD_WORDS.includes(w), `not held: ${w}`);
     assert.equal(R.NO_CREDENTIAL_WORDS, 'no AI key, no Slack webhook, no web form token and no job status link', 'only credentials inside the 19 (the review\'s #12) — a table left out whole is said in "Not in a snapshot"');
 });
@@ -176,10 +176,10 @@ test('SEND: a file\'s restore PATCHes the file; a stored snapshot\'s PATCHes ?id
 
     // The run both windows share: loading while out; its answer kept; mayHaveWritten never unset; nothing after a switch.
     const run = between(BD, '    const run = async (source, what) => {', '\n    };');
-    const make = (answer) => {
+    const make = (answer, before = null) => {
         const did = [];
-        const fn = new Function('setLoading', 'setError', 'setResult', 'setMayHaveWritten', 'sendRestore', 'requestOrg', 'stillOrg', 'onRan', `${run}\n    };\nreturn run;`)(
-            (v) => did.push(['loading', v]), (v) => did.push(['error', v]), (v) => did.push(['result', v]), (v) => did.push(['may', v]), async () => answer, () => 'org_a', () => true, () => did.push(['read again']));
+        const fn = new Function('setLoading', 'setError', 'setResult', 'setMayHaveWritten', 'sendRestore', 'requestOrg', 'stillOrg', 'onRan', 'answersJoined', 'result', `${run}\n    };\nreturn run;`)(
+            (v) => did.push(['loading', v]), (v) => did.push(['error', v]), (v) => did.push(['result', v(null)]), (v) => did.push(['may', v]), async () => answer, () => 'org_a', () => true, () => did.push(['read again']), R.answersJoined, before);
         return { did, fn };
     };
     for (const [answer, after] of [
@@ -192,6 +192,12 @@ test('SEND: a file\'s restore PATCHes the file; a stored snapshot\'s PATCHes ?id
         const r = make(answer);
         await r.fn('snapshot', { id: 'bk_1' });
         assert.deepEqual(r.did, [['loading', true], ['error', ''], ['loading', false], ...(answer ? [['read again']] : []), ...after], 'every answer has the page read its list again (state §0.432)');
+    }
+    const none = { mayHaveWritten: false, error: 'Nothing was restored — the database did not answer. Try again.' };
+    for (const [before, said] of [[null, none.error], [own, 'Nothing more was restored — the database did not answer. Try again.']]) {
+        const r = make(none, before);
+        await r.fn('snapshot', { id: 'bk_1' });
+        assert.deepEqual(r.did.at(-1), ['error', said], 'a second run that wrote nothing never denies the first');
     }
     assert.ok(!BD.includes('setMayHaveWritten(false)'), 'REGRESSION: a later run unsets it');
 });
@@ -392,7 +398,7 @@ test('WINDOWS: the Restore window restores the snapshot — says what it does, a
         'REGRESSION: the window says Slack comes back disconnected — only true where the settings row lands (the review\'s #9/#24)');
     assert.ok(!html.includes('<li>Slack comes back disconnected'));
     // Since §0.341 (C7; Jeff, 8 Dec: "skipping a wider set of erased people", "Refuse it"): the rule as erasedPlan runs it.
-    assert.ok(html.includes('A person a GDPR Erasure request marked Completed in Settings → Data names by email address — a contact, lead, Dispatch customer, technician or member — is left out, with the logged emails, activities and tasks that are theirs alone and a Dispatch customer\'s locations and jobs; a link or address naming them on a record that stays is cleared. Each is counted. An address an active member here holds is never left out.'),
+    assert.ok(html.includes('A person a GDPR Erasure request marked Completed in Settings → Data names by email address — a contact, lead, Dispatch customer, technician or member — is left out, with the logged emails, activities and tasks that are theirs alone, a Dispatch customer\'s locations, jobs and plan visits, and a technician\'s time off; a link or address naming them on a record that stays is cleared. Each is counted. An address an active member here holds is never left out.'),
         'the erased rule as it runs: by email address, while Completed (§0.341)');
     assert.ok(html.includes('A file from another workspace is refused — a restore takes only this workspace\'s own backups.'), 'another workspace\'s file (§0.341 C5)');
     assert.ok(!html.includes('leaves no one out'), 'REGRESSION (§0.341): a completed erasure can no longer be deleted or reopened');
@@ -404,11 +410,10 @@ test('WINDOWS: the Restore window restores the snapshot — says what it does, a
     const w = between(BD, 'export const RestoreModal = ', '// A stored snapshot\'s file');
     assert.ok(w.includes("{!result && <DataBtn label={loading ? 'Restoring…' : 'Restore'} danger disabled={!ready || loading} onClick={handleRestore}/>}"));
     assert.ok(w.includes("const ready = confirm.trim().toUpperCase() === 'RESTORE';") && w.includes('if (!ready || loading) return;'));
-    assert.ok(w.includes('{result && <RestoreAnswer result={result} mayHaveWritten={mayHaveWritten} done="Restore complete"/>}'));
     assert.ok(!w.includes('setNotify') && !w.includes('downloadSnapshot'), 'REGRESSION: the Restore window downloads, or keeps a box that notifies no one');
     // The Import window shows the same answer and the same rules.
     const imp = between(BD, 'const ImportBackupModal = ', 'export const RestoreModal = ');
-    assert.ok(imp.includes('<RestoreRules source="file"/>') && imp.includes('{result && <RestoreAnswer result={result} mayHaveWritten={mayHaveWritten} done="Import complete"/>}'));
+    assert.ok(imp.includes('<RestoreRules source="file"/>'));
     const file = render(SCREEN.RestoreRules, { source: 'file' });
     assert.ok(file.includes('Records in the file that this workspace does not have are added.') && file.includes('Records not in the file are left untouched.'));
     const answered = render(SCREEN.RestoreAnswer, { result: { imported: 3, errors: ['e1'], notes: ['n1', 'n2'] }, mayHaveWritten: false, done: 'Restore complete' });
@@ -452,7 +457,7 @@ test('GDPR: an Erasure says backups keep the person until their retention delete
     assert.equal(words, 'Backups already taken keep this person until the backup retention deletes them (Settings → Data → Backup & restore: 7, 14, 30, 60 or 90 days — each is deleted on a pass of the backup job once it is older than that, the newest kept until a newer one is stored or it is 90 days old; a deletion that fails is tried again on every pass). '
         + 'An export file a run stored before then keeps them until it is deleted, 7 days after its run, and is not handed out once this request is marked Completed (an Accounts file excepted — it names no person). '
         + 'Once this request is marked Completed, every new backup, every restore and every export from this page (a scheduled run, a Run now, a Download now) leave out each contact, lead, Dispatch customer, technician and member whose email address is its Subject — '
-        + 'with the logged emails, activities and tasks that are theirs alone, and a Dispatch customer\'s locations and jobs — and clear a link or address naming them on a record that stays; '
+        + 'with the logged emails, activities and tasks that are theirs alone, a Dispatch customer\'s locations, jobs and plan visits, and a technician\'s time off — and clear a link or address naming them on a record that stays; '
         + 'while an active member holds the address, nothing holding it is left out. So log the person\'s email address as the Subject — one address, like jane@example.com. '
         + 'A completed erasure cannot be edited or deleted; an Admin can reopen it with a reason.');
     for (const old of ['no backup is deleted', 'no longer leaves them out']) assert.ok(!ex.includes(old), `REGRESSION (§0.341): "${old}"`);

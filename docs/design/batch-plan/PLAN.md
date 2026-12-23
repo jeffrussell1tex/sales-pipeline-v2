@@ -1729,7 +1729,7 @@ From Jeff: Owner/merged ids on restore. Decided 15 Dec: ANSWERS-2.md Q83 A.
 
 ### 89. Restore: members, run limits and Dispatch coverage
 
-*restore · L · medium*
+*restore · L · medium* · **BUILT 23 Dec (§0.436; harness deferred; not pushed)**
 
 Restore members and run limits; LinkedIn as filed (§0.334 (k)). backups-dispatch-partial stays: DISPATCH_TABLES (backupRestore.js:38-47) still carries no plans, plan visits or time off.
 

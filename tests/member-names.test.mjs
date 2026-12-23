@@ -218,9 +218,9 @@ test('restorableMembers: a hand-edited file makes no pair — only this org\'s m
 test('the restore\'s words: who was renamed, and on its own line who had no name in the file; a row it dropped is an error', () => {
     assert.deepEqual(restoreNotes([]), []);
     assert.deepEqual(restoreNotes(undefined), []);
-    assert.deepEqual(restoreNotes([{ id: 'f5', from: 'pat smith', to: 'pat smith (2)' }]),
+    assert.deepEqual(restoreNotes([{ id: 'f5', from: 'pat smith', to: 'pat smith (2)' }], [{ id: 'here', name: 'Pat Smith' }]),
         ['1 member was restored under another name — a member of this workspace already has theirs: "pat smith" as "pat smith (2)".']);
-    assert.deepEqual(restoreNotes([{ id: 'f5', from: 'pat smith', to: 'pat smith (2)' }, { id: 'f10', from: '', to: 'blank@x.test' }, { id: 'f7', from: 'LEE', to: 'LEE (2)' }, { id: 'f11', from: '', to: 'b2@x.test (2)' }]), [
+    assert.deepEqual(restoreNotes([{ id: 'f5', from: 'pat smith', to: 'pat smith (2)' }, { id: 'f10', from: '', to: 'blank@x.test' }, { id: 'f7', from: 'LEE', to: 'LEE (2)' }, { id: 'f11', from: '', to: 'b2@x.test (2)' }], [{ id: 'here', name: 'Pat Smith' }, { id: 'h2', name: 'Lee' }]), [
         '2 members were restored under another name — a member of this workspace already has theirs: "pat smith" as "pat smith (2)", "LEE" as "LEE (2)".',
         '2 members were restored with no name in the file — named by their address: "blank@x.test", "b2@x.test (2)".',
     ], 'REGRESSION: a member the file gave no name is said to have a name another member has');
@@ -229,7 +229,7 @@ test('the restore\'s words: who was renamed, and on its own line who had no name
     assert.deepEqual(droppedErrors([]), []);
     assert.deepEqual(droppedErrors([{ id: 'n1', name: 'Pat Smith', why: 'blank' }, { id: 'Q', name: 'Q', why: 'taken' }, { id: 0, name: '', why: 'blank' }]), [
         'users: 2 member rows were not restored — the file gives no usable id or email address: "Pat Smith", one with no name',
-        'users: 1 member row was not restored — every name the restore could give is held by a member here: "Q"',
+        'users: 1 member row was not restored — every name the restore could give is taken: "Q"',
     ]);
 });
 
@@ -361,17 +361,17 @@ test('backup.mjs: a member the file brings in under a taken name is restored num
     assert.ok(b.includes("import { restoreNotes, droppedErrors } from '../../src/utils/memberName.js';"));
     // Since §0.340 (revision 1) the rows land through membersLanding, which runs restorableMembers first.
     const r = code(read('src/utils/backupRestore.js'));
-    assert.ok(r.includes("import { restorableMembers } from './memberName.js';") && r.includes('    const own = restorableMembers(roster, rows);'), 'backupRestore.js membersLanding decides the names');
+    assert.ok(r.includes('    const own = restorableMembers(roster, rows);'), 'backupRestore.js membersLanding decides the names');
     order(b,
-        '            const errs = [];',
-        '                try { const own = membersLanding(await memberNamesOf(orgId), ents.users, { erased, teamNames }); ents.users = own.rows; renamedMembers = own.renamed; heldByLogin = own.heldByLogin; erasedSkipped += own.erased; errs.push(...droppedErrors(own.dropped)); }',   // §0.340
-        '                catch (e) { ents.users = []; ',
+        'members = membersLanding(await memberNamesOf(orgId), filedMembers, { erased, teamNames });',
+        'errs.push(...droppedErrors(members.dropped));',
         '            for (const { key, table } of crmEntities) {',
         "                try { imported += await landRows(table, key === 'settings' ? ownSettings(rows) : key === 'opportunities' ? rows.map(restoredDeal) : rows); }",   // a deal's histories kept entry by entry since §0.239
-        '                    const landed = new Set((await memberNamesOf(orgId)).map((u) => u.id));',
-        '                    notes.push(...restoreNotes(renamedMembers.filter((m) => landed.has(m.id))));',
-        '                body: JSON.stringify({ ok: imported > 0, imported, unreached: missed, errors: errs, notes, snapId }),');
-    assert.ok(!/errs\.push\([^)]*renamed/.test(b), 'a rename is not an error (errs marks the snapshot partial)');
+        '                    const here = await memberNamesOf(orgId), landed = new Set(here.map((u) => u.id));',
+        '                    ofFile.push(...restoreNotes(members.renamed.filter((m) => landed.has(m.id)), here));',
+        '                    notes.push(...ofFile);',
+        '                body: JSON.stringify({ ok: imported > 0, imported, unreached: missed, unfinished: left > 0, errors: errs, notes, joins: { already, ofFile, unread: unreadNote, stayed: stayedNote }, snapId }),');
+    assert.ok(!/errs\.push\([^)]*(restoreNotes|members\.renamed)/.test(b), 'a rename is not an error (errs marks the snapshot partial)');
 });
 
 test('the screens: the profile panel sends what changed, shows a refusal and takes the stored name into the roster on screen; the Full name clears First/Last; the restore says who it renamed, each on its own line; the new-member window\'s button', () => {
@@ -507,9 +507,9 @@ export const usersWrites = (file, src) => {
 // _links.mjs clearMemberLinks: reads the members a restore landed; its .set names no name (state §0.205)
 const LISTED = ['_backupStore.mjs (top) value',   // the snapshot reads the table (SNAPSHOT_TABLES, state §0.340) — it writes none
     '_exportRun.mjs (top) value',   // an export's person tables, read for a completed erasure's plan (PERSON_ENTRY, state §0.342) — it writes none
-    '_lib.mjs ensureRosterRow .values', '_links.mjs clearMemberLinks value',
+    '_lib.mjs ensureRosterRow .values', '_links.mjs clearMemberLinks value', '_links.mjs clearMemberLinks value', '_links.mjs clearSettingsLinks value',   // since §0.436 the members a restore still waits for, asked by the table (awaited)
     'backup.mjs (top) value',   // the tables an erasure's plan touches (TOUCHED_TABLES, review §0.341 #2): asked which rows this org holds, and read back by the table (restored.get) — it writes none
-    'backup.mjs restoreEntities value', 'backup.mjs restoreEntities value', 'backup.mjs restoreEntities value', 'backup.mjs restoreEntities value',   // the restore's table list, its landed members read back by the table (restored.get), and those it did not reach (unanswered.get), asked whether they are here (idsHeld, §0.435) — since §0.340 in restoreEntities
+    'backup.mjs restoreRun value', 'backup.mjs restoreRun value', 'backup.mjs restoreRun value',   // the restore's table list, its landed members read back by the table (restored.get), and those it did not reach (unanswered.get), asked whether they are here (idsHeld, §0.435) — since §0.340 in restoreEntities
     'lead-requests.mjs handler value',   // an approve claims its requester's row (ownerClaim — a select for update, it writes nothing; state §0.279)
     'users-sync.mjs handler .set', 'users-sync.mjs handler .values',
     'users.mjs handler value', 'users.mjs handler value',   // each write's values asked of the table's columns first (fitRefusal, state §0.419) — it reads nothing and writes none
@@ -535,7 +535,7 @@ test('THE GUARD: every write of a name to the users table is a listed site, and 
     const sync = fn('users-sync.mjs');
     assert.ok(sync.includes('firstFreeName(named, numbered(name))'), 'users-sync.mjs: the create');
     assert.ok(!/\bpatch\.name\s*=|patch\[['"]name['"]\]/.test(sync), 'users-sync.mjs: the update takes no name');
-    assert.ok(fn('backup.mjs').includes('membersLanding(await memberNamesOf(orgId), ents.users, { erased, teamNames })'), 'backup.mjs: the restore (membersLanding runs restorableMembers, above)');
+    assert.ok(fn('backup.mjs').includes('membersLanding(await memberNamesOf(orgId), filedMembers, { erased, teamNames })'), 'backup.mjs: the restore (membersLanding runs restorableMembers, above)');
     // §0.279: the approve's claim on its requester names no name — the table handed to ownerClaim alone, a select for update.
     assert.ok(fn('lead-requests.mjs').includes('...ownerClaim(users, requester.id, orgId, eq(users.active, true)),'), 'lead-requests.mjs: the requester claimed, still active (§0.365)');
     assert.ok(fn('_lib.mjs').includes('export const ownerClaim = (table, id, orgId, filter) => (filter === undefined ? [] : [db.execute(sql`with c as (select ${table.id} from ${table} where ${table.id} = ${id} and ${table.orgId} = ${orgId} and ${filter} for update) select 1 / count(*) from c`)]);'),

@@ -23,9 +23,9 @@ import { db } from '../../db/index.js';
 import {
     accounts, contacts, opportunities, leads, tasks, activities, quotes, users, products, settings, savedReports,
     dispatchCustomers, dispatchServiceLocations, dispatchJobs, dispatchJobLineItems, dispatchJobStatusHistory,
-    dispatchTechnicians, dispatchVehicles, dispatchEquipment, dispatchServicePlans,
+    dispatchTechnicians, dispatchVehicles, dispatchEquipment, dispatchServicePlans, dispatchPlanVisits, dispatchScheduleBlocks,
 } from '../../db/schema.js';
-import { and, eq, getTableName, inArray, isNotNull, isNull, notInArray, sql } from 'drizzle-orm';
+import { and, eq, getTableName, gte, inArray, isNotNull, isNull, notInArray, sql } from 'drizzle-orm';
 import { MERGES, liveIds, linksAsked, linksDecided, bulkLinksAsked, bulkLinksDecided } from '../../src/utils/linkIds.js';
 import { listEntryIds } from '../../src/utils/linkIds.js';
 import { productIdsOf, lineProductsCleared, memberLinksCleared } from '../../src/utils/linkIds.js';
@@ -36,10 +36,14 @@ import { pipelinesOf, defaultPipelineOf } from '../../src/utils/pipelines.js';
 import { orgStages, decideStages } from '../../src/utils/stages.js';
 import { DEFAULT_SETTINGS } from '../../src/utils/settingsDefaults.js';
 import { blockTypesOf } from '../../src/utils/blockTypes.js';
+import { coveredJobTypesOf } from '../../src/utils/planLinks.js';
+import { dayInZone } from '../../src/utils/dateLocal.js';
 // The settings row's writes carry revision tokens (state §0.224 — batch 4b-3, step B).
 import { revsMinted } from '../../src/utils/settingsRevs.js';
 import { mintRev, extraPatched } from './_settingsRevs.mjs';
-import { profileWith } from './_lib.mjs';
+import { profileWith, memberNamesOf } from './_lib.mjs';
+import { numberedHere } from '../../src/utils/memberName.js';
+import { OWNER_NAME_KEYS } from '../../src/utils/recordOwner.js';
 import { linksFollowed, parentsFollowed } from '../../src/utils/restoredLinks.js';
 import { placeRests } from '../../src/utils/accountParent.js';
 
@@ -300,8 +304,7 @@ const RESTORE_LINKS = [
     [dispatchJobs, 'opportunityId', 'deal', 'one'],
     // Dispatch's (batch 4b-1, §0.201): a job's crew, vehicle, units, plan, linked jobs and quote; a vehicle's
     // technician; a technician's vehicle and login; a unit's holder; a customer's plan and preferred
-    // technician. A plan is never in a file, so a restored customer's or job's plan is cleared where this org
-    // does not hold it.
+    // technician.
     [dispatchJobs, 'assignedTechId', 'technician', 'one'],
     [dispatchJobs, 'coTechIds', 'technician', 'many'],
     [dispatchJobs, 'assignedVehicleId', 'vehicle', 'one'],
@@ -328,9 +331,12 @@ const RESTORE_LINKS = [
 // cleared, checked out to no one, is back on the shelf: available, no check-out time (shelfFailed: that
 // update failed — the links are cleared, the units still read checked out). Answers { cleared,
 // jobsWithoutCustomer, quotesWithoutDeal, locationsWithoutCustomer, lineItemsWithoutJob, historyWithoutJob,
-// shelfFailed, failed }: cleared the links cleared — a list's stray entries one each, a mirror (an activity's or a task's
+// visitsWithoutCustomer, visitsWithoutPlan, timeOffWithoutTech, timeOffTypesOff, shelfFailed, failed }: cleared the links cleared — a list's stray entries one each, a mirror (an activity's or a task's
 // contactId) only where its list does not hold the same id: the pair is one link.
-export async function clearStrayLinks(orgId, restored) {
+// waiting (state §0.436): Map(table → ids) of the restore's own rows that did not land and still may — not reached, not sent, or
+// not taken for a fault of the app's. A link to one stands, as an owner's does (clearOwners): a row already here is never
+// cleaned again, so a link cleared for a record the next restore brings back was lost for good.
+export async function clearStrayLinks(orgId, restored, waiting = new Map()) {
     let cleared = 0;
     let carried = 0;   // a mirror's ids its list holds: the list's clean-up counts them — or, if it fails, here
     const failed = [];
@@ -341,7 +347,7 @@ export async function clearStrayLinks(orgId, restored) {
         const ids = (restored && restored.get(table)) || [];
         if (!ids.length) continue;
         try {
-            const done = await clearField(orgId, table, ids, key, kind, shape, mirrorOf);
+            const done = await clearField(orgId, table, ids, key, kind, shape, mirrorOf, waiting);
             cleared += done.cleared;
             carried = done.mirrored;
             if (table === dispatchEquipment) for (const id of done.ids || []) unheld.add(id);
@@ -378,15 +384,20 @@ export async function clearStrayLinks(orgId, restored) {
     // A quote line's product and a member's team, manager and pins (state §0.205; the manager since §0.212): links inside a
     // jsonb value, which clearField
     // cannot read as a column — read apart, below; counted with the links cleared, a field that fails named.
-    cleared += await clearLineProducts(orgId, restored, failed);
-    cleared += await clearMemberLinks(orgId, restored, failed);
-    cleared += await clearSettingsLinks(orgId, restored, failed);
-    const jobsWithoutCustomer = await countRequired(orgId, restored, dispatchJobs, 'customerId', dispatchCustomers, failed);
-    const quotesWithoutDeal = await countRequired(orgId, restored, quotes, 'opportunityId', opportunities, failed);
-    const locationsWithoutCustomer = await countRequired(orgId, restored, dispatchServiceLocations, 'customerId', dispatchCustomers, failed);
-    const lineItemsWithoutJob = await countRequired(orgId, restored, dispatchJobLineItems, 'jobId', dispatchJobs, failed);
-    const historyWithoutJob = await countRequired(orgId, restored, dispatchJobStatusHistory, 'jobId', dispatchJobs, failed);
-    return { cleared, jobsWithoutCustomer, quotesWithoutDeal, locationsWithoutCustomer, lineItemsWithoutJob, historyWithoutJob, shelfFailed, failed };
+    cleared += await clearLineProducts(orgId, restored, failed, waiting);
+    cleared += await clearMemberLinks(orgId, restored, failed, waiting);
+    cleared += await clearSettingsLinks(orgId, restored, failed, waiting);
+    cleared += await clearPlanLinks(orgId, restored, failed, waiting);
+    const jobsWithoutCustomer = await countRequired(orgId, restored, dispatchJobs, 'customerId', dispatchCustomers, failed, waiting);
+    const quotesWithoutDeal = await countRequired(orgId, restored, quotes, 'opportunityId', opportunities, failed, waiting);
+    const locationsWithoutCustomer = await countRequired(orgId, restored, dispatchServiceLocations, 'customerId', dispatchCustomers, failed, waiting);
+    const lineItemsWithoutJob = await countRequired(orgId, restored, dispatchJobLineItems, 'jobId', dispatchJobs, failed, waiting);
+    const historyWithoutJob = await countRequired(orgId, restored, dispatchJobStatusHistory, 'jobId', dispatchJobs, failed, waiting);
+    const visitsWithoutCustomer = await countRequired(orgId, restored, dispatchPlanVisits, 'customerId', dispatchCustomers, failed, waiting);
+    const visitsWithoutPlan = await countRequired(orgId, restored, dispatchPlanVisits, 'planId', dispatchServicePlans, failed, waiting);
+    const timeOffWithoutTech = await countRequired(orgId, restored, dispatchScheduleBlocks, 'techId', dispatchTechnicians, failed, waiting);
+    const timeOffTypesOff = await countTypesOff(orgId, restored, failed, waiting);
+    return { cleared, jobsWithoutCustomer, quotesWithoutDeal, locationsWithoutCustomer, lineItemsWithoutJob, historyWithoutJob, visitsWithoutCustomer, visitsWithoutPlan, timeOffWithoutTech, timeOffTypesOff, shelfFailed, failed };
 }
 
 // The rows a write inserted that name an owner no member of this org is: unassigned, how many (state §0.435; Jeff, 15 Dec, Q83:
@@ -409,6 +420,30 @@ export async function clearOwners(orgId, restored, waiting = []) {
         }
     }
     return { cleared, failed };
+}
+
+// The rows a restore inserted for a member it could bring back only under a number ("Pat Smith (2)"): each carries the name filed
+// beside their id, another member's here — which a list, an export or an import reads as theirs (state §0.436). The name follows the
+// owner id, on these rows alone and only where it still reads as filed; each label's column is as long as the name's. { moved, failed: the tables not done }.
+const OWNED = Object.freeze({ opportunity: opportunities, account: accounts, lead: leads, contact: contacts, task: tasks, activity: activities });
+export async function ownersRenamed(orgId, restored, filed) {
+    if (!(filed || []).length || !Object.values(OWNED).some((t) => restored.get(t)?.length)) return { moved: 0, failed: [] };
+    let moved = 0;
+    const failed = [];
+    const renamed = numberedHere(await memberNamesOf(orgId), filed);
+    for (const [entity, table] of renamed.length ? Object.entries(OWNED) : []) {
+        const ids = restored.get(table) || [], key = OWNER_NAME_KEYS[entity];
+        if (!ids.length) continue;
+        try {
+            const done = await db.batch(renamed.map((m) => db.update(table).set({ [key]: m.to })
+                .where(and(eq(table.orgId, orgId), inArray(table.id, ids), eq(table.ownerId, m.id), sql`lower(btrim(${table[key]})) = lower(${m.from})`)).returning({ id: table.id })));
+            moved += done.reduce((n, rows) => n + rows.length, 0);
+        } catch (e) {
+            failed.push(getTableName(table));
+            console.warn('ownersRenamed:', getTableName(table), e?.cause?.code || e?.message);
+        }
+    }
+    return { moved, failed };
 }
 
 // The rows a write inserted that name an account or a contact merged into another since (state §0.435): each link moved to the
@@ -460,9 +495,13 @@ export async function followMerged(orgId, restored, hadAccount) {
     return { followed, atTop, failed };
 }
 
+// What the restore still waits for, beside what this org holds: in a statement (named: an id's expression), and in a Map of live ids.
+const waitsIn = (waiting, table, named) => (waiting.get(table)?.length ? sql` OR ${named} IN (SELECT jsonb_array_elements_text(${JSON.stringify(waiting.get(table))}::jsonb))` : null);
+const awaited = (live, waiting, table) => { for (const id of waiting.get(table) || []) if (!live.has(id)) live.set(id, id); return live; };
+
 // One field of the rows inserted, cleared of what names no row of this org: { cleared, mirrored, ids } — the
 // links cleared, a mirror's ids its list holds (counted by the list's own clean-up), and a scalar's rows cleared.
-async function clearField(orgId, table, ids, key, kind, shape, mirrorOf) {
+async function clearField(orgId, table, ids, key, kind, shape, mirrorOf, waiting) {
     const col = table[key];
     // The row a link names, read apart from the row restored (an account's own parent, a job's own parent job):
     // its table aliased inside the sub-select, where the alias hides the table's own name from the outer row. A
@@ -470,7 +509,10 @@ async function clearField(orgId, table, ids, key, kind, shape, mirrorOf) {
     const named = SWEPT[kind];
     const inOrg = kind === 'login'
         ? (expr) => sql`EXISTS (${db.select({ one: sql`1` }).from(users).where(and(eq(users.orgId, orgId), sql`${users.clerkUserId} = ${expr}`))})`
-        : (expr) => sql`EXISTS (SELECT 1 FROM ${named} AS link_parent WHERE link_parent.id = ${expr} AND link_parent.org_id = ${orgId})`;
+        : (expr) => {
+            const here = sql`EXISTS (SELECT 1 FROM ${named} AS link_parent WHERE link_parent.id = ${expr} AND link_parent.org_id = ${orgId})`, or = waitsIn(waiting, named, expr);
+            return or ? sql`(${here}${or})` : here;
+        };
     if (shape === 'one') {
         // A mirror is counted only where its list does not hold the same id — read before the list is cleared.
         let mirrored = 0;
@@ -503,13 +545,14 @@ async function clearField(orgId, table, ids, key, kind, shape, mirrorOf) {
 
 // The rows inserted whose required link names no row of this org — counted, never changed (a job's customer,
 // a quote's deal: both columns are NOT NULL).
-async function countRequired(orgId, restored, table, key, parentTable, failed) {
+async function countRequired(orgId, restored, table, key, parentTable, failed, waiting) {
     const ids = (restored && restored.get(table)) || [];
     if (!ids.length) return 0;
     try {
+        const or = waitsIn(waiting, parentTable, table[key]);
         const stray = await db.select({ id: table.id }).from(table)
             .where(and(eq(table.orgId, orgId), inArray(table.id, ids),
-                sql`NOT EXISTS (SELECT 1 FROM ${parentTable} AS link_parent WHERE link_parent.id = ${table[key]} AND link_parent.org_id = ${orgId})`));
+                sql`NOT EXISTS (SELECT 1 FROM ${parentTable} AS link_parent WHERE link_parent.id = ${table[key]} AND link_parent.org_id = ${orgId})`, or ? sql`NOT (false${or})` : undefined));
         return stray.length;
     } catch (e) {
         failed.push(`${getTableName(table)}.${key}`);
@@ -522,13 +565,13 @@ async function countRequired(orgId, restored, table, key, parentTable, failed) {
 // this org has its product cleared — the line kept, its name, price and quantity as filed, the quote's totals as filed;
 // linkIds.js's lineProductsCleared decides (run by tests/member-links.test.mjs). A quote whose lines are no list is left
 // as it is. Written whatever the quote's status, as every clean-up write is the restore's. One batch, all or none.
-async function clearLineProducts(orgId, restored, failed) {
+async function clearLineProducts(orgId, restored, failed, waiting) {
     const ids = (restored && restored.get(quotes)) || [];
     if (!ids.length) return 0;
     try {
         const held = await db.select({ id: quotes.id, lineItems: quotes.lineItems }).from(quotes)
             .where(and(eq(quotes.orgId, orgId), inArray(quotes.id, ids)));
-        const live = await liveIdsInOrg('product', held.flatMap((q) => (Array.isArray(q.lineItems) ? productIdsOf(q.lineItems) : [])), orgId);
+        const live = awaited(await liveIdsInOrg('product', held.flatMap((q) => (Array.isArray(q.lineItems) ? productIdsOf(q.lineItems) : [])), orgId), waiting, products);
         let cleared = 0;
         const writes = [];
         for (const q of held) {
@@ -557,16 +600,19 @@ async function clearLineProducts(orgId, restored, failed) {
 // stored kind is read with it, and a member whose profile is stored as anything else is skipped before anything is
 // counted (state §0.205 — the review: JSON text a file gave is stored as a jsonb string, which the read hands back
 // parsed, an object, while the write's guard leaves it as it is — it was counted as cleared, and nothing was).
-async function clearMemberLinks(orgId, restored, failed) {
+async function clearMemberLinks(orgId, restored, failed, waiting) {
     const ids = (restored && restored.get(users)) || [];
     if (!ids.length) return 0;
     try {
         const held = await db.select({ id: users.id, profile: users.profile, kind: sql`jsonb_typeof(${users.profile})` }).from(users)
             .where(and(eq(users.orgId, orgId), inArray(users.id, ids)));
         const own = (p) => (p && typeof p === 'object' && !Array.isArray(p) ? p : {});
-        const teams = await liveIdsInOrg('team', held.map((m) => own(m.profile).teamId), orgId);
+        // While the settings row is waited for, or the org has none, no team is judged: there is no list to judge it by.
+        const teamIds = held.map((m) => own(m.profile).teamId);
+        const unread = waiting.has(settings) || (teamIds.some(Boolean) && !(await settingsHere(orgId)));
+        const teams = unread ? new Map(teamIds.map((id) => [id, id])) : await liveIdsInOrg('team', teamIds, orgId);
         const reports = await liveIdsInOrg('report', held.flatMap((m) => (Array.isArray(own(m.profile).pinnedReports) ? own(m.profile).pinnedReports : [])), orgId);
-        const members = await liveIdsInOrg('member', held.map((m) => own(m.profile).managerId), orgId);
+        const members = awaited(await liveIdsInOrg('member', held.map((m) => own(m.profile).managerId), orgId), waiting, users);
         let cleared = 0;
         const writes = [];
         for (const m of held) {
@@ -589,12 +635,59 @@ async function clearMemberLinks(orgId, restored, failed) {
     }
 }
 
+// A restored service plan's links into the org's lists (state §0.436), as the plan's own save asks them: a visit template that names
+// no job template is cleared, a covered job type that names no job type dropped, the rest kept in their order — each plan only as
+// read. While the settings row is waited for, or the org has none, neither is judged.
+const settingsHere = async (orgId) => (await db.select({ id: settings.id }).from(settings).where(eq(settings.orgId, orgId)).limit(1)).length > 0;
+async function clearPlanLinks(orgId, restored, failed, waiting) {
+    const ids = restored.get(dispatchServicePlans) || [];
+    if (!ids.length || waiting.has(settings)) return 0;
+    try {
+        const plans = await db.select({ id: dispatchServicePlans.id, visitTemplateId: dispatchServicePlans.visitTemplateId, coveredJobTypes: dispatchServicePlans.coveredJobTypes })
+            .from(dispatchServicePlans).where(and(eq(dispatchServicePlans.orgId, orgId), inArray(dispatchServicePlans.id, ids)));
+        if (!plans.some((p) => p.visitTemplateId || coveredJobTypesOf(p.coveredJobTypes).length) || !(await settingsHere(orgId))) return 0;
+        const templates = await liveIdsInOrg('jobTemplate', plans.map((p) => p.visitTemplateId), orgId);
+        const types = await liveIdsInOrg('jobType', plans.flatMap((p) => coveredJobTypesOf(p.coveredJobTypes)), orgId);
+        let cleared = 0;
+        for (const { id, ...read } of plans) {
+            const set = {}, covered = coveredJobTypesOf(read.coveredJobTypes), kept = covered.filter((t) => types.has(t));
+            if (read.visitTemplateId && !templates.has(read.visitTemplateId)) set.visitTemplateId = null;
+            if (kept.length < covered.length) set.coveredJobTypes = kept;
+            if (!Object.keys(set).length) continue;
+            const done = await db.update(dispatchServicePlans).set(set).where(and(eq(dispatchServicePlans.orgId, orgId), eq(dispatchServicePlans.id, id), ...heldAs(dispatchServicePlans, read))).returning({ id: dispatchServicePlans.id });
+            if (done.length) cleared += ('visitTemplateId' in set ? 1 : 0) + covered.length - kept.length;
+        }
+        return cleared;
+    } catch (e) {
+        failed.push('dispatch_service_plans.visit_template_id, covered_job_types');
+        console.warn('clearStrayLinks:', 'dispatch_service_plans', e?.cause?.code || e?.message);
+        return 0;
+    }
+}
+
+// The restored time off of a type the org's list lacks, counted and kept (as a licence level is, §0.326) — an entry already over
+// is history: the last day still on somewhere in the world, as listHolds asks it (_listHolds.mjs).
+async function countTypesOff(orgId, restored, failed, waiting) {
+    const ids = restored.get(dispatchScheduleBlocks) || [];
+    if (!ids.length || waiting.has(settings)) return 0;
+    try {
+        const rows = await db.select({ blockType: dispatchScheduleBlocks.blockType }).from(dispatchScheduleBlocks)
+            .where(and(eq(dispatchScheduleBlocks.orgId, orgId), inArray(dispatchScheduleBlocks.id, ids), gte(dispatchScheduleBlocks.endDate, dayInZone(new Date(), 'Etc/GMT+12'))));
+        const own = await liveIdsInOrg('blockType', rows.map((r) => r.blockType), orgId);
+        return rows.filter((r) => r.blockType && !own.has(r.blockType)).length;
+    } catch (e) {
+        failed.push('dispatch_schedule_blocks.block_type');
+        console.warn('clearStrayLinks:', 'dispatch_schedule_blocks', e?.cause?.code || e?.message);
+        return 0;
+    }
+}
+
 // A restored settings row's lists (state §0.221 — batch 4b-3, step A): only where the restore LANDED the org's settings
 // row — a row the org already had is left as it is, byte for byte (the insert does nothing over it, so it is not in
 // `restored`). In a team, a territory, a crew and a quote template, what names no member, technician, vehicle or
 // product of this org — as the restore leaves them — is cleared (linkIds.js's settingsLinksCleared decides), counted
 // with the links cleared. Only the lists it changed are written, merged into the row's extra as stored.
-async function clearSettingsLinks(orgId, restored, failed) {
+async function clearSettingsLinks(orgId, restored, failed, waiting) {
     const ids = (restored && restored.get(settings)) || [];
     if (!ids.length) return 0;
     try {
@@ -605,7 +698,7 @@ async function clearSettingsLinks(orgId, restored, failed) {
         for (const row of held) {
             const byKind = settingsLinkIdsByKind(row.extra);
             const live = new Map();
-            for (const [kind, named] of byKind) live.set(kind, await liveIdsInOrg(kind, named, orgId, { follow: false }));
+            for (const [kind, named] of byKind) live.set(kind, awaited(await liveIdsInOrg(kind, named, orgId, { follow: false }), waiting, kind === 'member' ? users : TABLES[kind]));
             // A list stored before members had app ids holds a member's Clerk id, read as that member (state §0.222, Jeff's J1):
             // it names one of this org, so it is no stray (state §0.435).
             const named = (byKind.get('member') || []).filter((id) => typeof id === 'string' && id && !live.get('member').has(id));

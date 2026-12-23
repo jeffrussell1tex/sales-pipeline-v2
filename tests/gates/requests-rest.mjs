@@ -235,6 +235,15 @@ const backup = [
     { what: 'a restore of a settings list naming a member by their Clerk id', method: 'PATCH', qs: {},
         body: { orgId: 'org_a', entities: { settings: [{ id: 's', extra: { teams: [{ id: 't1', name: 'East', repIds: ['user_ann'] }] } }] } },
         rows: (op) => ({ settings: [{ id: 'settings_org_a', orgId: 'org_a', extra: { teams: [{ id: 't1', name: 'East', repIds: ['user_ann'] }] }, asRead: '{}' }] })[op.table] || [] },
+    // A restore of a plan, a visit and time off (state §0.436): what each names asked of this org's records and of its lists.
+    { what: 'a restore of a service plan, a plan visit and time off', method: 'PATCH', qs: {},
+        body: { orgId: 'org_a', entities: { dispatch: { servicePlans: [{ id: 'pl9', name: 'P', visitTemplateId: 'tpl_x', coveredJobTypes: ['jt1', 'jt_x'] }], planVisits: [{ id: 'pv9', customerId: 'dc1', planId: 'pl9', dueDate: '2026-01-05', action: 'skipped' }], scheduleBlocks: [{ id: 'sb9', techId: 'dt1', blockType: 'gone', startDate: '2099-01-01', endDate: '2099-01-02' }] } } },
+        rows: (op) => ({ settings: [{ id: 'settings_org_a', orgId: 'org_a', extra: { dispatchEnabled: true, dispatchJobTemplates: [{ id: 'tpl1', name: 'T' }], dispatchJobTypes: [{ id: 'jt1', name: 'J' }] } }], dispatch_service_plans: op.kind === 'select' && !op.fields?.visitTemplateId ? [] : [{ id: 'pl9', visitTemplateId: 'tpl_x', coveredJobTypes: ['jt1', 'jt_x'] }],
+            dispatch_plan_visits: op.kind === 'insert' ? [{ id: 'pv9' }] : [], dispatch_schedule_blocks: op.kind === 'insert' ? [{ id: 'sb9' }] : [] })[op.table] || [] },
+    // A member back under a number: their restored records take the new name (state §0.436); their manager and a quote's product, neither of this org, cleared.
+    { what: 'a restore of a renamed member\'s records and a quote', method: 'PATCH', qs: {},
+        body: { orgId: 'org_a', entities: { users: [{ id: 'usr_b', name: 'Ann', email: 'b@itest.invalid', role: 'User' }], contacts: [{ id: 'c9', firstName: 'Bo', ownerId: 'usr_b', assignedRep: 'Ann' }], quotes: [{ id: 'q9', quoteNumber: 'Q-9', opportunityId: 'o9', lineItems: [{ productId: 'p_gone' }] }] } },
+        rows: (op) => ({ settings: [{ orgId: 'org_a', extra: {} }], users: op.kind === 'select' && Object.keys(op.fields || {}).join() === 'id' ? [] : [{ id: 'usr_a', orgId: 'org_a', name: 'Ann' }, { id: 'usr_b', orgId: 'org_a', name: 'Ann (2)', kind: 'object', profile: { managerId: 'usr_gone' } }], contacts: op.kind === 'insert' ? [{ id: 'c9' }] : [], quotes: op.kind === 'insert' || op.fields?.lineItems ? [{ id: 'q9', lineItems: [{ productId: 'p_gone' }] }] : [] })[op.table] || [] },
     // A file from another workspace, or one naming none, is refused before anything is read (state §0.341 C5; Jeff, 8 Dec:
     // "Refuse it"): each a 400, no import row, no erasure read.
     { what: 'a restore of another workspace\'s file is refused', method: 'PATCH', qs: {}, body: { orgId: 'org_b', entities: { products: [{ id: 'p9', name: 'Widget' }] } } },

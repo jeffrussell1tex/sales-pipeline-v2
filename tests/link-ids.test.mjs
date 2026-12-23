@@ -253,7 +253,7 @@ test('THE GUARD: each endpoint names its links — the fields batch 4 lists and 
     assert.equal(count(l, '    if (asked.error) return asked;\n'), 3, 'a value that names no record is refused before any read — one write, a batch, and since §0.221 a settings save');
     assert.ok(l.includes("const listed = await db.select({ pipelines: sql`${settings.extra}->'pipelines'` }).from(settings)\n        .where(eq(settings.orgId, orgId));"), 'the org\'s pipelines: the list alone, in this org (§0.297)');
     assert.ok(l.includes("const [row] = await db.select({ funnelStages: sql`${settings.extra}->'funnelStages'`, stages: settings.stages, asRead: STAGES_TEXT }).from(settings)\n        .where(eq(settings.orgId, orgId));"), "the org's deal stages: the list and its old column alone, in this org (§0.299)");
-    assert.equal(count(l, 'db.select('), 22, 'the restore\'s owners asked of this org\'s members, a settings list\'s Clerk ids, and what followMerged reads of this org — four (§0.435; tests/restore-merged.test.mjs); one account of a name, its twin read in this org (§0.378); the read; the clean-up\'s count of a mirror, of a list\'s strays and of a required link, and a login\'s member (§0.201); a member and the org\'s SPIFF list, each read apart in idsReadApart (§0.204); the restore\'s quote lines and members\' profiles, each read in clearLineProducts and clearMemberLinks (§0.205); the restored settings row, read in clearSettingsLinks (§0.221); the org\'s team names (teamNamesInOrg) and the lists a removal cleans (removeWithLists), each read in this org (§0.222); the org\'s pipelines (pipelinesInOrg, §0.297); the org\'s time-off types (blockTypesInOrg, §0.322) — nothing reads around them');
+    assert.equal(count(l, 'db.select('), 25, 'whether the org has a settings row, a restored plan\'s two lists, and the restored time off\'s types (§0.436; tests/restore-run.test.mjs); the restore\'s owners asked of this org\'s members, a settings list\'s Clerk ids, and what followMerged reads of this org — four (§0.435; tests/restore-merged.test.mjs); one account of a name, its twin read in this org (§0.378); the read; the clean-up\'s count of a mirror, of a list\'s strays and of a required link, and a login\'s member (§0.201); a member and the org\'s SPIFF list, each read apart in idsReadApart (§0.204); the restore\'s quote lines and members\' profiles, each read in clearLineProducts and clearMemberLinks (§0.205); the restored settings row, read in clearSettingsLinks (§0.221); the org\'s team names (teamNamesInOrg) and the lists a removal cleans (removeWithLists), each read in this org (§0.222); the org\'s pipelines (pipelinesInOrg, §0.297); the org\'s time-off types (blockTypesInOrg, §0.322) — nothing reads around them');
     assert.ok(l.includes("const [row] = await db.select({ dispatchBlockTypes: sql`${settings.extra}->'dispatchBlockTypes'` }).from(settings)\n        .where(eq(settings.orgId, orgId));"), "the org's time-off types: the list alone, in this org (§0.322)");
     assert.ok(l.includes("const listed = await db.select({ teams: sql`${settings.extra}->'teams'` }).from(settings)\n        .where(eq(settings.orgId, orgId));"), 'the team names: the teams list alone, in this org (§0.222)');
     assert.ok(l.includes("const [row] = await db.select({ id: settings.id, extra: settings.extra, asRead: sql`${settings.extra}::text` }).from(settings)\n            .where(eq(settings.orgId, orgId));"), 'the lists a removal cleans, in this org (§0.222)');
@@ -395,19 +395,18 @@ test('THE GUARD: each single create answers 409 for an id another org holds — 
 
 test("THE GUARD: an Admin's restore clears, on the rows it inserted, every link that names no row of this org, and says how many — in the answer and the log (E4)", () => {
     const b = fn('backup');
-    assert.ok(b.includes("import { clearOwners, clearStrayLinks, followMerged, funnelInOrg, pipelinesInOrg } from './_links.mjs';"));   // the readers beside it since §0.340
-    assert.equal(count(b, 'keepRestored(table, await db.insert(table).values('), 2, "a chunk and a row alike — the ids it inserted, not the file's");
-    assert.equal(count(b, '.onConflictDoNothing().returning({ id: table.id })'), 2);
+    assert.ok(b.includes("import { clearOwners, clearStrayLinks, followMerged, ownersRenamed, funnelInOrg, pipelinesInOrg } from './_links.mjs';"));   // the readers beside it since §0.340
+    assert.equal(count(b, '.onConflictDoNothing().returning({ id: table.id })'), 1, 'a chunk and a row alike, by one sender');
     assert.ok(b.includes('for (const r of rows || []) if (r && r.id) ids.push(r.id);'), 'the ids each insert answered — the rows it restored');
-    assert.ok(after(b, "{ key: 'jobStatusHistory', table: dispatchJobStatusHistory },", 'swept = await clearStrayLinks(orgId, restored);'), 'after every table is in');
+    assert.ok(after(b, "{ key: 'jobStatusHistory', table: dispatchJobStatusHistory },", 'swept = await clearStrayLinks(orgId, restored, waiting);'), 'after every table is in');
     // Moved in §0.340 (revision 7): the restore's own row is written 'running' before its first insert, and settled after.
-    assert.ok(after(b, 'const snapId = newBackupId();', 'swept = await clearStrayLinks(orgId, restored);'), 'the row first');
-    assert.ok(after(b, 'swept = await clearStrayLinks(orgId, restored);', ".set({ status: errs.length ? (imported === 0 ? 'failed' : 'partial') : 'ready', recordCount: imported, durationMs: Date.now() - startMs })"), 'before the row is settled');
+    assert.ok(after(b, 'const snapId = newBackupId();', 'swept = await clearStrayLinks(orgId, restored, waiting);'), 'the row first');
+    assert.ok(after(b, 'swept = await clearStrayLinks(orgId, restored, waiting);', ".set({ status: errs.length ? (imported === 0 ? 'failed' : 'partial') : 'ready', recordCount: imported, durationMs: Date.now() - startMs })"), 'before the row is settled');
     const raw = read('netlify/functions/backup.mjs');
-    assert.ok(raw.includes('\n            let swept = null;\n            try {\n                swept = await clearStrayLinks(orgId, restored);\n'),
+    assert.ok(raw.includes('\n            let swept = null;\n            try {\n                swept = await clearStrayLinks(orgId, restored, waiting);\n'),
         "at the restore's own level, outside the dispatch block: a file with no dispatch section is cleaned too (the review, tests S5)");
-    assert.ok(after(raw, 'swept = await clearStrayLinks(orgId, restored);', "// Settle the restore's own row"), 'the settle comment stays on the settle');
-    assert.ok(b.includes('} catch (e) { errs.push(`links: not checked — ${e?.cause?.message || e?.message}`); }'), 'a clean-up that throws is said in its cause, and the restore stands');
+    assert.ok(after(raw, 'swept = await clearStrayLinks(orgId, restored, waiting);', "// Settle the restore's own row"), 'the settle comment stays on the settle');
+    assert.ok(b.includes("errs.push('links: not checked — the restore stands, each link as the file had it.'); }"), 'a clean-up that throws is said, and the restore stands');
     assert.ok(b.includes("if (swept.failed.length) errs.push(`links: not checked on ${swept.failed.join(', ')} — the restore stands, those links as the file had them.`);"), 'a field it could not check is named (the review, restore S2)');
     // Moved in §0.318: a restored customer's link to no account of this org is cleared before its insert (the index would
     // skip it over another stray of the same id) and counted here with the rest — the answer and the log alike.
@@ -420,13 +419,13 @@ test("THE GUARD: an Admin's restore clears, on the rows it inserted, every link 
     const l = fn('_links');
     const sweep = l.slice(l.indexOf('const RESTORE_LINKS = ['));
     assert.ok(sweep.length > 1000, 'the clean-up is there');
-    assert.equal(count(sweep, 'eq(table.orgId, orgId), inArray(table.id, ids)'), 7, "this org's inserted rows only — an owner's and a mirror made again (§0.435), a mirror's count, a scalar's update, a list's count and its update, a required link's count");
-    assert.ok(sweep.includes('            const done = await clearField(orgId, table, ids, key, kind, shape, mirrorOf);\n            cleared += done.cleared;\n            carried = done.mirrored;\n'), 'field by field — a mirror\'s ids its list holds carried to the list');
+    assert.equal(count(sweep, 'eq(table.orgId, orgId), inArray(table.id, ids)'), 8, "this org's inserted rows only — a renamed member's (§0.436), an owner's and a mirror made again (§0.435), a mirror's count, a scalar's update, a list's count and its update, a required link's count");
+    assert.ok(sweep.includes('            const done = await clearField(orgId, table, ids, key, kind, shape, mirrorOf, waiting);\n            cleared += done.cleared;\n            carried = done.mirrored;\n'), 'field by field — a mirror\'s ids its list holds carried to the list');
     assert.ok(sweep.includes('        } catch (e) {\n            cleared += carried;\n            carried = 0;\n            failed.push(`${getTableName(table)}.${key}`);\n'),
         'a field that fails is named and the rest go on; a mirror its failed list held is counted here (the fix review, server F4)');
-    assert.ok(sweep.includes('return { cleared, jobsWithoutCustomer, quotesWithoutDeal, locationsWithoutCustomer, lineItemsWithoutJob, historyWithoutJob, shelfFailed, failed };'), "batch 4's counts, then Dispatch's (§0.201)");
-    assert.ok(sweep.includes("const jobsWithoutCustomer = await countRequired(orgId, restored, dispatchJobs, 'customerId', dispatchCustomers, failed);"), "a job's customer, counted");
-    assert.ok(sweep.includes("const quotesWithoutDeal = await countRequired(orgId, restored, quotes, 'opportunityId', opportunities, failed);"), "a quote's deal, counted");
+    assert.ok(sweep.includes('return { cleared, jobsWithoutCustomer, quotesWithoutDeal, locationsWithoutCustomer, lineItemsWithoutJob, historyWithoutJob, visitsWithoutCustomer, visitsWithoutPlan, timeOffWithoutTech, timeOffTypesOff, shelfFailed, failed };'), "batch 4's counts, then Dispatch's (§0.201)");
+    assert.ok(sweep.includes("const jobsWithoutCustomer = await countRequired(orgId, restored, dispatchJobs, 'customerId', dispatchCustomers, failed, waiting);"), "a job's customer, counted");
+    assert.ok(sweep.includes("const quotesWithoutDeal = await countRequired(orgId, restored, quotes, 'opportunityId', opportunities, failed, waiting);"), "a quote's deal, counted");
     assert.ok(sweep.includes('sql`NOT EXISTS (SELECT 1 FROM ${parentTable} AS link_parent WHERE link_parent.id = ${table[key]} AND link_parent.org_id = ${orgId})`'), 'a required link, in this org');
     assert.ok(sweep.includes('return stray.length;'));
     assert.ok(sweep.includes("if (shape === 'one') {"));
@@ -442,7 +441,7 @@ test("THE GUARD: an Admin's restore clears, on the rows it inserted, every link 
     assert.ok(sweep.includes('jsonb_agg(x.e ORDER BY x.i)'), 'the entries kept in their order');
     assert.ok(sweep.includes('return { cleared: strays, mirrored: 0 };'), 'the links cleared, one each');
     assert.ok(sweep.includes('const named = SWEPT[kind];'), "batch 4's tables and Dispatch's, and a job's quote (§0.201)");
-    assert.ok(sweep.includes('        : (expr) => sql`EXISTS (SELECT 1 FROM ${named} AS link_parent WHERE link_parent.id = ${expr} AND link_parent.org_id = ${orgId})`;'),
+    assert.ok(sweep.includes('const here = sql`EXISTS (SELECT 1 FROM ${named} AS link_parent WHERE link_parent.id = ${expr} AND link_parent.org_id = ${orgId})`, or = waitsIn(waiting, named, expr);'),
         "the row a link names read apart from the row restored — an account's own parent — the table aliased in the SQL (drizzle's alias() renders bare in a raw template: 42P01)");
     assert.ok(!l.includes('alias('), 'no drizzle alias() in a raw template');
     assert.ok(l.includes([

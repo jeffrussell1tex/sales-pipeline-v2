@@ -1,7 +1,7 @@
 // settings/data/BackupDetail.jsx — Settings → Data → Backup & restore.
 //
 // Since §0.340 (batch 4d, "real backups"; Jeff, 7 Dec) the page says only what is true: every workspace is backed up on
-// its schedule (none saved: Daily, 03:00 UTC, kept 30 days); a snapshot is a stored file of the 19 tables a restore
+// its schedule (none saved: Daily, 03:00 UTC, kept 30 days); a snapshot is a stored file of the tables a restore
 // takes, with no credential in it; Download asks the server for a short signed link (the server writes the audit row —
 // "Log every export") and follows it; Restore restores a stored snapshot on the server by the Import-from-file rules —
 // it adds back what is missing and never changes or removes a record ("Add back missing"); the restore window's notify
@@ -15,7 +15,7 @@ import { useApp } from '../../../AppContext';
 import { readCsvFile } from '../../../utils/csvCells.js';   // a file's bytes read as UTF-8, or null (state §0.337)
 import { readRefusal, failureWords, writeRefusalOf, refusalError, saidError, thrownSaid, unknownOf } from '../../../utils/refusalWords.js';
 import { FREQUENCIES, WEEKDAYS, RETENTIONS, RETENTION_CEILING_DAYS, DEFAULT_SCHEDULE, SCHEDULE_FIELDS, scheduleRefusal, readSchedule, retentionReadable, backupWhen } from '../../../utils/backupSchedule.js';
-import { fileCountsOf, fileTakenAt, HOLDS_WORDS, NOT_HELD_WORDS, NO_CREDENTIAL_WORDS } from '../../../utils/backupRestore.js';
+import { answersJoined, fileCountsOf, fileTakenAt, HOLDS_WORDS, NOT_HELD_WORDS, NO_CREDENTIAL_WORDS } from '../../../utils/backupRestore.js';
 import TimeDropdown from '../../../components/ui/TimeDropdown';
 import { T } from '../shared/tokens.js';
 import { useRecordGuard } from '../shared/useRecordGuard.js';
@@ -102,8 +102,9 @@ export const restoreAnswerOf = (res, data, source) => {
     // The restore's own answer counts its rows not reached (backup.mjs's unreached — state §0.205, the re-check): with
     // any, records may have been written that no count shows, refused (a 500) or not.
     const mayHaveWritten = data.unreached > 0;
-    // A refused restore shows its errors, one per line as an accepted one does (state §0.205 — Jeff, 16 Oct: "Fold it in").
-    if (!res.ok) return { mayHaveWritten, error: Array.isArray(data.errors) && data.errors.length ? `${FAILED[source]} — ${data.errors.join('\n')}` : FAILED[source] };
+    // A refused restore shows its errors, one per line as an accepted one does (state §0.205 — Jeff, 16 Oct: "Fold it in");
+    // one that stopped before its end is shown as that, whatever it restored, with the button that goes on (state §0.436).
+    if (!res.ok && data.unfinished !== true) return { mayHaveWritten, error: Array.isArray(data.errors) && data.errors.length ? `${FAILED[source]} — ${data.errors.join('\n')}` : FAILED[source] };
     return { mayHaveWritten, result: data };
 };
 
@@ -159,8 +160,9 @@ const useRestoreRun = (onRan) => {
         if (!answer || !stillOrg(askedOrg)) return;
         onRan?.();
         if (answer.mayHaveWritten) setMayHaveWritten(true);
-        if (answer.error) { setError(answer.error); return; }
-        setResult(answer.result);
+        // A run that wrote nothing after one that did says so of itself (state §0.436).
+        if (answer.error) { setError(result ? answer.error.replace(/^Nothing was restored/, 'Nothing more was restored') : answer.error); return; }
+        setResult((was) => answersJoined(was, answer.result));
     };
     const clear = () => { setResult(null); setError(''); };
     return { loading, result, error, mayHaveWritten, run, clear };
@@ -183,11 +185,14 @@ export const RestoreRules = ({ source }) => (
         <ul style={{ margin:'6px 0 0', paddingLeft:18 }}>
             <li>A member it brings back comes back deactivated, with no sign-in — turn them on in Settings → Users if they should have access.</li>
             <li>Settings come back only where this workspace has none — Slack then comes back disconnected; connect it again in Settings → Connected apps. Where this workspace has its settings, Slack stays as it is.</li>
-            <li>A person a GDPR Erasure request marked Completed in Settings → Data names by email address — a contact, lead, Dispatch customer, technician or member — is left out, with the logged emails, activities and tasks that are theirs alone and a Dispatch customer's locations and jobs; a link or address naming them on a record that stays is cleared. Each is counted. An address an active member here holds is never left out.</li>
+            <li>A person a GDPR Erasure request marked Completed in Settings → Data names by email address — a contact, lead, Dispatch customer, technician or member — is left out, with the logged emails, activities and tasks that are theirs alone, a Dispatch customer's locations, jobs and plan visits, and a technician's time off; a link or address naming them on a record that stays is cleared. Each is counted. An address an active member here holds is never left out.</li>
             <li>A file from another workspace is refused — a restore takes only this workspace's own backups.</li>
         </ul>
     </div>
 );
+
+// What a restore's answer leaves to do (state §0.436): the button that runs it again, or none.
+export const againLabel = (result) => (result?.unfinished ? 'Restore the rest' : result?.unreached > 0 ? 'Restore again' : null);
 
 // A refusal or a lost answer, one error per line (state §0.205), kept while the window is open; and, where records may
 // have been written, that closing the window reloads the page.
@@ -208,11 +213,11 @@ const RestoreError = ({ error, mayHaveWritten }) => (
 
 // The restore's own answer, as both windows show it (state §0.205): its count, the page reloading on Close where records
 // were restored or may have been, its errors and its notes — each on its own line.
-export const RestoreAnswer = ({ result, mayHaveWritten, done }) => (
+export const RestoreAnswer = ({ result, mayHaveWritten, done, notDone }) => (
     <div style={{ textAlign:'center', padding:'16px 0' }}>
-        <div style={{ fontSize:32, marginBottom:12 }}>✓</div>
-        <div style={{ fontSize:15, fontWeight:700, color:T.ok, marginBottom:6 }}>
-            {done}
+        {!againLabel(result) && <div style={{ fontSize:32, marginBottom:12 }}>✓</div>}
+        <div style={{ fontSize:15, fontWeight:700, color: againLabel(result) ? T.warn : T.ok, marginBottom:6 }}>
+            {againLabel(result) ? notDone : done}
         </div>
         <div style={{ fontSize:13, color:T.inkMid }}>
             {result.imported.toLocaleString()} records restored into this workspace.
@@ -225,7 +230,7 @@ export const RestoreAnswer = ({ result, mayHaveWritten, done }) => (
         {/* What the restore could not do (state §0.205) — each on its own line, as the notes are. */}
         {result.errors?.length > 0 && (
             <div style={{ marginTop:12, fontSize:12, color:T.warn }}>
-                <div>Some entities had errors:</div>
+                <div>Not restored or not checked:</div>
                 {result.errors.map((e, i) => <div key={i}>{e}</div>)}
             </div>
         )}
@@ -343,13 +348,14 @@ const ImportBackupModal = ({ zone, onRan, onClose }) => {
                 )}
 
                 {/* The restore's own answer — the window stays open on it until its Close (state §0.205) */}
-                {result && <RestoreAnswer result={result} mayHaveWritten={mayHaveWritten} done="Import complete"/>}
+                {result && <RestoreAnswer result={result} mayHaveWritten={mayHaveWritten} done="Import complete" notDone="Import not finished"/>}
+                {result && <RestoreError error={error}/>}
             </div>
             <DataModalFoot>
                 <DataBtn label={result ? 'Close' : 'Cancel'} onClick={requestClose} disabled={loading}/>
-                {!result && (
+                {(!result || againLabel(result)) && (
                     <DataBtn
-                        label={loading ? 'Importing…' : 'Import records'}
+                        label={loading ? 'Importing…' : againLabel(result) || 'Import records'}
                         primary
                         disabled={!parsed || !!parseErr || loading}
                         onClick={handleImport}/>
@@ -410,11 +416,13 @@ export const RestoreModal = ({ snap, zone, onRan, onClose }) => {
                         <RestoreError error={error} mayHaveWritten={mayHaveWritten}/>
                     </>
                 )}
-                {result && <RestoreAnswer result={result} mayHaveWritten={mayHaveWritten} done="Restore complete"/>}
+                {result && <RestoreAnswer result={result} mayHaveWritten={mayHaveWritten} done="Restore complete" notDone="Restore not finished"/>}
+                {result && <RestoreError error={error}/>}
             </div>
             <DataModalFoot>
                 <DataBtn label={result ? 'Close' : 'Cancel'} onClick={requestClose} disabled={loading}/>
                 {!result && <DataBtn label={loading ? 'Restoring…' : 'Restore'} danger disabled={!ready || loading} onClick={handleRestore}/>}
+                {againLabel(result) && <DataBtn label={loading ? 'Restoring…' : againLabel(result)} primary disabled={loading} onClick={handleRestore}/>}
             </DataModalFoot>
         </DataModal>
     );
@@ -818,7 +826,7 @@ export const BackupDetail = ({ onBack }) => {
                     value={loading ? '…' : !scheduleRead ? '—' : retentionReadable(schedule.retentionDays) ? `${schedule.retentionDays} days` : schedule.retentionDays == null || schedule.retentionDays === '' ? `${RETENTION_CEILING_DAYS} days (none picked)` : `${RETENTION_CEILING_DAYS} days (${heldShown(schedule.retentionDays)} saved is not 7, 14, 30, 60 or 90 days)`}/>
             </div>
 
-            {/* What a snapshot holds (§0.340): the 19 tables a restore takes, what it leaves out, and no credential. */}
+            {/* What a snapshot holds (§0.340): the tables a restore takes, what it leaves out, and no credential. */}
             <div style={{ background:T.surface, border:`1px solid ${T.border}`, borderRadius:8, padding:'14px 20px', marginBottom:16, fontSize:12.5, color:T.inkMid, lineHeight:1.55 }}>
                 <div><b style={{ color:T.ink }}>Holds:</b> {HOLDS_WORDS}.</div>
                 <div style={{ marginTop:4 }}><b style={{ color:T.ink }}>Not in a snapshot:</b> {NOT_HELD_WORDS}.</div>

@@ -234,10 +234,10 @@ test("S10 — _links.mjs: the settings check, and the restore's branch — only 
     const s = code(read('netlify/functions/_links.mjs'));
     assert.ok(s.includes("import { settingsLinksAsked, settingsLinksCleared, settingsLinkIdsByKind } from '../../src/utils/linkIds.js';"));
     assert.ok(s.includes('const asked = settingsLinksAsked(data, stored);\n    if (asked.error) return asked;\n    if (!asked.asks.length) return { set: {} };\n    return linksDecided(asked.asks, data, await liveOfAsks(asked.asks, orgId));'));
-    assert.ok(s.includes('cleared += await clearMemberLinks(orgId, restored, failed);\n    cleared += await clearSettingsLinks(orgId, restored, failed);'), 'clearStrayLinks runs it, after the members');
+    assert.ok(s.includes('cleared += await clearMemberLinks(orgId, restored, failed, waiting);\n    cleared += await clearSettingsLinks(orgId, restored, failed, waiting);'), 'clearStrayLinks runs it, after the members');
     assert.ok(s.includes('const ids = (restored && restored.get(settings)) || [];\n    if (!ids.length) return 0;'), 'only a row the restore landed');
     assert.ok(s.includes('.where(and(eq(settings.orgId, orgId), inArray(settings.id, ids)));'), 'read in the org');
-    assert.ok(s.includes("for (const [kind, named] of byKind) live.set(kind, await liveIdsInOrg(kind, named, orgId, { follow: false }));"));
+    assert.ok(s.includes("for (const [kind, named] of byKind) live.set(kind, awaited(await liveIdsInOrg(kind, named, orgId, { follow: false }), waiting, kind === 'member' ? users : TABLES[kind]));"));
     // Merged: the lists it changed, each with a new token, every other key as stored (state §0.224) — and each list only as
     // the restore left it, counted only where the write landed.
     assert.ok(s.includes("writes.push(db.update(settings).set({ extra: extraPatched(done.patch, revsMinted(Object.keys(done.patch), mintRev)) })"), 'merged: the lists it changed, every other key as stored');
@@ -248,7 +248,7 @@ test("S10 — _links.mjs: the settings check, and the restore's branch — only 
     assert.ok(s.includes('const held = await db.select({ id: settings.id, extra: settings.extra, asRead: sql`${settings.extra}::text` }).from(settings)'), 'REGRESSION: the lists compared against nothing read — nothing ever lands');
     assert.ok(s.includes("failed.push('settings.extra');"));
     // The branch decides and writes in this order: each row's ids by kind, read live, the decision, counted, one batch.
-    const body = s.slice(s.indexOf('async function clearSettingsLinks(orgId, restored, failed) {'));
+    const body = s.slice(s.indexOf('async function clearSettingsLinks(orgId, restored, failed, waiting) {'));
     const fnBody = body.slice(0, body.indexOf('\n}\n'));
     const steps = [
         '            const byKind = settingsLinkIdsByKind(row.extra);',

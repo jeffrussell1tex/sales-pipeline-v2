@@ -119,7 +119,7 @@ const NOT_IN_ORG = {
     team: 'That team is not in your organization — pick one from the list.',
     report: 'That saved report is not in your organization — pick one from the list.',
 };
-const REFUSED_PRODUCT = 'products: 1 record could not be restored — it has a value that cannot be stored, or lacks one that is required.';
+const REFUSED = (id) => `products: 1 record could not be restored — it has a value that cannot be stored, or lacks one that is required. First: ${R(id)} — "listPrice" is required and missing (23502).`;   // the first row and why (§0.436)
 const ALREADY_2 = '2 records in the file were already here — for each, a record holds the same id, or a detail only one record may have, such as a number, an email or a login — and were left as they are.';
 const ALREADY_13 = '13 records in the file were already here — for each, a record holds the same id, or a detail only one record may have, such as a number, an email or a login — and were left as they are.';
 const CLEARED_6 = '6 links that named no record of this organization were cleared.';
@@ -479,7 +479,7 @@ test("RESTORE (Admin): every date column lands, a row the database refuses is sa
     // the rows written
     assert.equal(r.body.imported, 11, JSON.stringify(r.body));
     assert.equal(r.body.unreached, 0, 'the answer counts the rows not reached: none — the refused product is refused, never not reached');
-    assert.deepEqual(r.body.errors, [REFUSED_PRODUCT], 'the product with no price, said by its table — REGRESSION if not: a not-null refusal (23502, class 23) said as not reached, "restore the file again", for good');
+    assert.deepEqual(r.body.errors, [REFUSED('p_bad')], 'the product with no price, said by its table — REGRESSION if not: a not-null refusal (23502, class 23) said as not reached, "restore the file again", for good');
     // already here: the settings row (A has one) and the row whose id org B holds; cleared: m1's team and two pins,
     // m3's pin, q1's org-B product and its refused product's
     assert.deepEqual(r.body.notes, [ALREADY_2, CLEARED_6, MEMBERS_4, DATES_2], "m4's two '' dates counted (§0.340)");
@@ -529,20 +529,20 @@ test('RESTORE again — the same file: 200, not 500 — every row already here: 
     const r = await call('backup', WHO.admin, 'PATCH', FILE);
     assert.equal(r.status, 200, JSON.stringify(r.body));
     assert.equal(r.body.imported, 0, 'REGRESSION: the rows sent counted as restored');
-    assert.deepEqual(r.body.errors, [REFUSED_PRODUCT]);
+    assert.deepEqual(r.body.errors, [REFUSED('p_bad')]);
     // settings 1, members 5 (m1-m4 and the row whose id org B holds), the quote, p_ok, the account, the contact, the
     // lead, the customer and the job; no rename note — a member's own row passes as it is
-    assert.deepEqual(r.body.notes, [ALREADY_13, DATES_2], "m4's two '' dates are read again, before its row is found here");
+    assert.deepEqual(r.body.notes, [ALREADY_13], 'a row already here is not sent again, its dates not read (§0.436)');
     assert.match(r.body.snapId, IMPORT_SNAP);
     assert.notEqual(r.body.snapId, firstSnap, 'two imports, two snapshot ids — in the same minute too');
     assert.deepEqual(await snapOf(r.body.snapId), [[A, 'import', 'failed', 0]], "nothing written, an error: failed since §0.340 (revision 7) — partial is some rows written");
-    assert.deepEqual(await restoreLog(r.body.snapId), ['0 records imported · 2 dates unread · 13 already here · 1 error · refused: products 1']);
+    assert.deepEqual(await restoreLog(r.body.snapId), ['0 records imported · 13 already here · 1 error · refused: products 1']);
 });
 
 test('RESTORE — a file whose only row is refused: 500, its error said, nothing written; its snapshot failed (§0.340), 0 records; the audit row names the table', async () => {
     const r = await call('backup', WHO.admin, 'PATCH', { orgId: A, entities: { products: [{ id: R('p_bad2'), name: 'No price either' }] } });
     assert.equal(r.status, 500, JSON.stringify(r.body));
-    assert.deepEqual([r.body.ok, r.body.imported, r.body.unreached, r.body.errors, r.body.notes], [false, 0, 0, [REFUSED_PRODUCT], []],
+    assert.deepEqual([r.body.ok, r.body.imported, r.body.unreached, r.body.errors, r.body.notes], [false, 0, 0, [REFUSED('p_bad2')], []],
         'refused, never not reached: the answer counts no row not reached — the window does not take it as one that may have written records');
     assert.equal(await one(products, R('p_bad2')), undefined);
     assert.match(r.body.snapId, IMPORT_SNAP);

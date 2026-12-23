@@ -214,6 +214,8 @@ export const ANSWERS = {
             ["a restore under a completed erasure reads what it leaves out first", "200 role role role role role role out"],   // §0.341
             ["a restore of rows naming records merged away since", "200 role role role role role role out"],   // §0.435
             ["a restore of a settings list naming a member by their Clerk id", "200 role role role role role role out"],
+            ["a restore of a service plan, a plan visit and time off", "200 role role role role role role out"],   // §0.436
+            ["a restore of a renamed member's records and a quote", "200 role role role role role role out"],
             ["a restore of another workspace's file is refused", "400 role role role role role role out"],   // §0.341 C5
             ["a restore of a file naming no workspace is refused", "400 role role role role role role out"],
             ["a restore of a file that is null is refused", "400 role role role role role role out"],

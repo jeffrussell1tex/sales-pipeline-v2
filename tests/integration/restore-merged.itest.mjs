@@ -188,7 +188,7 @@ test('M4 a deal lands without what the app never stores; lists land as lists, gi
             { id: ID('te2'), firstName: 'T', lastName: 'Two', skills: JSON.stringify(['hvac']) },
         ] },
     });
-    assert.deepEqual(r.errors, ['contacts: 1 record could not be restored — it has a value that cannot be stored, or lacks one that is required.']);
+    assert.deepEqual(r.errors, ['contacts: 1 record could not be restored — it has a value that cannot be stored, or lacks one that is required. First: one with no id — it names no record.']);
     assert.deepEqual(r.notes, ['1 link that named no record of this organization was cleared.', dealsLeftOutWords(2)], 'a list given as text is read, so its stray is cleared');
     const v = async (id) => { const d = await one(opportunities, ID(id)); return [d.probability, d.forecastCategory, d.comments]; };
     assert.deepEqual(await v('v1'), [null, 'best_case', [NOTE]], 'REGRESSION: a fraction refused the whole deal');

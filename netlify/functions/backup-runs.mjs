@@ -3,7 +3,7 @@
 // every org is backed up — no saved schedule is Daily, 03:00 UTC, kept 30 days). Every 15 minutes (netlify.toml), on the
 // one site whose JOBS_ENABLED is "true" — since §0.341 D its background run (below), stamped by withHeartbeat there.
 //
-// The orgs: one cross-tenant statement — the distinct org ids of the 19 tables a snapshot holds, of backups and of
+// The orgs: one cross-tenant statement — the distinct org ids of the tables a snapshot holds, of backups and of
 // backup_schedule (revision 3), with each org's schedule, its newest scheduled snapshot that did not fail and its oldest
 // row past its own retention (what retention would delete) — each then handled by its own id alone. Visited in this
 // order: the orgs whose slot is due and not taken, or with a stale row or a queued mail (the second review's #3, the
@@ -133,7 +133,7 @@ const STALE = () => sql`${backups.createdAt} < localtimestamp - interval '15 min
 const YOUNG = () => sql`${backups.createdAt} >= localtimestamp - ${sql.raw(`interval '${RETENTION_CEILING_DAYS} days'`)}`;
 
 /**
- * The orgs to visit: one statement across tenants (revision 3) — the distinct org ids of the 19 tables, of backup_schedule
+ * The orgs to visit: one statement across tenants (revision 3) — the distinct org ids of the tables a snapshot holds, of backup_schedule
  * (each `data`: a snapshot is taken; the schedule's own frequency, weekday, time, retention and failure address), of
  * backups (`data` false where it is all an org holds: retention only; its newest scheduled snapshot that did not fail, or
  * that used its last try — backUpOrg's own due read; its oldest row that is not running and not the newest stored ready

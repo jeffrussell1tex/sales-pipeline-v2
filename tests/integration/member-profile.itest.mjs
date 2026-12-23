@@ -381,7 +381,7 @@ test("I5g (P14) an Admin's restore clears a manager naming no member here, or th
     ] } }, undefined, backupHandler);
     assert.equal(restore.status, 200, JSON.stringify(restore.body));
     assert.deepEqual([restore.body.imported, restore.body.errors], [3, []]);
-    assert.ok(restore.body.notes.includes('2 links that named no record of this organization were cleared.'),
+    assert.ok(['1 link that named no record of this organization was cleared.', '1 restored member was named as their own manager in the backup — that was cleared.'].every((n) => restore.body.notes.includes(n)),
         `REGRESSION: a restored member's unknown manager is kept: ${JSON.stringify(restore.body.notes)}`);
     const rb = await one(R('b'));
     assert.deepEqual([rb.profile.managerId, rb.profile.manager], [null, 'Bob Elsewhere'], "another org's member cleared, the name kept");

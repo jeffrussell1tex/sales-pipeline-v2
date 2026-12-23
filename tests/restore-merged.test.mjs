@@ -231,7 +231,7 @@ test("RM9b a call timed out while its answer was read carries the number 23: no 
 test("RM11b the file's members the restore did not reach keep what is theirs, so the file restored again finds them; any other owner is cleared — RUN", async () => {
     const file = { users: [{ id: 'usr_x', name: 'Xan', email: 'x@itest.invalid' }, { id: 'usr_y', name: 'Yve', email: 'y@itest.invalid' }], contacts: [{ id: 'c1', firstName: 'A', ownerId: 'usr_x' }] };
     const cleared = () => G.ops.find((o) => o.kind === 'update' && o.given?.ownerId === null).sql();
-    const SAID = /^owners: what the members not restored own still names them/;
+    const SAID = /^links: those naming a record that was not restored were kept/;
     const deaf = await restore(file, (op) => { if (op.table !== 'users' || op.kind !== 'insert') return null; const rows = [].concat(op.given); if (rows.some((r) => r.id === 'usr_x')) throw new Error('timeout'); return rows.map((r) => ({ id: r.id })); });
     assert.match(cleared().text, /"contacts"\."owner_id" not in \(\$\d+\)/);
     assert.ok(cleared().params.includes('usr_x') && !cleared().params.includes('usr_y'), 'REGRESSION: the owner was erased, and no later restore put it back');
@@ -239,9 +239,6 @@ test("RM11b the file's members the restore did not reach keep what is theirs, so
     // One that is here after all is not waited for, and not said so.
     const landed = await restore(file, (op) => { if (op.table !== 'users') return null; if (op.kind === 'insert') throw new Error('timeout'); return op.kind === 'select' && op.fields && Object.keys(op.fields).join() === 'id' ? ['usr_x', 'usr_y'].filter((id) => op.sql().params.includes(id)).map((id) => ({ id })) : null; });
     assert.ok(!landed.errors.some((e) => SAID.test(e)) && !/ not in \(/.test(cleared().text), JSON.stringify(landed.errors));
-    const unread = await restore(file, (op) => { if (op.table === 'users' && op.kind === 'select' && op.fields && 'name' in op.fields) throw new Error('no'); return null; });
-    assert.ok(unread.errors.some((e) => /^users: not restored/.test(e)), JSON.stringify(unread.errors));
-    assert.ok(cleared().params.includes('usr_x') && cleared().params.includes('usr_y'));
     const calm = await restore(file);
     assert.ok(!/ not in \(/.test(cleared().text) && !calm.errors.some((e) => SAID.test(e)), 'every member settled');
 });

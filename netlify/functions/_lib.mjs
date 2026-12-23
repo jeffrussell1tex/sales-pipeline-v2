@@ -88,7 +88,8 @@ const codeOf = (e) => e?.cause?.code ?? e?.code ?? '';
 // Best-effort audit-log writer shared by entity endpoints. Never throws —
 // an audit failure must not fail (or roll back the visibility of) the
 // operation being audited; it is logged server-side instead.
-export async function writeAudit(orgId, { action, entityType, entityId, entityName = null, detail = null, userId = null, userName }) {
+// started: when the stream's time began, for a caller with less of it left than STREAM_MS (a restore, state §0.436).
+export async function writeAudit(orgId, { action, entityType, entityId, entityName = null, detail = null, userId = null, userName, started }) {
     try {
         const named = await auditName(orgId, { userId, userName });
         const [row] = await db.insert(auditLog).values({
@@ -103,7 +104,7 @@ export async function writeAudit(orgId, { action, entityType, entityId, entityNa
             userName: named,
             timestamp: new Date(),
         }).returning();
-        await streamAudit(orgId, row);
+        await streamAudit(orgId, row, { started });
     } catch (e) {
         console.warn('writeAudit error:', codeOf(e));
     }

@@ -123,7 +123,7 @@ const OTHERWISE = [
     // §0.341 D: the backup job's background run, reached by a signed tick — its one read across orgs (orgsToVisit): which
     // orgs there are and whether each is due, nothing of theirs; each org then backed up by its own id (BS13, BS14).
     ...['opportunities', 'accounts', 'contacts', 'leads', 'tasks', 'activities', 'users', 'settings', 'quotes', 'products', 'pipelines', 'dispatch_technicians',
-        'dispatch_vehicles', 'dispatch_equipment', 'dispatch_customers', 'dispatch_service_locations', 'dispatch_jobs', 'dispatch_job_line_items',
+        'dispatch_vehicles', 'dispatch_equipment', 'dispatch_service_plans', 'dispatch_plan_visits', 'dispatch_schedule_blocks', 'dispatch_customers', 'dispatch_service_locations', 'dispatch_jobs', 'dispatch_job_line_items',
         'dispatch_job_status_history', 'backup_schedule', 'backups', 'audit_log']
         .map((t) => ['backup-runs-background', t, 'select org_id, bool_or(data) as data, max(last_at)::text as last_at', "a scheduled job's one read across orgs: which orgs there are and whether each is due (BS14)"]),
     // §0.342: the export job's background run — its one read across orgs (dueSchedules): which schedules are due, their

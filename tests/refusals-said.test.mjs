@@ -606,7 +606,7 @@ test('(i) self-test (§0.411): a hook called in its own file is read there, off 
     // On the shipped file: the restore windows no longer drawing the run's error.
     const B = 'src/Tabs/settings/data/BackupDetail.jsx';
     const shipped = read(B);
-    assert.equal(shipped.split('<RestoreError error={error}').length, 3, 'both windows');
+    assert.equal(shipped.split('<RestoreError error={error}').length, 5, 'both windows, before an answer and beside one (§0.436)');
     assert.deepEqual(unreadStatesIn({ [B]: shipped, ...other }).found, [], 'as shipped');
     assert.deepEqual(unreadStatesIn({ [B]: shipped.replaceAll('<RestoreError error={error}', '<RestoreError'), ...other }).found.map((x) => [x.file, x.name]), [[B, 'error']], 'REGRESSION: a failed restore that says nothing passed');
 });

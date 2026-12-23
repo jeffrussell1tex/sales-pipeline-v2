@@ -98,9 +98,9 @@ test("RL4 the restore: the levels read after its rows land, in the org, and said
     for (const x of ["import { licenseLevelsOf, restoredLevelsOff, restoredLevelsWords, restoredLevelsDetail } from '../../src/utils/licenseRank.js';",
         "import { eq, and, desc, getTableColumns, inArray, sql } from 'drizzle-orm';"]) assert.ok(s.includes(x), x);   // sql since §0.340
     const lines = [
-        'swept = await clearStrayLinks(orgId, restored);',
+        'swept = await clearStrayLinks(orgId, restored, waiting);',
         'const techIds = restored.get(dispatchTechnicians) || [], jobIds = restored.get(dispatchJobs) || [], settingsIds = restored.get(settingsTable) || [];',
-        'if (techIds.length || jobIds.length || settingsIds.length) {',
+        'if (!listsWait && (techIds.length || jobIds.length || settingsIds.length)) {',
         'const [held] = await db.select({ extra: settingsTable.extra }).from(settingsTable).where(eq(settingsTable.orgId, orgId)).limit(1);',
         'const techs = techIds.length ? await db.select({ licenseLevel: dispatchTechnicians.licenseLevel }).from(dispatchTechnicians).where(and(eq(dispatchTechnicians.orgId, orgId), inArray(dispatchTechnicians.id, techIds))) : [];',
         'const jobs = jobIds.length ? await db.select({ minLicense: dispatchJobs.minLicense, status: dispatchJobs.status }).from(dispatchJobs).where(and(eq(dispatchJobs.orgId, orgId), inArray(dispatchJobs.id, jobIds))) : [];',

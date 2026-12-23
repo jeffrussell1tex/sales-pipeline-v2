@@ -1,8 +1,8 @@
 // THE GUARD: what a backup holds, table by table and credential by credential (state §0.340, batch 4d; Jeff, 7 Dec: a
-// snapshot holds the 19 tables the restore takes — 11 CRM + 8 Dispatch; no credential in a snapshot, and a restore never
+// snapshot holds the tables the restore takes — 11 CRM and, since §0.436, 11 Dispatch; no credential in a snapshot, and a restore never
 // lands one; "a schema-walking guard names every org table left out with its reason"; revision 9: the guard walks
 // settings.mjs's extra keys and sub-keys and a wider column pattern, each named stripped or kept). A new table with an
-// org_id, a new column of the 19 whose name reads as a credential, or a new settings key or sub-key that does, fails here
+// org_id, a new column of theirs whose name reads as a credential, or a new settings key or sub-key that does, fails here
 // until it is named — in, out, stripped or kept — with its reason.
 //
 // The tables left out are src/utils/backupRestore.js's LEFT_OUT (the review's #12: the Backup page's "Not in a snapshot"
@@ -29,11 +29,11 @@ const G = globalThis.__gates;
 const tables = Object.entries(schema).filter(([, t]) => is(t, PgTable));
 const orgTables = tables.filter(([, t]) => getTableColumns(t).orgId);
 
-test('BT1 the 19: eleven CRM and eight Dispatch tables, each with an org and an id, read by the snapshot in the restore\'s order', () => {
+test('BT1 the 22: eleven CRM and eleven Dispatch tables, each with an org and an id, read by the snapshot in the restore\'s order', () => {
     const named = [...R.CRM_TABLES, ...R.DISPATCH_TABLES].map((t) => t.schema);
     assert.equal(R.CRM_TABLES.length, 11);
-    assert.equal(R.DISPATCH_TABLES.length, 8);
-    assert.equal(new Set(named).size, 19);
+    assert.equal(R.DISPATCH_TABLES.length, 11);
+    assert.equal(new Set(named).size, 22);
     for (const n of named) {
         assert.ok(is(schema[n], PgTable), `${n} is a table of db/schema.ts`);
         const cols = getTableColumns(schema[n]);
@@ -41,7 +41,7 @@ test('BT1 the 19: eleven CRM and eight Dispatch tables, each with an org and an 
     }
     assert.deepEqual(S.SNAPSHOT_TABLES.map((t) => t.table), named.map((n) => schema[n]), 'the snapshot reads exactly these, in this order');
     assert.deepEqual(R.CRM_TABLES.map((t) => t.key), ['opportunities', 'accounts', 'contacts', 'leads', 'tasks', 'activities', 'users', 'settings', 'quotes', 'products', 'pipelines']);
-    assert.deepEqual(R.DISPATCH_TABLES.map((t) => t.key), ['technicians', 'vehicles', 'equipment', 'customers', 'serviceLocations', 'jobs', 'jobLineItems', 'jobStatusHistory']);
+    assert.deepEqual(R.DISPATCH_TABLES.map((t) => t.key), ['technicians', 'vehicles', 'equipment', 'servicePlans', 'customers', 'serviceLocations', 'jobs', 'jobLineItems', 'jobStatusHistory', 'planVisits', 'scheduleBlocks']);
     const restore = readFileSync(new URL('netlify/functions/backup.mjs', ROOT), 'utf8');
     for (const { key, schema: n } of R.CRM_TABLES) assert.ok(restore.includes(`{ key: '${key}',`) && restore.includes(`table: ${n === 'settings' ? 'settingsTable' : n}`), `the restore takes ${key}`);
     for (const { key, schema: n } of R.DISPATCH_TABLES) assert.ok(restore.includes(`{ key: '${key}',`) && restore.includes(`table: ${n}`), `the restore takes dispatch.${key}`);
@@ -58,7 +58,7 @@ test('BT2 THE GUARD: every other table with an org is named left out (backupRest
     }
     const noOrg = tables.filter(([, t]) => !getTableColumns(t).orgId).map(([n]) => n).sort();
     assert.deepEqual(noOrg, ['jobHeartbeats', 'siteJobHeartbeats'], 'the tables with no org are the jobs\' own (site-scoped)');
-    // The page's credential line names only credentials inside the 19 tables: a whole table left out is said as left out.
+    // The page's credential line names only credentials inside the tables held: a whole table left out is said as left out.
     for (const w of ['API', 'calendar', 'webhook secret']) assert.ok(!R.NO_CREDENTIAL_WORDS.includes(w), `REGRESSION: "Never in a snapshot" names ${w} — a table left out, said in "Not in a snapshot"`);
     for (const w of ['webhooks', "the audit stream's destinations", 'API keys', 'calendar connections', 'documents']) assert.ok(R.NOT_HELD_WORDS.includes(w), `not held: ${w}`);
 });
@@ -96,17 +96,18 @@ async function restoreAs(how) {
     } finally { S.backupStoreSeam.client = null; }
 }
 
-// Revision 9's pattern: a column of the 19 whose name reads as a credential or a login.
+// Revision 9's pattern: a column of theirs whose name reads as a credential or a login.
 const CREDENTIAL = /url|webhook|token|secret|hash|key|password|encrypted|login|user_id/i;
 const COLUMNS = {
     'accounts.linked_in_url': 'kept — a public profile address, a record field (a new one is checked: §0.334)',
     'users.clerk_user_id': 'kept in the file; the restore lands every member it brings back with none (membersLanding — BS11)',
     'dispatch_technicians.user_id': 'kept — a technician\'s login, a Clerk id; the restore clears one that names no member of the org (_links.mjs RESTORE_LINKS \'login\')',
+    'dispatch_plan_visits.by_user_id': 'kept — the app id of the member who recorded the visit, no login',
     'dispatch_vehicles.gps_tracker_url': 'kept — the address an Admin typed for a vehicle\'s tracker page, a record field (open question: a tracker address that carries a secret would need stripping)',
     'dispatch_jobs.public_token': 'stripped — the customer\'s status link (withoutJobTokens: none in the file — snapshotRows — and none landed by a restore, a file\'s or a stored snapshot\'s)',
 };
 
-test('BT3 THE GUARD: every column of the 19 whose name reads as a credential is named stripped or kept, with its reason — and a stripped one is in no file and landed by no restore, by file or by id', async () => {
+test('BT3 THE GUARD: every column of the 22 whose name reads as a credential is named stripped or kept, with its reason — and a stripped one is in no file and landed by no restore, by file or by id', async () => {
     const found = [];
     for (const { schema: n } of [...R.CRM_TABLES, ...R.DISPATCH_TABLES]) {
         for (const c of Object.values(getTableColumns(schema[n]))) if (CREDENTIAL.test(c.name)) found.push(`${getTableName(schema[n])}.${c.name}`);

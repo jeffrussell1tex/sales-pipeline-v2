@@ -103,16 +103,36 @@ export function restorableMembers(roster, rows) {
     return { rows: out, renamed, dropped };
 }
 
+// The members of a file here now under a number of the name it filed for them, another member holding that name: [{ id, from, to }]
+// (state §0.436). Read off the file and the org, not off one run: a restore run again still finds the one the first renamed.
+export function numberedHere(roster, filed) {
+    const byId = new Map((roster || []).map((u) => [u.id, u]));
+    return (filed || []).flatMap((r) => {
+        const here = typeof r?.id === 'string' ? byId.get(r.id) : null, from = typeof r?.name === 'string' ? r.name.trim() : '';
+        if (!here || !from || nameKey(here.name) === nameKey(from) || !numbered(from).includes(here.name)) return [];
+        return nameRefusal(roster, from, r.id) ? [{ id: r.id, from, to: here.name }] : [];
+    });
+}
+
 const membersWere = (n) => (n === 1 ? '1 member was' : `${n} members were`);
 
 // The restore's notes (state §0.196), for the members renamed whose rows landed. A member
-// the file gave no name is said on its own line: nobody here had their name.
-export function restoreNotes(renamed) {
-    const taken = (renamed || []).filter((m) => m.from);
-    const unnamed = (renamed || []).filter((m) => !m.from);
+// the file gave no name is said on its own line: nobody here had their name. roster: the
+// org's members as the restore left them — a name is said held only where one of them holds
+// it (state §0.436): a row of the file that never landed numbers a later one too.
+export function restoreNotes(renamed, roster) {
+    const named = (renamed || []).filter((m) => m.from);
+    const heldHere = (m) => !!nameRefusal(roster, m.from, m.id);
+    const taken = named.filter(heldHere);
+    const other = named.filter((m) => !heldHere(m));
+    const byId = (m) => m.to === numbered(m.id, 1)[0];
+    const unnamed = (renamed || []).filter((m) => !m.from && !byId(m));
+    const idOnly = (renamed || []).filter((m) => !m.from && byId(m));
     const notes = [];
     if (taken.length) notes.push(`${membersWere(taken.length)} restored under another name — a member of this workspace already has theirs: ${taken.map((m) => `"${m.from}" as "${m.to}"`).join(', ')}.`);
+    if (other.length) notes.push(`${membersWere(other.length)} restored under another name: ${other.map((m) => `"${m.from}" as "${m.to}"`).join(', ')}.`);
     if (unnamed.length) notes.push(`${membersWere(unnamed.length)} restored with no name in the file — named by their address: ${unnamed.map((m) => `"${m.to}"`).join(', ')}.`);
+    if (idOnly.length) notes.push(`${membersWere(idOnly.length)} restored with no name in the file — named by their id: ${idOnly.map((m) => `"${m.to}"`).join(', ')}.`);
     return notes;
 }
 
@@ -125,6 +145,6 @@ export function droppedErrors(dropped) {
     const taken = (dropped || []).filter((d) => d.why === 'taken');
     const errs = [];
     if (blank.length) errs.push(`users: ${rowsWere(blank.length)} not restored — the file gives no usable id or email address: ${blank.map(label).join(', ')}`);
-    if (taken.length) errs.push(`users: ${rowsWere(taken.length)} not restored — every name the restore could give is held by a member here: ${taken.map(label).join(', ')}`);
+    if (taken.length) errs.push(`users: ${rowsWere(taken.length)} not restored — every name the restore could give is taken: ${taken.map(label).join(', ')}`);
     return errs;
 }

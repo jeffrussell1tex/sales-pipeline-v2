@@ -2,7 +2,7 @@
 // Real backups (state §0.340, batch 4d; Jeff, 7 Dec). Against the test database, through the real backup handler and the
 // real job; the auth mock fakes the SIGN-IN only, the mailer is a recorder, and the file store is a Map handed in
 // through _backupStore.mjs's seam — nothing here calls R2, Resend, Clerk or any network service.
-//   K1  a manual snapshot: its file holds the 19 tables, this org's rows alone, no credential, every date as the database
+//   K1  a manual snapshot: its file holds the tables a restore takes, this org's rows alone, no credential, every date as the database
 //       prints it; its row ready with the file's count and key; the list shows it stored, with its maker's name
 //   K2  the download link: this org's stored ready snapshot only (another org's id 404, a pre-4d row and a missing file
 //       409 noFile, a zone Intl cannot read 400 — none writes an audit row); its audit row written BEFORE the link — a
@@ -21,6 +21,7 @@
 //   K12 a snapshot after an erasure is completed holds no one it names (§0.341 C4); another org's request leaves none out
 //   K14 the 90-day ceiling (§0.341): an only snapshot 91 days old is past retention, overdue and deleted, said; one at
 //       89 days is kept — two orgs, one row each
+//   K16 a deleted plan, skipped visit and time off come back from a stored snapshot (§0.436)
 //   K15 the list's counts are of every row of the org: a stored one ready, a snapshot, with a file (§0.432)
 //
 // Run:  npm run test:int   (needs DATABASE_URL_TEST)
@@ -80,7 +81,8 @@ const { assertTestSchema } = await import('./_schema-guard.mjs');
 const A = 'itest_backups_A', B = 'itest_backups_B', C = 'itest_backups_C', U = 'itest_backups_U';
 const V = 'itest_backups_V', W = 'itest_backups_W';   // K14's: one snapshot each (§0.341)
 const X = 'itest_backups_X', Y = 'itest_backups_Y';   // K11's restore, K12's snapshot (§0.341)
-const ORGS = [A, B, C, U, V, W, X, Y];
+const P0 = 'itest_backups_P';   // K16's (§0.436)
+const ORGS = [A, B, C, U, V, W, X, Y, P0];
 const ID = (s) => 'itest_backups_' + s;
 
 // ── the file store: a Map, every call recorded; a key can be made to fail ─────
@@ -164,7 +166,7 @@ after(async () => {
 
 let snapA = null;   // K1's snapshot, restored by K3
 
-test('K1 a manual snapshot: the 19 tables of this org alone, no credential, dates as the database prints them; the row ready; the list shows it stored, by its maker', async () => {
+test('K1 a manual snapshot: the 22 tables of this org alone, no credential, dates as the database prints them; the row ready; the list shows it stored, by its maker', async () => {
     const r = await call(A, 'POST');
     assert.equal(r.status, 200, JSON.stringify(r.body));
     snapA = r.body;
@@ -179,7 +181,7 @@ test('K1 a manual snapshot: the 19 tables of this org alone, no credential, date
     const file = JSON.parse(json);
     assert.equal(file.schema, '2.0');
     assert.equal(file.orgId, A);
-    assert.equal(Object.keys(file.entities).length + Object.keys(file.entities.dispatch).length - 1, 19, 'the 19 tables');
+    assert.equal(Object.keys(file.entities).length + Object.keys(file.entities.dispatch).length - 1, 22, 'the 22 tables (the plans, their skipped or deferred visits and time off since §0.436)');
     const rows = [...Object.entries(file.entities).filter(([k]) => k !== 'dispatch').flatMap(([, v]) => v), ...Object.values(file.entities.dispatch).flat()];
     assert.equal(rows.length, 8, "the org's rows: its settings, 2 members, an account, 2 contacts, a customer and a job");
     assert.ok(rows.every((x) => x.orgId === A), 'this org\'s rows alone');
@@ -669,7 +671,7 @@ test('K11 a restore by the wider rule on Postgres (§0.341 C3; Jeff, 8 Dec: "ski
         // The held customer is still here — never said left out, said still here (review §0.341 #2).
         '4 people were left out — each one\'s email address matches the subject of a completed erasure request in Settings → Data.',
         "1 record in this backup that named an erased person is already here by its id — a restore only adds what is missing, so it was left as it is; if it still names them, delete it yourself.",
-        '5 records that named them were left out with them — logged emails and activities, tasks, and a Dispatch customer\'s locations and jobs.',
+        '5 records that named them were left out with them — logged emails and activities, tasks, a Dispatch customer\'s locations, jobs and plan visits, and a technician\'s time off.',
         '2 links or addresses naming them were cleared on a record that stays.',
         '1 erased address belongs to an active member here — not left out.',
         '1 completed erasure request names no single email address — it leaves no one out. An erasure\'s Subject is one address, like jane@example.com.',
@@ -678,6 +680,36 @@ test('K11 a restore by the wider rule on Postgres (§0.341 C3; Jeff, 8 Dec: "ski
     for (const w of ['4 erased left out', '5 records naming them left out', '2 links to them cleared', '1 already here by id', '1 erasure request naming no single address']) {
         assert.ok(rec.detail.includes(w), `the audit row: ${w} — ${rec.detail}`);
     }
+});
+
+test('K16 a stored snapshot brings back a deleted plan, a skipped visit and a technician\'s time off as filed (state §0.436), each for its own org alone; a link into the org\'s lists it no longer has is cleared, a lost type said', async () => {
+    const P = (s) => ID('p_' + s);
+    await db.insert(T.settings).values({ id: 'settings_' + P0, orgId: P0, extra: { dispatchEnabled: true, dispatchJobTypes: [{ id: 'jt_1', name: 'Repair' }], dispatchJobTemplates: [{ id: 'tpl_1', name: 'Tune-up' }] } });
+    await db.insert(T.dispatchTechnicians).values({ id: P('tech'), orgId: P0, firstName: 'Tee', lastName: 'One' });
+    await db.insert(T.dispatchCustomers).values({ id: P('cust'), orgId: P0, name: 'Plan Customer' });
+    await db.insert(T.dispatchServicePlans).values([
+        { id: P('plan'), orgId: P0, name: 'Gold', visitTemplateId: 'tpl_1', coveredJobTypes: ['jt_1'] },
+        { id: P('plan_b'), orgId: B, name: 'B plan' },
+    ]);
+    await db.insert(T.dispatchPlanVisits).values({ id: P('visit'), orgId: P0, customerId: P('cust'), planId: P('plan'), dueDate: '2026-11-02', action: 'skipped', reason: 'Away' });
+    await db.insert(T.dispatchScheduleBlocks).values({ id: P('off'), orgId: P0, techId: P('tech'), blockType: 'gone_type', startDate: '2099-01-01', endDate: '2099-01-02' });
+    const snap = (await call(P0, 'POST')).body;
+    const file = JSON.parse(objects.get(keyOf(P0, snap.id)));
+    assert.deepEqual(['servicePlans', 'planVisits', 'scheduleBlocks'].map((k) => file.entities.dispatch[k].map((x) => x.id)), [[P('plan')], [P('visit')], [P('off')]], 'this org\'s alone');
+    const [was] = await db.select().from(T.dispatchPlanVisits).where(eq(T.dispatchPlanVisits.id, P('visit')));
+    for (const [t, id] of [[T.dispatchPlanVisits, 'visit'], [T.dispatchScheduleBlocks, 'off'], [T.dispatchServicePlans, 'plan']]) await db.delete(t).where(and(eq(t.orgId, P0), eq(t.id, P(id))));
+    await db.update(T.settings).set({ extra: { dispatchEnabled: true, dispatchJobTypes: [{ id: 'jt_1', name: 'Repair' }], dispatchJobTemplates: [{ id: 'tpl_2', name: 'Other' }] } }).where(eq(T.settings.orgId, P0));
+    const r = await call(P0, 'PATCH', { qs: { id: snap.id } });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.deepEqual([r.body.imported, r.body.unfinished, r.body.errors], [3, false, []]);
+    const [plan] = await db.select().from(T.dispatchServicePlans).where(eq(T.dispatchServicePlans.id, P('plan')));
+    assert.deepEqual([plan.orgId, plan.visitTemplateId, plan.coveredJobTypes], [P0, null, ['jt_1']], 'the template its list lost cleared, the job type kept');
+    const [visit] = await db.select().from(T.dispatchPlanVisits).where(eq(T.dispatchPlanVisits.id, P('visit')));
+    assert.deepEqual([visit.orgId, visit.dueDate, visit.action, visit.reason, visit.planId], [P0, was.dueDate, 'skipped', was.reason, P('plan')]);
+    assert.equal((await db.select().from(T.dispatchScheduleBlocks).where(and(eq(T.dispatchScheduleBlocks.orgId, P0), eq(T.dispatchScheduleBlocks.id, P('off'))))).length, 1);
+    for (const w of [/^1 link that named no record/, /^1 time-off entry has a reason your list no longer has/, /^1 plan visit is skipped or deferred again/]) assert.ok(r.body.notes.some((n) => w.test(n)), `${w}: ${JSON.stringify(r.body.notes)}`);
+    const [other] = await db.select().from(T.dispatchServicePlans).where(eq(T.dispatchServicePlans.id, P('plan_b')));
+    assert.deepEqual([other.orgId, other.name], [B, 'B plan'], 'org B as seeded');
 });
 
 test('K12 a snapshot after an erasure is completed holds no one it names (§0.341 C4; Jeff, 8 Dec: "Leave them out"): the person, a Dispatch customer and its job, and the logs theirs alone are not in the file — a shared task trimmed; the file, the answer\'s count and the audit row say how many; org B\'s request leaves nothing of A out', async () => {
