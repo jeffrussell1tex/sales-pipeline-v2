@@ -235,7 +235,9 @@ test('EP4 pressed again over another Admin\'s change: theirs stands as stored, a
     const same = await go(false);
     assert.deepEqual([same.has('Edit scheduled export'), same.sent.length], [false, 2], 'REGRESSION: their time read as a change of this window\'s');
     const mine = await go(true);
-    assert.ok(mine.has('Edit scheduled export') && /9:00/.test(mine.s.text()) && !/6:00 AM/.test(mine.s.text().split('Edit scheduled export')[1]), 'the form shows the time as stored');
+    // The form alone, to its Save: the page behind it lists a schedule of 06:00 UTC, 6:00 AM to a reader in UTC (GitHub's machine).
+    const form = mine.s.text().split('Edit scheduled export')[1]?.split('Save changes')[0] ?? '';
+    assert.ok(/Time of day \(UTC\)\s*9:00 AM/.test(form) && !/6:00 AM/.test(form), `the form shows the time as stored: ${form}`);
     await mine.press('Save changes');
     assert.deepEqual(mine.sent.at(-1), ['PUT', 'export-schedules', { id: mine.sent[0][2].id, scope: 'contacts' }], 'REGRESSION: their time put back');
 });
