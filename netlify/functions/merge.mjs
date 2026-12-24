@@ -450,7 +450,7 @@ export const handler = async (event) => {
 // writing nothing, when the merge was undone already, either record was deleted since, the survivor was merged into
 // another record since, or the record merged away is no longer merged into the survivor (undoRefusal; Q4: "Undo
 // refuses and explains"): the reverse moved links back to a deleted record, or pulled a later merge's rows back
-// (OPEN_ITEMS §4.7). No age limit (Q2). A merge logged before this batch undoes as safely, its kept count perhaps off
+// (state §0.207). No age limit (Q2). A merge logged before this batch undoes as safely, its kept count perhaps off
 // (Jeff, 18 Oct: "Accept the limits").
 //
 // What would break the house parent rule if put back — a loop, an account under a site, a row under the record merged

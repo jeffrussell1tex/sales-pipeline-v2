@@ -201,7 +201,6 @@ export const runTaskReminders = async ({ now = new Date() } = {}) => {
 
                 try {
                     const body = smsTemplates.taskReminder({
-                        repName:   user.name,
                         taskTitle: task.title,
                         dueDate:   task.dueDate,
                         dueTime:   task.dueTime,

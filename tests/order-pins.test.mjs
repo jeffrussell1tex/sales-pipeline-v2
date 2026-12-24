@@ -28,19 +28,16 @@
 //      `o.includes(l)` as a statement of its own before the pin, only declarations and expressions before it (no `if`
 //      or `return` to pass entry 0 by): each entry was asserted present when it was the current one.
 // Out of reach: a position reached through a helper's return, an object's field or a destructured name; a comparison
-// under `!` or in a branch of `?:`; an assert under another name (`t.assert`, an imported `ok`). A presence check is
-// matched to the pin by its spelling, not its binding: one about another binding of the same name (a shadowing param,
-// catch or loop name), or taken before the string or needle is assigned again, holds it. A `var` declared twice in a
-// scope reads as its last. None of these is a pin in the tests today — the third review instrumented every one of the
-// 368 pins judged (every presence check names the same bindings as its pin; no hold has an assignment between); filed
-// (OPEN_ITEMS §6). The made-up cases below fix what the scan reads.
+// under `!` or in a branch of `?:`; an assert under another name (`t.assert`, an imported `ok`). A `var` declared twice in a
+// scope reads as its last. An assert before the pin holds it only where its names mean the same bindings as the pin's, none
+// of them assigned after its declaration (§0.448). The made-up cases below fix what the scan reads.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { parse } from '@babel/parser';
 
 const ROOT = new URL('../', import.meta.url);
-const PINS_MEASURED = 368;   // the pins judged over tests/ and tests/integration/, 23 Nov (§0.287)
+const PINS_MEASURED = 531;   // the pins judged over tests/ and tests/integration/ (§0.448)
 const read = (rel) => readFileSync(new URL(rel, ROOT), 'utf8');
 
 const POSITION = new Set(['indexOf', 'lastIndexOf', 'findIndex', 'search']);
@@ -169,6 +166,13 @@ export function readPins(src) {
         return false;
     };
 
+    // The names the earlier side is written with mean the same bindings at the pin as at the block the assert stands in, none assigned again.
+    const sameNames = (at, block, ...sides) => {
+        const names = new Set();
+        for (const side of sides) walk(side, (x, up) => { if (x.type === 'Identifier' && !(isMember(up.at(-1)) && !up.at(-1).computed && up.at(-1).property === x)) names.add(x.name); });
+        return [...names].every((name) => { const b = bindingOf(name, at); return b === bindingOf(name, block) && !b?.assigned; });
+    };
+
     const unheld = [];
     let pins = 0;
     walk(ast.program, (n, parents) => {
@@ -191,7 +195,7 @@ export function readPins(src) {
             if (block.type !== 'BlockStatement' && block.type !== 'Program') continue;
             const holder = parents[b + 1] || n;   // the statement of this block the pin stands in
             const at = block.body.indexOf(holder);
-            if (at > 0 && block.body.slice(0, at).some((stmt) => assertSays(stmt, e, p, parents, n))) return;
+            if (at > 0 && sameNames(parents, parents.slice(0, b + 1), e, p) && block.body.slice(0, at).some((stmt) => assertSays(stmt, e, p, parents, n))) return;
         }
         // 3. A loop's previous entry: o.indexOf(arr[i - 1]) inside arr.forEach((l, i) => { assert.ok(o.includes(l)); ... }),
         //    the includes a statement of the body before the pin's, nothing before it that can leave the entry unchecked.
@@ -303,6 +307,9 @@ test('RUN — the scan on made-up code: an order pin whose earlier side can go m
     assert.equal(one("let at = s.indexOf('x');\nfor (at of [0]) {}\nassert.ok(at < s.indexOf('b'));").length, 0, 'a for-of head naming it: no position');
     assert.equal(one("const order = (t, ...lines) => lines.forEach((l, i) => { assert.ok(t.includes(l)); if (i) assert.ok(t.indexOf(l) > t.indexOf(lines[i - 1], 50)); });").length, 1,
         'REGRESSION: the loop rule taking includes(l) for indexOf(prev, from)');
+    // §0.448: a presence assert about another string of the same name, or before the string is assigned again, holds nothing.
+    assert.equal(one("assert.ok(s.includes('x'));\nfor (const s of other) { assert.ok(s.indexOf('x') < s.indexOf('b')); }").length, 1, 'REGRESSION: an assert about the outer s taken for the loop\'s');
+    assert.equal(one("let q = 'x b';\nassert.ok(q.includes('x'));\nq = 'b';\nassert.ok(q.indexOf('x') < q.indexOf('b'));").length, 1, 'REGRESSION: an assert taken before the string was assigned again');
     assert.equal(readPins("import assert from 'node:assert/strict';\nconst s = '';\nif (s.indexOf('a') < s.indexOf('b')) {}\nassert.ok(s.includes('a') && s.indexOf('a') < s.indexOf('b'));").pins, 1,
         'the pins judged: those in an assert, one reader for the count and the judgement');
 });
@@ -320,6 +327,6 @@ test('THE GUARD — every order pin in the tests holds its earlier side present 
         pins += read1.pins;   // the pins THIS reader judged — a reader that stops reaching them fails the floor
         for (const u of read1.unheld) bad.push(`${f}:${u.line}  ${u.text}  — write \`${u.held} && \` before it`);
     }
-    assert.ok(pins >= PINS_MEASURED, `the order pins judged (${pins}, ${PINS_MEASURED} measured 23 Nov) — a scan that stops reaching them fails here`);
+    assert.ok(pins >= PINS_MEASURED, `the order pins judged (${pins}, ${PINS_MEASURED} measured in §0.448) — a scan that stops reaching them fails here`);
     assert.deepEqual(bad, [], 'REGRESSION: an order pin that passes when its earlier line is gone (-1 is before everything) — hold it present in the same assert');
 });

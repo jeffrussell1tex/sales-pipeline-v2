@@ -1,5 +1,5 @@
 // settings/data/FeaturesDetail.jsx
-import React, { useState, useEffect } from 'react';
+import React from 'react';
 import { useRegisterSave } from '../shared/useRegisterSave.js';
 // The save names the tokens this panel opened with; a stale refusal remounts it on the latest (state §0.226).
 import { putSettings, settingsSaid, takeLatestSettings } from '../shared/saveSettings.js';
@@ -11,7 +11,7 @@ import { T } from '../shared/tokens.js';
 // The AI models an Admin may choose and who may ask Claude (state §0.238); the panel asks which the key can call.
 import { AI_MODELS, AI_ACCESS, modelOf, fallbackOf, aiAccessOf, modelLabel, aiSettingsToSave, aiKeyState, aiKeyLine, aiKeyCheckWords, aiPromptsWords, aiScoringWords } from '../../../utils/aiModels.js';
 import { dbFetch, requestOrg, stillOrg } from '../../../utils/storage';
-import { DataCard, DataCrumb, DataTitle, DataBtn, DataModal, DataModalHead, DataModalFoot } from './shared.jsx';
+import { DataCard, DataCrumb, DataTitle, DataBtn } from './shared.jsx';
 
 const FLAG_DEFS = [
     { id:'deal-scoring',      name:'Deal scoring',           desc:'Each open deal\'s chance of winning (Win %) — its stage, its health, and what this workspace has won and lost. Settings → Deal scoring.',   beta:false, new:false, live:true  },
@@ -231,7 +231,6 @@ export const FeaturesDetail = ({ settings, setSettings, onBack, setSettingsDirty
     const hintSt = { fontSize:11, color:T.inkMuted, marginTop:5, fontFamily:T.sans, lineHeight:1.45 };
 
     const selSt = { width:'100%', padding:'8px 10px', border:`1px solid ${T.border}`, borderRadius:T.r, fontSize:13, color:T.ink, fontFamily:T.sans, outline:'none', background:T.surface, appearance:'none', cursor:'pointer' };
-    const inpSt = { width:'100%', padding:'8px 10px', border:`1px solid ${T.border}`, borderRadius:T.r, fontSize:13, color:T.ink, fontFamily:'ui-monospace,Menlo,monospace', outline:'none', background:T.surface, boxSizing:'border-box' };
 
     const CAT_FILTERS = ['All', 'Live', 'Coming soon', 'Beta'];
     const visibleFlags = FLAG_DEFS.filter(f => {

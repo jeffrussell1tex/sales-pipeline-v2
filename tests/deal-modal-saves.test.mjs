@@ -78,7 +78,7 @@ test('App: useActivities gets the shared deps — softDelete and setUndoToast ar
     const app = read('src/App.jsx');
     assert.ok(app.includes('} = useActivities(_deps);'));
     assert.ok(!app.includes('useActivities({ showConfirm'), 'handed showConfirm alone');
-    for (const name of ['handleLogActivity,', 'saveDealNote,']) assert.ok(app.split(name).length - 1 >= 1, name);
+    for (const name of ['handleLogActivity,', 'saveDealNote,']) assert.ok(app.split(name).length - 1 >= 2, name);
 });
 
 test('useOpportunities: a note is PUT alone, one operation, and the list takes the notes the server answers — after the org check', () => {

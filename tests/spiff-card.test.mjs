@@ -48,7 +48,7 @@ const home = ({ claims = [], spiffs = [{ id: 's1', name: 'Push', type: 'flat', a
         opportunities: [], visibleAllPipelines: [], visibleOpportunities: [], tasks: [], visibleTasks: [], activities: [], accounts: [], contacts: [], leads: [], spiffClaims: st.claims, coachingNotes: [], calendarEvents: [],
         settings: { fiscalYearStart: '', users: [KAREN], spiffs }, stages: [], allPipelines: [{ id: 'new', name: 'New business' }], activePipeline: { id: 'new', name: 'New business' },
         currentUser: 'Karen Rep', currentUserId: 'usr_k', userRole: 'User', canSeeAll: false, isMobile, myProfile: KAREN, myProfileHere: KAREN, myIdHere: 'usr_k', settingsOrgId: st.org, activeOrgId: st.org,
-        loads, getStageColor: () => ({ text: '#000' }), getKpiColor: () => '#000', setPressNotices: none, setActiveTab: none } }, createElement(HomeTab)));
+        loads, getStageColor: () => ({ text: '#000' }), setPressNotices: none, setActiveTab: none } }, createElement(HomeTab)));
     st.button = (word) => st.screen.one((n) => n.type === 'button' && st.screen.textOf(n).startsWith(`${word} (`), word);
     st.press = (word) => st.screen.press(st.button(word));
     st.list = () => { const [box] = st.screen.all((n) => n.props.id === 'spiff-claims-list'); return box ? st.screen.textOf(box) : null; };

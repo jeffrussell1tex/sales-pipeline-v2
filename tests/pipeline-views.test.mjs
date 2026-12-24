@@ -139,7 +139,7 @@ const open = (Tab, ctx = {}, store = {}) => {
     const value = () => new Proxy({
         settings: { users: [ADA, KAREN], funnelStages: BOARD_FUNNEL }, opportunities: st.deals, visibleOpportunities: st.deals, visibleAllPipelines: st.deals, activities: [], tasks: [], accounts: [], contacts: [], leads: [],
         stages: BOARD, allPipelines: [{ id: 'p1', name: 'P' }], activePipeline: { id: 'p1', name: 'P' }, loads: {}, activeOrgId: ORG, userRole: 'Admin', canSeeAll: true, isMobile: false, currentUser: 'Ada Admin', myIdHere: 'usr_a', viewingRep: null,
-        getStageColor: () => '#000', getKpiColor: () => '#000', dealScoreOf: () => null, getQuarter: () => 'Q1', getQuarterLabel: () => 'Q1', getSubAccounts: () => [],
+        getStageColor: () => '#000', dealScoreOf: () => null, getQuarter: () => 'Q1', getQuarterLabel: () => 'Q1', getSubAccounts: () => [],
         handleDeleteDeals: (ids, o) => { st.deleted.push(ids); o.onConfirm(); }, handleDeleteAccounts: (ids, o) => { st.deleted.push(ids); o.onConfirm(); }, handleDeleteContacts: (ids, o) => { st.deleted.push(ids); o.onConfirm(); },
         exportingCSV: null, exportToCSV: (...sent) => { st.csv = sent; },
         ...ctx,

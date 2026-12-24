@@ -588,8 +588,7 @@ export const DispatchVehiclesDetail = ({ settings, onBack, setSettingsDirty }) =
             }>
 
             {showImport && (
-                <CSectionCard title="Import from the old settings list"
-                    desc="Vehicles and equipment used to live in workspace settings, where nothing operational read them.">
+                <CSectionCard title="Import from the old settings list">
                     <div style={{ fontSize: 12.5, fontFamily: T.sans, color: T.inkMid, lineHeight: 1.6 }}>
                         {!importPlan.known ? (
                             <>The vehicles and equipment couldn't be read, so what the old list still has to import can't be counted. Refresh to try again.</>
@@ -625,7 +624,7 @@ export const DispatchVehiclesDetail = ({ settings, onBack, setSettingsDirty }) =
             )}
 
             {/* ── Vehicles ─────────────────────────────────────────────────── */}
-            <CSectionCard title="Vehicles" desc="Read by the dispatch board filter and the technician record.">
+            <CSectionCard title="Vehicles">
                 <SPTable columns={[
                     { key: 'name',   label: 'Vehicle',     w: '1.4fr' },
                     { key: 'type',   label: 'Type',        w: '100px' },
@@ -675,8 +674,7 @@ export const DispatchVehiclesDetail = ({ settings, onBack, setSettingsDirty }) =
             </CSectionCard>
 
             {/* ── Equipment ────────────────────────────────────────────────── */}
-            <CSectionCard title="Equipment"
-                desc="One row per physical unit. Jobs and job templates require a category; scheduling blocks when every available unit in that category is committed to an overlapping job.">
+            <CSectionCard title="Equipment">
                 {categories.length > 0 && (
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 14 }}>
                         {categories.map(c => {
@@ -742,5 +740,3 @@ export const DispatchVehiclesDetail = ({ settings, onBack, setSettingsDirty }) =
         </CategoryDetailChrome>
     );
 };
-
-export default DispatchVehiclesDetail;

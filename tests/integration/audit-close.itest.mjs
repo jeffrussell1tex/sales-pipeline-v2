@@ -258,7 +258,7 @@ test('a deal and a task handed to a member text them, by the stored row; a Sales
     texts.length = 0;
     const deal = await call('opportunities', WHO.admin, 'PUT', { id: 'opp_itest_aclose_free', ownerId: 'usr_itest_aclose_pat', fromOwnerId: null });
     assert.equal(deal.status, 200, deal.raw);
-    assert.deepEqual([texts.length, texts[0]?.to, textOf(texts[0])], [1, '+15550000001', { repName: 'Patricia Close', dealName: 'Open Deal', account: '', assignedBy: 'Ada Close', opportunityId: 'opp_itest_aclose_free', orgId: A }]);
+    assert.deepEqual([texts.length, texts[0]?.to, textOf(texts[0])], [1, '+15550000001', { dealName: 'Open Deal', account: '', assignedBy: 'Ada Close', opportunityId: 'opp_itest_aclose_free', orgId: A }]);
     const id = 'task_itest_aclose_hand';
     assert.equal((await call('tasks', WHO.twin, 'POST', { id, title: 'Hand over' })).status, 201);
     assert.equal(texts.length, 1, 'their own task');

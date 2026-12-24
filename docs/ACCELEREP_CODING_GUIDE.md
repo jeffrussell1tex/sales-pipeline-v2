@@ -1,6 +1,6 @@
 # Accelerep — Claude Coding Guide
 
-**Updated:** December 21, 2026 · rules current through **§18b259** (§18b153 rules 5, 8-12 added by §0.443) (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
+**Updated:** December 21, 2026 · rules current through **§18b260** (§18b153 rules 5, 8-12 added by §0.443) (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
 A missing date line here is why a reader once judged this file stale from its
 header while the body was current — check the highest §18b number, not the date.
 
@@ -98,7 +98,7 @@ Upload this file at the start of every new conversation to give Claude full cont
 │   │   └── LeadForm.jsx
 │   └── utils/
 │       ├── storage.js                   # safeStorage, dbFetch, waitForToken
-│       └── constants.js                 # initialOpportunities, stages, productOptions
+│       └── constants.js                 # stages, quote statuses
 ├── netlify/functions/                   # Serverless functions (ESM .mjs)
 │   ├── auth.mjs                         # verifyAuth() — used by ALL functions
 │   ├── _lib.mjs                         # shared helpers: serverErrorBody(), allowOrigin()
@@ -2908,7 +2908,7 @@ wait for the full run.
   the repo when `netlify dev` is up in the repo (its HMR chases the rewrites), with
   `--git <repo>` for git's answers. It parses every entry's anchor first (none may be
   missing, and every one — the batch's own and every older one — must be its file's only
-  match, or NOT UNIQUE stops it: the harness mutates the first match, and §0.252 wrote an
+  match, or NOT UNIQUE stops it — in both runners since §0.448, which list a mutant of two minutes or more at the end: the harness mutates the first match, and §0.252 wrote an
   older entry's anchor into a comment above its line, so that mutant graded the comment,
   SURVIVED — §0.255), then, after a green baseline, runs the batch's own entries (new, or changed in
   any part — name, file, anchor or mutant — since the base, `--base`, HEAD by
@@ -4031,7 +4031,7 @@ through `dbFetch`.
 1. **An action takes the org it began in** — `const askedOrg = requestOrg();` — at its start, before its first await.
 2. **After every await, and at the top of every .then/.catch/.finally or timer callback, it checks the org** — `if (!stillOrg(askedOrg)) return;` — before it sets shared state (the values §18b67 resets, the lists, the settings), sends a write, calls a helper that writes (`addAudit`, the SMS and calendar-event POSTs) or calls a parent back. A loop that awaits checks before each request. When the org has changed the action stops; what it already sent completes in its own org.
 3. **A shared helper whose callers a switch remounts may stop by never settling** (`stopped()`, storage.js) — `putSettings`, the document upload. A helper with callers that stay mounted takes their check instead (the bulk client's `stillOrg`).
-4. **The tests hold it:** tests/late-answers.test.mjs parses every async path in src and fails a late point with no check before it — a function the file declares that sends a write is a write where it is called (§0.283: a hook's one sender, `const send = (id) => dbWrite(…)`, hid its delete loop's DELETEs from the scan), and so is a writer the file takes from `useApp()` or a hook's call — a hook's handler or App's own, by the key a screen reads (§0.284: the contact rail's Save called `handleSaveContact` after its duplicate check, unseen); tests/src-scope.test.mjs walks every name read under src and fails one nothing binds.
+4. **The tests hold it:** tests/late-answers.test.mjs parses every async path in src and fails a late point with no check before it — a function the file declares that sends a write is a write where it is called (§0.283: a hook's one sender, `const send = (id) => dbWrite(…)`, hid its delete loop's DELETEs from the scan), and so is a writer the file takes from `useApp()` or a hook's call — a hook's handler or App's own, by the key a screen reads (§0.284: the contact rail's Save called `handleSaveContact` after its duplicate check, unseen); since §0.448 a check clears a point only where it stands on the way to it (one in a catch, on a branch, behind an `a &&`, in a callback or in a loop's body counts only if the await it answers is in there too), and a file's own helper that sets shared state with no check of its own is a late point where it is called; tests/src-scope.test.mjs walks every name read under src and fails one nothing binds.
 5. **A late answer is tested in the pane by holding it:** a fetch wrapper holds the request and answers it with a made-up response after the switch — nothing is written in any org — and records every further request with its token's org; red with HEAD's file swapped in.
 
 ## 18b69. A Count Is The Length Of The List It Counts; A Hook Reads App's Helpers When It Uses Them; A Catch Leaves (hard rule)
@@ -4791,7 +4791,7 @@ THE GUARD (items 1-5): tests/test-waits.test.mjs — every test module under tes
 2. **Nothing while a save of its own is out** — the save, import, upload or submit the window shows the answer to: the deal window's deal save, its team note's post, edit and delete (`sending`, once confirmed), its History tab's logs (counted by the window, `activitiesOut`) and its Documents batches (`docsOut`, from `RecordDocuments`' `onBusy`); a rail's save, the contact rail's duplicate check and its Documents batches. One exception, Jeff's: the task rail's Escape and backdrop still close while a Complete press is out (13 Oct: "Let it close" — the press then says only what did not land); its × and Discard hold while its save is out. The press is marked and does nothing; a second press of the save sends nothing (a ref where two presses could land in one tick — Quick Log, the contact rail's check, the link picker, the document rail; the deal window by its `saving`, the SPIFF claim by its busy mark); the window's own save waits for its others (the deal's landed save closes the window and their answers went nowhere).
 3. **Typed work asks first** (the deal and lead windows; Jeff's "Deal + lead") — "Discard changes?", Discard / Keep editing (`DISCARD_MESSAGE`, `DISCARD_LABELS`, as the tabs' layers ask), the field let go of first; Discard re-checks the save. Typed work is measured against what the window opened with, taken the render it opens — the form, the Account, Site Name and Sales Rep text, the contacts, a note being written, a note's Edit against the text it opened with (none once the note is gone), an activity typed in the History tab; the lead form any field filled or an owner picked. A search box is not typed work.
 4. **Among the draggable windows an Escape is the one drawn on top's** — the last in the list of open windows (`useDraggable`'s `onTop`, read when the Escape comes; §0.403). The deal and user windows take their own Escape on document after the form's own (the @mention list marks its own); the imports and the lost reason through `useEscapeLayer`, whose hold may be a function read at key time. A window opened while another is open starts above it.
-5. **A count a window holds comes down from the work itself** — the log's and the batch's own `finally` — so a tab or window closed under it never leaves it held for good; after an org switch the old host's setter changes nothing (tests/late-answers.test.mjs names it).
+5. **A count a window holds comes down from the work itself** — the log's and the batch's own `finally` — so a tab or window closed under it never leaves it held for good; after an org switch the old host's setter changes nothing.
 
 THE GUARD: tests/window-closes.test.mjs — the order and the close decision run, the "+ New Rep" case included; every listed window's close paths pinned (the deal window, the lead, user and coaching-note windows, both imports, both merge reviews, the SPIFF claim, the four record rails, Quick Log, the link picker, the document rail); every `useDraggable` window's Escape asks `onTop`; an order check also asserts its strings present (an `indexOf` of -1 passed an order alone — the harness found two, 16 Nov). tests/escape-order.test.mjs holds the deal and user windows as `own` listeners and the coaching note as a layer; App has no draggable or coaching-note case.
 
@@ -4911,8 +4911,8 @@ THE GUARD: tests/owner-writes.test.mjs (the predicate rendered and decided as ma
 
 **Origin (§0.287, 23 Nov 2026 — the survivor of the scoped run before the push of §0.284–§0.286; Jeff: "Scoped run and push").** A mutant deleting lead-requests' `if (!denied) return await missedRequest(...)` survived every suite: its pin read `deny.indexOf(LINE) < deny.indexOf('await writeAudit(')`, and a line that is gone has index -1, before everything. The floor that had caught it (`seen >= 15`) had one to spare once §0.286 added a sixteenth. The review then found the same hole on the six CRM wipes' Admin gates — deleting any passed every unit test (the members' wipe has no outer gate to stand in: its gate deleted failed check-fnscope, its return deleted passed).
 
-1. **An order pin holds its earlier line present, in the same assert** — `s.includes(x) && s.indexOf(x) < s.indexOf(y)`; for a position held in a const, `at >= 0 && at < ...`. The earlier side is the left of `<`, the right of `>`; a missing later side already fails. An assert before it in its block holds it too; one after it does not (a return between skips it).
-2. **A floor on a count of code a deletion lowers stands at its count** — and a batch that adds to it raises it, saying the new count and why beside the floor and in its holder (refusal-sweep's G5 table). No guard makes a floor rise with its count. A floor with room passes a deletion. Floors on the files a walk reads, lengths, timings and scores keep their room.
+1. **An order pin holds its earlier line present, in the same assert** — `s.includes(x) && s.indexOf(x) < s.indexOf(y)`; for a position held in a const, `at >= 0 && at < ...`. The earlier side is the left of `<`, the right of `>`; a missing later side already fails. An assert before it in its block holds it too, only where its names mean the same bindings and none is assigned after its declaration (§0.448); one after it does not (a return between skips it).
+2. **A floor on a count of code a deletion lowers stands at its count** — and a batch that adds to it raises it, saying the new count and why beside the floor and in its holder (refusal-sweep's G5 table). No guard makes a floor rise with its count; §0.448 measured them all again and raised 32. A floor with room passes a deletion. Floors on the files a walk reads, lengths, timings and scores keep their room.
 3. **A slice asserts both its anchors, the end after the start** — a missing end runs to the file's end, and every pin on the slice reads the wrong text.
 4. **A gate inside a branch, whose name a request-wide gate may also bind (the six CRM wipes'; users.mjs has none), is pinned by its position** — every org-wide wipe opens with its own `requireRole(auth, ['Admin'], headers)` and its return, read straight after the branch opens (tests/one-delete-path.test.mjs). A presence pin whose text occurs twice in its slice holds neither copy (OPEN_ITEMS §4.6).
 
@@ -4942,6 +4942,19 @@ THE GUARD: tests/gate-matrix.test.mjs.
 6. **A dedupe is the one read whose failure is an answer, by Jeff's choice** (§0.293, 23 Nov: "Send alert again"): an alert or a reminder not known to have gone goes again, the org's rules with it (pipeline-alerts.mjs `wasRecentlyAlerted`, task-reminders.mjs `wasReminderSent`; held by tests/own-key.test.mjs) — never skipped on a failed read, and no other read takes this shape without his word.
 
 THE GUARD: tests/failed-reads.test.mjs (every function as every role, the caller's read rejected; each other read rejected alone); tests/integration/failed-reads.itest.mjs.
+
+## 18b260. Nothing Is Declared That Nothing Reads (hard rule)
+
+**Origin (§0.448, Dec 2026; the batch plan's steps 108 and 109; Jeff, 15 Dec, Q42 A and Q114 A).** 386 names stood that nothing read, among them 42 keys App handed to every screen. Some read as working code: eleven sentences had never been drawn, for the card they were handed to takes them by another name.
+
+1. **Every import, const, let, function, class, key taken out of an object, item taken out of a list, state setter and prop is read somewhere**, judged by scope, never by name. What is written and never read is unread; so is a function read only by itself.
+2. **App hands on nothing no one takes**: a context key, a key of a hook's answer, a prop the component's own pattern does not name.
+3. **Outside the rule, on purpose**: a plain parameter (its place is the caller's), a key beside a rest (`const { id, ...rest }` leaves `id` out), a catch's error.
+4. **An exception is named in the test with its reason**, and the test fails once the name is read or gone.
+5. **A harness entry is proved by its own suite**, never by this guard alone: a mutant that removes a name's only read fails here whatever it breaks.
+6. **Code is checked out with LF** (`.gitattributes`). A copy checked out before it keeps its line ends until each file is next written, so an edit script stays EOL-aware. The .md files are left out: the state doc is stored with CRLF.
+
+THE GUARD: tests/unused-bindings.test.mjs; tests/one-delete-path.test.mjs (.gitattributes).
 
 ## 18b259. An Import Makes No Second Account Of A Name; The CSV Imports Are One Window (hard rule)
 

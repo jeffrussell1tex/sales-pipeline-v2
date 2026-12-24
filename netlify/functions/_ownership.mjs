@@ -188,19 +188,6 @@ export function ownerColumnOf(table, entity) {
     return column;
 }
 
-/** The display-name column object. For projection and rendering, never for policy. */
-export function ownerNameColumnOf(table, entity) {
-    const key = ownerNameKeyFor(entity);
-    const column = table?.[key];
-    if (!column) {
-        throw new Error(
-            `_ownership: '${entity}' names '${key}' as its display column, but that property ` +
-            `does not exist on its table.`
-        );
-    }
-    return column;
-}
-
 /**
  * The policy itself, as a predicate over values already read.
  *

@@ -1,6 +1,6 @@
 import React from 'react';
 import { useApp } from '../../AppContext';
-import { dbFetch, dbWrite, requestOrg, stillOrg } from '../../utils/storage';
+import { dbWrite, requestOrg, stillOrg } from '../../utils/storage';
 import { maybeSaid } from '../../utils/refusalWords.js';
 import { accountLinks } from '../../utils/accountRecords.js';
 import { isoLocal } from '../../utils/dateLocal';
@@ -30,7 +30,7 @@ export const quickLogDealLabel = (o, pipelines) => quickLogDealLabeller(pipeline
 
 export default function QuickLogFab() {
     const {
-        activeTab, accounts, contacts, opportunities, visibleAllPipelines, allPipelines, currentUser, activities, setActivities,
+        accounts, contacts, opportunities, visibleAllPipelines, allPipelines, setActivities,
         quickLogOpen, setQuickLogOpen,
         quickLogForm, setQuickLogForm,
         quickLogContactResults, setQuickLogContactResults,

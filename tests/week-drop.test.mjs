@@ -207,7 +207,7 @@ test('dayNameOf reads local parts (no UTC shift); fmtHour keeps the minutes', ()
 // ── the board and the handler: source scans ──────────────────────────────────
 test('WeekBoardView: every job card is draggable (never a won-opportunity placeholder, never mid-write) and every cell is a drop target', () => {
     const s = code(read('src/Tabs/DispatchTab.jsx'));
-    assert.ok(s.includes('const WeekBoardView = ({ jobs, allJobs = jobs, techs, noRows, skills, blocks, blockTypes, anchor, onJobClick, onMove, moveState, onDismiss }) => {'),
+    assert.ok(s.includes('const WeekBoardView = ({ jobs, allJobs = jobs, techs, noRows, blocks, blockTypes, anchor, onJobClick, onMove, moveState, onDismiss }) => {'),
         'module scope; the write and its outcome are the parent’s (onMove / moveState)');
     assert.equal(s.match(/draggable=\{!busy && !j\.isBridge\}/g)?.length, 2, 'the crew rows’ cards and the Needs-a-crew row’s cards');
     assert.ok(s.includes('onDragStart={e => startDrag(e, j, tech.id)} onDragEnd={endDrag}'), 'a crew-row card carries its row’s technician');

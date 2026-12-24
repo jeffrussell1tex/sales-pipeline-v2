@@ -1,10 +1,9 @@
 // settings/salesProcess/IndustriesDetail.jsx
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useRef, useMemo } from 'react';
 import { useLocalLayer } from '../../../hooks/useLocalLayer';
 import { useRegisterSave } from '../shared/useRegisterSave.js';
 import { useTyped } from '../shared/useTyped.js';
 import { createPortal } from 'react-dom';
-import { dbFetch } from '../../../utils/storage';
 import { T } from '../shared/tokens.js';
 import { putSettings, settingsSaid, keptAfterCancel } from '../shared/saveSettings.js';
 import { usePanelRevs } from '../shared/usePanelRevs.js';

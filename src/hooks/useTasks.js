@@ -195,7 +195,6 @@ export function useTasks(deps) {
         taskModalError,
         setTaskModalError,
         taskModalSaving,
-        setTaskModalSaving,
         loadTasks,
         handleDeleteTask,
         handleSaveTask,

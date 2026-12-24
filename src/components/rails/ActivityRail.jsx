@@ -4,7 +4,6 @@ import AttachmentsStrip from '../documents/AttachmentsStrip';
 import AccountPicker from './AccountPicker';
 import { useListKeys } from '../../hooks/useListKeys';
 import HiddenLink from './HiddenLink';
-import { dbFetch } from '../../utils/storage';
 import { T } from '../../tokens.js';
 import { matchSearch, searchKey } from '../../utils/searchMatch.js';
 import { dealText, dealSubline, isMergeArchived, linkRefusal, HIDDEN_ACCOUNT, HIDDEN_DEAL } from '../../utils/pickLink.js';
@@ -143,7 +142,7 @@ const EMPTY_ACTIVITY = {
 
 export default function ActivityRail() {
     const {
-        opportunities, contacts, accounts, settings, currentUser,
+        opportunities, contacts, accounts, settings,
         showActivityModal, setShowActivityModal,
         editingActivity, setEditingActivity,
         activityInitialContext, setActivityInitialContext,
@@ -151,16 +150,10 @@ export default function ActivityRail() {
         activityModalSaving,
         handleSaveActivity,
         setFollowUpPrompt,
-        setContacts, setAccounts,
-        contactRailId, setContactRailId,
-        contactRailMode, setContactRailMode,
-        accountRailId, setAccountRailId,
-        accountRailMode, setAccountRailMode,
         escapeBlocked,
     } = useApp();
 
     const isOpen    = !!showActivityModal;
-    const isEditing = true; // Activity rail is always in edit/create mode
 
     // ── Form state ─────────────────────────────────────────────────────────────
     const [formData,     setFormData]     = useState({ ...EMPTY_ACTIVITY, date: today() });
@@ -299,7 +292,6 @@ export default function ActivityRail() {
 
         const answered = await handleSaveActivity(saveData, {
             editingActivity,
-            currentUser,
             opportunities,
             setShowActivityModal: (open) => { if (!open) closeRail(); },
             setFollowUpPrompt,

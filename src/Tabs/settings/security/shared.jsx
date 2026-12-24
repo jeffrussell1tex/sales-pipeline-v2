@@ -1,5 +1,5 @@
 // settings/security/shared.jsx
-import React, { useState, useEffect, useRef } from 'react';
+import React from 'react';
 import AnchoredMenu from '../../../components/ui/AnchoredMenu.jsx';
 import { T } from '../shared/tokens.js';
 

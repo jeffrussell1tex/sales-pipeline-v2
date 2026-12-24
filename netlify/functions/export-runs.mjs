@@ -38,7 +38,7 @@ export const handler = async (event) => {
 
     const auth = await verifyAuth(event);
     if (auth.error) return { statusCode: auth.status || 401, headers: HEADERS, body: JSON.stringify({ error: auth.error }) };
-    const { userId, orgId, userRole } = auth;
+    const { userId, orgId } = auth;
 
     // Export is an Admin's (state §0.169). A run hands over a whole table —
     // every owner's rows — so any writer could take the org's data out as a

@@ -670,15 +670,12 @@ export default function AccountsTab() {
         opportunities, contacts, activities, tasks, settings,
         myIdHere, activeOrgId, userRole,
         exportToCSV, exportingCSV,
-        showConfirm, softDelete, setUndoToast,
         getSubAccounts,
         visibleAccounts: allVisibleAccounts,
         handleDeleteAccounts,
         setCsvImportType, setShowCsvImportModal,
-        accountRailId, setAccountRailId, accountRailMode, setAccountRailMode,
+        setAccountRailId, setAccountRailMode,
         setViewingAccount,
-        selectedAccounts, setSelectedAccounts,
-        isMobile,
         accountsDeepFilter = null, setAccountsDeepFilter = () => {},
     } = useApp();
 

@@ -33,7 +33,7 @@ import { requestDay, requestYear } from './_screenDay.mjs';   // the day an invo
 import { normaliseJob } from './dispatch-jobs.mjs';
 import {
     canTransition, isInvoiceEditable, isLiveInvoice, cleanInvoicePatch, linesFromJobItems,
-    invoiceTotals, dueDateFromTerms, dueDateFollowing, isYmd, mirrorForJob, DEFAULT_PAYMENT_TERMS, invoiceTaxRateOfQuote,
+    invoiceTotals, dueDateFromTerms, dueDateFollowing, isYmd, DEFAULT_PAYMENT_TERMS, invoiceTaxRateOfQuote,
 } from '../../src/utils/invoices.js';
 import { defaultTermsOf } from '../../src/utils/paymentTerms.js';
 

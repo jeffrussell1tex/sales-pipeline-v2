@@ -186,10 +186,6 @@ export const CompanyCalendarDetail = ({ settings, setSettings, onBack }) => {
             // Merge: keep custom holidays, replace all observed/federal entries with fresh API data
             const fresh = data.holidays; // observed entries from API
             const preserved = customHolidays; // user-added custom entries survive
-            const merged = [...fresh, ...preserved].sort((a, b) => {
-                const toMs = s => { try { return new Date(`${s} ${year}`).getTime(); } catch { return 0; } };
-                return toMs(a.date) - toMs(b.date);
-            });
             // Store fresh federal list separately so FEDERAL_HOLIDAYS const stays in sync
             // putSettings throws on non-2xx, so this reaches the catch below. The
             // old bare dbFetch did not, and a rejected save still reported

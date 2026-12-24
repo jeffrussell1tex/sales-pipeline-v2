@@ -177,7 +177,7 @@ const HERE = ACCOUNTS.filter((a) => a.orgId === ORG);
 const ctxOf = ({ me = ADA, role = 'Admin', accounts = HERE, contacts = [], leads = [] } = {}) => new Proxy({
     settings: { users: USERS }, leads, accounts, visibleAccounts: accounts, opportunities: [], contacts, visibleContacts: contacts, activities: [], tasks: [],
     loads: {}, activeOrgId: ORG, userRole: role, canSeeAll: role === 'Admin' || role === 'Manager', isMobile: false,
-    myIdHere: me ? me.id : null, getSubAccounts: () => [], selectedAccounts: [], selectedContacts: [], contactsSortBy: 'lastName', exportingCSV: null,
+    myIdHere: me ? me.id : null, getSubAccounts: () => [], contactsSortBy: 'lastName', exportingCSV: null,
 }, { get(t, k) { if (k in t) return t[k]; if (typeof k === 'string' && /^(set|handle|show|load|add|export|soft|complete|fetch)/.test(k)) return noop; return undefined; } });
 const withStore = (store, fn) => {
     const was = globalThis.localStorage, hadWindow = 'window' in globalThis;
@@ -319,7 +319,7 @@ test('AO4 the wiring: Mine, the Owner and Assign Rep filters, the cell, sort and
     assert.ok(m.includes('onLanded: (landed) => setAccounts(prev => [...prev, ...landed.map(r => ({ ...r, orgId: askedOrg }))])'), 'an account import\'s accounts');
     // Repointed in §0.368 (A2): the copy kept is the copy sent without its left-out marker (leaveOut.js shownRow); in §0.379 an
     // edit's is the list's row with what was sent laid over it (tests/account-rail.test.mjs AR1e runs it).
-    assert.ok(read('src/hooks/useAccounts.js').includes("const saved = data.account || (method === 'PUT' ? { ...(editingAccount || editingSubAccount), ...sentBody(payload) } : { ...shownRow(payload), orgId: askedOrg });"), 'an account create\'s copy sent');
+    assert.ok(read('src/hooks/useAccounts.js').includes("const saved = data.account || (method === 'PUT' ? { ...editingAccount, ...sentBody(payload) } : { ...shownRow(payload), orgId: askedOrg });"), 'an account create\'s copy sent');
     assert.ok(read('src/hooks/useContacts.js').includes('data.contact || { ...newContact, orgId: askedOrg }'), 'a contact create\'s copy sent');
     assert.ok(read('src/components/rails/AccountPicker.jsx').includes('const saved = data.account || { ...newAccount, orgId: askedOrg };'), 'a picker create\'s copy sent');
     // what is sent is unchanged: the org is the server's

@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
-import { parseHarness, literalsOf, importsOf, normal, filesOf, scopeOf, matchesOf, entryKey } from '../scripts/_scope.mjs';
+import { parseHarness, literalsOf, importsOf, normal, filesOf, scopeOf, matchesOf, mutantOf, staleCheck, staleWords, entryKey } from '../scripts/_scope.mjs';
 
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 
@@ -75,16 +75,27 @@ test("the scope: the batch's own (not at the base exactly: new, renamed, re-anch
     assert.equal(matchesOf('one\r\ntwo one\ntwo', 'one\ntwo'), 2, "the harness's matching: any line ending");
 });
 
+test('the stale check: an anchor its file lacks, a file that is gone, and an anchor its file holds twice — every entry, older ones too; a mutant in its file\'s own line endings', () => {
+    const tree = { 'src/a.js': 'one\r\ntwo\r\n// back\r\n<b>back</b>\r\n' };
+    const M = [['ok', 'src/a.js', 'one\ntwo', 'x'], ['gone', 'src/a.js', 'three', 'x'], ['no file', 'src/b.js', 'one', 'x'], ['twice', 'src/a.js', 'back', 'x']];
+    const got = staleCheck(M, { isFile: (p) => p in tree, read: (p) => tree[p] });
+    assert.deepEqual([got.stale, got.notUnique].map((l) => l.map((m) => m[0])), [['gone', 'no file'], ['twice']]);
+    assert.deepEqual(staleWords(got).map((w) => w.split('\n')[0]), ['STALE  gone', 'STALE  no file', 'NOT UNIQUE  twice']);
+    assert.equal(mutantOf(tree['src/a.js'], 'one\ntwo', '$&\nz'), '$&\r\nz\r\n// back\r\n<b>back</b>\r\n');
+    assert.equal(mutantOf('one\ntwo', 'two', 'a\r\nb'), 'one\na\nb');
+    // The full run stops on either before its baseline (state §0.448): it mutated an anchor's first match, and said nothing.
+    const full = read('scripts/mutate-import.mjs');
+    const at = full.indexOf("\nconst wrong = staleWords(staleCheck(mutations, { isFile: repoIsFile, read }));\nif (wrong.length) { console.log(`${wrong.join('\\n')}\\nRepoint those before grading anything.`); process.exit(1); }\n");
+    assert.ok(at >= 0 && at < full.indexOf('\nconst baseline = runSuitesOut(SUITE_LIST);'), 'REGRESSION: the full run grades over a stale or repeated anchor');
+});
+
 test('mutate-scope.mjs: the stale check over every entry first, a green baseline before grading, each mutant through the sidecar, a red exit on any survivor', () => {
     const s = read('scripts/mutate-scope.mjs');
     for (const line of [
         "import { armRestoreOnExit, withMutant } from './_mutant.mjs';",
         "const editedTests = changedFiles.filter((f) => suites.includes(f));",
-        "const isFile = (p) => { try { return statSync(p).isFile() && realpathSync.native(p).replace(/\\\\/g, '/').endsWith(`/${p}`); } catch { return false; } };",
-        "const stale = mutations.filter(([, f, from]) => src(f) === null || matchesOf(src(f), from) === 0);",
-        // Every entry's anchor its file's only match, not only the batch's own: §0.252 wrote "Back to the form" into a
-        // comment above the button an older entry named, and that mutant edited the comment (state §0.255).
-        "const notUnique = mutations.filter(([, f, from]) => src(f) !== null && matchesOf(src(f), from) > 1);",
+        'const { stale, notUnique } = staleCheck(mutations, { isFile, read });',
+        'for (const line of staleWords({ stale, notUnique })) console.log(line);',
         "if (stale.length || notUnique.length) { console.log('Repoint those before grading anything.'); process.exit(1); }",
         'const baseline = runSuitesOut(suites);',
         'const solo = soloBaseline(suites);',

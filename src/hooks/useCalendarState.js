@@ -7,11 +7,10 @@ import { isoLocal, todayLocal } from '../utils/dateLocal';
 const NO_EVENTS = [];
 
 export function useCalendarState(activeOrgId) {
-    // The values below that hold the org's events, connections, deals or a rep
-    // belong to the org on screen (state §0.174): registered with
-    // useOrgBoundState, and put back by resetOnOrgSwitch when the org switches.
-    // The view's choices (the view, the offset, the toggles, the provider and the
-    // log-from-calendar dates) stay plain useState.
+    // The values below that hold the org's events or deals belong to the org on
+    // screen (state §0.174): registered with useOrgBoundState, and put back by
+    // resetOnOrgSwitch when the org switches. The log-from-calendar dates stay
+    // plain useState.
     const resets = [];
     // Calendar strip
     const [calendarEvents, setCalendarEvents] = useOrgBoundState(resets, []);
@@ -32,17 +31,6 @@ export function useCalendarState(activeOrgId) {
     useEffect(() => { setCalendarStripOrg(activeOrgId); }, [activeOrgId]);
     const calendarHere = !!activeOrgId && calendarStripOrg === activeOrgId;
 
-    // Calendar view
-    const [calView, setCalView] = useState('week');
-    const [calOffset, setCalOffset] = useState(0);
-    const [showCalConfig, setShowCalConfig] = useOrgBoundState(resets, false);
-    const [calShowGcal, setCalShowGcal] = useState(true);
-    const [calShowCalls, setCalShowCalls] = useState(true);
-    const [calShowMeetings, setCalShowMeetings] = useState(true);
-    const [calShowWeekends, setCalShowWeekends] = useState(true);
-    const [calRepFilter, setCalRepFilter] = useOrgBoundState(resets, 'all');
-    const [calProvider, setCalProvider] = useState('google');
-
     // Log from Calendar
     const [logFromCalOpen, setLogFromCalOpen] = useOrgBoundState(resets, false);
     const [logFromCalDateFrom, setLogFromCalDateFrom] = useState(() => {
@@ -61,18 +49,6 @@ export function useCalendarState(activeOrgId) {
     const [meetingPrepOpen, setMeetingPrepOpen] = useOrgBoundState(resets, false);
     const [meetingPrepOppId, setMeetingPrepOppId] = useOrgBoundState(resets, null);
 
-    // ── Calendar connections (loaded from /calendar-connections on mount) ──────
-    // userConnections: array of { id, provider, calendarEmail, connectedAt }
-    // orgConnections:  array of { id, provider, calendarName, calendarEmail, connectedAt }
-    const [userCalConnections, setUserCalConnections] = useOrgBoundState(resets, []);
-    const [orgCalConnections, setOrgCalConnections] = useOrgBoundState(resets, []);
-    const [calConnectionsLoading, setCalConnectionsLoading] = useOrgBoundState(resets, false);
-    const [calConnectionsError, setCalConnectionsError] = useOrgBoundState(resets, null);
-
-    // Tracks which provider + scope is currently being disconnected (for spinner state)
-    // e.g. { id: 'ucal_123', scope: 'user' } or null
-    const [calDisconnecting, setCalDisconnecting] = useOrgBoundState(resets, null);
-
     // Set when the app lands back from the OAuth callback redirect
     // (?calconnect=success|error) — used to show a toast/banner in the Calendar tab. Handed out under the strip's tag
     // (state §0.249, review fixes, last pass): the switch's own render never draws the last org's outcome.
@@ -87,15 +63,6 @@ export function useCalendarState(activeOrgId) {
         calendarPartial: calendarHere ? calendarPartial : null, setCalendarPartial,
         calendarConnected: calendarHere && calendarConnected, setCalendarConnected,
         calendarRead: calendarHere && calendarRead, setCalendarRead,
-        calView, setCalView,
-        calOffset, setCalOffset,
-        showCalConfig, setShowCalConfig,
-        calShowGcal, setCalShowGcal,
-        calShowCalls, setCalShowCalls,
-        calShowMeetings, setCalShowMeetings,
-        calShowWeekends, setCalShowWeekends,
-        calRepFilter, setCalRepFilter,
-        calProvider, setCalProvider,
         logFromCalOpen, setLogFromCalOpen,
         logFromCalDateFrom, setLogFromCalDateFrom,
         logFromCalDateTo, setLogFromCalDateTo,
@@ -108,12 +75,6 @@ export function useCalendarState(activeOrgId) {
         meetingPrepEvent, setMeetingPrepEvent,
         meetingPrepOpen, setMeetingPrepOpen,
         meetingPrepOppId, setMeetingPrepOppId,
-        // Connections
-        userCalConnections, setUserCalConnections,
-        orgCalConnections, setOrgCalConnections,
-        calConnectionsLoading, setCalConnectionsLoading,
-        calConnectionsError, setCalConnectionsError,
-        calDisconnecting, setCalDisconnecting,
         // The connect-return outcome as the screens see it: the org's own, or none (last pass) — the panel's line,
         // Company calendar and Connected apps never say the last org's Connect in the new org's first frame.
         calConnectResult: calendarHere ? calConnectResult : null, setCalConnectResult,

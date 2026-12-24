@@ -66,7 +66,6 @@ export function useModalState() {
     // arr, fromLeadId } | null.
     const [newDealSeed, setNewDealSeed] = useOrgBoundState(resets, null);
     const [editingTask, setEditingTask] = useOrgBoundState(resets, null);
-    const [editingContact, setEditingContact] = useOrgBoundState(resets, null);
     const [editingActivity, setEditingActivity] = useOrgBoundState(resets, null);
     // The read-only activity viewer (state §0.93): the row being read, or null.
     // Rendered by ActivityDetailDialogHost in ModalLayer; Edit hands the row to
@@ -139,7 +138,6 @@ export function useModalState() {
         editingOpp, setEditingOpp,
         newDealSeed, setNewDealSeed,
         editingTask, setEditingTask,
-        editingContact, setEditingContact,
         editingActivity, setEditingActivity,
         viewingActivity, setViewingActivity,
         activityInitialContext, setActivityInitialContext,

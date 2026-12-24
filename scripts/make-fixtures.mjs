@@ -37,6 +37,7 @@
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { csvText } from '../src/utils/csvCells.js';
 
 // ── args ─────────────────────────────────────────────────────────────────────
 
@@ -75,20 +76,6 @@ if (REP === OTHER) {
     console.error('  REFUSING: --rep and --other are the same string. The refused cases would be indistinguishable from the allowed ones.');
     process.exit(1);
 }
-
-// ── CSV writer ───────────────────────────────────────────────────────────────
-// Both importers parse quotes and doubled quotes ("" -> ") and TRIM each field,
-// so leading/trailing spaces in a value are lost either way. Quote defensively:
-// a comma inside a value silently shifts every column to its right, and the
-// importers have no way to report that.
-
-const cell = (v) => {
-    const s = v === null || v === undefined ? '' : String(v);
-    return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-};
-
-const toCsv = (headers, rows) =>
-    [headers.map(cell).join(','), ...rows.map(r => r.map(cell).join(','))].join('\r\n') + '\r\n';
 
 // ── accounts ─────────────────────────────────────────────────────────────────
 // Header names are chosen to score 1.0 against csvAutoMap's ALIASES so the
@@ -159,9 +146,8 @@ const contacts = [
 // deal, not an unowned one. The unassigned-owner case is covered by accounts
 // (Cinder, Fenwick) and leads instead, where no such default exists.
 //
-// Stage and Products values come from the SHIPPED vocabularies in
-// src/utils/constants.js (`stages`, `productOptions`). Nothing validates either
-// on import -- buildOpportunityRow only substitutes a default for an EMPTY
+// Stage values come from the SHIPPED list in src/utils/constants.js
+// (`stages`). Nothing validates one on import -- buildOpportunityRow only substitutes a default for an EMPTY
 // stage -- so an invented value lands in the database as an unrecognised stage
 // that groups into no funnel column. 'Negotiation/Review' is the real name;
 // 'Negotiation' is not.
@@ -224,10 +210,10 @@ const leads = [
 mkdirSync(OUT, { recursive: true });
 
 const files = [
-    [`${PREFIX}-accounts.csv`,      toCsv(ACCOUNT_HEADERS, accounts)],
-    [`${PREFIX}-contacts.csv`,      toCsv(CONTACT_HEADERS, contacts)],
-    [`${PREFIX}-opportunities.csv`, toCsv(OPPORTUNITY_HEADERS, opportunities)],
-    [`${PREFIX}-leads.csv`,         toCsv(LEAD_HEADERS, leads)],
+    [`${PREFIX}-accounts.csv`,      csvText(ACCOUNT_HEADERS, accounts)],
+    [`${PREFIX}-contacts.csv`,      csvText(CONTACT_HEADERS, contacts)],
+    [`${PREFIX}-opportunities.csv`, csvText(OPPORTUNITY_HEADERS, opportunities)],
+    [`${PREFIX}-leads.csv`,         csvText(LEAD_HEADERS, leads)],
 ];
 
 for (const [name, body] of files) {

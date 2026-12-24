@@ -190,7 +190,7 @@ export const runDigest = async ({ now = new Date(), clock = Date.now, until = In
                 const went  = await sentOn(user, day);
                 const wants = (kind, pref = kind) => wantsDigest(resolvedProfile, pref) && !went.has(kind);
                 const textOf = (counts) => (wantsSms(resolvedProfile, 'digest')
-                    ? { to: mobile || phone, body: smsTemplates.digestSummary({ orgId: user.orgId, repName: user.name, taskCount: 0, overdueCount: 0, ...counts }) } : null);
+                    ? { to: mobile || phone, body: smsTemplates.digestSummary({ orgId: user.orgId, taskCount: 0, overdueCount: 0, ...counts }) } : null);
 
                 // ── Tasks due today, and overdue ──────────────────────────────────
                 // A member's digest reads what they OWN — their app id as the owner, in

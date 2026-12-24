@@ -17,11 +17,11 @@
 // name the repo for git's answers:
 //   node scripts/mutate-scope.mjs [--base <rev>] [--git <repo dir>] [--list]
 // --base: what the batch is measured from (default HEAD — an uncommitted batch); --list: print the scope, run nothing.
-import { readFileSync, statSync, realpathSync } from 'fs';
+import { readFileSync } from 'fs';
 import { execFileSync } from 'child_process';
 import { armRestoreOnExit, withMutant } from './_mutant.mjs';
-import { readersOf, partsOf, gradeParts, runSuites, runSuitesOut, soloBaseline, PARTS, CAUGHT, SURVIVED, HUNG, UNENDED, HANG_MS } from './_likely.mjs';
-import { parseHarness, matchesOf, anchorRe, filesOf, scopeOf, normal } from './_scope.mjs';
+import { readersOf, partsOf, gradeParts, runSuites, runSuitesOut, soloBaseline, repoIsFile as isFile, timeWords, PARTS, CAUGHT, SURVIVED, HUNG, UNENDED, HANG_MS, LONG_MS } from './_likely.mjs';
+import { parseHarness, staleCheck, staleWords, mutantOf, filesOf, scopeOf, normal } from './_scope.mjs';
 
 const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d; };
 const BASE = arg('--base', 'HEAD');
@@ -36,21 +36,15 @@ const changedFiles = [...new Set([
     ...git('diff', '--name-only', BASE).split('\n'),
     ...git('ls-files', '--others', '--exclude-standard').split('\n'),
 ].map((p) => normal(p.trim())).filter(Boolean))];
-// A repo file by its exact name: Windows' disk is blind to case, so a word ('Users') would name users.mjs twice.
-const isFile = (p) => { try { return statSync(p).isFile() && realpathSync.native(p).replace(/\\/g, '/').endsWith(`/${p}`); } catch { return false; } };
 const read = (p) => readFileSync(p, 'utf8');
 const editedTests = changedFiles.filter((f) => suites.includes(f));
 const scope = scopeOf({ mutations, base, changedFiles, editedTests, testFiles: (t) => filesOf(t, { isFile, read }) });
 
 // 1. The stale check, over every entry.
-const text = new Map();
-const src = (f) => { if (!text.has(f)) text.set(f, isFile(f) ? read(f) : null); return text.get(f); };
-const stale = mutations.filter(([, f, from]) => src(f) === null || matchesOf(src(f), from) === 0);
-const notUnique = mutations.filter(([, f, from]) => src(f) !== null && matchesOf(src(f), from) > 1);
+const { stale, notUnique } = staleCheck(mutations, { isFile, read });
 console.log(`Base ${BASE}; ${changedFiles.length} files changed; ${editedTests.length} SUITES test(s) edited: ${editedTests.join(', ') || 'none'}`);
 console.log(`Stale check: ${mutations.length} entries; ${stale.length} stale; ${notUnique.length} not their file's only match`);
-for (const [n, f] of stale) console.log(`STALE  ${n}\n       anchor not found in ${f}`);
-for (const [n, f] of notUnique) console.log(`NOT UNIQUE  ${n}\n       its anchor matches more than once in ${f}`);
+for (const line of staleWords({ stale, notUnique })) console.log(line);
 console.log(`Scope: ${scope.entries.length} entries — ${scope.own} the batch's own, ${scope.changed} on files it changed, ${scope.tested} on the ${scope.testedFiles.size} files its edited tests read, import or run`);
 if (LIST) {
     for (const m of scope.entries) console.log(`  [${scope.why.get(m).join(',')}]  ${m[0]}  (${m[1]})`);
@@ -79,20 +73,21 @@ console.log(`Baseline: each of the ${solo.soloMs.size} suites green alone too.`)
 console.log(`Each mutant has ${HANG_MS / 60000} min for its runs; one past it reads HUNG, never caught, and the run exits non-zero.\n`);
 const readers = readersOf(suites, { isFile, read });
 armRestoreOnExit();
-const toFileEol = (t, s) => (s.includes('\r\n') ? t.replace(/\r?\n/g, '\r\n') : t.replace(/\r\n/g, '\n'));
 let survived = 0;
 const hung = [];
+const long = [];
 const caughtBy = Object.fromEntries(PARTS.map((p) => [p, 0]));
 for (const [name, file, from, to] of scope.entries) {
     const original = readFileSync(file, 'utf8');
-    const re = anchorRe(from);
-    const verdict = withMutant(file, original.replace(re, () => toFileEol(to, original)), () => {
+    const begun = Date.now();
+    const verdict = withMutant(file, mutantOf(original, from, to), () => {
         const v = gradeParts(partsOf(file, { suites, readers, soloMs: solo.soloMs }), runSuites);
         if (v.outcome === CAUGHT) caughtBy[v.by]++;
         return v;
     });
     console.log(`${verdict.outcome}  ${name}`);
     if (verdict.outcome === SURVIVED) survived++;
+    if (Date.now() - begun >= LONG_MS) long.push(`${name}  (${timeWords(Date.now() - begun)}, ${file})`);
     if (verdict.outcome === HUNG || verdict.outcome === UNENDED) hung.push(`${name}  (${verdict.outcome}, in the ${verdict.by})`);
     if (verdict.outcome === UNENDED) {
         console.error(`\nSTOPPED at "${name}": its run gave no answer to grade — its processes were not seen to end after its time ran out, or the run was stopped, could not be started or could not be read. Its mutant is off the disk (git status says); look for node processes still running before running again.`);
@@ -103,5 +98,6 @@ for (const [name, file, from, to] of scope.entries) {
 const caught = scope.entries.length - survived - hung.length;
 console.log(`\n${caught}/${scope.entries.length} mutations caught (scoped: ${scope.own} own, ${scope.changed} changed-file, ${scope.tested} edited-test; 0 stale of ${mutations.length}).`);
 console.log(`Caught by: ${PARTS.map((p) => `${caughtBy[p]} the ${p}`).join(' · ')}.`);
+if (long.length) console.log(`${long.length} took ${timeWords(LONG_MS)} or more — on a loaded machine such a one reads HUNG:\n  ${long.join('\n  ')}`);
 if (hung.length) console.log(`${hung.length} HUNG — past ${HANG_MS / 60000} min, never counted caught; each its own commit's to fix:\n  ${hung.join('\n  ')}`);
 process.exit(survived || hung.length ? 1 : 0);

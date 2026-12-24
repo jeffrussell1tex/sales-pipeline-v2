@@ -119,7 +119,7 @@ test('§0.272 every danger confirm that is not a delete names its own button', a
         };
         visit(ast.program);
     }
-    assert.ok(calls.length >= 35, `the scan reads every confirm (found ${calls.length})`);
+    assert.ok(calls.length >= 45, `the scan reads every confirm (found ${calls.length})`);
     assert.deepEqual(offenders, [], 'a danger confirm that is not a delete shows "Delete" on its button');
     // The batch's own, by their words (the product's Deactivate, which nothing called, is gone — §0.441).
     assert.ok(read('src/Tabs/DispatchTab.jsx').includes("a new invoice can be raised for this job.`, go, true, { confirm: 'Void invoice' });"));

@@ -1,5 +1,5 @@
 // settings/integrations/AutomationsDetail.jsx
-import React, { useState, useEffect } from 'react';
+import React from 'react';
 import { useLocalLayer } from '../../../hooks/useLocalLayer';
 import { dbFetch, requestOrg, stillOrg } from '../../../utils/storage';
 import { readRefusal, failureWords, maybeSaid, writeRefusalOf, refusalError, unknownOf, thrownSaid } from '../../../utils/refusalWords.js';
@@ -562,7 +562,6 @@ export const AutomationsDetail = ({ onBack }) => {
     };
 
     const activeCount  = automationList.filter(r => r.active).length;
-    const failingCount = 0; // future: track error rate from runs
 
     const visible = automationList.filter(r => {
         if (filter === 'Active') return  r.active;

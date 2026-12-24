@@ -190,7 +190,7 @@ const press = async (data, answer) => {
     const none = () => {}, quiet = { error: none, warn: none, log: none };
     const h = hookOf()([ACME], (f) => { list = typeof f === 'function' ? f(list) : f; }, none, none, () => 'org_a', () => true, answer, sentBody, shownRow, currentOwnerOf,
         refusalWords, heardRefusal, maybeSaid, landedBefore, failureWords, none, none, quiet, () => ({}), none, none, () => new Map(), (l) => l, 'nameTaken');
-    const answered = await h(data, { editingAccount: ACME, editingSubAccount: null, parentAccountForSub: null, setShowAccountModal: none, setOpportunities: none, setContacts: none });
+    const answered = await h(data, { editingAccount: ACME, parentAccountForSub: null, setShowAccountModal: none, setOpportunities: none, setContacts: none });
     return { list, answered };
 };
 const answerOf = (status, body) => async () => ({ ok: status < 300, status, json: async () => body });

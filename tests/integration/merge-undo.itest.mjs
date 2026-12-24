@@ -5,7 +5,7 @@
 // a deal's account id and account name always move together; Q4 "Undo refuses and explains" — deleting stays as it is.
 //
 // Before: the reverse answered 200 over a record merged away and deleted since (its links moved back to an id that is
-// gone — OPEN_ITEMS §4.7), over a survivor deleted or merged into another record since (that merge's rows pulled
+// gone — state §0.207), over a survivor deleted or merged into another record since (that merge's rows pulled
 // back), and over one made live again; it wrote every link and the survivor's fields back over the edits made since;
 // two sent together both wrote, two audit rows; a contact merge's Undo had never been run here; and there was no GET.
 //
@@ -348,7 +348,7 @@ const nothingWritten = async ({ Y, T, L }, why) => {
     assert.deepEqual(await undoneRows(L), [], `${why}: no merge_undone row`);
 };
 
-test('I4 — the record merged away deleted since (Q4): 409 in words, nothing written — deleting stays as it is (the reverse answered 200 and moved its links back to the deleted id, OPEN_ITEMS §4.7)', async () => {
+test('I4 — the record merged away deleted since (Q4): 409 in words, nothing written — deleting stays as it is (the reverse answered 200 and moved its links back to the deleted id, state §0.207)', async () => {
     const m = await pair('i4');
     await db.delete(accounts).where(eq(accounts.id, m.X));
     const u = await undo(m.L);
@@ -737,7 +737,7 @@ test("I17 — a contact's company is put back by name only while the contact is 
         "merged (state §0.218): X's contact moved to the survivor by id with its name; the other twin's left as it stands (REGRESSION: renamed by name); the survivor's own renamed; one with no id under the name the twin shares left (Q16 — REGRESSION: renamed)");
     const u = await undo(L);
     assert.equal(u.status, 200, JSON.stringify(u.body));
-    assert.deepEqual([u.body.keptLinks, u.body.keptFields], [0, []], "REGRESSION: twins merged and undone with nothing changed — the survivor's own contact counted kept");
+    assert.deepEqual([u.body.keptLinks, u.body.keptFields], [0, []], "REGRESSION: twins merged and undone with nothing changed — a contact counted kept");
     assert.deepEqual([await linkOf(KX), await linkOf(KZ), await linkOf(KY), await linkOf(KL)], [[X, 'I17b Shell PA'], [Z, 'I17b Shell PA'], [Y, 'I17b Shell'], [null, 'I17b Shell PA']],
         "REGRESSION: X's contact left on the survivor, the other twin's under the survivor's name, or the survivor's own renamed apart from its id");
 });

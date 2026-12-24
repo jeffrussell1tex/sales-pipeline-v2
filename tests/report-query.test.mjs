@@ -295,7 +295,7 @@ test('a saved report OPENS into the builder and saves back to its own row; the n
     const header = s.slice(s.indexOf('\nconst BuilderHeader = ('), s.indexOf('\nfunction SavedReportsTab('));
     assert.ok(header.length > 800 && header.length < 6000, 'the header slice is bounded');
     assert.ok(!header.includes('<input'), 'REGRESSION: a form control in the header: the name is typed outside it');
-    assert.ok(s.includes('function SavedReportsTab({ showConfirm, accounts = [], reportData, reportsOpps, reportsTimedActivities, activities, sellers = [], scopeMembers = [], settings, currentUser, savedReportsList: savedReportsListProp, setSavedReportsList: setSavedReportsListProp, savedReportsUnread = \'\', onReadSavedAgain, linkDeals = [], contacts = [], gateIds }) {'));
+    assert.ok(s.includes('function SavedReportsTab({ showConfirm, accounts = [], reportData, reportsOpps, activities, sellers = [], scopeMembers = [], settings, currentUser, savedReportsList: savedReportsListProp, setSavedReportsList: setSavedReportsListProp, savedReportsUnread = \'\', onReadSavedAgain, linkDeals = [], contacts = [], gateIds }) {'));
     assert.ok(s.includes('    const builderData = () => reportData;'), 'the lists it runs over are the rule\'s, the sliced leads among them, never the raw arrays (tests/report-scope.test.mjs runs them)');
     assert.ok(!s.includes("setBuilderTab('data')"), 'the tab key is Data — a lowercase key showed no tab');
 });

@@ -1,8 +1,7 @@
 // settings/salesProcess/FlatListDetail.jsx
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useRef } from 'react';
 import { useRegisterSave } from '../shared/useRegisterSave.js';
 import { useTyped } from '../shared/useTyped.js';
-import { dbFetch } from '../../../utils/storage';
 import { putSettings, settingsSaid, keptAfterCancel } from '../shared/saveSettings.js';
 import { usePanelRevs } from '../shared/usePanelRevs.js';
 import { T } from '../shared/tokens.js';

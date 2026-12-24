@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { dbFetch, requestOrg, stillOrg } from '../utils/storage';
-import { readRefusal, failureWords, maybeSaid, writeRefusal } from '../utils/refusalWords.js';
+import { failureWords, maybeSaid, writeRefusal } from '../utils/refusalWords.js';
 
-export function useUserHandlers({ setSettings, showConfirm, showModal, setLastCreatedRepId, setShowUserModal }) {
+export function useUserHandlers({ setSettings, showModal, setLastCreatedRepId, setShowUserModal }) {
     const [userModalError, setUserModalError] = useState(null);
     // The field a refusal names (`body.field`), beside its words (state §0.366's rider): Work Email was drawn red for any
     // refusal — a role or a team refused read as the address. Read only while an error stands.

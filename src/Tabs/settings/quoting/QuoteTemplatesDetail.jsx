@@ -3,7 +3,7 @@
 // Since §0.442 (guide §18b255) a template holds the lines a quote starts with (QuoteTemplateWindow.jsx; the rules in
 // src/utils/quoteTemplates.js): "Visible to" and Default decide what the Quotes tab's picker offers. Nothing here is invented:
 // an org that saved none sees none, and a Save sends only the settings changed. What no quote reads yet says so (KEPT).
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useApp } from '../../../AppContext';
 import { useLocalLayer } from '../../../hooks/useLocalLayer';
 import { useRegisterSave } from '../shared/useRegisterSave.js';

@@ -50,7 +50,7 @@ export const handler = async (event) => {
     const auth = await verifyAuth(event);
     if (auth.error) return { statusCode: auth.status || 401, headers: CORS, body: JSON.stringify({ error: auth.error }) };
 
-    const { userId, orgId, userRole } = auth;
+    const { userId, orgId } = auth;
 
     // Admin only — this reconciles the whole roster.
     const forbidden = requireRole(auth, ['Admin'], CORS);

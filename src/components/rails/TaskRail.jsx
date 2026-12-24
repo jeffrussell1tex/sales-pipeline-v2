@@ -155,18 +155,18 @@ const EMPTY_TASK = {
 
 export default function TaskRail() {
     const {
-        tasks, opportunities, accounts, contacts, activities, settings, currentUser,
+        tasks, opportunities, accounts, contacts, activities, settings,
         taskRailId, setTaskRailId,
         taskRailMode, setTaskRailMode,
         railStack, setRailStack,
-        contactRailId, setContactRailId, contactRailMode, setContactRailMode,
-        accountRailId, setAccountRailId, accountRailMode, setAccountRailMode,
+        setContactRailId, setContactRailMode,
+        setAccountRailId, setAccountRailMode,
         editingTask, setEditingTask,
         handleSaveTask,
         handleDeleteTask,
         handleCompleteTask,
         handleSaveActivity,
-        setShowActivityModal, setEditingActivity, setActivityInitialContext, setViewingActivity,
+        setViewingActivity,
         setFollowUpPrompt, setPressNotices,
         taskModalError, setTaskModalError,
         taskModalSaving,
@@ -513,7 +513,6 @@ export default function TaskRail() {
                 // is said in the press's notice with the notes.
                 const { answer, sent } = await saveDroppingRefused((body) => (stillOrg(askedOrg) ? handleSaveActivity(body, {
                     editingActivity: null,
-                    currentUser,
                     opportunities,
                     setShowActivityModal: () => {},
                     // A follow-up is offered for a task completed, on the rail it was completed on: one not

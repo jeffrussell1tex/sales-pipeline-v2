@@ -2064,7 +2064,7 @@ Scoped run over the quotes and Dispatch group; Karen check of Quotes; a Dispatch
 
 ### 108. Unused bindings, dead code and housekeeping
 
-*housekeeping · L · low*
+*housekeeping · L · low* · **BUILT 24 Dec 2026 (§0.448, with step 109; harness deferred; not pushed)**
 
 dead-code-328 narrowed: QuotaRepCard goes in the Sales Manager batch and the Viewing bar and SliceDropdown stay (VS4, Q5 A — the Viewing bar's file, ViewingBar.jsx, deleted in §0.368, its rebuild still filed); dead-code-account-rollup narrowed to Reports c.opportunityId (:6193) and the unread visible* lists (getAccountRollup is gone). From Jeff, below (handleEditUser): decided 15 Dec, ANSWERS-2.md Q42 A (remove it).
 
@@ -2089,7 +2089,7 @@ From Jeff: handleEditUser.
 
 ### 109. Harness scripts and test guards
 
-*tooling · L · low*
+*tooling · L · low* · **BUILT 24 Dec 2026 (§0.448, with step 108; harness deferred; not pushed)**
 
 The rest of the harness scripts (stale setError mutants, the full harness's AMBIGUOUS print - narrowed, the stale check already refuses NOT UNIQUE) and the test guards.
 

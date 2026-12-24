@@ -144,7 +144,6 @@ const PRED_SENIORITY = [
     { kw: ['manager','lead'], v: 0.35 },
 ];
 function seniorityScore(title) {
-    const t = String(title || '').toLowerCase();
     for (const s of PRED_SENIORITY) if (s.kw.some(k => wordMatch(title, k))) return s.v;
     return 0.15;
 }

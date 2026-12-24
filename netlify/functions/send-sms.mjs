@@ -15,7 +15,7 @@ import { appLink } from '../../src/utils/appLinks.js';
  *
  *   await sendSms({
  *     to: '+15559876543',
- *     body: smsTemplates.taskReminder({ repName: 'Jane', taskTitle: 'Follow up with Acme' }),
+ *     body: smsTemplates.taskReminder({ taskTitle: 'Follow up with Acme' }),
  *   });
  *
  * It answers no request (state §0.418): its handler, open to whoever held one shared secret, had no caller.
@@ -149,9 +149,9 @@ export const smsTemplates = {
 
     /**
      * Task reminder — sent at task reminder time.
-     * @param {{ repName, taskTitle, dueDate, dueTime }} data
+     * @param {{ taskTitle, dueDate, dueTime }} data
      */
-    taskReminder({ repName, taskTitle, dueDate, dueTime, taskId, orgId }) {
+    taskReminder({ taskTitle, dueDate, dueTime, taskId, orgId }) {
         const when = dueTime ? `${dueDate} at ${dueTime}` : dueDate;
         return `Accelerep reminder: Task due ${when}\n"${taskTitle}"\nView: ${appLink(appUrl, { kind: 'task', id: taskId, org: orgId })}`;
     },
@@ -174,9 +174,9 @@ export const smsTemplates = {
 
     /**
      * Deal assigned to rep.
-     * @param {{ repName, dealName, account, assignedBy }} data
+     * @param {{ dealName, account, assignedBy }} data
      */
-    dealAssigned({ repName, dealName, account, assignedBy, opportunityId, orgId }) {
+    dealAssigned({ dealName, account, assignedBy, opportunityId, orgId }) {
         return `Accelerep: ${assignedBy} assigned you "${dealName}" (${account || 'No account'})\nView: ${appLink(appUrl, { kind: 'deal', id: opportunityId, org: orgId })}`;
     },
 
@@ -190,9 +190,9 @@ export const smsTemplates = {
 
     /**
      * Deal closed won — celebratory.
-     * @param {{ repName, dealName, account, arr }} data
+     * @param {{ repName, dealName, arr }} data
      */
-    dealClosedWon({ repName, dealName, account, arr }) {
+    dealClosedWon({ repName, dealName, arr }) {
         const fmtArr = arr ? ` ($${Math.round(arr).toLocaleString()})` : '';
         return `🎉 Accelerep: "${dealName}"${fmtArr} marked Closed Won! Great work, ${repName}!`;
     },
@@ -223,9 +223,9 @@ export const smsTemplates = {
 
     /**
      * Daily digest summary (brief — directs to app for detail).
-     * @param {{ repName, taskCount, overdueCount }} data
+     * @param {{ taskCount, overdueCount }} data
      */
-    digestSummary({ repName, taskCount, overdueCount, orgId }) {
+    digestSummary({ taskCount, overdueCount, orgId }) {
         const parts = [];
         if (taskCount > 0) parts.push(`${taskCount} task${taskCount !== 1 ? 's' : ''} due today`);
         if (overdueCount > 0) parts.push(`${overdueCount} overdue`);

@@ -29,9 +29,8 @@ export function useQuotes(deps = {}) {
     const [quotes, setQuotes]   = useState([]);
     const [products, setProducts] = useState([]);
 
-    // ── Modal / saving state ──────────────────────────────────────────────────
-    const [quoteModalError, setQuoteModalError]     = useState(null);
-    const [quoteModalSaving, setQuoteModalSaving]   = useState(false);
+    // ── Modal state ───────────────────────────────────────────────────────────
+    const [quoteModalError, setQuoteModalError] = useState(null);
 
     // ── Deep link: navigate from opp modal → Quotes tab pre-filtered ─────────
     const [quotesDeepLinkOppId, setQuotesDeepLinkOppId] = useState(null);
@@ -72,7 +71,6 @@ export function useQuotes(deps = {}) {
     const handleSaveQuote = useCallback(async (formData, editingQuote = null, { onFailure } = {}) => {
         const askedOrg = requestOrg();   // after an org switch its answer changes nothing (state §0.175)
         setQuoteModalError(null);
-        setQuoteModalSaving(true);
         const fail = (words, unknown) => { if (!onFailure || onFailure({ words, unknown }) !== true) setQuoteModalError(words); return null; };
         try {
             const isEdit = !!editingQuote;
@@ -132,8 +130,6 @@ export function useQuotes(deps = {}) {
         } catch (err) {
             if (!stillOrg(askedOrg)) return null;
             return fail(maybeSaid('The quote', 'saved', failureWords(err)), true);
-        } finally {
-            setQuoteModalSaving(false);
         }
     }, []);
 
@@ -205,7 +201,6 @@ export function useQuotes(deps = {}) {
         loadQuotes, loadProducts,
         // Quote ops
         quoteModalError, setQuoteModalError,
-        quoteModalSaving, setQuoteModalSaving,
         handleSaveQuote,
         // Product ops — a save answers { ok, error | quiet }, drawn by the Price Book's own form (state §0.242)
         handleSaveProduct,

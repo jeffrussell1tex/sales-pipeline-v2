@@ -465,8 +465,8 @@ test('(i) every error state under src/ is read — in its own function, outside 
     // round 2 (it was 100 since §0.243 — the scan could lose a fifth of the states it reads and stay green). Fewer means
     // the scan lost its shape, or a change took states out: say so here. Re-measured after every round 3 fix (§0.249,
     // G3): still 126. Re-measured after every round 4 fix (§0.249, G4): still 126. 125 since §0.296: useSettings' own error
-    // state is the tracker's (useListLoads) — its load says nothing itself. 130 since §0.411: re-measured (at 125 it had 5 to spare).
-    assert.ok(states >= 130, `the scan sees the error states (${states}) — fewer means it lost its shape`);
+    // state is the tracker's (useListLoads) — its load says nothing itself. 130 since §0.411: re-measured (at 125 it had 5 to spare). 136 since §0.448.
+    assert.ok(states >= 136, `the scan sees the error states (${states}) — fewer means it lost its shape`);
     const named = (x) => UNREAD_STATES.some((u) => u.file === x.file && u.name === x.name);
     const unnamed = found.filter((x) => !named(x));
     assert.deepEqual(unnamed, [], `an error state nothing draws — draw it, or name it in UNREAD_STATES with its reason:\n${unnamed.map((x) => `  ${x.file}:${x.line} ${x.name}${x.handedOut ? ` (handed out by its hook as ${x.keys.join(', ')}, read by no screen)` : ''}`).join('\n')}`);
@@ -772,8 +772,8 @@ test('(iii) under src/, no body is read before its response\'s ok check, unless 
     // 217 since §0.295: the team's and the SPIFF claims' loads likewise. 216 since §0.296: the settings'.
     // 229 since §0.411: re-measured, a `.blob()` read with them (at 216 the floor had 12 `.json()` reads to spare).
     // 232 since §0.417: Load older events' and Edit destination's.
-    // 227 since §0.445: the four office presses and the Jobs editor read their answers in the one sender (jobSend.js pressJob).
-    assert.ok(reads >= 227, `the scan sees the body reads (${reads}) — fewer means it lost its shape`);
+    // 227 since §0.445: the four office presses and the Jobs editor read their answers in the one sender (jobSend.js pressJob). 231 since §0.448, measured.
+    assert.ok(reads >= 231, `the scan sees the body reads (${reads}) — fewer means it lost its shape`);
     // Since §0.411, a ceiling: a branch turned round (`res.ok ? null : await res.json()`) reads the refusal as the answer.
     // 48 since §0.417: the Audit log's Edit destination reads its refusal's words. 49 since §0.433: a GDPR request reopened.
     assert.ok(bad <= 49, `the reads made on a refused answer (${bad}) — more: a branch turned round, or a new read of a refusal's words (say so here)`);
@@ -1063,7 +1063,7 @@ function caughtMessagesOf(src) {
 test('(iv) under src/, no caught failure is said in its raw words — failureWords(e) — unless named; a console line is exempt (§0.411: every source, SWEPT)', () => {
     const found = [], handed = [];
     let handlers = 0;
-    // Moved floor (§0.411): 269 handlers over all of src/, measured after the panels' part — the catch clauses with a param, the
+    // Moved floor (§0.411): 269 handlers over all of src/ (274 since §0.448), measured after the panels' part — the catch clauses with a param, the
     // promise handlers, settingsSaid's callbacks and the functions of a file its caught errors are handed to (it was
     // 187 catch clauses over the 55 files the sweep had cleaned). Fewer
     // means the scan lost its shape, or a change took handlers out: say so here, and in refusal-sweep's G4.
@@ -1073,7 +1073,7 @@ test('(iv) under src/, no caught failure is said in its raw words — failureWor
         for (const x of r.found) found.push({ file: f, ...x });
         for (const x of r.handed) handed.push({ file: f, ...x });
     }
-    assert.ok(handlers >= 269, `the scan sees the handlers of caught failures (${handlers}) — fewer means it lost its shape`);
+    assert.ok(handlers >= 274, `the scan sees the handlers of caught failures (${handlers}) — fewer means it lost its shape`);
     const named = (x) => CAUGHT_MESSAGES.some((b) => b.file === x.file && b.text === x.text);
     const unnamed = found.filter((x) => !named(x));
     assert.deepEqual(unnamed, [], `a caught failure said in its raw words — "Failed to fetch", "Unexpected token '<'" — say failureWords(e) (src/utils/refusalWords.js), or name it in CAUGHT_MESSAGES:\n${unnamed.map((x) => `  ${x.file}:${x.line} [${x.shape}] ${x.text}`).join('\n')}`);

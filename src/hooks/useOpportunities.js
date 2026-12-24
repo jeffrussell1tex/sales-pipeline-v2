@@ -8,7 +8,7 @@ import { lostMovedWords } from '../utils/ownerPicks.js';   // the Closed Lost di
 import { failureWords, heardRefusal, landedBefore, maybeSaid, writeRefusal } from '../utils/refusalWords.js';
 
 export function useOpportunities(deps) {
-    const { showConfirm, softDelete, setUndoToast } = deps;
+    const { showConfirm, setUndoToast } = deps;
 
     const [opportunities, setOpportunities] = useState([]);
     const [oppModalError, setOppModalError] = useState(null);

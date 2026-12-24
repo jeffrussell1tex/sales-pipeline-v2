@@ -1,5 +1,5 @@
 // settings/people/TerritoriesDetail.jsx
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useRef, useMemo } from 'react';
 import { useLocalLayer } from '../../../hooks/useLocalLayer';
 import { useApp } from '../../../AppContext';
 import { dbWrite, requestOrg, stillOrg } from '../../../utils/storage';

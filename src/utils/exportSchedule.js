@@ -39,7 +39,6 @@ export const EXPORT_SERVER_FIELDS = Object.freeze([
     'orgId', 'createdAt', 'updatedAt',
 ]);
 const RUN_SET_FIELDS = Object.freeze(['status', 'lastError', 'lastRunAt', 'lastSize', 'lastSlotAt', 'failureKind']);
-export const FAILURE_KINDS = Object.freeze(['maker', 'recipients', 'setup', 'run', 'mail']);
 export const MAX_RECIPIENTS = 10;      // Jeff, 8 Dec: "Accept all" (1)
 export const EXPORT_FILE_DAYS = 7;     // Jeff: "7 days"
 export const EXPORT_RUN_EVERY_MIN = 15; // the job's tick (netlify.toml, jobHealth.js) — the words and the picker's step read it
@@ -47,7 +46,6 @@ export const EXPORT_RUN_STALE_MS = 15 * 60e3;
 export const NEW_EXPORT_SCHEDULE = Object.freeze({
     scope: 'accounts', format: 'CSV', destination: 'email', frequency: 'Weekly', weekday: 1, dayOfMonth: null, timeUtc: '06:00',
 });
-export const HELD_CADENCE_WORDS = 'Saved before exports ran on a schedule — pick when it runs.';
 
 const NAME_MAX = COLUMN_MAX['export_schedules.name'];
 const DAY_MS = 24 * 3600e3;

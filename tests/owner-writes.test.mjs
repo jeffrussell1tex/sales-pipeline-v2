@@ -356,5 +356,5 @@ test("§0.278 THE GUARD (the review): every missed write's answer is awaited whe
     // Moved in §0.287 (15 → 16): §0.286's missedOfficeJob is the sixteenth. At 15 the floor had one to spare, and the scoped
     // run before the push of §0.284-§0.286 found the deny's `return await missedRequest(` deleted passing it (and the deny's
     // order pin, -1 before everything — tests/order-pins.test.mjs).
-    assert.ok(seen >= 16, `the missed writes scanned (${seen}) — eight missedWrite, two missedPut, missedQuote, missedTechJob, three missedRequest, missedOfficeJob`);
+    assert.ok(seen >= 21, `the missed writes scanned (${seen}; §0.448, measured)`);
 });

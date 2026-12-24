@@ -71,7 +71,7 @@ const drawn = (me, role, { reports = REPORTS, unread = '', pins = ['r1', 'r2', '
     const { default: HomeTab, AppProvider } = built();
     const ctx = { opportunities: DEALS, visibleAllPipelines: DEALS, accounts: ACCOUNTS, contacts: [], tasks: [], activities: [], leads: [], visibleTasks: [], spiffClaims: [], coachingNotes: [], calendarEvents: [],
         settings: { users: USERS, teams: [{ id: 'w', name: 'West' }, { id: 'e', name: 'East' }], fiscalYearStart: '1' }, stages: [], currentUser: 'x', currentUserId: me, userRole: role,
-        myProfile: { id: me, pinnedReports: pins }, myProfileHere: { id: me }, myIdHere: me, settingsOrgId: ORG, activeOrgId: ORG, loads: READ, getStageColor: () => '#000', getKpiColor: () => '#000',
+        myProfile: { id: me, pinnedReports: pins }, myProfileHere: { id: me }, myIdHere: me, settingsOrgId: ORG, activeOrgId: ORG, loads: READ, getStageColor: () => '#000',
         setPressNotices() {}, setActiveTab() {}, getQuarter: () => 'Q1', getQuarterLabel: () => 'Q1', visibleAccounts: [], visibleContacts: [], showConfirm() {}, setViewingAccount() {}, ...over };
     const was = globalThis.localStorage;
     globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };

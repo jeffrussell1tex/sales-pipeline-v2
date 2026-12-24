@@ -36,7 +36,7 @@ const open = (name, more = {}, store = {}) => {
     const App = () => {
         const [settings, setSettings] = B.useState({ users: [ADA], revs: {}, ...SETTINGS });
         const ctx = { settings, setSettings, activeOrgId: 'org_a', userRole: 'Admin', canSeeAll: true, myIdHere: 'usr_me', currentUser: 'Ada', currentUserId: 'usr_me', loads: READ, accounts: ROWS, visibleAccounts: ROWS.filter((a) => !a.parentAccountId), getSubAccounts: () => [],
-            opportunities: [], contacts: [], tasks: [], activities: [], leads: [], selectedAccounts: [], setSelectedAccounts: noop, showConfirm: noop, isMobile: false, escapeBlocked: () => false, settingsTypedRef: { current: false },
+            opportunities: [], contacts: [], tasks: [], activities: [], leads: [], showConfirm: noop, isMobile: false, escapeBlocked: () => false, settingsTypedRef: { current: false },
             setAccountsDeepFilter: (g) => { st.group = g; }, setActiveTab, ...more };
         return createElement(B.AppProvider, { value: ctx }, createElement(B[name], name === 'AccountsTab' ? {} : { settings, setSettings, onBack: noop, setActiveTab, setSettingsDirty: noop, settingsSaveRef: { current: null } }));
     };

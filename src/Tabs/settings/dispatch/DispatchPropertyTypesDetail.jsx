@@ -199,8 +199,7 @@ export const DispatchPropertyTypesDetail = ({ settings, setSettings, onBack, set
             primaryAction={handleSave} primaryLabel={saving ? 'Saving…' : 'Save changes'} saving={saving} disablePrimary={saving}
             onCancel={() => { setTypes(JSON.parse(JSON.stringify(seeded))); setDirty(false); setError(keptAfterCancel); setNewLabel(''); reopen(); }}>
 
-            <CSectionCard title="Property types"
-                desc="Rename freely. The id is stored on every customer record, so it is fixed once created.">
+            <CSectionCard title="Property types">
                 {usageError && (
                     <div role="alert" style={{ padding: '8px 11px', marginBottom: 8, borderRadius: T.r, background: 'rgba(156,58,46,0.08)',
                         border: `1px solid ${T.danger}`, color: T.danger, fontSize: 12.5, fontFamily: T.sans }}>{usageError}</div>
@@ -228,8 +227,7 @@ export const DispatchPropertyTypesDetail = ({ settings, setSettings, onBack, set
             </CSectionCard>
 
             {orphans.length > 0 && (
-                <CSectionCard title="Types in use but not listed"
-                    desc="These values exist on customer records but are missing from the list above, so those customers show an unresolved type in Dispatch.">
+                <CSectionCard title="Types in use but not listed">
                     {orphans.map(id => (
                         <div key={id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 11px',
                             border: `1px solid ${T.warn}`, borderLeft: `3px solid ${T.warn}`, borderRadius: T.r,
@@ -246,5 +244,3 @@ export const DispatchPropertyTypesDetail = ({ settings, setSettings, onBack, set
         </CategoryDetailChrome>
     );
 };
-
-export default DispatchPropertyTypesDetail;

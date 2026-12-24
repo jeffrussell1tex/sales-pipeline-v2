@@ -11,9 +11,10 @@
 // Run: node scripts/mutate-import.mjs
 import { readFileSync } from 'fs';
 import { armRestoreOnExit, withMutant } from './_mutant.mjs';
-import { readersOf, partsOf, gradeParts, runSuites, runSuitesOut, soloBaseline, repoIsFile, PARTS, CAUGHT, SURVIVED, HUNG, UNENDED, HANG_MS } from './_likely.mjs';
+import { readersOf, partsOf, gradeParts, runSuites, runSuitesOut, soloBaseline, repoIsFile, timeWords, PARTS, CAUGHT, SURVIVED, HUNG, UNENDED, HANG_MS, LONG_MS } from './_likely.mjs';
+import { staleCheck, staleWords, mutantOf } from './_scope.mjs';
 
-const SUITES = 'tests/import-names.test.mjs tests/import-window.test.mjs tests/importers-e2e.test.mjs tests/dispatch-holds.test.mjs tests/dispatch-panel-controls.test.mjs tests/dispatch-vehicle.test.mjs tests/vehicle-pair.test.mjs tests/day-hours.test.mjs tests/dispatch-seam.test.mjs tests/job-address.test.mjs tests/job-office-put.test.mjs tests/job-send.test.mjs tests/dispatch-forms.test.mjs tests/tech-page.test.mjs tests/dispatch-board.test.mjs tests/job-create.test.mjs tests/merge-customer.test.mjs tests/tech-hours.test.mjs tests/new-job-body.test.mjs tests/held-dispatch.test.mjs tests/dispatch-words.test.mjs tests/held-settings.test.mjs tests/held-records.test.mjs tests/held-selects.test.mjs tests/quote-template-panel.test.mjs tests/payment-terms.test.mjs tests/quote-prices.test.mjs tests/quote-server.test.mjs tests/quote-editor.test.mjs tests/quote-history.test.mjs tests/dispatch-open-job.test.mjs tests/dispatch-sweep.test.mjs tests/public-api.test.mjs tests/restore-run.test.mjs tests/restore-merged.test.mjs tests/job-shared.test.mjs tests/export-page.test.mjs tests/webhook-endpoints.test.mjs tests/inbound-and-form.test.mjs tests/rule-editor.test.mjs tests/rule-runs.test.mjs tests/day-reads.test.mjs tests/screen-day.test.mjs tests/job-days.test.mjs tests/local-hour.test.mjs tests/member-texts.test.mjs tests/ai-calls.test.mjs tests/outside-reads.test.mjs tests/import-cells.test.mjs tests/form-limits.test.mjs tests/create-inputs.test.mjs tests/audit-trail.test.mjs tests/audit-log-screen.test.mjs tests/audit-saves.test.mjs tests/calendar-connect.test.mjs tests/connected-apps-panel.test.mjs tests/view-accounts.test.mjs tests/settings-words.test.mjs tests/spiff-card.test.mjs tests/leave-guard.test.mjs tests/panel-drafts.test.mjs tests/list-holds.test.mjs tests/list-links.test.mjs tests/settings-numbers.test.mjs tests/lead-score-value.test.mjs tests/list-readers.test.mjs tests/member-page.test.mjs tests/member-field-writes.test.mjs tests/bell-badges.test.mjs tests/anchored-menus.test.mjs tests/behind-dialogs.test.mjs tests/tab-rule.test.mjs tests/profile-panel.test.mjs tests/app-shell.test.mjs tests/list-keys.test.mjs tests/typed-lists.test.mjs tests/log-rails.test.mjs tests/log-writes.test.mjs tests/tree-races.test.mjs tests/move-answer.test.mjs tests/delete-holds.test.mjs tests/merged-rails.test.mjs tests/leads-tab.test.mjs tests/lead-claims-server.test.mjs tests/deal-window.test.mjs tests/sales-manager-saves.test.mjs tests/quota-pace.test.mjs tests/spiff-claims.test.mjs tests/report-owner.test.mjs tests/report-delivery-runs.test.mjs tests/deal-people.test.mjs tests/pipeline-filters.test.mjs tests/pipeline-views.test.mjs tests/pipelines-page.test.mjs tests/deal-writes.test.mjs tests/account-names.test.mjs tests/account-rail.test.mjs tests/merge-twins.test.mjs tests/contact-rail.test.mjs tests/touch-drag.test.mjs tests/account-owner.test.mjs tests/alert-share.test.mjs tests/webhook-subs.test.mjs tests/rule-webhook.test.mjs tests/audit-stream-send.test.mjs tests/outbound.test.mjs tests/outbound-url.test.mjs tests/rule-mail.test.mjs tests/lead-converted.test.mjs tests/backup-screen.test.mjs tests/backup-store.test.mjs tests/backup-tables.test.mjs tests/backup-schedule.test.mjs tests/account-records.test.mjs tests/log-fields.test.mjs tests/server-days.test.mjs tests/export-records.test.mjs tests/column-fit.test.mjs tests/print-links.test.mjs tests/csv-cells.test.mjs tests/merge-once.test.mjs tests/slack-verbatim.test.mjs tests/markup-escapes.test.mjs tests/every-pipeline.test.mjs tests/written-selects.test.mjs tests/restore-levels.test.mjs tests/license-writes.test.mjs tests/license-levels.test.mjs tests/license-rank.test.mjs tests/block-types.test.mjs tests/held-options.test.mjs tests/job-deal.test.mjs tests/customer-account.test.mjs tests/restore-created.test.mjs tests/forecast-save.test.mjs tests/quote-recipient.test.mjs tests/itest-waits.test.mjs tests/board-drop.test.mjs tests/bulk-client.test.mjs tests/import-receipt.test.mjs tests/csv-mapping.test.mjs tests/partial-sanitize.test.mjs tests/bulk-upsert.test.mjs tests/function-imports.test.mjs tests/import-rows.test.mjs tests/delete-and-stage.test.mjs tests/stage-batch.test.mjs tests/date-local.test.mjs tests/user-identity-schema.test.mjs tests/ownership-registry.test.mjs tests/role-vocabulary.test.mjs tests/leads-scope.test.mjs tests/lead-requests.test.mjs tests/settings-hygiene.test.mjs tests/api-surface.test.mjs tests/session-status.test.mjs tests/loss-analysis.test.mjs tests/report-scope.test.mjs tests/report-period.test.mjs tests/opp-text.test.mjs tests/pipeline-report.test.mjs tests/stage-order.test.mjs tests/reports-controls.test.mjs tests/history-feed.test.mjs tests/fetch-status.test.mjs tests/house-dialogs.test.mjs tests/current-quarter.test.mjs tests/settings-cards.test.mjs tests/coaching-notes.test.mjs tests/forecast-call.test.mjs tests/rep-deals.test.mjs tests/honest-panels.test.mjs tests/audit-stream.test.mjs tests/settings-counts.test.mjs tests/connected-apps.test.mjs tests/slack-webhook.test.mjs tests/activity-view.test.mjs tests/inbound-text.test.mjs tests/pipeline-alerts.test.mjs tests/slack-alerts.test.mjs tests/calendar-return.test.mjs tests/job-heartbeat.test.mjs tests/digest-prefs.test.mjs tests/mutant-restore.test.mjs tests/check-fnscope.test.mjs tests/roster-provision.test.mjs tests/self-profile.test.mjs tests/settings-cascade-errors.test.mjs tests/dispatch-stubs.test.mjs tests/plan-visits.test.mjs tests/agreement-renewals.test.mjs tests/customer-notifications.test.mjs tests/crew-scoring.test.mjs tests/work-week.test.mjs tests/job-editor-save.test.mjs tests/crew-next-step.test.mjs tests/job-equipment.test.mjs tests/list-view-closed.test.mjs tests/pipeline-time-window.test.mjs tests/lead-intake.test.mjs tests/email-templates.test.mjs tests/score-lead.test.mjs tests/lead-scoring-defaults.test.mjs tests/automation-events.test.mjs tests/auth-gated-loads.test.mjs tests/lead-score-popover.test.mjs tests/single-token-file.test.mjs tests/train-now.test.mjs tests/report-query.test.mjs tests/week-drop.test.mjs tests/report-delivery.test.mjs tests/blue-era-sweep.test.mjs tests/plate-row.test.mjs tests/report-prompt.test.mjs tests/quote-templates.test.mjs tests/audit-coverage.test.mjs tests/itest-targets-test-db.test.mjs tests/invoices.test.mjs tests/roles.test.mjs tests/dispatch-gate.test.mjs tests/qa-seed.test.mjs tests/buying-committee.test.mjs tests/quote-rules.test.mjs tests/approval-stats.test.mjs tests/approval-routing.test.mjs tests/approval-notices.test.mjs tests/job-roster.test.mjs tests/org-scoping.test.mjs tests/calendar-oauth-state.test.mjs tests/settings-uniqueness.test.mjs tests/settings-org-load.test.mjs tests/org-roles.test.mjs tests/settings-leave-guard.test.mjs tests/member-status.test.mjs tests/invitations.test.mjs tests/foreign-ids.test.mjs tests/user-import.test.mjs tests/team-membership.test.mjs tests/in-org-gates.test.mjs tests/save-buttons.test.mjs tests/audit-close.test.mjs tests/org-switch.test.mjs tests/org-switch-reset.test.mjs tests/late-answers.test.mjs tests/src-scope.test.mjs tests/contact-deals.test.mjs tests/hook-deps.test.mjs tests/activity-save.test.mjs tests/deal-modal-saves.test.mjs tests/layers.test.mjs tests/one-delete-path.test.mjs tests/select-where-tickable.test.mjs tests/border-sides.test.mjs tests/escape-layers.test.mjs tests/document-link-names.test.mjs tests/document-refusals.test.mjs tests/document-access.test.mjs tests/document-sharing.test.mjs tests/layer-boundary.test.mjs tests/escape-order.test.mjs tests/meeting-prep.test.mjs tests/deal-fields.test.mjs tests/ai-score.test.mjs tests/open-states.test.mjs tests/security-closes.test.mjs tests/deal-engagement.test.mjs tests/owner-kept.test.mjs tests/search-match.test.mjs tests/app-name.test.mjs tests/member-names.test.mjs tests/pick-link.test.mjs tests/account-parent.test.mjs tests/deal-account.test.mjs tests/db-write.test.mjs tests/rail-links.test.mjs tests/task-links.test.mjs tests/leave-out.test.mjs tests/link-ids.test.mjs tests/import-parents.test.mjs tests/task-alerts.test.mjs tests/dispatch-links.test.mjs tests/member-identity.test.mjs tests/quota-plan.test.mjs tests/sales-links.test.mjs tests/member-links.test.mjs tests/merged-away-lists.test.mjs tests/merge-undo.test.mjs tests/merged-away-cleanup.test.mjs tests/member-profile-save.test.mjs tests/mutate-scope.test.mjs tests/resize-targets.test.mjs tests/rounded-scrollers.test.mjs tests/dispatch-customer.test.mjs tests/import-links.test.mjs tests/merge-links.test.mjs tests/merge-place.test.mjs tests/settings-links.test.mjs tests/plan-links.test.mjs tests/settings-revs.test.mjs tests/settings-saves.test.mjs tests/pain-points.test.mjs tests/tab-layers.test.mjs tests/customer-docs.test.mjs tests/quote-pdf-pages.test.mjs tests/deal-data.test.mjs tests/app-links.test.mjs tests/ai-models.test.mjs tests/deal-history.test.mjs tests/five-findings.test.mjs tests/quote-totals.test.mjs tests/sales-tax.test.mjs tests/quote-tax-screens.test.mjs tests/quote-tax-docs.test.mjs tests/percent-ranges.test.mjs tests/put-upserts.test.mjs tests/products-write.test.mjs tests/refusals-said.test.mjs tests/legacy-dispatch-import.test.mjs tests/refusal-sweep.test.mjs tests/maker-deals.test.mjs tests/maker-quotes.test.mjs tests/maker-reports.test.mjs tests/deal-create.test.mjs tests/window-closes.test.mjs tests/lead-convert.test.mjs tests/mutate-likely.test.mjs tests/deal-score.test.mjs tests/deal-score-server.test.mjs tests/ai-explain.test.mjs tests/win-alert.test.mjs tests/next-steps.test.mjs tests/unknown-save.test.mjs tests/stale-deletes.test.mjs tests/owner-writes.test.mjs tests/quote-stale.test.mjs tests/tech-moves.test.mjs tests/merged-delete.test.mjs tests/job-changes.test.mjs tests/order-pins.test.mjs tests/gate-matrix.test.mjs tests/create-resend.test.mjs tests/dispatch-panels.test.mjs tests/failed-reads.test.mjs tests/own-key.test.mjs tests/list-loads.test.mjs tests/first-sign-in.test.mjs tests/pipelines.test.mjs tests/row-matrix.test.mjs tests/stages.test.mjs tests/deal-probability.test.mjs tests/export-run.test.mjs tests/export-schedule.test.mjs tests/export-schedule-runs.test.mjs tests/export-screen.test.mjs tests/record-owner.test.mjs tests/cut-figures.test.mjs tests/viewing-slice.test.mjs tests/awaited-work.test.mjs tests/sellers.test.mjs tests/report-saves.test.mjs tests/home-pins.test.mjs tests/history-report.test.mjs tests/history-screen.test.mjs tests/owner-decide.test.mjs tests/owner-picks.test.mjs tests/owner-pickers.test.mjs tests/spiff-rep-id.test.mjs tests/import-owners.test.mjs tests/lead-routing.test.mjs tests/merged-puts.test.mjs tests/contact-merge.test.mjs tests/merge-owner.test.mjs tests/document-files.test.mjs';
+const SUITES = 'tests/unused-bindings.test.mjs tests/import-names.test.mjs tests/import-window.test.mjs tests/importers-e2e.test.mjs tests/dispatch-holds.test.mjs tests/dispatch-panel-controls.test.mjs tests/dispatch-vehicle.test.mjs tests/vehicle-pair.test.mjs tests/day-hours.test.mjs tests/dispatch-seam.test.mjs tests/job-address.test.mjs tests/job-office-put.test.mjs tests/job-send.test.mjs tests/dispatch-forms.test.mjs tests/tech-page.test.mjs tests/dispatch-board.test.mjs tests/job-create.test.mjs tests/merge-customer.test.mjs tests/tech-hours.test.mjs tests/new-job-body.test.mjs tests/held-dispatch.test.mjs tests/dispatch-words.test.mjs tests/held-settings.test.mjs tests/held-records.test.mjs tests/held-selects.test.mjs tests/quote-template-panel.test.mjs tests/payment-terms.test.mjs tests/quote-prices.test.mjs tests/quote-server.test.mjs tests/quote-editor.test.mjs tests/quote-history.test.mjs tests/dispatch-open-job.test.mjs tests/dispatch-sweep.test.mjs tests/public-api.test.mjs tests/restore-run.test.mjs tests/restore-merged.test.mjs tests/job-shared.test.mjs tests/export-page.test.mjs tests/webhook-endpoints.test.mjs tests/inbound-and-form.test.mjs tests/rule-editor.test.mjs tests/rule-runs.test.mjs tests/day-reads.test.mjs tests/screen-day.test.mjs tests/job-days.test.mjs tests/local-hour.test.mjs tests/member-texts.test.mjs tests/ai-calls.test.mjs tests/outside-reads.test.mjs tests/import-cells.test.mjs tests/form-limits.test.mjs tests/create-inputs.test.mjs tests/audit-trail.test.mjs tests/audit-log-screen.test.mjs tests/audit-saves.test.mjs tests/calendar-connect.test.mjs tests/connected-apps-panel.test.mjs tests/view-accounts.test.mjs tests/settings-words.test.mjs tests/spiff-card.test.mjs tests/leave-guard.test.mjs tests/panel-drafts.test.mjs tests/list-holds.test.mjs tests/list-links.test.mjs tests/settings-numbers.test.mjs tests/lead-score-value.test.mjs tests/list-readers.test.mjs tests/member-page.test.mjs tests/member-field-writes.test.mjs tests/bell-badges.test.mjs tests/anchored-menus.test.mjs tests/behind-dialogs.test.mjs tests/tab-rule.test.mjs tests/profile-panel.test.mjs tests/app-shell.test.mjs tests/list-keys.test.mjs tests/typed-lists.test.mjs tests/log-rails.test.mjs tests/log-writes.test.mjs tests/tree-races.test.mjs tests/move-answer.test.mjs tests/delete-holds.test.mjs tests/merged-rails.test.mjs tests/leads-tab.test.mjs tests/lead-claims-server.test.mjs tests/deal-window.test.mjs tests/sales-manager-saves.test.mjs tests/quota-pace.test.mjs tests/spiff-claims.test.mjs tests/report-owner.test.mjs tests/report-delivery-runs.test.mjs tests/deal-people.test.mjs tests/pipeline-filters.test.mjs tests/pipeline-views.test.mjs tests/pipelines-page.test.mjs tests/deal-writes.test.mjs tests/account-names.test.mjs tests/account-rail.test.mjs tests/merge-twins.test.mjs tests/contact-rail.test.mjs tests/touch-drag.test.mjs tests/account-owner.test.mjs tests/alert-share.test.mjs tests/webhook-subs.test.mjs tests/rule-webhook.test.mjs tests/audit-stream-send.test.mjs tests/outbound.test.mjs tests/outbound-url.test.mjs tests/rule-mail.test.mjs tests/lead-converted.test.mjs tests/backup-screen.test.mjs tests/backup-store.test.mjs tests/backup-tables.test.mjs tests/backup-schedule.test.mjs tests/account-records.test.mjs tests/log-fields.test.mjs tests/server-days.test.mjs tests/export-records.test.mjs tests/column-fit.test.mjs tests/print-links.test.mjs tests/csv-cells.test.mjs tests/merge-once.test.mjs tests/slack-verbatim.test.mjs tests/markup-escapes.test.mjs tests/every-pipeline.test.mjs tests/written-selects.test.mjs tests/restore-levels.test.mjs tests/license-writes.test.mjs tests/license-levels.test.mjs tests/license-rank.test.mjs tests/block-types.test.mjs tests/held-options.test.mjs tests/job-deal.test.mjs tests/customer-account.test.mjs tests/restore-created.test.mjs tests/forecast-save.test.mjs tests/quote-recipient.test.mjs tests/itest-waits.test.mjs tests/board-drop.test.mjs tests/bulk-client.test.mjs tests/import-receipt.test.mjs tests/csv-mapping.test.mjs tests/partial-sanitize.test.mjs tests/bulk-upsert.test.mjs tests/function-imports.test.mjs tests/import-rows.test.mjs tests/delete-and-stage.test.mjs tests/stage-batch.test.mjs tests/date-local.test.mjs tests/user-identity-schema.test.mjs tests/ownership-registry.test.mjs tests/role-vocabulary.test.mjs tests/leads-scope.test.mjs tests/lead-requests.test.mjs tests/settings-hygiene.test.mjs tests/api-surface.test.mjs tests/session-status.test.mjs tests/loss-analysis.test.mjs tests/report-scope.test.mjs tests/report-period.test.mjs tests/opp-text.test.mjs tests/pipeline-report.test.mjs tests/stage-order.test.mjs tests/reports-controls.test.mjs tests/history-feed.test.mjs tests/fetch-status.test.mjs tests/house-dialogs.test.mjs tests/current-quarter.test.mjs tests/settings-cards.test.mjs tests/coaching-notes.test.mjs tests/forecast-call.test.mjs tests/rep-deals.test.mjs tests/honest-panels.test.mjs tests/audit-stream.test.mjs tests/settings-counts.test.mjs tests/connected-apps.test.mjs tests/slack-webhook.test.mjs tests/activity-view.test.mjs tests/inbound-text.test.mjs tests/pipeline-alerts.test.mjs tests/slack-alerts.test.mjs tests/calendar-return.test.mjs tests/job-heartbeat.test.mjs tests/digest-prefs.test.mjs tests/mutant-restore.test.mjs tests/check-fnscope.test.mjs tests/roster-provision.test.mjs tests/self-profile.test.mjs tests/settings-cascade-errors.test.mjs tests/dispatch-stubs.test.mjs tests/plan-visits.test.mjs tests/agreement-renewals.test.mjs tests/customer-notifications.test.mjs tests/crew-scoring.test.mjs tests/work-week.test.mjs tests/job-editor-save.test.mjs tests/crew-next-step.test.mjs tests/job-equipment.test.mjs tests/list-view-closed.test.mjs tests/pipeline-time-window.test.mjs tests/lead-intake.test.mjs tests/email-templates.test.mjs tests/score-lead.test.mjs tests/lead-scoring-defaults.test.mjs tests/automation-events.test.mjs tests/auth-gated-loads.test.mjs tests/lead-score-popover.test.mjs tests/single-token-file.test.mjs tests/train-now.test.mjs tests/report-query.test.mjs tests/week-drop.test.mjs tests/report-delivery.test.mjs tests/blue-era-sweep.test.mjs tests/plate-row.test.mjs tests/report-prompt.test.mjs tests/quote-templates.test.mjs tests/audit-coverage.test.mjs tests/itest-targets-test-db.test.mjs tests/invoices.test.mjs tests/roles.test.mjs tests/dispatch-gate.test.mjs tests/qa-seed.test.mjs tests/buying-committee.test.mjs tests/quote-rules.test.mjs tests/approval-stats.test.mjs tests/approval-routing.test.mjs tests/approval-notices.test.mjs tests/job-roster.test.mjs tests/org-scoping.test.mjs tests/calendar-oauth-state.test.mjs tests/settings-uniqueness.test.mjs tests/settings-org-load.test.mjs tests/org-roles.test.mjs tests/settings-leave-guard.test.mjs tests/member-status.test.mjs tests/invitations.test.mjs tests/foreign-ids.test.mjs tests/user-import.test.mjs tests/team-membership.test.mjs tests/in-org-gates.test.mjs tests/save-buttons.test.mjs tests/audit-close.test.mjs tests/org-switch.test.mjs tests/org-switch-reset.test.mjs tests/late-answers.test.mjs tests/src-scope.test.mjs tests/contact-deals.test.mjs tests/hook-deps.test.mjs tests/activity-save.test.mjs tests/deal-modal-saves.test.mjs tests/layers.test.mjs tests/one-delete-path.test.mjs tests/select-where-tickable.test.mjs tests/border-sides.test.mjs tests/escape-layers.test.mjs tests/document-link-names.test.mjs tests/document-refusals.test.mjs tests/document-access.test.mjs tests/document-sharing.test.mjs tests/layer-boundary.test.mjs tests/escape-order.test.mjs tests/meeting-prep.test.mjs tests/deal-fields.test.mjs tests/ai-score.test.mjs tests/open-states.test.mjs tests/security-closes.test.mjs tests/deal-engagement.test.mjs tests/owner-kept.test.mjs tests/search-match.test.mjs tests/app-name.test.mjs tests/member-names.test.mjs tests/pick-link.test.mjs tests/account-parent.test.mjs tests/deal-account.test.mjs tests/db-write.test.mjs tests/rail-links.test.mjs tests/task-links.test.mjs tests/leave-out.test.mjs tests/link-ids.test.mjs tests/import-parents.test.mjs tests/task-alerts.test.mjs tests/dispatch-links.test.mjs tests/member-identity.test.mjs tests/quota-plan.test.mjs tests/sales-links.test.mjs tests/member-links.test.mjs tests/merged-away-lists.test.mjs tests/merge-undo.test.mjs tests/merged-away-cleanup.test.mjs tests/member-profile-save.test.mjs tests/mutate-scope.test.mjs tests/resize-targets.test.mjs tests/rounded-scrollers.test.mjs tests/dispatch-customer.test.mjs tests/import-links.test.mjs tests/merge-links.test.mjs tests/merge-place.test.mjs tests/settings-links.test.mjs tests/plan-links.test.mjs tests/settings-revs.test.mjs tests/settings-saves.test.mjs tests/pain-points.test.mjs tests/tab-layers.test.mjs tests/customer-docs.test.mjs tests/quote-pdf-pages.test.mjs tests/deal-data.test.mjs tests/app-links.test.mjs tests/ai-models.test.mjs tests/deal-history.test.mjs tests/five-findings.test.mjs tests/quote-totals.test.mjs tests/sales-tax.test.mjs tests/quote-tax-screens.test.mjs tests/quote-tax-docs.test.mjs tests/percent-ranges.test.mjs tests/put-upserts.test.mjs tests/products-write.test.mjs tests/refusals-said.test.mjs tests/legacy-dispatch-import.test.mjs tests/refusal-sweep.test.mjs tests/maker-deals.test.mjs tests/maker-quotes.test.mjs tests/maker-reports.test.mjs tests/deal-create.test.mjs tests/window-closes.test.mjs tests/lead-convert.test.mjs tests/mutate-likely.test.mjs tests/deal-score.test.mjs tests/deal-score-server.test.mjs tests/ai-explain.test.mjs tests/win-alert.test.mjs tests/next-steps.test.mjs tests/unknown-save.test.mjs tests/stale-deletes.test.mjs tests/owner-writes.test.mjs tests/quote-stale.test.mjs tests/tech-moves.test.mjs tests/merged-delete.test.mjs tests/job-changes.test.mjs tests/order-pins.test.mjs tests/gate-matrix.test.mjs tests/create-resend.test.mjs tests/dispatch-panels.test.mjs tests/failed-reads.test.mjs tests/own-key.test.mjs tests/list-loads.test.mjs tests/first-sign-in.test.mjs tests/pipelines.test.mjs tests/row-matrix.test.mjs tests/stages.test.mjs tests/deal-probability.test.mjs tests/export-run.test.mjs tests/export-schedule.test.mjs tests/export-schedule-runs.test.mjs tests/export-screen.test.mjs tests/record-owner.test.mjs tests/cut-figures.test.mjs tests/viewing-slice.test.mjs tests/awaited-work.test.mjs tests/sellers.test.mjs tests/report-saves.test.mjs tests/home-pins.test.mjs tests/history-report.test.mjs tests/history-screen.test.mjs tests/owner-decide.test.mjs tests/owner-picks.test.mjs tests/owner-pickers.test.mjs tests/spiff-rep-id.test.mjs tests/import-owners.test.mjs tests/lead-routing.test.mjs tests/merged-puts.test.mjs tests/contact-merge.test.mjs tests/merge-owner.test.mjs tests/document-files.test.mjs';
 
 // LINE ENDINGS. The anchors below are written with \n, and most of the tree is
 // checked out CRLF. A single-line anchor is unaffected; a MULTI-LINE anchor never
@@ -24,11 +25,7 @@ const SUITES = 'tests/import-names.test.mjs tests/import-window.test.mjs tests/i
 // recorded as 37/37 and was really 29/37, because eight mutations had never been
 // applied on any CRLF checkout. A harness that reports coverage it does not have
 // is worse than no harness, so anchors are matched EOL-agnostically and the
-// replacement is rewritten to whatever the target file actually uses.
-const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const anchorRe = (from) => new RegExp(escapeRe(from).replace(/\r?\n/g, '\\r?\\n'));
-const toFileEol = (text, src) =>
-    src.includes('\r\n') ? text.replace(/\r?\n/g, '\r\n') : text.replace(/\r\n/g, '\n');
+// replacement is rewritten to whatever the target file actually uses (scripts/_scope.mjs mutantOf).
 
 const mutations = [
     // ── Object-level authorization ──────────────────────────────────────────
@@ -750,8 +747,7 @@ const mutations = [
 
     ['ownership: a registered-but-missing property degrades to undefined again',
         'netlify/functions/_ownership.mjs',
-        // Pinned to ownerColumnOf — ownerNameColumnOf has the same guard line, and
-        // a bare anchor names the first of two (state §0.167).
+        // Pinned to ownerColumnOf.
         '    const key = ownerKeyFor(entity);\n    const column = table?.[key];\n    if (!column) {',
         '    const key = ownerKeyFor(entity);\n    const column = table?.[key];\n    if (false) {'],
 
@@ -5838,10 +5834,6 @@ const mutations = [
         'src/hooks/useUIState.js',
         'const [viewingRep, setViewingRep] = useOrgBoundState(resets, null);',
         'const [viewingRep, setViewingRep] = useState(null);'],
-    ['ui: a selection a bulk action would act on outlives a switch',
-        'src/hooks/useUIState.js',
-        'const [selectedAccounts, setSelectedAccounts] = useOrgBoundState(resets, []);',
-        'const [selectedAccounts, setSelectedAccounts] = useState([]);'],
     ['ui: a switch puts the tab back too',
         'src/hooks/useUIState.js',
         "const [activeTab, setActiveTab] = useState('home');",
@@ -5850,10 +5842,6 @@ const mutations = [
         'src/hooks/useUIState.js',
         '        resetOnOrgSwitch: resetAllOf(resets),\n',
         ''],
-    ['calendar: the last org\'s connections outlive a switch',
-        'src/hooks/useCalendarState.js',
-        'const [userCalConnections, setUserCalConnections] = useOrgBoundState(resets, []);',
-        'const [userCalConnections, setUserCalConnections] = useState([]);'],
     ['calendar: the hook hands App no reset',
         'src/hooks/useCalendarState.js',
         '        resetOnOrgSwitch: resetAllOf(resets),\n',
@@ -6063,8 +6051,8 @@ const mutations = [
         "    const { showConfirm, softDelete, setUndoToast, showBlockedDelete, opportunities } = deps;"],
     ["hook deps: the deals hook copies getQuarter at its top again (repointed §0.416)",
         "src/hooks/useOpportunities.js",
-        "    const { showConfirm, softDelete, setUndoToast } = deps;",
-        "    const { showConfirm, softDelete, setUndoToast, getQuarter, getQuarterLabel } = deps;"],
+        "    const { showConfirm, setUndoToast } = deps;",
+        "    const { showConfirm, setUndoToast, getQuarter, getQuarterLabel } = deps;"],
     ['undo: a timer clears whatever toast is up',
         'src/App.jsx',
         'setUndoToast(t => (t && t.timerId === timerId ? null : t)); }, 5000);',
@@ -6849,8 +6837,8 @@ const mutations = [
         '        setTaskRailId, setTaskRailMode, setEditingTask,\n'],
     ["layers: the header sits outside its boundary again (repointed §0.294)",
         "src/App.jsx",
-        "            <LayerBoundary onCrash={() => { setGlobalSearch(''); setShowSearchResults(false); setShowNotifications(false); setShowProfilePanel(false); }}>\n            <AppHeader\n                globalSearch={globalSearch}\n                setGlobalSearch={setGlobalSearch}\n                showSearchResults={showSearchResults}\n                setShowSearchResults={setShowSearchResults}\n                showProfilePanel={showProfilePanel}\n                setShowProfilePanel={setShowProfilePanel}\n                profileForm={profileForm}\n                setProfileForm={setProfileForm}\n                myProfile={myProfile}\n                setMyProfile={setMyProfile}\n                notifications={notifications}\n                overdueTaskCount={overdueCount}\n                mentionCount={myMentions.length}\n                showNotifications={showNotifications}\n                setShowNotifications={setShowNotifications}\n                showShortcuts={showShortcuts}\n                setShowShortcuts={setShowShortcuts}\n                handleLogout={handleLogout}\n                setShowModal={setShowModal}\n                setEditingOpp={setEditingOpp}\n                setViewingAccount={openAccountRail}\n                setViewingContact={openContactRail}\n            />\n            </LayerBoundary>\n",
-        "            <AppHeader\n                globalSearch={globalSearch}\n                setGlobalSearch={setGlobalSearch}\n                showSearchResults={showSearchResults}\n                setShowSearchResults={setShowSearchResults}\n                showProfilePanel={showProfilePanel}\n                setShowProfilePanel={setShowProfilePanel}\n                profileForm={profileForm}\n                setProfileForm={setProfileForm}\n                myProfile={myProfile}\n                setMyProfile={setMyProfile}\n                notifications={notifications}\n                overdueTaskCount={overdueCount}\n                mentionCount={myMentions.length}\n                showNotifications={showNotifications}\n                setShowNotifications={setShowNotifications}\n                showShortcuts={showShortcuts}\n                setShowShortcuts={setShowShortcuts}\n                handleLogout={handleLogout}\n                setShowModal={setShowModal}\n                setEditingOpp={setEditingOpp}\n                setViewingAccount={openAccountRail}\n                setViewingContact={openContactRail}\n            />\n"],
+        "            <LayerBoundary onCrash={() => { setGlobalSearch(''); setShowSearchResults(false); setShowNotifications(false); setShowProfilePanel(false); }}>\n            <AppHeader\n                globalSearch={globalSearch}\n                setGlobalSearch={setGlobalSearch}\n                showSearchResults={showSearchResults}\n                setShowSearchResults={setShowSearchResults}\n                showProfilePanel={showProfilePanel}\n                setShowProfilePanel={setShowProfilePanel}\n                profileForm={profileForm}\n                setProfileForm={setProfileForm}\n                myProfile={myProfile}\n                setMyProfile={setMyProfile}\n                notifications={notifications}\n                overdueTaskCount={overdueCount}\n                mentionCount={myMentions.length}\n                showNotifications={showNotifications}\n                setShowNotifications={setShowNotifications}\n                handleLogout={handleLogout}\n                setShowModal={setShowModal}\n                setEditingOpp={setEditingOpp}\n                setViewingAccount={openAccountRail}\n                setViewingContact={openContactRail}\n            />\n            </LayerBoundary>\n",
+        "            <AppHeader\n                globalSearch={globalSearch}\n                setGlobalSearch={setGlobalSearch}\n                showSearchResults={showSearchResults}\n                setShowSearchResults={setShowSearchResults}\n                showProfilePanel={showProfilePanel}\n                setShowProfilePanel={setShowProfilePanel}\n                profileForm={profileForm}\n                setProfileForm={setProfileForm}\n                myProfile={myProfile}\n                setMyProfile={setMyProfile}\n                notifications={notifications}\n                overdueTaskCount={overdueCount}\n                mentionCount={myMentions.length}\n                showNotifications={showNotifications}\n                setShowNotifications={setShowNotifications}\n                handleLogout={handleLogout}\n                setShowModal={setShowModal}\n                setEditingOpp={setEditingOpp}\n                setViewingAccount={openAccountRail}\n                setViewingContact={openContactRail}\n            />\n"],
     ["layers: the leave guard sits outside its boundary again (repointed §0.411)",
         "src/App.jsx",
         "            <LayerBoundary onCrash={navGuardCancel}>\n            {showNavGuard && (\n                <LeaveGuardModal saving={navGuardSaving} failed={navGuardFailed || (!navGuardSaving && guardNote)}\n                    canSave={!!settingsSaveRef.current} unsaved={leavesWork(settingsDirtyRef, settingsTypedRef)} sending={stillSending(settingsTypedRef)} unproven={stillUnproven(settingsTypedRef)}\n                    message={`${activeTab === 'salesManager' ? 'The Sales Manager page' : 'Settings'} has changes that have not been saved. Save them, or discard and continue.`}\n                    onStay={navGuardCancel} onSave={navGuardSave} onDiscard={navGuardDiscard}/>\n            )}\n            </LayerBoundary>\n",
@@ -7177,8 +7165,8 @@ const mutations = [
     ["detail tabs: the History tab's Save submits the unmounted form again (repointed §0.372)",
         'src/components/modals/OpportunityModal.jsx',
         // Repointed (state §0.252): the tab's Cancel is the window's one close.
-        "saving={saving} draft={activityDraft}\n                                    onUpdate={saveDeal}/>",
-        "saving={saving} draft={activityDraft}\n                                    onUpdate={() => { const f = document.getElementById('opp-form'); if (f) f.requestSubmit(); }}/>"],
+        "draft={activityDraft}\n                                    onUpdate={saveDeal}/>",
+        "draft={activityDraft}\n                                    onUpdate={() => { const f = document.getElementById('opp-form'); if (f) f.requestSubmit(); }}/>"],
     ["detail tabs: the AI Score tab's Save submits the unmounted form again",
         'src/components/modals/OpportunityModal.jsx',
         // Repointed (state §0.252): the tab's Cancel is the window's one close.
@@ -7302,8 +7290,8 @@ const mutations = [
         '    const [showContactModal, setShowContactModal] = useOrgBoundState(resets, false);\n    const [showUserModal, setShowUserModal] = useOrgBoundState(resets, false);'],
     ['open states: a viewingAccount of App\'s own comes back',
         'src/hooks/useUIState.js',
-        '    const [accShowAllClosed, setAccShowAllClosed] = useOrgBoundState(resets, false);',
-        '    const [viewingAccount, setViewingAccount] = useOrgBoundState(resets, null);\n    const [accShowAllClosed, setAccShowAllClosed] = useOrgBoundState(resets, false);'],
+        "    const [viewingRep, setViewingRep] = useOrgBoundState(resets, null);",
+        "    const [viewingRep, setViewingRep] = useOrgBoundState(resets, null);\n    const [viewingAccount, setViewingAccount] = useOrgBoundState(resets, null);"],
 
     // ── Per-contact engagement by contact id (state §0.192) ─────────────────
     // Caught by tests/deal-engagement.test.mjs (runs, pins and the two guards).
@@ -8636,8 +8624,8 @@ const mutations = [
         "            {viewingTask && <TaskViewRail task={viewingTask} />}\n            {/* ── Page header — Slim variant ── */}"],
     ["D20: the task view's state comes back",
         "src/hooks/useUIState.js",
-        "    const [accShowAllContacts, setAccShowAllContacts] = useOrgBoundState(resets, false);",
-        "    const [accShowAllContacts, setAccShowAllContacts] = useOrgBoundState(resets, false);\n    const [viewingTask, setViewingTask] = useOrgBoundState(resets, null);"],
+        "    const [viewingRep, setViewingRep] = useOrgBoundState(resets, null);",
+        "    const [viewingRep, setViewingRep] = useOrgBoundState(resets, null);\n    const [viewingTask, setViewingTask] = useOrgBoundState(resets, null);"],
     ["D20: the scroll lock reads viewingTask again",
         "src/App.jsx",
         "            viewingActivity ||\n",
@@ -8669,16 +8657,16 @@ const mutations = [
         "                    onSaveNewContact={(data) => data}\n                    onAddRep={() => setShowUserModal(true)}"],
     ["D20: App keeps handleAddSubAccount again",
         "src/App.jsx",
-        "    // getSubAccounts managed by useAccounts hook",
-        "    const handleAddSubAccount = (parentAccount) => { setAccountRailId('new'); setAccountRailMode('new'); };\n    // getSubAccounts managed by useAccounts hook"],
+        "    // An account's standing — its deals, logs and sub-accounts —",
+        "    const handleAddSubAccount = (parentAccount) => { setAccountRailId('new'); setAccountRailMode('new'); };\n    // An account's standing — its deals, logs and sub-accounts —"],
     ["D20: the editing-account state comes back",
         "src/hooks/useModalState.js",
         "    const [editingTask, setEditingTask] = useOrgBoundState(resets, null);",   // repointed §0.406
         "    const [editingAccount, setEditingAccount] = useOrgBoundState(resets, null);\n    const [editingTask, setEditingTask] = useOrgBoundState(resets, null);"],
     ["D20: AccountRail takes editingAccount from the context again",
         "src/components/rails/AccountRail.jsx",
-        "        handleAddActivity,\n        escapeBlocked,",
-        "        handleAddActivity,\n        editingAccount,\n        escapeBlocked,"],
+        "        escapeBlocked,\n        openMeetingPrep,",
+        "        editingAccount,\n        escapeBlocked,\n        openMeetingPrep,"],
     ["D20: AccountsTab takes the account setters again",
         "src/Tabs/AccountsTab.jsx",
         "        handleDeleteAccounts,\n        setCsvImportType,",
@@ -11817,7 +11805,7 @@ const mutations = [
         "        const interval = setInterval(checkDueToday, 60000);\n"],
     ["§0.200 app: an old bell interval lives on (the bell of an old run each minute)",
         "src/App.jsx",
-        "        const interval = setInterval(generateNotifications, 60000); // Check every minute\n        \n        return () => clearInterval(interval);\n",
+        "        const interval = setInterval(generateNotifications, 60000); // Check every minute\n\n        return () => clearInterval(interval);\n",
         "        const interval = setInterval(generateNotifications, 60000); // Check every minute\n"],
     ["§0.200 app: the due checker sets the last org's popup before it asks whose lists are on screen",
         "src/App.jsx",
@@ -13018,8 +13006,8 @@ const mutations = [
         "                visibleReps={allReps} fyRange={fyRange}"],
     ["§0.204 claims screen: the Admin tab takes a Manager for an Admin — every team's claims in their list (re-check S1)",
         "src/Tabs/SalesManagerTab.jsx",
-        "opportunities={opportunities} currentUser={currentUser} isAdmin={isAdmin}",
-        "opportunities={opportunities} currentUser={currentUser} isAdmin={true}"],
+        "opportunities={opportunities} isAdmin={isAdmin}",
+        "opportunities={opportunities} isAdmin={true}"],
     // ── §0.205 the members and the restore (batch 4b-2c, 16 Oct — Jeff, 15 Oct: "Any of this org's, refuse"; "Send only
     // what changed"; "Fix both in 4b-2"; 16 Oct: "Two batches"; "Fix both"; "Fold it in"; "Fix now"; "No, leave it"; "Not
     // now, file it"): a member's team is an entry of this org's teams list and a pinned report a saved report of it — pins
@@ -15223,22 +15211,18 @@ const mutations = [
         "scripts/mutate-scope.mjs",
         "const editedTests = changedFiles.filter((f) => suites.includes(f));",
         "const editedTests = [];"],
-    ["§0.212 scoped harness: a path in another case names a file (Windows' disk is blind to case)",
-        "scripts/mutate-scope.mjs",
-        "const isFile = (p) => { try { return statSync(p).isFile() && realpathSync.native(p).replace(/\\\\/g, '/').endsWith(`/${p}`); } catch { return false; } };",
-        "const isFile = (p) => { try { return statSync(p).isFile(); } catch { return false; } };"],
     ["§0.212 scoped harness: a file the batch added (untracked) is not a file it changed",
         "scripts/mutate-scope.mjs",
         "    ...git('ls-files', '--others', '--exclude-standard').split('\\n'),",
         "    ...[],"],
     ["§0.212 scoped harness: a missing anchor passes the stale check",
-        "scripts/mutate-scope.mjs",
-        "matchesOf(src(f), from) === 0);",
-        "matchesOf(src(f), from) < 0);"],
+        "scripts/_scope.mjs",
+        "if (n === 0) stale.push(m);",
+        "if (n < 0) stale.push(m);"],
     ["§0.212 scoped harness: the batch's own anchor matching twice passes",
-        "scripts/mutate-scope.mjs",
-        "matchesOf(src(f), from) > 1);",
-        "matchesOf(src(f), from) > 2);"],
+        "scripts/_scope.mjs",
+        "else if (n > 1) notUnique.push(m);",
+        "else if (n > 2) notUnique.push(m);"],
     ["§0.212 scoped harness: a stale or repeated anchor does not stop the run",
         "scripts/mutate-scope.mjs",
         "if (stale.length || notUnique.length) { console.log('Repoint those before grading anything.'); process.exit(1); }",
@@ -18211,8 +18195,8 @@ const mutations = [
         "    } catch {\n        throw maybeSettingsError(NETWORK_ERROR);"],
     ["§0.226 late answers: a panel's panelStale read as an await an org switch can answer — its stale catch flagged as a late set (row 25)",
         "tests/late-answers.test.mjs",
-        "|takeLatestSettings|listToSend|panelStale)$/.test(node.argument.callee.name));",   // repointed §0.408
-        "|takeLatestSettings|listToSend)$/.test(node.argument.callee.name));"],
+        "|panelStale|createDocument|addDocumentVersion)$/",   // repointed §0.408
+        "|createDocument|addDocumentVersion)$/"],
     ["§0.226 Customer types: a stale refusal not handed to AdminView — the refused draft and its old tokens kept",
         "src/Tabs/settings/salesProcess/CustomerTypesDetail.jsx",
         "            if (e.stale && await panelStale(e)) throw e;\n",
@@ -24689,7 +24673,7 @@ const mutations = [
     // (AI scoring batch 2B repointed it: the floor is 187 since "Score all deals" and its catch went.)
     ["§0.249 THE GUARD (review fixes G): scan (iv)'s floor back at 35 — the scan could lose four-fifths of its catch clauses and stay green (repointed §0.294: its 187) (repointed §0.411)",
         "tests/refusals-said.test.mjs",
-        "assert.ok(handlers >= 269, ",
+        "assert.ok(handlers >= 274, ",
         "assert.ok(handlers >= 35, "],
     ["§0.249 THE GUARD (review fixes G): scan (iv) no longer reads the catches inside JSX (an onClick's) — 178 of 187 seen (repointed §0.411)",
         "tests/refusals-said.test.mjs",
@@ -24705,7 +24689,7 @@ const mutations = [
     // Repointed in §0.287: the floor raised to 228, re-measured 23 Nov — the same mutant at its text.
     ["§0.249 THE GUARD (review fixes G): scan (iii)'s floor back at 20 — the measured 216 body reads over all of src/ unheld (repointed §0.445)",
         "tests/refusals-said.test.mjs",
-        "assert.ok(reads >= 227, ",
+        "assert.ok(reads >= 231, ",
         "assert.ok(reads >= 20, "],
     // §0.249 the refusal sweep, Part 12 (the review's fixes, round 2: A2 — the Audit log) — residuals A0-A2; docs/design/refusal-sweep Part 12.
     ["§0.249 Audit log (round 2): the subtitle draws \"0 of 0 events\" while the log is still loading",
@@ -25331,7 +25315,7 @@ const mutations = [
     // Repointed in §0.287: the floor raised to 228, re-measured 23 Nov — the same mutant at its text.
     ["§0.249 THE GUARD (round 2 G2): scan (iii)'s floor back at 185 — 31 of the 216 body reads unheld (repointed §0.296; round 2 added D2, I2) (repointed §0.445)",
         "tests/refusals-said.test.mjs",
-        "assert.ok(reads >= 227, ",
+        "assert.ok(reads >= 231, ",
         "assert.ok(reads >= 185, "],
     ["§0.249 THE GUARD (round 2 G2): scan (iii)'s list floor back at 240 — two of the 242 sources could go unread (repointed §0.411)",
         "tests/refusals-said.test.mjs",
@@ -25340,11 +25324,11 @@ const mutations = [
     // (AI scoring batch 2B repointed it: the floor is 187 since "Score all deals" and its catch went; a lost catch now reads 186.)
     ["§0.249 THE GUARD (round 2 G2): scan (iv)'s floor two under its count (repointed §0.294: its 187) (repointed §0.411)",
         "tests/refusals-said.test.mjs",
-        "assert.ok(handlers >= 269, ",
+        "assert.ok(handlers >= 274, ",
         "assert.ok(handlers >= 267, "],
     ["§0.249 THE GUARD (round 2 G2): scan (i)'s floor back at 100 — a fifth of its 125 error states could go unread (repointed §0.411)",
         "tests/refusals-said.test.mjs",
-        "assert.ok(states >= 130, ",
+        "assert.ok(states >= 136, ",
         "assert.ok(states >= 100, "],
     // §0.249 the refusal sweep, Part 12 (the review's fixes, round 3: A3 — the Audit log) — docs/design/refusal-sweep Part 12.
     ["§0.249 Audit log (round 3): the Filters line counts \"Showing 0 of 0\" while the log is still loading",
@@ -25908,7 +25892,7 @@ const mutations = [
     // Repointed in §0.287: the floor raised to 228, re-measured 23 Nov — the same mutant at its text.
     ["§0.249 THE GUARD (round 3 G3): scan (iii)'s floor back at 188 — 28 of the 216 body reads unheld (repointed §0.296; round 3's A3 reads) (repointed §0.445)",
         "tests/refusals-said.test.mjs",
-        "assert.ok(reads >= 227, ",
+        "assert.ok(reads >= 231, ",
         "assert.ok(reads >= 188, "],
     // §0.249 the refusal sweep, Part 12 (the review's fixes, round 4: A4 — the Audit log's Add and Remove) — round 3's destRefusedOwn rule; docs/design/refusal-sweep Part 12.
     ["§0.249 Audit log (round 4): the server's own refusal of an Add said as \"may have been added\" — the window closed, no retry (repointed §0.417)",
@@ -26291,7 +26275,7 @@ const mutations = [
     // §0.249 the refusal sweep, Part 12 (the review's fixes, round 4: G4 — THE GUARD floors) — re-measured after every round 4 fix; the verifier's residuals on G3 (this file's own source walks held at 240); docs/design/refusal-sweep Part 12.
     ["§0.249 THE GUARD (round 4 G4): scan (iii)'s floor back at 190 — 26 of the 216 body reads unheld (repointed §0.296; round 4's A4 reads) (repointed §0.445)",
         "tests/refusals-said.test.mjs",
-        "assert.ok(reads >= 227, ",
+        "assert.ok(reads >= 231, ",
         "assert.ok(reads >= 226, "],
     ["§0.249 THE GUARD (round 4 G4): Part 12c's \"check your connection\" walk held at 240 — two of the 242 sources could drop out unsearched (repointed §0.411)",
         "tests/refusal-sweep.test.mjs",
@@ -26518,15 +26502,15 @@ const mutations = [
         "    assert.ok(files.length > 250,"],
     ["§0.249 THE GUARD floors (last pass G5): tests/forecast-call.test.mjs's floor on the Sales Manager tab's 24 buttons back at >= 15 — the count measured unheld",
         "tests/forecast-call.test.mjs",
-        "    assert.ok(tags.length >= 24,",
+        "    assert.ok(tags.length >= 25,",
         "    assert.ok(tags.length >= 15,"],
     ["§0.249 THE GUARD floors (last pass G5): tests/invoices.test.mjs's floor on the 10 invoice statements by org back at >= 8 — the count measured unheld (repointed §0.287)",
         "tests/invoices.test.mjs",
-        "    assert.ok((f.match(/eq\\(invoices\\.orgId, orgId\\)/g) || []).length >= 10,",
+        "    assert.ok((f.match(/eq\\(invoices\\.orgId, orgId\\)/g) || []).length >= 11,",
         "    assert.ok((f.match(/eq\\(invoices\\.orgId, orgId\\)/g) || []).length >= 8,"],
     ["§0.249 THE GUARD floors (last pass G5): tests/itest-targets-test-db.test.mjs's floor on the 66 integration suites back at >= 19 — the count measured unheld (repointed §0.342)",
         "tests/itest-targets-test-db.test.mjs",
-        "    assert.ok(suites.length >= 66,",
+        "    assert.ok(suites.length >= 116,",
         "    assert.ok(suites.length >= 19,"],
     ["§0.249 THE GUARD floors (last pass G5): tests/job-roster.test.mjs's floor on the 9 scheduled jobs back at >= 6 — the count measured unheld (repointed §0.287; §0.340; §0.342)",
         "tests/job-roster.test.mjs",
@@ -26534,7 +26518,7 @@ const mutations = [
         "    assert.ok(SCHEDULED_JOBS.length >= 6)"],
     ["§0.249 THE GUARD floors (last pass G5): tests/merge-undo.test.mjs's floor on the Undo's and Past merges' 26 statements back at >= 15 — the count measured unheld",
         "tests/merge-undo.test.mjs",
-        "    assert.ok(at.length >= 26,",
+        "    assert.ok(at.length >= 30,",
         "    assert.ok(at.length >= 15,"],
     ["§0.249 THE GUARD floors (last pass G5): tests/merge-undo.test.mjs's floor on the 242 sources under src/ back at > 150 — the count measured unheld",
         "tests/merge-undo.test.mjs",
@@ -26542,11 +26526,11 @@ const mutations = [
         "    assert.ok(files.length > 150 "],
     ["§0.249 THE GUARD floors (last pass G5): tests/merged-away-lists.test.mjs's floor on the 58 files that import useApp back at >= 57 — the count measured unheld",
         "tests/merged-away-lists.test.mjs",
-        "    assert.ok(g.files.length >= 58,",
+        "    assert.ok(g.files.length >= 78,",
         "    assert.ok(g.files.length >= 57,"],
     ["§0.249 THE GUARD floors (last pass G5): tests/merged-away-lists.test.mjs's floor on the 17 functions that read accounts or contacts back at >= 15 — the count measured unheld (repointed §0.340)",
         "tests/merged-away-lists.test.mjs",
-        "    assert.ok(Object.keys(found).length >= 17,",
+        "    assert.ok(Object.keys(found).length >= 22,",
         "    assert.ok(Object.keys(found).length >= 15,"],
     ["§0.249 THE GUARD floors (last pass G5): tests/open-states.test.mjs's floor on the 24 open-states back at >= 23 — the count measured unheld (moved in §0.354) (repointed §0.404)",
         "tests/open-states.test.mjs",
@@ -26566,7 +26550,7 @@ const mutations = [
         "    assert.ok(files.length > 100,"],
     ["§0.249 THE GUARD floors (last pass G5): tests/quota-plan.test.mjs's floor on the 10 members writes back at >= 7 — the count measured unheld",
         "tests/quota-plan.test.mjs",
-        "    assert.ok(seen >= 10,",
+        "    assert.ok(seen >= 11,",
         "    assert.ok(seen >= 7,"],
     ["§0.249 THE GUARD floors (last pass G5): tests/quote-templates.test.mjs's floor on the Quotes tab's 22 money lines back at >= 7 — the count measured unheld (repointed §0.442)",
         "tests/quote-templates.test.mjs",
@@ -26591,7 +26575,7 @@ const mutations = [
         "    assert.ok(files.length > 150,"],
     ["§0.249 THE GUARD floors (last pass G5): tests/sales-links.test.mjs's floor on the suites' 33 \"graded by the harness\" pins back at >= 17 — the count measured unheld (repointed §0.287)",
         "tests/sales-links.test.mjs",
-        "    assert.ok(pins.length >= 57,",   // repointed §0.406 (Q118 A)
+        "    assert.ok(pins.length >= 60,",   // repointed §0.406 (Q118 A)
         "    assert.ok(pins.length >= 17,"],
     ["§0.249 THE GUARD floors (last pass G5): tests/search-match.test.mjs's floor on the 242 sources under src/ back at > 150 — the count measured unheld",
         "tests/search-match.test.mjs",
@@ -26603,28 +26587,28 @@ const mutations = [
         "    assert.ok(keys.size >= 8,"],
     ["§0.249 THE GUARD floors (last pass G5): tests/settings-hygiene.test.mjs's floor on users.mjs's 7 caller-name reads back at >= 4 — the count measured unheld",
         "tests/settings-hygiene.test.mjs",
-        "    assert.ok(resolved.length >= 7,",
+        "    assert.ok(resolved.length >= 8,",
         "    assert.ok(resolved.length >= 4,"],
     ["§0.249 THE GUARD floors (last pass G5): tests/settings-leave-guard.test.mjs's floor on the 26 Settings panels with a save slot back at >= 18 — the count measured unheld",
         "tests/settings-leave-guard.test.mjs",
-        "    assert.ok(panels.length >= 26,",
+        "    assert.ok(panels.length >= 28,",
         "    assert.ok(panels.length >= 18,"],
     ["§0.249 THE GUARD floors (last pass G5): tests/single-token-file.test.mjs's floor on the 113 files that read T back at >= 60 — the count measured unheld",
         "tests/single-token-file.test.mjs",
-        "    assert.ok(readers.length >= 113,",
+        "    assert.ok(readers.length >= 124,",
         "    assert.ok(readers.length >= 60,"],
     ["§0.249 THE GUARD floors (last pass G5): tests/tab-layers.test.mjs's floor on the 86 files under the tabs back at > 60 — the count measured unheld",
         "tests/tab-layers.test.mjs",
-        "    assert.ok(files.length > 85,",
+        "    assert.ok(files.length > 101,",
         "    assert.ok(files.length > 60,"],
     // §0.249 the refusal sweep, Part 12 (last pass, main session) — the two function-file walks G5 left at `> 0`, set to their counts; caught by refusal-sweep's "Part 12 fixes, last pass (G5): WIRING" test.
     ["§0.249 THE GUARD floors (last pass, main session): tests/org-scoping.test.mjs's floor on the 117 function files it scans back at > 0 — the count measured unheld (repointed §0.298; §0.342)",
         "tests/org-scoping.test.mjs",
-        "    assert.ok(files.length > 116,",
+        "    assert.ok(files.length > 128,",
         "    assert.ok(files.length > 0,"],
     ["§0.249 THE GUARD floors (last pass, main session): tests/function-imports.test.mjs's floor on the 124 function files back at > 0 — the count measured unheld (repointed §0.342)",
         "tests/function-imports.test.mjs",
-        "    assert.ok(files.length > 123,",
+        "    assert.ok(files.length > 135,",
         "    assert.ok(files.length > 0,"],
     // §0.250 — who made a deal, a quote or a saved report is the server's (OPEN_ITEMS §4.6, the two maker items; Jeff, 14 Nov:
     // "Start the maker items", his four answers Recommended). Caught by tests/maker-deals, maker-quotes and maker-reports
@@ -26935,8 +26919,8 @@ const mutations = [
         "<GhostBtn type=\"button\" onClick={onClose} disabled={saving}>Cancel</GhostBtn>"],
     ["§0.252 the History tab's Cancel closes past the one close",
         "src/components/modals/OpportunityModal.jsx",
-        "currentUser={currentUser} onClose={closeDeal} saving={saving}",
-        "currentUser={currentUser} onClose={onClose} saving={saving}"],
+        "onClose={closeDeal} draft={activityDraft}",
+        "onClose={onClose} draft={activityDraft}"],
     ["§0.252 a second Save while the save is out sends a second deal",
         "src/components/modals/OpportunityModal.jsx",
         "        if (saving) return;\n        // Nor any while the Closed Won reason is asked",   // repointed §0.386
@@ -27323,8 +27307,8 @@ const mutations = [
     // that wrote it), its mutant the same edit there. Caught by tests/mutate-scope.test.mjs.
     ["§0.255 scoped harness: an older entry's anchor matching twice is not refused — its mutant grades another line",
         "scripts/mutate-scope.mjs",
-        "const notUnique = mutations.filter(",
-        "const notUnique = scope.entries.filter((m) => scope.why.get(m).includes('own')).filter("],
+        "staleCheck(mutations, { isFile, read })",
+        "staleCheck(scope.entries, { isFile, read })"],
     // ── AI scoring batch 2A (17 Nov 2026): a deal's score, its chance of winning, kept on the deal by the server ──
     // docs/design/deal-score (Jeff: "All recommended"; Q6-Q9 the Recommended). Added as text, harness deferred; each anchor
     // one line of the tree it names. tests/deal-score.test.mjs and tests/deal-score-server.test.mjs joined SUITES with them.
@@ -36150,16 +36134,16 @@ const mutations = [
         "        visibleAllPipelines: visibleOpportunities,"],
     ["§0.328 Home's pinned reports and deal links read the pipeline picked under Pipeline → Filter again (repointed §0.350)",
         "src/Tabs/HomeTab.jsx",
-        "        visibleAllPipelines, stages,   // every pipeline the caller may see (state §0.328) — the deal links' list",
-        "        visibleOpportunities: visibleAllPipelines, stages,"],
+        "        visibleAllPipelines,   // every pipeline the caller may see (state §0.328) — the deal links' list",
+        "        visibleOpportunities: visibleAllPipelines,"],
     ["§0.328 Reports counts the pipeline picked under Pipeline → Filter again",
         "src/Tabs/ReportsTab.jsx",
         "        visibleAllPipelines,   // every pipeline: a quota has none in it (state §0.328)",
         "        visibleOpportunities: visibleAllPipelines,"],
     ["§0.328 Quick log offers the pipeline picked's deals alone again (Left by §0.297 (d)) (repointed §0.339)",
         "src/components/layout/QuickLogFab.jsx",
-        "activeTab, accounts, contacts, opportunities, visibleAllPipelines, allPipelines,",
-        "activeTab, accounts, contacts, opportunities, visibleOpportunities: visibleAllPipelines, allPipelines,"],
+        "accounts, contacts, opportunities, visibleAllPipelines, allPipelines,",
+        "accounts, contacts, opportunities, visibleOpportunities: visibleAllPipelines, allPipelines,"],
     ["§0.328 Quick log: two deals of one name in two pipelines read alike",
         "src/components/layout/QuickLogFab.jsx",
         "    if (list.length < 2) return nameOf;\n",
@@ -43130,8 +43114,8 @@ const mutations = [
         "    accounts: ['accounts', 'opportunities', 'contacts', 'tasks', 'activities'],"],
     ["§0.356 an account create's kept copy carries no org (Mine drops it) (repointed §0.368, §0.379)",
         "src/hooks/useAccounts.js",
-        "(method === 'PUT' ? { ...(editingAccount || editingSubAccount), ...sentBody(payload) } : { ...shownRow(payload), orgId: askedOrg })",
-        "(method === 'PUT' ? { ...(editingAccount || editingSubAccount), ...sentBody(payload) } : shownRow(payload))"],
+        "(method === 'PUT' ? { ...editingAccount, ...sentBody(payload) } : { ...shownRow(payload), orgId: askedOrg })",
+        "(method === 'PUT' ? { ...editingAccount, ...sentBody(payload) } : shownRow(payload))"],
     ["§0.356 a contact create's kept copy carries no org (Mine drops it)",
         "src/hooks/useContacts.js",
         "data.contact || { ...newContact, orgId: askedOrg }",
@@ -46092,8 +46076,8 @@ const mutations = [
         "return heardRefusal(res.status, body) ? undefined : { unproven: true };"],
     ["§0.368 accounts hook: an edit's kept copy carries the left-out marker (repointed §0.379)",
         "src/hooks/useAccounts.js",
-        "{ ...(editingAccount || editingSubAccount), ...sentBody(payload) } :",
-        "{ ...(editingAccount || editingSubAccount), ...payload } :"],
+        "{ ...editingAccount, ...sentBody(payload) } :",
+        "{ ...editingAccount, ...payload } :"],
     ["§0.368 deal window (F-10): the Sales Rep picked before the team was read",
         "src/components/modals/OpportunityModal.jsx",
         "style={inputStyle(validationErrors.salesRep)} disabled={!!teamUnread}",
@@ -48901,7 +48885,7 @@ const mutations = [
         "failureWords(err)));\n            return undefined;"],
     ["§0.379 rail save: an unreadable edit shows the rail's whole copy",
         "src/hooks/useAccounts.js",
-        "(method === 'PUT' ? { ...(editingAccount || editingSubAccount), ...sentBody(payload) } :",
+        "(method === 'PUT' ? { ...editingAccount, ...sentBody(payload) } :",
         "(method === 'PUT' ? shownRow(payload) :"],
     ["§0.379 rail save: App stacks a parent the list lacks",
         "src/utils/pickLink.js",
@@ -59036,8 +59020,8 @@ const mutations = [
         "true ? 'Out of sync with Clerk' : "],
     ["§0.421: no screen hears which calendar could not be read",
         "src/App.jsx",
-        "setCalendarLoading, calendarError, setCalendarError, calendarPartial,",
-        "setCalendarLoading, calendarError, setCalendarError,"],
+        "calendarLoading, calendarError, calendarPartial,",
+        "calendarLoading, calendarError,"],
     ["§0.421: the last organization's unread calendar said in the next",
         "src/hooks/useCalendarState.js",
         "calendarPartial: calendarHere ? calendarPartial : null",
@@ -59806,10 +59790,6 @@ const mutations = [
         "src/utils/dateLocal.js",
         "inOrder(a, b, -1);",
         "inOrder(a, b, 1);"],
-    ["§0.427: the Tasks tab says how long ago by itself",
-        "src/Tabs/TasksTab.jsx",
-        "const fmtAgo = iso => agoWords(iso);",
-        "const fmtAgo = iso => { const m = Math.round((Date.now() - new Date(iso)) / 60000); return m < 1440 ? Math.round(m / 60) + 'h ago' : Math.round(m / 1440) + 'd ago'; };"],
     ["§0.427: the List orders its deals by new Date",
         "src/components/ListView.jsx",
         "earliestFirst(a.forecastedCloseDate, b.forecastedCloseDate)",
@@ -66353,8 +66333,8 @@ const mutations = [
         ""],
     ["§0.445: a note is sent once more into the org switched to",
         "src/Tabs/DispatchTab.jsx",
-        "if (e.job && stillOrg(askedOrg)) for (const [k, field, from] of sent) {",
-        "if (e.job) for (const [k, field, from] of sent) {"],
+        "if (!e.job || !stillOrg(askedOrg)) throw e;",
+        "if (!e.job) throw e;"],
     ["§0.445: a skip that lands shuts the editor open on another row",
         "src/Tabs/DispatchTab.jsx",
         "if (ok) setPending(p => (p?.key === pending.key ? null : p));",
@@ -67655,6 +67635,103 @@ const mutations = [
         "src/components/modals/LeadImportModal.jsx",
         "        setParseError('');   // what failed was the last Preview's import\n",
         ""],
+    // ── §0.448 — nothing declared that nothing reads; the harness scripts and the test guards ──
+    ["§0.448 unused: a state nothing reads comes back",
+        "src/hooks/useUIState.js",
+        "    const [viewingRep, setViewingRep] = useOrgBoundState(resets, null);",
+        "    const [viewingRep, setViewingRep] = useOrgBoundState(resets, null);\n    const [accSortDir, setAccSortDir] = useOrgBoundState(resets, 'asc');"],
+    ["§0.448 unused: App hands on a figure no screen takes",
+        "src/App.jsx",
+        "const appContextValue = {",
+        "const appContextValue = {\n        totalRevenue: null,"],
+    ["§0.448 unused: a hook answers what nobody takes",
+        "src/hooks/useListKeys.js",
+        "onKey, listId: open",
+        "onKey, idOf, listId: open"],
+    ["§0.448 unused: the header is handed a prop it does not take",
+        "src/App.jsx",
+        "            <AppHeader\n",
+        "            <AppHeader showShortcuts={false}\n"],
+    ["§0.448 unused: a function imports what it never reads",
+        "netlify/functions/tasks.mjs",
+        "import { db } from '../../db/index.js';",
+        "import { db } from '../../db/index.js';\nimport nothing from 'crypto';"],
+    ["§0.448 QA seed: a quote's maker is the deal's rep again",
+        "scripts/qa-seed-plan.mjs",
+        "syncedToOpp: status === 'Accepted', createdBy: admin?.name || null,",
+        "syncedToOpp: status === 'Accepted', createdBy: o.salesRep || admin?.name || null,"],
+    ["§0.448 QA seed: a new org is refused for a column nothing writes",
+        "scripts/seed-qa-org.mjs",
+        "existingSettings.stages?.length)) die(",
+        "existingSettings.stages?.length) || !Object.keys(existingSettings.fieldVisibility || {}).length) die("],
+    ["§0.448 stale check: a file that is gone stops the run in a crash, not in words",
+        "scripts/_scope.mjs",
+        "isFile(m[1]) ? read(m[1]) : ''",
+        "read(m[1])"],
+    ["§0.448 a mutant is not written in its file's line endings",
+        "scripts/_scope.mjs",
+        "() => (src.includes('\\r\\n') ? to.replace(/\\r?\\n/g, '\\r\\n') : to.replace(/\\r\\n/g, '\\n')));",
+        "() => to);"],
+    ["§0.448 the long mutants are never listed",
+        "scripts/mutate-scope.mjs",
+        "if (long.length) console.log(",
+        "if (false) console.log("],
+    ["§0.448 late answers: a document's create read as an await a switch can answer",
+        "tests/late-answers.test.mjs",
+        "|panelStale|createDocument|addDocumentVersion)$/",
+        "|panelStale)$/"],
+    ["§0.448 late answers: a document's upload is no write",
+        "tests/late-answers.test.mjs",
+        "|uploadNewDocument|uploadNewVersion)$/",
+        ")$/"],
+    ["§0.448 late answers: a check in a catch counts",
+        "tests/late-answers.test.mjs",
+        "(n.type === 'TryStatement' && child === n.handler)",
+        "false"],
+    ["§0.448 late answers: a check on a branch counts",
+        "tests/late-answers.test.mjs",
+        "(n.type === 'IfStatement' && child !== n.test)",
+        "false"],
+    ["§0.448 late answers: a check in a callback counts",
+        "tests/late-answers.test.mjs",
+        "(isFn(n) && k >= i)",
+        "false"],
+    ["§0.448 late answers: a check asked only if a counts",
+        "tests/late-answers.test.mjs",
+        "(n.type === 'LogicalExpression' && child === n.right && !asked(c, k, pt))",
+        "false"],
+    ["§0.448 late answers: a check in its own await's branch does not count",
+        "tests/late-answers.test.mjs",
+        "if (maybe && !(from.path && from.path.includes(child))) return false;",
+        "if (maybe) return false;"],
+    ["§0.448 late answers: a helper that checks is a point",
+        "tests/late-answers.test.mjs",
+        " && !CHECK.test(src.slice(body.start, call.start)))",
+        ")"],
+    ["§0.448 order pins: an assert about another binding holds the pin",
+        "tests/order-pins.test.mjs",
+        "at > 0 && sameNames(parents, parents.slice(0, b + 1), e, p) && ",
+        "at > 0 && "],
+    ["§0.448 order pins: an assert before the string is assigned again holds it",
+        "tests/order-pins.test.mjs",
+        " && !b?.assigned; });",
+        "; });"],
+    ["§0.448 roles: a frozen or bare role list is not seen",
+        "tests/roles.test.mjs",
+        "s.match(new RegExp(`\\\\[",
+        "s.match(new RegExp(`=\\\\s*\\\\["],
+    ["§0.448 .gitattributes: .mjs checked out as Windows likes",
+        ".gitattributes",
+        "*.mjs text eol=lf\n",
+        ""],
+    ["§0.448: the unread scan: a run-once value written with ??= reads as unread",
+        "tests/unused-bindings.test.mjs",
+        "(/^(\\?\\?|\\|\\||&&)=$/.test(n.operator) || ",
+        "("],
+    ["§0.448: the unread scan: a type written on a name reads nothing",
+        "tests/unused-bindings.test.mjs",
+        "if (p.typeAnnotation) use(p.typeAnnotation, sc, p);",
+        ""],
 ];
 
 // ── BASELINE ────────────────────────────────────────────────────────────────
@@ -67670,6 +67747,10 @@ const mutations = [
 //
 // So: prove GREEN first, and refuse to grade anything otherwise.
 const SUITE_LIST = SUITES.split(' ');
+const read = (p) => readFileSync(p, 'utf8');
+// The stale check first, as a batch's run (scripts/mutate-scope.mjs): hours are not spent on a run one entry makes red.
+const wrong = staleWords(staleCheck(mutations, { isFile: repoIsFile, read }));
+if (wrong.length) { console.log(`${wrong.join('\n')}\nRepoint those before grading anything.`); process.exit(1); }
 console.log('Baseline: running the suites unmutated...');
 const baseline = runSuitesOut(SUITE_LIST);
 if (baseline.red) {
@@ -67695,35 +67776,27 @@ console.log(`Baseline: each of the ${solo.soloMs.size} suites green alone too.`)
 // outcome, never caught — its test processes ended before its mutant comes off; the run exits non-zero naming each.
 // One whose processes were not seen to end (UNENDED) stops the run (Jeff, 14 Dec: batch-plan ANSWERS.md Q3, Q4).
 console.log(`Each mutant has ${HANG_MS / 60000} min for its runs; one past it reads HUNG, never caught, and the run exits non-zero.\n`);
-const READERS = readersOf(SUITE_LIST, { isFile: repoIsFile, read: (p) => readFileSync(p, 'utf8') });
+const READERS = readersOf(SUITE_LIST, { isFile: repoIsFile, read });
 
 armRestoreOnExit();   // no exit path leaves a mutant on disk (§0.102)
 
 let survived = 0;
-let stale = 0;
 const hung = [];
+const long = [];
 const caughtBy = Object.fromEntries(PARTS.map((p) => [p, 0]));
 for (const [name, file, from, to] of mutations) {
     const original = readFileSync(file, 'utf8');
-    const re = anchorRe(from);
-    if (!re.test(original)) {
-        // Counts as survived, and says DID NOT RUN rather than the old "SKIP".
-        // An unmatched anchor is an absence of evidence being printed in the same
-        // column as genuine passes; it must not read like one.
-        console.log(`STALE  ${name}\n       anchor not found in ${file} — this mutation DID NOT RUN`);
-        survived++;
-        stale++;
-        continue;
-    }
+    const begun = Date.now();
     // The mutant goes on and comes off through the sidecar: restored in a finally,
     // and again by the exit hook if this process dies mid-run (§0.102, item 35).
-    const verdict = withMutant(file, original.replace(re, () => toFileEol(to, original)), () => {
+    const verdict = withMutant(file, mutantOf(original, from, to), () => {
         const v = gradeParts(partsOf(file, { suites: SUITE_LIST, readers: READERS, soloMs: solo.soloMs }), runSuites);
         if (v.outcome === CAUGHT) caughtBy[v.by]++;
         return v;
     });
     console.log(`${verdict.outcome}  ${name}`);
     if (verdict.outcome === SURVIVED) survived++;
+    if (Date.now() - begun >= LONG_MS) long.push(`${name}  (${timeWords(Date.now() - begun)}, ${file})`);
     if (verdict.outcome === HUNG || verdict.outcome === UNENDED) hung.push(`${name}  (${verdict.outcome}, in the ${verdict.by})`);
     if (verdict.outcome === UNENDED) {
         console.error(`\nSTOPPED at "${name}": its run gave no answer to grade — its processes were not seen to end after its time ran out, or the run was stopped, could not be started or could not be read. Its mutant is off the disk (git status says); look for node processes still running before running again.`);
@@ -67734,6 +67807,6 @@ for (const [name, file, from, to] of mutations) {
 
 console.log(`\n${mutations.length - survived - hung.length}/${mutations.length} mutations caught.`);
 console.log(`Caught by: ${PARTS.map((p) => `${caughtBy[p]} the ${p}`).join(' · ')}.`);
-if (stale) console.log(`${stale} anchor(s) STALE — those mutations never ran. Repoint them before trusting the count.`);
+if (long.length) console.log(`${long.length} took ${timeWords(LONG_MS)} or more — on a loaded machine such a one reads HUNG:\n  ${long.join('\n  ')}`);
 if (hung.length) console.log(`${hung.length} HUNG — past ${HANG_MS / 60000} min, never counted caught; each its own commit's to fix:\n  ${hung.join('\n  ')}`);
 process.exit(survived || hung.length ? 1 : 0);

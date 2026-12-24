@@ -70,7 +70,7 @@ const CALLBACK = /^on(?!(Close|Cancel|Back|Progress|Error)$)[A-Z]\w*$/;
 // each would carry the new org's token. The calendar-event POSTs (fireActivityCalendarEvent,
 // fireCalendarEvent) are gone since §0.246 (docs/design/refusal-sweep 7c) — their names
 // retired here, named in the state section.
-const WRITING_HELPERS = /^(addAudit|putSettings|writeSettings|addToSettingsList)$/;
+const WRITING_HELPERS = /^(addAudit|putSettings|writeSettings|addToSettingsList|uploadNewDocument|uploadNewVersion)$/;
 
 const writeRequest = (call, helpers = new Set()) => {
     const c = call.callee;
@@ -110,6 +110,32 @@ const runsBefore = (aw, pt) => {
     return true;
 };
 
+// The right side of an && or || in an if's or a ?:'s test was asked wherever the point is reached: of an && by the consequent, of an || by
+// what is past it; or its left asks only whether a check was handed (`stillOrg && !stillOrg()`).
+const asked = (c, k, pt) => {
+    const n = c.path[k];
+    if (n.left.type === 'Identifier' && n.left.name === 'stillOrg') return true;
+    const at = c.path.findLastIndex((x, j) => j < k && x.type !== 'LogicalExpression');
+    const top = c.path[at];
+    if (!top || !/^(IfStatement|ConditionalExpression)$/.test(top.type) || c.path[at + 1] !== top.test) return false;
+    return (n.operator === '&&') === pt.path.includes(top.consequent);
+};
+// Does an org check stand on the way from `from` (a late boundary) to the point? One on a branch the point is not on — an if's or a ?:'s, a catch,
+// a callback, a loop that may run no pass — counts only when the boundary is inside that branch too.
+const checkedOnWay = (checks, from, pt) => checks.some((c) => {
+    if (c.start < from.end || c.end > pt.start) return false;
+    let i = 0;
+    while (i < c.path.length && i < pt.path.length && c.path[i] === pt.path[i]) i++;
+    for (let k = i - 1; k < c.path.length - 1; k++) {
+        const n = c.path[k], child = c.path[k + 1];
+        const maybe = (n.type === 'IfStatement' && child !== n.test) || (n.type === 'ConditionalExpression' && child !== n.test)
+            || (n.type === 'LogicalExpression' && child === n.right && !asked(c, k, pt)) || (n.type === 'TryStatement' && child === n.handler)
+            || (n.type === 'SwitchStatement' && child !== n.discriminant) || (isLoop(n) && child === n.body) || (isFn(n) && k >= i);
+        if (maybe && !(from.path && from.path.includes(child))) return false;
+    }
+    return true;
+});
+
 const sharedSetters = () => {
     const shared = orgBoundSetters();
     for (const s of SHARED_LISTS) shared.add(s);
@@ -131,7 +157,7 @@ const isUseCallback = (c) => (c.type === 'Identifier' && c.name === 'useCallback
     || (c.type === 'MemberExpression' && c.object.type === 'Identifier' && c.object.name === 'React' && c.property.name === 'useCallback');
 const fnOf = (init) => (isFn(init) ? init
     : (init && init.type === 'CallExpression' && isUseCallback(init.callee) && isFn(init.arguments[0])) ? init.arguments[0] : null);
-export const localWriters = (ast, seed = new Set()) => {
+const localHelpers = (ast, seed, acts) => {
     const decls = [];   // [name, body]
     const walk = (n) => {
         if (!n || typeof n.type !== 'string') return;
@@ -145,22 +171,27 @@ export const localWriters = (ast, seed = new Set()) => {
     };
     walk(ast.program);
     const helpers = new Set(seed);
-    const sends = (n) => {
+    const has = (n, body) => {
         if (!n || typeof n.type !== 'string') return false;
-        if ((n.type === 'CallExpression' || n.type === 'OptionalCallExpression') && writeRequest(n, helpers)) return true;
+        if ((n.type === 'CallExpression' || n.type === 'OptionalCallExpression') && acts(n, helpers, body)) return true;
         for (const k of Object.keys(n)) {
             if (k === 'loc' || k === 'start' || k === 'end' || k === 'extra') continue;
             const v = n[k];
-            if (Array.isArray(v) ? v.some(sends) : (v && typeof v.type === 'string' && sends(v))) return true;
+            if (Array.isArray(v) ? v.some((c) => has(c, body)) : (v && typeof v.type === 'string' && has(v, body))) return true;
         }
         return false;
     };
     for (let grew = true; grew;) {
         grew = false;
-        for (const [name, body] of decls) if (!helpers.has(name) && sends(body)) { helpers.add(name); grew = true; }
+        for (const [name, body] of decls) if (!helpers.has(name) && has(body, body)) { helpers.add(name); grew = true; }
     }
     return helpers;
 };
+export const localWriters = (ast, seed = new Set()) => localHelpers(ast, seed, writeRequest);
+// And its helpers that set shared state with no org check of their own before it (§0.448): `const close = () => setShowPicker(false)`,
+// called late, was a point the scan did not see.
+const localSetters = (ast, src, isShared) => localHelpers(ast, new Set(), (call, helpers, body) => call.callee.type === 'Identifier'
+    && (isShared(call.callee.name) || helpers.has(call.callee.name)) && !CHECK.test(src.slice(body.start, call.start)));
 
 // Writers handed across files (state §0.284; §0.283's review (a) and (c)): a screen takes `handleSaveContact` from
 // useApp(), and App takes it from useContacts() — the function sends a write in another file, so a scan of the
@@ -177,9 +208,7 @@ const walkAll = (n, f) => {
     }
 };
 // Each hook of src/hooks, by its name: the writers its file declares. Every hook there is an `export function`
-// (a test below holds that each one the folder exports is read here). Known outside the writer set: useDocuments'
-// createDocument and addDocumentVersion send through documentsStorage's uploadNewDocument / uploadNewVersion, handed
-// dbFetch — and those never settle once the org has changed (the upload test below), so awaiting one opens no window.
+// (a test below holds that each one the folder exports is read here).
 let hookCache = null;
 export const hookWriters = () => {
     if (hookCache) return hookCache;
@@ -247,7 +276,10 @@ export const scanText = (file, src, shared = sharedSetters()) => {
         const local = new Set(owner ? [] : [...src.matchAll(/const \[\w+,\s*(set\w+)\]\s*=\s*(?:React\.)?useState\(/g)].map((m) => m[1]));
         const ast = parse(src, { sourceType: 'module', plugins: ['jsx'] });
         const helpers = localWriters(ast, takenWriters(ast));
+        const isShared = (name) => shared.has(name) && !local.has(name);
+        const setters = localSetters(ast, src, isShared);
         const points = [];   // { node, what, fn, path }
+        const checks = [];   // each stillOrg(...) call: { start, end, path }
         const visit = (node, path, fns, parent) => {
             if (!node || typeof node.type !== 'string') return;
             let pushedFn = false;
@@ -266,15 +298,17 @@ export const scanText = (file, src, shared = sharedSetters()) => {
             // settles (src/Tabs/settings/shared/saveSettings.js: putSettings, and since §0.225 writeSettings,
             // addToSettingsList and takeLatestSettings, since §0.408 listToSend) — so awaiting one opens no window. Since §0.226 a
             // panel's panelStale too (src/Tabs/settings/shared/usePanelRevs.js): it settles only through
-            // AdminView's takeLatestSettings, or at once, awaiting nothing, where no AdminView holds the panel.
+            // AdminView's takeLatestSettings, or at once, awaiting nothing, where no AdminView holds the panel. Since §0.448 a
+            // document's create and new version too: documentsStorage's uploads never settle once the org has changed (run below).
             const settles = !(node.argument && (node.argument.type === 'CallExpression' || node.argument.type === 'OptionalCallExpression')
-                && /^(putSettings|writeSettings|addToSettingsList|takeLatestSettings|listToSend|panelStale)$/.test(node.argument.callee.name));
+                && /^(putSettings|writeSettings|addToSettingsList|takeLatestSettings|listToSend|panelStale|createDocument|addDocumentVersion)$/.test(node.argument.callee.name));
             if (node.type === 'AwaitExpression' && fns.length && settles) fns[fns.length - 1].awaits.push({ end: node.end, path: here });
             // x?.() is an OptionalCallExpression (state §0.207): the merge hook's four late sets and audit rows were
             // invisible to a scan of CallExpression alone.
             if ((node.type === 'CallExpression' || node.type === 'OptionalCallExpression') && fns.length) {
                 const name = node.callee.type === 'Identifier' ? node.callee.name : null;
-                const what = (name && shared.has(name) && !local.has(name)) ? name
+                if (name === 'stillOrg') checks.push({ start: node.start, end: node.end, path: here });
+                const what = (name && (isShared(name) || setters.has(name))) ? name
                     : (name && CALLBACK.test(name)) ? name : writeRequest(node, helpers);
                 if (what) points.push({ node, what, fn: fns[fns.length - 1], fns: [...fns], path: here });
             }
@@ -289,20 +323,19 @@ export const scanText = (file, src, shared = sharedSetters()) => {
         visit(ast.program, [], [], null);
         for (const pt of points) {
             const fn = pt.fn;
-            // 1. an await in the point's own function that runs before it
-            let boundary = fn.awaits.filter((aw) => runsBefore(aw, { start: pt.node.start, path: pt.path })).map((aw) => aw.end).pop();
+            const at = { start: pt.node.start, path: pt.path };
+            // 1. each await in the point's own function that can run before it
+            let from = fn.awaits.filter((aw) => runsBefore(aw, at));
             // 2. a loop around the point, inside its function, that awaits: every pass after the first is late
-            if (boundary === undefined) {
-                const loops = pt.path.slice(fn.depth).filter((n) => isLoop(n));
-                const awaiting = loops.filter((l) => fn.awaits.some((aw) => aw.path.includes(l)));
-                if (awaiting.length) boundary = awaiting[awaiting.length - 1].body.start;
+            if (!from.length) {
+                const awaiting = pt.path.slice(fn.depth).filter((n) => isLoop(n) && fn.awaits.some((aw) => aw.path.includes(n)));
+                if (awaiting.length) from = [{ end: awaiting[awaiting.length - 1].body.start, path: pt.path }];
             }
             // 3. inside an async callback (at any depth): its start
-            if (boundary === undefined) {
-                for (let i = pt.fns.length - 1; i >= 0; i--) if (pt.fns[i].lateCb) { boundary = pt.fns[i].node.start; break; }
+            if (!from.length) {
+                for (let i = pt.fns.length - 1; i >= 0; i--) if (pt.fns[i].lateCb) { from = [{ end: pt.fns[i].node.start, path: pt.path }]; break; }
             }
-            if (boundary === undefined) continue;
-            if (CHECK.test(src.slice(boundary, pt.node.start))) continue;
+            if (from.every((f) => checkedOnWay(checks, f, at))) continue;
             const line = src.split('\n')[pt.node.loc.start.line - 1].trim();
             out.push({ file, at: pt.node.loc.start.line, what: pt.what, line });
         }
@@ -313,11 +346,7 @@ export const scanText = (file, src, shared = sharedSetters()) => {
 // Late points that are not an action's answer — each read here, with why, as
 // { file, line: a substring of the point's line, why }. A click's short handoff to the tab it opens checks the org.
 const ALLOWED = [
-    // A documents batch tells its host it has ended (state §0.252): the host — the deal window or a rail of the org
-    // the batch began in — holds its closes while the count is up. It must come down whatever the org: after a switch
-    // ModalLayer is keyed by the org and remounts, so the old host's setter changes nothing, and nothing of the new
-    // org's screen is set; a count left up would hold that host for good.
-    { file: 'src/components/documents/RecordDocuments.jsx', line: 'if (onBusy) onBusy(false);', why: 'releases the host\'s count of batches out; the host is the one org\'s' },
+    { file: 'src/Tabs/settings/salesProcess/FunnelStagesDetail.jsx', line: 'await afterLatest();', why: 'reads the list through its setter and hands the same copy back; save() throws tookLatest only in the org that asked' },
 ];
 
 test('after an await or in an async callback, the org is checked before shared state is set or a write is sent', () => {
@@ -381,13 +410,31 @@ test('T3 — the scan sees a write handed across files — a writer a screen tak
     for (const k of ['save', 'handleSaveContact', 'lookIt', 'look']) assert.ok(!made.has(k), `${k}: not a key a screen reads as a writer`);
 });
 
+test('T4 — the check stands on the way to the point (§0.448): one in a catch, on a branch the point is not on, or after a later await alone counts for nothing; a helper that sets shared state, and a document\'s upload, are points', () => {
+    const late = (body) => scanText('src/hooks/useMade.js', `export const f = async (a) => { ${body} };`).map((v) => v.what);
+    const NO = 'if (!stillOrg(askedOrg)) return;';
+    for (const [name, body, want] of [
+        ['a check in a catch', `await x(); try { await y(); } catch (e) { ${NO} say(e); } setAccounts([]);`, ['setAccounts']],
+        ['a check on a branch', `await x(); if (a) { ${NO} say(); } setAccounts([]);`, ['setAccounts']],
+        ['a check asked only if a', 'await x(); if (a && !stillOrg(askedOrg)) return; setAccounts([]);', ['setAccounts']],
+        ['an await before the branch with the check', `await x(); if (a) { await y(); ${NO} } setAccounts([]);`, ['setAccounts']],
+        ['a check in a callback', 'await x(); a.forEach(() => { if (!stillOrg(askedOrg)) say(); }); setAccounts([]);', ['setAccounts']],
+        ['a helper that sets', 'const close = () => setAccounts([]); await x(); close();', ['close']],
+        ['an upload', 'await x(); await uploadNewDocument(a, {});', ['uploadNewDocument']],
+        ['no a, or switched: leaves', 'await x(); if (!a || !stillOrg(askedOrg)) return; setAccounts([]);', []],
+        ['a, and not switched: sets', 'await x(); if (a && stillOrg(askedOrg)) setAccounts([]);', []],
+        ['the check in its await\'s branch', `if (a) { await x(); ${NO} } setAccounts([]);`, []],
+        ['a helper that checks', 'const close = () => { if (stillOrg(askedOrg)) setAccounts([]); }; await x(); close();', []],
+    ]) assert.deepEqual(late(body), want, name);
+});
+
 test('every hook src/hooks exports is read for its writers — a hook the read skipped would hand its writers to screens unseen', () => {
     const exported = [];
     for (const e of readdirSync(new URL('src/hooks/', ROOT), { withFileTypes: true })) {
         if (!/\.jsx?$/.test(e.name)) continue;
         for (const m of read('src/hooks/' + e.name).matchAll(/export\s+(?:default\s+)?(?:function|const|let)\s+(use[A-Z]\w*)/g)) exported.push(m[1]);
     }
-    assert.ok(exported.length >= 20, 'the hooks folder read');   // Moved in §0.287 (a floor with room to spare passes a deletion — the scoped run's survivor): 10 → 20, measured
+    assert.ok(exported.length >= 27, 'the hooks folder read');   // Moved in §0.287 (a floor with room to spare passes a deletion — the scoped run's survivor): 10 → 20, measured; 27 since §0.448
     const read_ = hookWriters();
     assert.deepEqual(exported.filter((h) => !read_.has(h)), [], 'a hook declared another way than `export function` — read it in hookWriters');
 });
@@ -498,7 +545,9 @@ test('putSettings answers only in the org that asked: after a switch it never se
     try {
         let release;
         globalThis.fetch = () => new Promise((r) => { release = r; });
-        const answer = (status, body) => release(new Response(JSON.stringify(body), { status }));
+        // The request out now, once: answered twice, or before it was sent, the last one's answer would leave this one pending for nothing.
+        const out = () => { const r = release; release = null; assert.ok(r, 'the request is out'); return r; };
+        const answer = (status, body) => out()(new Response(JSON.stringify(body), { status }));
 
         setRequestOrg('org_A');                                   // no switch: the answer
         let pr = putSettings({ teams: [] }); await tick(); answer(200, { settings: { ok: 1 } });
@@ -521,16 +570,17 @@ test('putSettings answers only in the org that asked: after a switch it never se
         assert.equal(await outcome(pr), PENDING, 'nor is its refusal — the panel would roll back to the last org\'s settings');
 
         // A switch while the answer's body is read: the answer came in the asking org.
-        let releaseBody;
-        const slowBody = (ok, status, body) => release({ ok, status, json: () => new Promise((r) => { releaseBody = () => r(body); }) });
+        let releaseBody = null;
+        const bodyRead = () => { const r = releaseBody; releaseBody = null; assert.ok(r, 'the body is being read'); r(); };
+        const slowBody = (ok, status, body) => out()({ ok, status, json: () => new Promise((r) => { releaseBody = () => r(body); }) });
         setRequestOrg('org_A');
         pr = putSettings({ teams: [] }); await tick(); slowBody(true, 200, { settings: { ok: 1 } }); await tick();
-        setRequestOrg('org_B'); releaseBody();
+        setRequestOrg('org_B'); bodyRead();
         assert.equal(await outcome(pr), PENDING, 'a switch during the body read: the answer still goes nowhere');
 
         setRequestOrg('org_A');
         pr = putSettings({ teams: [] }); await tick(); slowBody(false, 500, { error: 'refused' }); await tick();
-        setRequestOrg('org_B'); releaseBody();
+        setRequestOrg('org_B'); bodyRead();
         assert.equal(await outcome(pr), PENDING, 'nor a refusal whose body is read across the switch');
     } finally {
         globalThis.window = savedWindow; globalThis.fetch = savedFetch;

@@ -99,7 +99,7 @@ test('KEEP: ownerIdForUpdate asks it first, after the omitted-name answer', () =
     const kept = fn.indexOf('if (keepsOwner(stored, payload, entity)) return { change: false };');
     const resolved = fn.indexOf('await resolveOwnerId(supplied, orgId)');
     assert.ok(omitted > 0 && kept > omitted && resolved > kept, 'omitted, then kept, then resolved');
-    assert.ok(s.includes("import { ownerColumnOf, ownerKeyFor, ownerNameKeyFor, mayMutate, OWNERSHIP_FORBIDDEN, isAppUserId, keepsOwner } from './_ownership.mjs';"));
+    assert.ok(s.includes("import { ownerColumnOf, ownerKeyFor, ownerNameKeyFor, mayMutate, OWNERSHIP_FORBIDDEN, keepsOwner } from './_ownership.mjs';"));
 });
 
 test('THE GUARD: every update\'s owner call passes the stored row it loaded (ownerDecided since §0.365; an activity\'s activityOwnerOf since §0.369)', () => {

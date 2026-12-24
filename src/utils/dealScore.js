@@ -5,7 +5,7 @@
 // the server (src's _dealScore.mjs keeps it on the deal), the nightly pass, Train now and the suite run one rule.
 //
 // THE START (every org, from its first deal): the stage's funnel weight (settings.funnelStages; 30 for a stage the
-// list does not hold — App.jsx getWinProbability's default), moved down by the health rules the app's health score has
+// list does not hold — the app's first default), moved down by the health rules the app's health score has
 // always applied: each rule's points off 100 become that share off the weight. A deal with nothing wrong scores its
 // stage's weight; the bands read as the health score's did (Healthy at 75% of the weight or more, At Risk at 50%).
 //

@@ -98,14 +98,6 @@ const EngDot = ({ level = 'stale', size = 8 }) => (
 // A person on a deal the caller's contacts do not hold and the deal's text does not name (state §0.192).
 const UNLISTED_CONTACT = 'Contact not in your list';
 
-// Role badge
-const RoleBadge = ({ role }) => (
-    <span style={{ fontSize: 9.5, letterSpacing: 0.4, textTransform: 'uppercase', fontWeight: 700,
-        color: T.goldInk, background: 'rgba(200,185,154,0.22)', padding: '2px 6px', borderRadius: 2, fontFamily: T.sans, whiteSpace: 'nowrap' }}>
-        {role}
-    </span>
-);
-
 // The forecast categories' colours as chosen (the list is stages.js's).
 const CATEGORY_TONES = {
     commit:    { bg: 'rgba(42,38,34,0.08)',  fg: T.ink,    bd: T.borderStrong },
@@ -287,7 +279,7 @@ function useActivityDraft() {
     return { showLogActivity, setShowLogActivity, newActivity, setNewActivity, logState, setLogState, logWith, setLogWith, typed };
 }
 
-function DealHistoryTab({ opportunity, oppActivities, oppTasks = [], stages, settings, contacts, activityTypeIcon, onSaveActivity, onDeleteActivity, currentUser, onClose, saving, onUpdate, draft }) {
+function DealHistoryTab({ opportunity, oppActivities, oppTasks = [], stages, contacts, activityTypeIcon, onSaveActivity, onDeleteActivity, onClose, onUpdate, draft }) {
     const { setViewingActivity } = useApp();   // a history row opens the read-only viewer (§0.93)
     const { showLogActivity, setShowLogActivity, newActivity, setNewActivity, logState, setLogState, logWith, setLogWith } = draft;
     const logActivity = async () => {
@@ -594,7 +586,7 @@ function DealHistoryTab({ opportunity, oppActivities, oppTasks = [], stages, set
 // ─────────────────────────────────────────────────────────────
 //  Contact Engagement Tab (preserved)
 // ─────────────────────────────────────────────────────────────
-function ContactEngagementTab({ opportunity, oppActivities, contacts, onClose, onUpdate, saving,
+function ContactEngagementTab({ oppActivities, contacts, onClose, onUpdate,
     selectedContacts, selectedContactIds, setSelectedContacts, setSelectedContactIds, handleChange }) {
     const fmtDate = (d) => parseLocalDate(d)?.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) || '—';
     const [ctSearch, setCtSearch] = useState('');
@@ -927,7 +919,7 @@ function OppQuotesPanel({ opportunity, contacts, onClose }) {
 // ─────────────────────────────────────────────────────────────
 //  Right Rail — 3 sections (AI, Contacts, Activity)
 // ─────────────────────────────────────────────────────────────
-function RightRail({ opportunity, aiScore, aiOn, aiAsk, oppActivities, contacts, settings, onOpenActivity, onOpenContact, onOpenHistory, onOpenAi, onOpenContacts }) {
+function RightRail({ opportunity, aiScore, aiOn, aiAsk, oppActivities, contacts, onOpenActivity, onOpenContact, onOpenHistory, onOpenAi, onOpenContacts }) {
     const { setViewingActivity, dealScoreOf } = useApp();   // a recent-activity row opens the read-only viewer (§0.93)
 
     // Last touch recency → engagement level
@@ -959,7 +951,6 @@ function RightRail({ opportunity, aiScore, aiOn, aiAsk, oppActivities, contacts,
     // Recent activities for timeline (top 5)
     const recentActs = oppActivities.slice(0, 5);
     const actIconMap = { Call: 'phone', Email: 'mail', Meeting: 'meeting', Demo: 'meeting', 'Proposal Sent': 'doc', 'Follow-up': 'phone', Other: 'doc', stage: 'layers' };
-    const actColorMap = { Call: T.info, Email: T.inkMid, Meeting: T.ok, Demo: T.ok, 'Proposal Sent': T.goldInk, 'Follow-up': T.info, Other: T.inkMuted, stage: T.goldInk };
 
     const fmtDateShort = (d) => parseLocalDate(d)?.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) || '';
 
@@ -1510,7 +1501,7 @@ export default function OpportunityModal({
     const activityTypeIcon = { Call: '📞', Email: '✉️', Meeting: '🤝', Demo: '🖥️', 'Proposal Sent': '📄', 'Follow-up': '🔄', Other: '📝' };
 
     // ── Drag + resize (unchanged) ─────────────────────────────
-    const { dragHandleProps, dragOffsetStyle, overlayStyle, clickCatcherStyle, clickCatcherProps, containerRef, onTop } = useDraggable();
+    const { dragHandleProps, dragOffsetStyle, overlayStyle, clickCatcherProps, containerRef, onTop } = useDraggable();
     // An Escape is theirs only while this window is on top and no refused save is said over it. A detail tab draws no form:
     // its lists shut with it, by whichever press the tab opened.
     useEffect(() => { setShowSiteSuggestions(false); setShowContactSuggestions(false); }, [detailTab]);
@@ -1587,11 +1578,6 @@ export default function OpportunityModal({
         marginTop: 3, maxHeight: 200, overflowY: 'auto', zIndex: 1000,
         boxShadow: '0 4px 12px rgba(42,38,34,0.12)',
     };
-    const suggestionItemStyle = (hovered) => ({
-        padding: '8px 10px', cursor: 'pointer', fontSize: 13, fontFamily: T.sans,
-        background: hovered ? T.surface2 : 'transparent',
-        borderBottom: `1px solid ${T.border}`, color: T.ink,
-    });
 
     // ─────────────────────────────────────────────────────────
     //  RENDER
@@ -1761,14 +1747,13 @@ export default function OpportunityModal({
                     {detailTab && opportunity && (
                         <div style={{ flex: 1, overflow: 'auto', padding: '20px 24px' }}>
                             {detailTab === 'history' && (
-                                <DealHistoryTab opportunity={opportunity} oppActivities={oppActivities} oppTasks={oppTasks} stages={stages} settings={settings} contacts={contacts}
-                                    activityTypeIcon={activityTypeIcon} onSaveActivity={saveActivityHeld} onDeleteActivity={onDeleteActivity}
-                                    currentUser={currentUser} onClose={closeDeal} saving={saving} draft={activityDraft}
+                                <DealHistoryTab opportunity={opportunity} oppActivities={oppActivities} oppTasks={oppTasks} stages={stages} contacts={contacts}
+                                    activityTypeIcon={activityTypeIcon} onSaveActivity={saveActivityHeld} onDeleteActivity={onDeleteActivity} onClose={closeDeal} draft={activityDraft}
                                     onUpdate={saveDeal}/>
                             )}
                             {detailTab === 'contacts' && (
-                                <ContactEngagementTab opportunity={opportunity} oppActivities={oppActivities} contacts={contacts}
-                                    onClose={closeDeal} saving={saving}
+                                <ContactEngagementTab oppActivities={oppActivities} contacts={contacts}
+                                    onClose={closeDeal}
                                     selectedContacts={selectedContacts} selectedContactIds={selectedContactIds}
                                     setSelectedContacts={setSelectedContacts} setSelectedContactIds={setSelectedContactIds}
                                     handleChange={handleChange}
@@ -2450,7 +2435,6 @@ export default function OpportunityModal({
                                             aiAsk={aiAsk}
                                             oppActivities={oppActivities}
                                             contacts={contacts}
-                                            settings={settings}
                                             onOpenActivity={() => setDetailTab('history')}
                                             onOpenContact={() => setDetailTab('contacts')}
                                             onOpenHistory={() => setDetailTab('history')}

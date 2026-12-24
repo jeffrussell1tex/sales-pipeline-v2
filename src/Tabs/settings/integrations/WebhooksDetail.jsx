@@ -1,5 +1,5 @@
 // settings/integrations/WebhooksDetail.jsx
-import React, { useState, useEffect, useRef } from 'react';
+import React from 'react';
 import { useLocalLayer } from '../../../hooks/useLocalLayer';
 import { dbFetch, requestOrg, stillOrg } from '../../../utils/storage';
 import { readRefusal, failureWords, writeRefusalOf, refusalError, unknownOf, thrownSaid, landedBefore } from '../../../utils/refusalWords.js';
@@ -270,7 +270,6 @@ export const WebhooksDetail = ({ onBack }) => {
     const { activeMenu, setActiveMenu, menuAt, toggleMenu } = useRowMenu();
     const [deleting,  setDeleting]  = React.useState([]);   // every endpoint whose Delete is out, each dimmed (state §0.431)
     const [editing,   setEditing]   = React.useState(null);   // the endpoint as its Edit window opened
-    const menuRefs = React.useRef({});
 
     // Load from DB
     // A list that could not be read is no "0 endpoints" or "No webhook endpoints yet" (state §0.247,

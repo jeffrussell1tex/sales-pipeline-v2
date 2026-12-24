@@ -134,6 +134,16 @@ test('the directory: a whole-org reader gets role, team (its id too, §0.361) an
 
 // ── no copy of the list anywhere in the client ─────────────────────────────
 
+// A list that opens with two role names, in any form (`Object.freeze([…])` and `[…].includes(role)` passed until §0.448).
+const ROLE = '(?:Admin|Manager|User|ReadOnly|Technician|Dispatcher)';
+const roleListsIn = (s) => s.match(new RegExp(`\\[\\s*(['"])${ROLE}\\1\\s*,\\s*(['"])${ROLE}\\2`, 'g')) || [];
+// Lists that are a rule of their own, each once, with its count.
+const OWN_RULE = {
+    'src/utils/aiModels.js': 2,    // what "Available to" offers: the setting's two choices
+    'src/utils/quoteRules.js': 1,  // who an approval tier may name
+    'src/utils/spiffClaims.js': 1, // who reads every SPIFF claim
+};
+
 test('no file but roles.js spells out a role list — not as <option>s, not as a Set or an array of role names', async () => {
     // Commit A (§0.151) moved five copies onto src/utils/roles.js; Jeff's "dispatcher
     // is not showing" (1 Oct) turned up four more it missed — the Users Export filter
@@ -143,12 +153,13 @@ test('no file but roles.js spells out a role list — not as <option>s, not as a
     const files = [];
     const walk = (dir) => { for (const n of readdirSync(new URL('../' + dir, import.meta.url))) { const p = `${dir}/${n}`; if (statSync(new URL('../' + p, import.meta.url)).isDirectory()) walk(p); else if (/\.(jsx?|mjs)$/.test(n)) files.push(p); } };
     walk('src');
+    for (const made of ["new Set(['Admin', 'Manager'])", "= Object.freeze(['Manager', 'Admin'])", "['Admin','User'].includes(role)", '["Admin", "Manager"]']) assert.equal(roleListsIn(made).length, 1, made);
     const offenders = [];
     for (const f of files) {
         if (f === 'src/utils/roles.js') continue;
         const s = code(read(f));
         if (/<option(\s+value="[A-Za-z]+")?>\s*(Admin|Manager|User|ReadOnly|Technician|Dispatcher)\s*<\/option>/.test(s)) offenders.push(`${f}: a hard-coded role <option>`);
-        if (/(new Set\(|=\s*)\[\s*'(Admin|Manager|User|ReadOnly|Technician|Dispatcher)'\s*,\s*'(Admin|Manager|User|ReadOnly|Technician|Dispatcher)'/.test(s)) offenders.push(`${f}: a role list literal`);
+        if (roleListsIn(s).length !== (OWN_RULE[f] ?? 0)) offenders.push(`${f}: ${roleListsIn(s).length} role list(s) spelt out`);
         if (/userType !== 'Manager' && u\.userType !== 'Admin'/.test(s)) offenders.push(`${f}: a hand-rolled non-rep test`);
     }
     assert.deepEqual(offenders, [], 'take the roles from src/utils/roles.js');

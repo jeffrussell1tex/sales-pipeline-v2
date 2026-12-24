@@ -1167,10 +1167,10 @@ const carried = (P, file) => {
 // that hand on none — setters, loaders, handlers, a modal's state]. A key taken that is not here fails until classified.
 const LIST_HOOK_KEYS = {
     useAccounts: [{ accounts: 'every row, handed on whole (T6)', getSubAccounts: "an account's sub-accounts, merged-away ones left out (T3)" },
-        'accountModalError accountModalSaving handleDeleteAccounts handleSaveAccount loadAccounts setAccountModalError setAccountModalSaving setAccounts'],
+        'accountModalError accountModalSaving handleDeleteAccounts handleSaveAccount loadAccounts setAccountModalError setAccounts'],
     useContacts: [{ contacts: 'every row, handed on whole (T6)' },
         // resetContactsOnOrgSwitch (§0.366's rider): puts the contact rail's save flag back on an org switch — no rows.
-        'contactModalError contactModalSaving handleDeleteContacts handleSaveContact loadContacts resetContactsOnOrgSwitch setContactModalError setContactModalSaving setContacts'],
+        'contactModalError contactModalSaving handleDeleteContacts handleSaveContact loadContacts resetContactsOnOrgSwitch setContactModalError setContacts'],
 };
 // Answers { hook: 'its keys, sorted' } for each list hook `fn` takes by a destructure; anything else of one fails.
 const hookKeys = (fn) => {
@@ -1194,7 +1194,7 @@ test("T8 — THE GUARD, class-wide (state §0.208): every file that takes the ap
     const all = srcFiles().filter((f) => f !== 'src/App.jsx');
     const g = guard(all, fromDisk);
     // A scan that finds nothing proves nothing: every file the parse picks, each with its own component, every key read.
-    assert.ok(g.files.length >= 58, `the files that import useApp — 57 since §0.208: ${g.files.length} (a file that stopped taking the app's lists on purpose: lower the floor here and say why)`);
+    assert.ok(g.files.length >= 78, `the files that import useApp — 78 since §0.448: ${g.files.length} (a file that stopped taking the app's lists on purpose: lower the floor here and say why)`);
     for (const file of g.files) {
         const own = file.match(/(\w+)\.jsx?$/)[1];
         assert.ok(g.holders[file].some((n) => n === own || n === `${own}Host`),
@@ -1580,7 +1580,7 @@ test("T10 — the server's reads of either table: every function that imports ac
         const counted = serverReads(file, read(file));
         if (counted) found[file] = counted;
     }
-    assert.ok(Object.keys(found).length >= 17, `the functions that read either table — fourteen since §0.208, 17 since §0.340 (_backupStore.mjs): ${Object.keys(found).length} (one that stopped reading them on purpose: take it out of SERVER_READS, lower the floor here and say why)`);
+    assert.ok(Object.keys(found).length >= 22, `the functions that read either table — 22 since §0.448: ${Object.keys(found).length} (one that stopped reading them on purpose: take it out of SERVER_READS, lower the floor here and say why)`);
     assert.deepEqual(Object.keys(found).filter((f) => !Object.hasOwn(SERVER_READS, f)), [], 'REGRESSION: a function reads accounts or contacts and is not named — does it answer merged-away rows? Name it in SERVER_READS with its reason');
     for (const [file, [why, selects, handed]] of Object.entries(SERVER_READS)) {
         assert.ok(why, file);

@@ -45,7 +45,7 @@ test('DR1 how long ago: minutes, hours for the first 24, then calendar days', ()
 // The screens that say it. A list that counts a stored DAY (daysSince, calendarDays) says its own words and stands apart.
 const SAID_BY = {
     'src/Tabs/AdminView.jsx': 1, 'src/Tabs/settings/audit/AuditDetail.jsx': 1, 'src/Tabs/settings/data/ExportDetail.jsx': 1, 'src/Tabs/settings/people/UsersDetail.jsx': 1,
-    'src/Tabs/TasksTab.jsx': 1, 'src/components/modals/OpportunityModal.jsx': 2, 'src/utils/settingsCards.js': 1,
+    'src/components/modals/OpportunityModal.jsx': 2, 'src/utils/settingsCards.js': 1,
 };
 // A day worked out of minutes or hours: 1440, 2880, 10080, or hours over 24.
 const DAY_OF_A_SPAN = /\b(?:1440|2880|10080)\b|60 \* 24\b|\b(?:h|diffH|hours?|hrs) ?\/ ?24\b/;
@@ -166,7 +166,7 @@ const HANDED_NONE = {
 };
 test('DR6 THE GUARD: on the server a helper that falls back to the clock is handed its day', () => {
     for (const name of ['daysSince', 'agoWords', 'todayYmd', 'currentFiscalYear', 'periodRange', 'deliveryToday', 'timelineBucket']) assert.ok(helpers.has(name), name);
-    assert.ok(helpers.size >= 28, `the helpers seen (${helpers.size})`);
+    assert.ok(helpers.size >= 29, `the helpers seen (${helpers.size})`);
     const none = {};
     for (const f of FUNCTIONS) { const c = clockCallsIn(read(f)); if (c.length) none[f] = c; }
     assert.deepEqual(none, HANDED_NONE, "the function's clock is UTC's: hand it requestDay(event), or the member's day (dayInZone)");

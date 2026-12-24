@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import AnchoredMenu from '../components/ui/AnchoredMenu.jsx';
 import { useApp } from '../AppContext';
 import { useTabScope } from '../hooks/useTabScope.js';
@@ -9,7 +9,7 @@ import { doneWhen } from '../utils/taskStatus.js';
 import { dayOf } from '../utils/reportPeriod.js';
 import { maybeSaid } from '../utils/refusalWords.js';
 import { pressNoticeOf } from '../utils/pressNotice.js';
-import { isoLocal, shortDayLabel, agoWords } from '../utils/dateLocal';
+import { isoLocal, shortDayLabel } from '../utils/dateLocal';
 import { T } from '../tokens.js';
 import { isMineOrOpen } from '../utils/recordOwner.js';
 import { slicedTo, viewingNameOf, MEMBER_NOT_READ, sliceSeedOf } from '../utils/viewingSlice.js';
@@ -47,8 +47,6 @@ const fmtClock = iso => {
     h = h % 12 || 12;
     return h + (m === 0 ? '' : ':' + String(m).padStart(2, '0')) + ampm;
 };
-
-const fmtAgo = iso => agoWords(iso);
 
 // A row's account, for its line and the account filter and search, is accountRecords.js logAccountName (state
 // §0.339): its own account by id (one merged away named as the one it was merged into), else its deal's account by
@@ -110,7 +108,7 @@ function SnoozePicker({ onSnooze, onClose, anchor }) {
 
 // ── QRow — the new clean task row ───────────────────────────────
 // Module-scope component (NOT defined inside TasksTab) — avoids React #310 remount bug.
-function QRow({ task, isOverdue, isCompleted, opportunities, canEdit, handleCompleteTask, setTasks, setViewingTask, setEditingTask, onOpen, onRefused }) {
+function QRow({ task, isOverdue, isCompleted, opportunities, canEdit, handleCompleteTask, setTasks, setViewingTask, onOpen, onRefused }) {
     const [hov, setHov]                   = useState(false);
     const [snoozeOpen, setSnoozeOpen]     = useState(false);
     const [completing, setCompleting]     = useState(false);
@@ -248,7 +246,6 @@ const comingWords = (range, n) => (range === 'today' ? '' : range === 'all' ? n 
 
 // ── applyFilters — unchanged logic, new signature ───────────────
 function applyFilters(feed, { source, type, range, account, scope, search, me, orgId }) {
-    const now = new Date(); now.setHours(0, 0, 0, 0);
     return feed.filter(it => {
         if (source === 'open' && it.source !== 'task-open') return false;
         if (source === 'done' && it.source === 'task-open') return false;
@@ -301,7 +298,7 @@ function applyFilters(feed, { source, type, range, account, scope, search, me, o
 
 // ── Calendar view (unchanged from original) ─────────────────────
 // Defined at module scope to avoid remount
-function CalendarView({ calDay, calDayStr, todayStr, today, weekStart, dayNames, monthNames, calendarConnected, calendarPartial, calendarError, calendarLoading, calendarRead, calTodayTasks, unscheduled, calEvts, weekSummary, setCalDayOffset, calendarHiddenFor, fetchCalendarEvents }) {
+function CalendarView({ calDay, calDayStr, todayStr, today, dayNames, monthNames, calendarConnected, calendarPartial, calendarError, calendarLoading, calendarRead, calTodayTasks, unscheduled, calEvts, weekSummary, setCalDayOffset, calendarHiddenFor, fetchCalendarEvents }) {
     const hours    = Array.from({ length: 11 }, (_, i) => i + 8);
     const nowMins  = new Date().getHours() * 60 + new Date().getMinutes();
     const isToday  = calDayStr === todayStr;
@@ -442,19 +439,16 @@ function VoiceLogView() {
 // ── Main TasksTab ────────────────────────────────────────────────
 export default function TasksTab() {
     const {
-        tasks, opportunities, contacts, accounts, activities, settings,
+        opportunities, contacts, accounts, activities, settings,
         userRole,
-        getStageColor,
         visibleTasks,
         handleCompleteTask, setTasks,
         calendarPartial, calendarEvents, calendarConnected, calendarLoading, calendarError,
         calendarRead, fetchCalendarEvents,
-        allPipelines, activePipeline,
         setEditingTask,
-        taskRailId, setTaskRailId, taskRailMode, setTaskRailMode,
+        setTaskRailId, setTaskRailMode,
         setActivityInitialContext, setEditingActivity, setShowActivityModal,
         setViewingTask,
-        isMobile,
         setPressNotices,
         viewingRep, setViewingRep, myIdHere, activeOrgId, loads,
     } = useApp();
@@ -895,7 +889,6 @@ export default function TasksTab() {
                         calDayStr={calDayStr}
                         todayStr={todayStr}
                         today={today}
-                        weekStart={weekStart}
                         dayNames={dayNames}
                         monthNames={monthNames}
                         calendarConnected={calendarConnected}

@@ -221,7 +221,7 @@ export function useAccounts(deps) {
 
     const handleSaveAccount = async (
         formData,
-        { editingAccount, editingSubAccount, parentAccountForSub,
+        { editingAccount, parentAccountForSub,
           setShowAccountModal,
           setOpportunities, setContacts }
     ) => {
@@ -248,9 +248,6 @@ export function useAccounts(deps) {
                     }
                     payload.accountTier = moved.tiers.get(editingAccount.id);
                 }
-                method = 'PUT';
-            } else if (editingSubAccount) {
-                payload = { ...formData, id: editingSubAccount.id, parentAccountId: editingSubAccount.parentAccountId || editingSubAccount.parentId };
                 method = 'PUT';
             } else if (parentAccountForSub) {
                 // The rail's id, given when it opened (state §0.261, Part 6): a second press after an answer that proved
@@ -296,7 +293,7 @@ export function useAccounts(deps) {
             // A create's copy sent carries the org it was sent to: Mine reads it (§0.356). An edit's holds the stored one.
             // An edit's: the list's row with what was sent laid over it (§0.379) — never the rail's whole copy, whose fields left
             // out may be older than the row.
-            const saved = data.account || (method === 'PUT' ? { ...(editingAccount || editingSubAccount), ...sentBody(payload) } : { ...shownRow(payload), orgId: askedOrg });
+            const saved = data.account || (method === 'PUT' ? { ...editingAccount, ...sentBody(payload) } : { ...shownRow(payload), orgId: askedOrg });
             if (method === 'PUT') {
                 setAccounts(prev => prev.map(acc => acc.id === saved.id ? saved : acc));
                 // The accounts under a moved one, with the tiers the server gave them (D17).
@@ -332,7 +329,6 @@ export function useAccounts(deps) {
         accountModalError,
         setAccountModalError,
         accountModalSaving,
-        setAccountModalSaving,
         loadAccounts,
         getSubAccounts,
         handleDeleteAccounts,

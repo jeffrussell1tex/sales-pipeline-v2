@@ -777,6 +777,7 @@ One commit per verified batch; doc patch in the same commit.
 
 ## Frontend conventions
 
+- Nothing is declared that nothing reads, by scope: imports, state, props, context keys, hook answers (§0.448, guide §18b260; THE GUARD, tests/unused-bindings.test.mjs, its exceptions named there).
 - Never define sub-components inside a parent component function — module
   scope only, data as props (root cause of repeated focus-loss/scroll bugs).
 - Settings detail panels read the `settings` prop from AdminView; never
@@ -995,7 +996,8 @@ One commit per verified batch; doc patch in the same commit.
   and a SPIFF is the server's (§0.295; 409 `claimed`, tests/integration/spiff-double.itest.mjs).
 - No Python on this machine; no `sed`. Multi-line edits: Node script with
   asserted occurrence counts, dry-run default, `--apply` flag, write once,
-  re-read FROM DISK to verify. `App.jsx` is CRLF — preserve it.
+  re-read FROM DISK to verify. `App.jsx` is CRLF until it is next
+  checked out — preserve it; code is checked out with LF since §0.448 (`.gitattributes`).
 - `npm run build` requires `VITE_CLERK_PUBLISHABLE_KEY` exported.
 - DB env var is `NETLIFY_DATABASE_URL`; integration tests use
   `DATABASE_URL_TEST`.

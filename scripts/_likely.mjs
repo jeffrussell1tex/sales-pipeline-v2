@@ -28,7 +28,7 @@ import { fileURLToPath } from 'url';
 import { filesOf } from './_scope.mjs';
 import { HUNG_EXIT, UNENDED_EXIT, KILL_WAIT_MS } from './_bounded.mjs';
 
-// A repo file by its exact name, from the repo root (scripts/mutate-scope.mjs's own test): Windows' disk is blind to
+// A repo file by its exact name, from the repo root: Windows' disk is blind to
 // case, so a word ('Users') would name users.mjs twice.
 export const repoIsFile = (p) => { try { return statSync(p).isFile() && realpathSync.native(p).replace(/\\/g, '/').endsWith(`/${p}`); } catch { return false; } };
 
@@ -62,6 +62,8 @@ export const SURVIVED = 'SURVIVED';
 // most caught in their first part); ten minutes holds it under any load the machine has shown, and a mutant that
 // takes that long has stopped.
 export const HANG_MS = 10 * 60 * 1000;
+// One that takes this long is named at the run's end: caught here, it may pass HANG_MS on a loaded machine (state §0.360).
+export const LONG_MS = 2 * 60 * 1000;
 // spawnSync's own limit on the watchdog: past its limit and its wait for the kill, with room to start and stop. It is
 // reached only if the watchdog itself stops answering — read UNENDED.
 export const BACKSTOP_SLACK_MS = 60_000;

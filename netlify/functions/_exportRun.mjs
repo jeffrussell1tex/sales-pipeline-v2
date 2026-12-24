@@ -399,7 +399,6 @@ export async function runScheduleExport(orgId, scheduleId, opts) {
         await stopSchedule(orgId, s.id, 'setup', `Stopped: ${words}`);
         return { outcome: 'setup' };
     }
-    const format = String(s.format).toUpperCase();
 
     // 3. Who it reaches, checked again now — one read in this org, which throws.
     const roster = await rosterFor(orgId, { ids: Array.isArray(s.recipientIds) ? s.recipientIds : [], clerkIds: [s.createdBy, isSlot ? null : by] });
@@ -555,7 +554,7 @@ async function claimRunNow(orgId, s, runId, by, recipients, now) {
 // — with its audit row in one batch, the guard refusing it unless this run was the one marked. Answers whether the run
 // is marked: a batch whose answer was lost is read back by id AND org.
 async function markRun(ctx, file) {
-    const { orgId, s, run, trigger, runners, by, byName } = ctx;
+    const { orgId, run, trigger, runners, by, byName } = ctx;
     const unknown = runners.to.map((m) => ({ id: m.id, name: m.name, outcome: 'unknown' }));
     const audit = auditValues(orgId, {
         action: trigger === 'slot' ? 'export.scheduled' : 'export.run_now', entityType: 'export', entityId: run.id, entityName: run.name,

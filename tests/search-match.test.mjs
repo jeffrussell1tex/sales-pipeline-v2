@@ -714,7 +714,7 @@ test('G2: every caller of the matcher — and of a function that hands its answe
     const callers = files.filter(([, src]) => callsAny(src, counted));
     assert.deepEqual(callers.flatMap(([f, src]) => unannounced(src, counted).map((x) => `${f}:${x}`)), []);
     const direct = callers.filter(([, src]) => callsAny(src, COUNTED)).map(([f]) => f);
-    assert.ok(direct.length >= 16, `the guard read the sixteen files that ask the matcher (${direct.length}); the contact picker of the Tasks tab went with its task view (D20)`);
+    assert.ok(direct.length >= 17, `the guard read the 17 files that ask the matcher (${direct.length}; §0.448, measured)`);
     assert.ok(callers.some(([f]) => f === 'src/components/documents/atoms.jsx'), 'and the share picker, through peopleMatching');
 });
 

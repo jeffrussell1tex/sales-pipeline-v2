@@ -208,7 +208,7 @@ test('THE GUARD: every quota reader names its fiscal year — userQuotaFor and t
             }
         }
     }
-    assert.ok(seen >= 15, `the guard saw ${seen} calls`);
+    assert.ok(seen >= 19, `the guard saw ${seen} calls`);
     // the guard's own reader, on fixtures
     const n = (s) => callsOf(s, 'userQuotaFor').map((c) => c.args);
     assert.deepEqual(n("x(userQuotaFor(u, `Q${q.q}`, q.fiscalYear)); userQuotaFor(u, 'FY')"), [3, 2]);
@@ -273,7 +273,7 @@ test('THE GUARD: one reader of a company\'s fiscal start — every read of fisca
             if (ARITH.test(line) || held.some((re) => re.test(line))) assert.ok(allowed(OWN_ARITH), `${p}:${n + 1} does its own quarter arithmetic on the start — use quarterOf / fiscalRange: ${t}`);
         });
     }
-    assert.ok(reads >= 19, `the guard saw ${reads} reads`);   // §0.328: the team digest's
+    assert.ok(reads >= 21, `the guard saw ${reads} reads`);   // §0.448, measured
     // its patterns, on fixtures
     for (const bad of ['const fs = Number(settings.fiscalYearStart) || 10;', 'const fs = settings?.fiscalYearStart ?? 10;',
         "const fs = parseInt(String(settings.fiscalYearStart)) || '10';", 'const { fiscalYearStart: fs } = settings;', 'const fs = parseInt(settings?.fiscalYearStart) || 10;'])
@@ -569,7 +569,7 @@ test('every write of a member keeps the quota plans the row holds when it lands 
             else assert.ok(keepsPlans(w.text), `${p}: a whole-profile write puts back plans saved since its read — keepQuotaPlans: ${w.text.slice(0, 120)}`);
         }
     }
-    assert.ok(seen >= 10, `the check saw ${seen} members writes`);
+    assert.ok(seen >= 11, `the check saw ${seen} members writes`);
     const sync = code(read('netlify/functions/users-sync.mjs'));
     assert.ok(sync.includes('            const patch = {};') && !/\bpatch\s*(?:\.\s*profile\b|\[\s*['"]profile['"]\s*\])/.test(sync), "users-sync's patch never carries a profile");
     // the check's own reader, on fixtures

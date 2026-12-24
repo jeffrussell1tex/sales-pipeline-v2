@@ -177,7 +177,7 @@ const framed = (w, h, screenSize) => {
     const pg = page(screenSize), { useDraggable, useResizable } = app(), st = { pg };
     function Frame() { st.drag = useDraggable(); st.size = useResizable(w, h, 300, 200); st.drag.containerRef.current ??= { addEventListener() {}, removeEventListener() {}, getBoundingClientRect: () => ({ width: st.size.size.w, height: st.size.size.h }) }; Object.assign(st.drag.containerRef.current, { offsetWidth: st.size.size.w, offsetHeight: st.size.size.h }); return null; }
     st.screen = mount(() => createElement(Frame));
-    st.at = () => [st.drag.dragContainerStyle.left, st.drag.dragContainerStyle.top];
+    st.at = () => [st.drag.dragOffsetStyle.left, st.drag.dragOffsetStyle.top];
     return st;
 };
 const ev = (clientX, clientY) => ({ button: 0, clientX, clientY, target: { closest: () => null }, preventDefault() {}, stopPropagation() {} });
@@ -547,10 +547,10 @@ test('DW27 the windows stand in one band on every screen: the last opened on top
         };
         const press = (w) => { const h = w.drag.dragHandleProps; h.onMouseDown(ev(10, 10)); pg.fire('mouseup', ev(10, 10)); h.onClick?.(); redraw(); };
         const close = (w) => { all.splice(all.indexOf(w), 1); w.screen.unmount(); redraw(); };
-        const zs = () => all.map((w) => w.drag.dragContainerStyle.zIndex), top = () => all.filter((w) => w.drag.onTop());
+        const zs = () => all.map((w) => w.drag.dragOffsetStyle.zIndex), top = () => all.filter((w) => w.drag.onTop());
         const deal = open(), won = open();
         assert.deepEqual(zs(), [10000, 10002], `at ${size.innerWidth}: on a phone they stood at 600, under the quick log`);
-        assert.deepEqual([won.drag.clickCatcherStyle.zIndex, won.drag.overlayStyle.zIndex], [10001, 10001], 'over the window under it: no press reaches it');
+        assert.deepEqual([won.drag.clickCatcherProps.style.zIndex, won.drag.overlayStyle.zIndex], [10001, 10001], 'over the window under it: no press reaches it');
         assert.deepEqual(top(), [won], 'its Escape: "+ New Rep"\'s once closed the deal window under it');
         for (let i = 0; i < 300; i++) press(won);
         assert.deepEqual(zs(), [10000, 10002], 'REGRESSION: a press on a header drew the window over the task popups, and in time the rails and the shortcuts');

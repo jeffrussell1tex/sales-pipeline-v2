@@ -97,7 +97,6 @@ const LeadConvBenchmarks = ({ settings, setSettings, setSettingsDirty, settingsS
     const sourceRows = rows.filter(r => r.source !== '_default');
 
     const inputSt = { width: 54, padding: '4px 6px', fontSize: 12, border: `1px solid ${T.border}`, borderRadius: T.r, background: T.bg, color: T.ink, fontFamily: T.sans, textAlign: 'right' };
-    const pctLabel = (v) => v + '%';
 
     return (
         <div>

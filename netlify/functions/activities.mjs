@@ -1,7 +1,7 @@
 import { db } from '../../db/index.js';
 import { activities, leads, settings as settingsTable } from '../../db/schema.js';
 import { eq, asc, and, getTableColumns } from 'drizzle-orm';
-import { verifyAuth, requireRole, canSeeAll, isReadOnly, requireWrite } from './auth.mjs';
+import { verifyAuth, requireRole, requireWrite } from './auth.mjs';
 import { isRecordId, fitRefusal } from './_inputs.mjs';   // an id that is an id, values their columns hold (state §0.419)
 import { crmReadScope, roleLabelOf } from '../../src/utils/roles.js';
 import { restoredCreated } from '../../src/utils/restoredCreated.js';
@@ -66,7 +66,7 @@ export const handler = async (event) => {
     if (event.httpMethod === 'OPTIONS') return { statusCode: 204, headers, body: '' };
     const auth = await verifyAuth(event);
     if (auth.error) return { statusCode: auth.status || 401, headers, body: JSON.stringify({ error: auth.error, ...(auth.code ? { code: auth.code } : {}) }) };
-    const { userId, orgId, userRole, managedReps } = auth;
+    const { userId, orgId, userRole } = auth;
 
     // Server-side role enforcement: ReadOnly can never mutate, regardless of
     // what the client UI allows. Runs before any handler logic.

@@ -80,7 +80,6 @@ export default function AppHeader({
     showProfilePanel, setShowProfilePanel,
     profileForm, setProfileForm,
     myProfile, setMyProfile,
-    showShortcuts, setShowShortcuts,
     handleLogout,
     setShowModal, setEditingOpp,
     setViewingAccount, setViewingContact,
@@ -92,12 +91,9 @@ export default function AppHeader({
 }) {
     const {
         settings, setSettings, currentUser, userRole, clerkUser, isMobile,
-        accounts, contacts, opportunities, tasks, loads, retryLoads, myProfileHere,
+        accounts, contacts, opportunities, loads, retryLoads, myProfileHere,
         activeTab, setActiveTab, setTaskRailId, setTaskRailMode,
-        getQuarter, getQuarterLabel,
-        exportToCSV, exportingCSV,
-        setCsvImportType, setShowCsvImportModal,
-        quickLogOpen, setQuickLogOpen,
+        setQuickLogOpen,
         calendarPartial, calendarConnected, calendarEvents, calendarLoading, calendarError, fetchCalendarEvents,
         setCalendarConnected, setCalendarEvents,
         calendarRead, dropCalendarReads,

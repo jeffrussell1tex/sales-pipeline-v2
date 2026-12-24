@@ -70,7 +70,7 @@ export function useListKeys({ open, query = '', onOpen = null, onClose = null, h
         return true;
     };
     return {
-        active, onKey, idOf, listId: open ? uid : undefined, activeId: active === null ? undefined : idOf(active),
+        onKey, listId: open ? uid : undefined, activeId: active === null ? undefined : idOf(active),
         list: { id: uid, role: 'listbox' },
         row: (key) => ({ id: idOf(key), role: 'option', 'data-key': String(key), 'aria-selected': active === String(key), 'data-active': active === String(key) ? 'true' : undefined }),
     };

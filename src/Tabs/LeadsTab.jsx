@@ -536,7 +536,7 @@ const TriageLane = ({ title, subtitle, leads, accent, onSeeAll, onOpenLead }) =>
     );
 };
 
-export const TriageView = ({ leads, allLeads, reps, ownerReps, routeReps, orgId, onTally, onBulkAnswers, onOpenLead, setLeads, showConfirm, saveLead, convertLead, logActivity, canEdit, canDistribute, canDelete, deleteLead, requestsLanded, leadRequests, requestsError, requestLead, cancelRequest, resolveRequest, showAllScope, distributing, setDistributing }) => {
+export const TriageView = ({ leads, allLeads, reps, ownerReps, routeReps, orgId, onTally, onBulkAnswers, onOpenLead, showConfirm, saveLead, convertLead, canEdit, canDistribute, canDelete, deleteLead, requestsLanded, leadRequests, requestsError, requestLead, cancelRequest, resolveRequest, showAllScope, distributing, setDistributing }) => {
     const [statusFilter, setStatusFilter] = useState('all');
     const [selected,     setSelected    ] = useState({});
     const [search,       setSearch      ] = useState('');
@@ -606,7 +606,6 @@ export const TriageView = ({ leads, allLeads, reps, ownerReps, routeReps, orgId,
         const answers = await Promise.all(ticked.map(l => saveLead(l.id, patchOf(l), { quiet: several })));
         if (several && stillOrg(askedOrg)) onBulkAnswers(answers);
     };
-    const totalRev = leads.reduce((s,l)=>s+l.rev,0);
 
     return (
         <div style={{ flex:1, minHeight:0, overflow:'hidden', display:'flex', flexDirection:'column' }}>
@@ -803,7 +802,7 @@ const CockpitListRow = ({ lead, active, onClick }) => (
     </div>
 );
 
-const CockpitDetail = ({ lead, reps, saveLead, convertLead, logActivity, showConfirm, requestsLanded, canEdit, canAssign, leadRequests, requestsError, requestLead, cancelRequest }) => {
+const CockpitDetail = ({ lead, reps, saveLead, convertLead, logActivity, requestsLanded, canEdit, canAssign, leadRequests, requestsError, requestLead, cancelRequest }) => {
     // Assignee picker anchor (DOMRect); null = closed. Declared before the
     // empty-state return — hooks must run on every render path.
     const [repPick, setRepPick] = useState(null);
@@ -979,7 +978,7 @@ const CockpitDetail = ({ lead, reps, saveLead, convertLead, logActivity, showCon
     );
 };
 
-export const CockpitView = ({ leads, allLeads, reps, saveLead, convertLead, logActivity, showConfirm, canEdit, canAssign, requestsLanded, leadRequests, requestsError, requestLead, cancelRequest, search, setSearch }) => {
+export const CockpitView = ({ leads, allLeads, reps, saveLead, convertLead, logActivity, canEdit, canAssign, requestsLanded, leadRequests, requestsError, requestLead, cancelRequest, search, setSearch }) => {
     const sorted = useMemo(() => [...leads].sort((a,b) => b.score - a.score), [leads]);
     const [filter,     setFilter    ] = useState('all');
     // A deep-link id (row click, request Review, save-and-open) wins over the
@@ -1039,7 +1038,7 @@ export const CockpitView = ({ leads, allLeads, reps, saveLead, convertLead, logA
 
             {/* Detail pane */}
             <div style={{ flex:1, minWidth:0 }}>
-                <CockpitDetail key={selected?.id || 'none'} lead={selected} reps={reps} saveLead={saveLead} convertLead={convertLead} logActivity={logActivity} showConfirm={showConfirm}
+                <CockpitDetail key={selected?.id || 'none'} lead={selected} reps={reps} saveLead={saveLead} convertLead={convertLead} logActivity={logActivity}
                     canEdit={canEdit} canAssign={canAssign} requestsLanded={requestsLanded} leadRequests={leadRequests} requestsError={requestsError} requestLead={requestLead} cancelRequest={cancelRequest}/>
             </div>
         </div>
@@ -1052,13 +1051,12 @@ export const CockpitView = ({ leads, allLeads, reps, saveLead, convertLead, logA
 export default function LeadsTab() {
     const {
         leads: rawLeads, setLeads,
-        settings, currentUser, myIdHere, activeOrgId, userRole, canSeeAll, visibleAllPipelines,
-        showConfirm, exportToCSV,
+        settings, myIdHere, activeOrgId, userRole, canSeeAll, visibleAllPipelines,
+        showConfirm,
         setEditingOpp, setShowModal, setNewDealSeed,
         setEditingActivity, setShowActivityModal, setActivityInitialContext,
-        setActiveTab,
         setShowLeadImportModal,
-        showLeadModal, setShowLeadModal,
+        setShowLeadModal,
         setPressNotices,
     } = useApp();
 
@@ -1508,11 +1506,9 @@ export default function LeadsTab() {
                         onTally={sayTally}
                         onBulkAnswers={sayBulk}
                         onOpenLead={openInCockpit}
-                        setLeads={setLeads}
                         showConfirm={showConfirm}
                         saveLead={saveLead}
                         convertLead={convertLead}
-                        logActivity={logActivity}
                         canEdit={canEdit}
                         canDistribute={canSeeAll}
                         canDelete={userRole === 'Admin'}
@@ -1537,7 +1533,6 @@ export default function LeadsTab() {
                         saveLead={saveLead}
                         convertLead={convertLead}
                         logActivity={logActivity}
-                        showConfirm={showConfirm}
                         canEdit={canEdit}
                         canAssign={canSeeAll}
                         requestsLanded={requestsLanded}

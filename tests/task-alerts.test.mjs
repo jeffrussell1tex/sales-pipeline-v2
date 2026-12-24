@@ -323,7 +323,7 @@ function appWiringProblems(app) {
     need(bell.startsWith('        const generateNotifications = () => {\n            if (!listsOnScreen(activeOrgId)) { setNotifications(prev => (prev.length ? [] : prev)); return; }\n            const newNotifications = [];\n'), 'bellGuard');
     need(bell.includes('            newNotifications.push(...taskBellEntries(tasks, { now, me: currentUserId, org: activeOrgId }));'), 'bellTasks');
     need(!/tasks\.(forEach|filter|map|some|find)\(/.test(bell), 'bellWalk');
-    need(c.includes('        const interval = setInterval(generateNotifications, 60000); // Check every minute\n        \n        return () => clearInterval(interval);\n    }, [opportunities, activities, tasks, coachingNotes, currentUserId, myProfile, mentionsRead]);'), 'bellDeps');
+    need(c.includes('        const interval = setInterval(generateNotifications, 60000); // Check every minute\n\n        return () => clearInterval(interval);\n    }, [opportunities, activities, tasks, coachingNotes, currentUserId, myProfile, mentionsRead]);'), 'bellDeps');
     need(!c.includes('Task due today'), 'bellWords');
     return wrong;
 }
@@ -384,7 +384,7 @@ test('THE GUARD finds the checkers as they were — every member\'s task, no org
         '            });',
         '        };',
         '        const interval = setInterval(generateNotifications, 60000); // Check every minute',
-        '        ',
+        '',
         '        return () => clearInterval(interval);',
         '    }, [opportunities, activities, tasks, coachingNotes, currentUserId, myProfile, mentionsRead]);',
     ].join('\n') + '\n';

@@ -1,10 +1,9 @@
 // settings/dispatch/DispatchSkillsDetail.jsx
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import AnchoredMenu from '../../../components/ui/AnchoredMenu.jsx';
 import { useRegisterSave } from '../shared/useRegisterSave.js';
 import { useTyped } from '../shared/useTyped.js';
 import { usePanelRevs } from '../shared/usePanelRevs.js';
-import { dbFetch } from '../../../utils/storage';
 import { T } from '../shared/tokens.js';
 import { putSettings, settingsSaid, keptAfterCancel } from '../shared/saveSettings.js';
 import { CSectionCard } from '../shared/form.jsx';
@@ -94,7 +93,7 @@ export const DispatchSkillsDetail = ({ settings, setSettings, onBack, setSetting
             }}
             primaryAction={handleSave} primaryLabel={saving ? 'Saving…' : 'Save changes'} saving={saving}>
 
-            <CSectionCard title="Skills" desc="Skill names your crews are dispatched around (e.g. Refrigeration, Solar install, Panel upgrade).">
+            <CSectionCard title="Skills">
                 <SPTable columns={[
                     { key:'name',  label:'Skill',         w:'1fr' },
                     { key:'cat',   label:'Category',      w:'110px' },
@@ -133,7 +132,7 @@ export const DispatchSkillsDetail = ({ settings, setSettings, onBack, setSetting
                 )}
             </CSectionCard>
 
-            <CSectionCard title="Certifications" desc="Certs with expiry tracking. Expired certs block auto-scheduling.">
+            <CSectionCard title="Certifications">
                 <SPTable columns={[
                     { key:'name',    label:'Cert',         w:'1fr' },
                     { key:'renewal', label:'Renewal',      w:'100px' },
@@ -163,7 +162,7 @@ export const DispatchSkillsDetail = ({ settings, setSettings, onBack, setSetting
                 )}
             </CSectionCard>
 
-            <CSectionCard title="License levels" desc="Ordered hierarchy. Jobs specify a minimum level required.">
+            <CSectionCard title="License levels">
                 <div style={{ border:`1px solid ${T.border}`, borderRadius:T.r, overflow:'visible' }}>
                     <div style={{ display:'grid', gridTemplateColumns:'40px 1fr 28px', gap:12, padding:'8px 14px', background:T.surface2, fontSize:10, fontWeight:700, color:T.inkMuted, textTransform:'uppercase', letterSpacing:0.5, fontFamily:T.sans, borderBottom:`1px solid ${T.border}` }}>
                         <div>Rank</div><div>Name</div><div/>

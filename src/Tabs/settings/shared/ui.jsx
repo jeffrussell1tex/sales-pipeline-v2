@@ -40,13 +40,6 @@ export const Avatar = ({ name, size = 28 }) => {
     );
 };
 
-// ── Toggle (visual only) ──────────────────────────────────────
-export const RToggle = ({ on, onChange }) => (
-    <div onClick={() => onChange && onChange(!on)} style={{ width:28, height:16, borderRadius:10, padding:2, flexShrink:0, background: on ? T.ink : '#d4c8b4', transition:'background 120ms', cursor:'pointer' }}>
-        <div style={{ width:12, height:12, borderRadius:'50%', background:'#fbf8f3', transform: on ? 'translateX(12px)' : 'translateX(0)', transition:'transform 120ms' }}/>
-    </div>
-);
-
 // ── Checkbox ─────────────────────────────────────────────────
 export const RCheck = ({ on, onChange }) => (
     <div style={{ display:'flex', justifyContent:'center' }}>

@@ -284,7 +284,7 @@ test('THE GUARD: every file under src/ that sends a write is swept, named with t
     assert.deepEqual([...named].filter((f) => !writers.includes(f)), [], 'a name here sends no write any more — take it out');
     for (const f of SWEPT) assert.ok(RULE.test(read(f)), `${f}: swept, but reads no answer that proves nothing`);
     assert.deepEqual(Object.keys(PENDING), [], 'every Part is swept (§0.264)');
-    assert.ok(writers.length >= 44, `the census's files (${writers.length})`);
+    assert.ok(writers.length >= 45, `the census's files (${writers.length})`);
 });
 
 test('WIRING: a create keeps its id across presses — the rails, the deal window, the History tab, Quick Log, the coaching note, the SPIFF claim, the lead, the picker, the task notes', () => {
@@ -480,7 +480,7 @@ test('RUN (§0.361): Auto-assign all deals the pool round robin once — held un
     const X = { id: 'x' }, Y = { id: 'y' };
     assert.equal(selected([Y], [X, Y], 'x', [Y]), X, 'REGRESSION: the next press landed on another lead');
     assert.deepEqual([selected([Y], [Y], 'gone', [Y]), selected([], [], null, [])], [Y, null]);
-    assert.ok(s.includes("<CockpitDetail key={selected?.id || 'none'} lead={selected}") && s.includes('key={scope /* Mine or All opens on its own top lead, never the one left from the other */}\n                        leads={leads}\n                        allLeads={allLeads}\n                        reps={ownerReps /* its one use: the lead\'s assign picker (state §0.365\'s review) */}\n                        saveLead={saveLead}\n                        convertLead={convertLead}\n                        logActivity={logActivity}\n                        showConfirm={showConfirm}\n                        canEdit={canEdit}\n                        canAssign={canSeeAll}'));
+    assert.ok(s.includes("<CockpitDetail key={selected?.id || 'none'} lead={selected}") && s.includes('key={scope /* Mine or All opens on its own top lead, never the one left from the other */}\n                        leads={leads}\n                        allLeads={allLeads}\n                        reps={ownerReps /* its one use: the lead\'s assign picker (state §0.365\'s review) */}\n                        saveLead={saveLead}\n                        convertLead={convertLead}\n                        logActivity={logActivity}\n                        canEdit={canEdit}\n                        canAssign={canSeeAll}'));
 });
 
 test('RUN (Part 3): a lead Delete — the server\'s own refusal "Lead not deleted"; any other answer may have deleted it, the row kept', async () => {

@@ -25,7 +25,7 @@ test('the learned share follows the plan: none below 20, half at 50, three quart
     assert.equal(learnedShare('junk'), 0);
 });
 
-test("a stage's weight is the funnel's, else 30 (getWinProbability's default)", () => {
+test("a stage's weight is the funnel's, else 30 (the app's first default)", () => {
     assert.equal(stageWeightOf('Proposal', FUNNEL), 60);
     assert.equal(stageWeightOf('Nowhere', FUNNEL), DEFAULT_STAGE_WEIGHT);
     assert.equal(stageWeightOf('Proposal', ['Proposal']), DEFAULT_STAGE_WEIGHT);

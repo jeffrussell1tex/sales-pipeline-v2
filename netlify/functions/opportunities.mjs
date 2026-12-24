@@ -1,7 +1,7 @@
 import { db } from '../../db/index.js';
 import { opportunities, users, accounts, contacts } from '../../db/schema.js';
 import { eq, asc, and, inArray, isNull, sql } from 'drizzle-orm';
-import { verifyAuth, canSeeAll, isReadOnly, requireRole, requireWrite } from './auth.mjs';
+import { verifyAuth, canSeeAll, requireRole, requireWrite } from './auth.mjs';
 import { isRecordId, fitRefusal, batchRefusal } from './_inputs.mjs';   // an id that is an id, values their columns hold (state §0.419)
 // The read rule, imported directly so a suite that mocks auth.mjs still runs it.
 import { dealVisibleTo } from '../../src/utils/roles.js';

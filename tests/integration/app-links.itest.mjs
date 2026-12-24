@@ -49,7 +49,7 @@ test('EMAIL: the task emails open the Tasks tab, the weekly summary the Pipeline
         const reads = linksIn(emailTemplates[t]({ repName: 'Rep', tasks, orgId: ORG }).html).map((l) => l.read);
         assert.ok(reads.some((r) => r?.kind === 'tasks' && r.org === ORG), `${t}: the Tasks tab`);
     }
-    const s = emailTemplates.weeklyManagerSummary({ managerName: 'M', weekOf: 'Nov 9', totalArr: 1, dealsOpen: 1, dealsWonThisWeek: 0, dealsLostThisWeek: 0, arrWonThisWeek: 0, topMovers: [], orgId: ORG });
+    const s = emailTemplates.weeklyManagerSummary({ managerName: 'M', weekOf: 'Nov 9', totalArr: 1, dealsOpen: 1, dealsWonThisWeek: 0, arrWonThisWeek: 0, topMovers: [], orgId: ORG });
     assert.ok(linksIn(s.html).some((l) => l.read?.kind === 'pipeline' && l.read.org === ORG), 'REGRESSION (Q4): the weekly summary opens elsewhere');
     const r = emailTemplates.agreementRenewal({ recipientName: 'R', customerName: 'C', customerNumber: '1', planName: 'P', expiry: '2026-12-01', daysLeft: 20, expired: false, orgId: ORG });
     assert.ok(linksIn(r.html).some((l) => l.read?.kind === 'notifications' && l.read.org === ORG), 'the renewal email\'s footer');

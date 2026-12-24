@@ -109,7 +109,7 @@ const V2Card = ({ item, onOpen, settings, liveCounts = {}, team }) => {
 // The leave guard's dialog is shared with App's page guard (state §0.170):
 // settings/shared/LeaveGuardModal.jsx.
 
-export const AdminView = ({ activeOrgId = null, settings, setSettings, currentUser, setActiveTab, settingsDirtyRef, setSettingsDirty, settingsSaveRef, openPanelId = null, onOpenedPanel }) => {
+export const AdminView = ({ activeOrgId = null, settings, setSettings, setActiveTab, settingsDirtyRef, setSettingsDirty, settingsSaveRef, openPanelId = null, onOpenedPanel }) => {
     const { loads, settingsTypedRef, guardNote = null, setGuardNote = () => {} } = useApp();
     const { setCalConnectResult = () => {} } = useApp();
     const [tab,   setTab  ] = useState('All');
@@ -474,7 +474,7 @@ export const AdminView = ({ activeOrgId = null, settings, setSettings, currentUs
         if (id === 'competitors')     return <CompetitorsDetail     settings={settings} setSettings={setSettings} onBack={onBack} setSettingsDirty={setSettingsDirty} settingsSaveRef={settingsSaveRef}/>;
         if (id === 'reasons-won')     return <ReasonsWonDetail      settings={settings} setSettings={setSettings} onBack={onBack} setSettingsDirty={setSettingsDirty} settingsSaveRef={settingsSaveRef}/>;
         if (id === 'reasons-lost')    return <ReasonsLostDetail     settings={settings} setSettings={setSettings} onBack={onBack} setSettingsDirty={setSettingsDirty} settingsSaveRef={settingsSaveRef}/>;
-        if (id === 'customer-types')  return <CustomerTypesDetail  settings={settings} setSettings={setSettings} onBack={onBack} setActiveTab={setActiveTab} setSettingsDirty={setSettingsDirty} settingsSaveRef={settingsSaveRef}/>;
+        if (id === 'customer-types')  return <CustomerTypesDetail  settings={settings} setSettings={setSettings} onBack={onBack} setSettingsDirty={setSettingsDirty} settingsSaveRef={settingsSaveRef}/>;
         if (id === 'lead-scoring')    return <PanelGate id="lead-scoring" onBack={onBack}><LeadScoringDetail    settings={settings} setSettings={setSettings} onBack={onBack} setSettingsDirty={setSettingsDirty} settingsSaveRef={settingsSaveRef}/></PanelGate>;
         if (id === 'deal-scoring')    return <DealScoringDetail    settings={settings} setSettings={setSettings} onBack={onBack}/>;
         if (id === 'lead-visibility') return <LeadVisibilityDetail settings={settings} setSettings={setSettings} onBack={onBack} setSettingsDirty={setSettingsDirty} settingsSaveRef={settingsSaveRef}/>;
@@ -485,7 +485,7 @@ export const AdminView = ({ activeOrgId = null, settings, setSettings, currentUs
         if (id === 'dsp-skills'    || id === 'dispatch-skills')   return <DispatchSkillsDetail   settings={settings} setSettings={setSettings} onBack={onBack} setSettingsDirty={setSettingsDirty} settingsSaveRef={settingsSaveRef}/>;
         if (id === 'dsp-jobtypes')                                return <DispatchJobTypesDetail settings={settings} setSettings={setSettings} onBack={onBack} setSettingsDirty={setSettingsDirty} settingsSaveRef={settingsSaveRef}/>;
         if (id === 'dsp-blocktypes')                              return <DispatchBlockTypesDetail settings={settings} setSettings={setSettings} onBack={onBack} setSettingsDirty={setSettingsDirty} settingsSaveRef={settingsSaveRef}/>;
-        if (id === 'dsp-vehicles'  || id === 'dispatch-vehicles') return <DispatchVehiclesDetail  settings={settings} setSettings={setSettings} onBack={onBack} setSettingsDirty={setSettingsDirty} settingsSaveRef={settingsSaveRef}/>;
+        if (id === 'dsp-vehicles'  || id === 'dispatch-vehicles') return <DispatchVehiclesDetail  settings={settings} onBack={onBack} setSettingsDirty={setSettingsDirty}/>;
         if (id === 'dsp-crews')     return <DispatchCrewsDetail    settings={settings} setSettings={setSettings} onBack={onBack} setSettingsDirty={setSettingsDirty} settingsSaveRef={settingsSaveRef}/>;
         if (id === 'dsp-templates') return <DispatchJobTemplatesDetail settings={settings} setSettings={setSettings} onBack={onBack} setSettingsDirty={setSettingsDirty} settingsSaveRef={settingsSaveRef}/>;
         if (id === 'dsp-plans')     return <DispatchServicePlansDetail settings={settings} onBack={onBack} setSettingsDirty={setSettingsDirty}/>;
@@ -558,8 +558,6 @@ export const AdminView = ({ activeOrgId = null, settings, setSettings, currentUs
         .slice().sort((a, b) => a.name.localeCompare(b.name));
 
     // Workspace health — from real data + static checks
-    const users = settings?.users || [];
-    const funnelStages = settings?.funnelStages || [];
     // Attention is computed per card from the same live data as its chip (the
     // catalogue's attention:true on webhooks and sso were hand-typed, §0.81);
     // the row shows the computed detail, not the row's typed one.
@@ -570,7 +568,6 @@ export const AdminView = ({ activeOrgId = null, settings, setSettings, currentUs
     const allAttentionItems = scopeItems.filter(i => cardStates[i.id].attention).map(i => ({ ...i, statusDetail: cardStates[i.id].statusDetail }));
     const visibleAttention  = allAttentionItems.filter(it => !isHidden(it.id));
     const hiddenAttention   = allAttentionItems.filter(it =>  isHidden(it.id));
-    const attentionItems    = visibleAttention; // alias for any remaining references
     const hiddenCount       = hiddenAttention.length;
     const lastHidden        = hiddenAttention.length > 0 ? hiddenAttention[hiddenAttention.length - 1] : null;
     const lastHiddenInfo    = lastHidden ? naHidden[lastHidden.id] : null;

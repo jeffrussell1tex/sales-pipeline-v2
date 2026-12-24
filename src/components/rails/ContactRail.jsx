@@ -208,16 +208,16 @@ export default function ContactRail() {
         contactRailId, setContactRailId,
         contactRailMode, setContactRailMode,
         newContactSeed, setNewContactSeed, setMadeContact,   // the deal window's '+ New Contact' (state §0.372)
-        accountRailId, setAccountRailId,
-        accountRailMode, setAccountRailMode,
+        setAccountRailId,
+        setAccountRailMode,
         railStack, setRailStack,
-        showActivityModal, setShowActivityModal, setActivityInitialContext, setViewingActivity, setEditingActivity,
+        setShowActivityModal, setActivityInitialContext, setViewingActivity, setEditingActivity,
         handleSaveContact,
         myProfile,   // the sender an email template names
         myIdHere, activeOrgId, canSeeAll,
         contactModalError, setContactModalError,
         contactModalSaving,
-        taskRailId: _taskRailId, setTaskRailId, taskRailMode: _taskRailMode, setTaskRailMode, setEditingTask,
+        setTaskRailId, setTaskRailMode, setEditingTask,
         escapeBlocked,
         openMeetingPrep,
         loads,   // an owner is named from the team, once it was read (state §0.295)

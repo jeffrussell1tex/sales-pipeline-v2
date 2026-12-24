@@ -180,7 +180,7 @@ const ctxOf = ({ me = ADA, role = 'Admin', canSeeAll = true, deals = DEALS } = {
     settings: { users: USERS, territories: TERRITORIES, fiscalYearStart: '' }, opportunities: deals, visibleOpportunities: deals, visibleAllPipelines: deals, activities: [],
     accounts: [], contacts: [], stages: ['Lead', 'Proposal', 'Closed Won', 'Closed Lost'], allPipelines: [{ id: 'p1', name: 'P' }], activePipeline: { id: 'p1', name: 'P' },
     loads: {}, activeOrgId: ORG, userRole: role, canSeeAll, isMobile: false, currentUser: me ? me.name : '', currentUserId: me ? me.id : null, myIdHere: me ? me.id : null,
-    viewingRep: null, getStageColor: () => '#000000', getKpiColor: () => '#000000', dealScoreOf: () => null, getQuarter: () => 'Q4', getQuarterLabel: () => 'Q4',
+    viewingRep: null, getStageColor: () => '#000000', dealScoreOf: () => null, getQuarter: () => 'Q4', getQuarterLabel: () => 'Q4',
 }, { get(t, k) { if (k in t) return t[k]; if (typeof k === 'string' && /^(set|handle|show|load|add|export|soft|complete|fetch)/.test(k)) return noop; return undefined; } });
 const withStore = (store, fn) => {
     const was = globalThis.localStorage, hadWindow = 'window' in globalThis;

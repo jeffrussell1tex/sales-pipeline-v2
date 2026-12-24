@@ -296,11 +296,6 @@ const OrgChartView = ({ teams, allUsers }) => {
     const connector = (
         <div style={{ width:2, height:20, background:T.border, margin:'0 auto' }}/>
     );
-    const hLine = (count) => count <= 1 ? null : (
-        <div style={{ position:'relative', height:20, display:'flex', alignItems:'flex-start', justifyContent:'center' }}>
-            <div style={{ position:'absolute', top:0, left:'10%', right:'10%', height:2, background:T.border }}/>
-        </div>
-    );
 
     return (
         <div style={{ overflowX:'auto', paddingBottom:8 }}>

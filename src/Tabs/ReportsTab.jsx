@@ -104,7 +104,6 @@ async function storedReportOf(id) {
 export default function ReportsTab({ leadsEnabled = true }) {
     const {
         settings,
-        opportunities,
         accounts,
         contacts,
         tasks,
@@ -112,16 +111,7 @@ export default function ReportsTab({ leadsEnabled = true }) {
         leads,
         currentUser,
         userRole,
-        getQuarter,
-        getQuarterLabel,
-        getStageColor,
-        exportToCSV,
         visibleAllPipelines,   // every pipeline: a quota has none in it (state §0.328)
-        visibleAccounts,
-        visibleContacts,
-        visibleTasks,
-        isMobile,
-        setViewingAccount,
         showConfirm,
         myProfileHere,
         myIdHere,       // the viewer's app id, once their row is this org's (state §0.350)
@@ -1052,7 +1042,6 @@ export default function ReportsTab({ leadsEnabled = true }) {
                                     {/* Rep rows */}
                                     {repRows.map((r,i)=>{
                                       const attainColor=r.attain>=1?T.ok:r.attain>=0.8?T.ink:r.attain>=0.6?T.warn:T.danger;
-                                      const totalPct=r.attain+r.commitPct;
                                       return (
                                         <div key={r.id} style={{ display:'grid', gridTemplateColumns:'180px 1fr 60px 84px 65px', gap:12, alignItems:'center', padding:'9px 0', borderBottom:i<repRows.length-1?`1px solid ${T.border}`:'none' }}>
                                           {/* Name */}
@@ -1276,17 +1265,13 @@ export default function ReportsTab({ leadsEnabled = true }) {
 
                           {/* Why deals are lost + Activity mix */}
                           {(() => {
-                            const eb2b = (c) => ({ fontSize:10, fontWeight:700, color:c||T.inkMuted, letterSpacing:0.8, textTransform:'uppercase', fontFamily:T.sans });
-
                             // Why deals are lost
-                            const totalClosed = wonOpps.length + lostOpps.length;
                             const lostTotal = lostOpps.length;
                             const lostCats = lostOpps.reduce((acc,o)=>{
                               const cat = lossBucketOf(o, 'Unknown');
                               acc[cat]=(acc[cat]||0)+1; return acc;
                             },{});
                             const lostRows = Object.entries(lostCats).sort((a,b)=>b[1]-a[1]);
-                            const maxLost = Math.max(...lostRows.map(([,c])=>c),1);
 
                             // Activity mix from filtered activities
                             const actMix = reportsActivities.reduce((acc,a)=>{
@@ -2114,7 +2099,6 @@ export default function ReportsTab({ leadsEnabled = true }) {
                                 accounts={accounts}
                                 reportData={reportDataIn({ opportunities: visibleAllPipelines, accounts, contacts, leads, activities, settings }, scopeIds, { orgId: activeOrgId, role: userRole })}
                                 reportsOpps={reportsOpps}
-                                reportsTimedActivities={reportsTimedActivities}
                                 activities={reportsActivities}
                                 sellers={scopeSellers}
                                 scopeMembers={membersIn(roster, scopeIds)}
@@ -2553,7 +2537,7 @@ const BuilderHeader = ({title, breadcrumb, onSave, isSaved, savingHere, savedHer
     </div>
 );
 
-function SavedReportsTab({ showConfirm, accounts = [], reportData, reportsOpps, reportsTimedActivities, activities, sellers = [], scopeMembers = [], settings, currentUser, savedReportsList: savedReportsListProp, setSavedReportsList: setSavedReportsListProp, savedReportsUnread = '', onReadSavedAgain, linkDeals = [], contacts = [], gateIds }) {
+function SavedReportsTab({ showConfirm, accounts = [], reportData, reportsOpps, activities, sellers = [], scopeMembers = [], settings, currentUser, savedReportsList: savedReportsListProp, setSavedReportsList: setSavedReportsListProp, savedReportsUnread = '', onReadSavedAgain, linkDeals = [], contacts = [], gateIds }) {
     const [srchQ, setSrchQ] = React.useState('');
     const [activeTemplate, setActiveTemplate] = React.useState(null);
     const [selectedRepSC, setSelectedRepSC] = React.useState(null);   // the scorecard's member, by app id
@@ -2700,7 +2684,7 @@ function SavedReportsTab({ showConfirm, accounts = [], reportData, reportsOpps, 
 
     // ── Sharing, pins and delivery (state §0.135) ────────────────────────────
     const { userId: clerkUserId } = useAuth();
-    const { myProfile, myProfileHere, setMyProfile, currentUserId, userRole, myIdHere, activeOrgId, visibleAllPipelines } = useApp();
+    const { myProfile, setMyProfile, currentUserId, userRole, myIdHere, activeOrgId, visibleAllPipelines } = useApp();
     const inOrgS = { orgId: activeOrgId };
     // The records a filter may name (state §0.363): Activity History's own pickers' (historyListsOf), under the role's gate, never the slice —
     // told apart among every live one held, as the filter's chip and a saved name are.
@@ -3176,8 +3160,6 @@ function SavedReportsTab({ showConfirm, accounts = [], reportData, reportsOpps, 
         const serif = T.serif;
         const ebD = c => ({ fontSize:10, fontWeight:700, letterSpacing:0.8, textTransform:'uppercase', color:c||T.inkMuted, fontFamily:T.sans });
         const stageColorMap = stagePalette(openStagesOf(settings));
-        const fmtShort = v => { const n=parseFloat(v)||0; if(n>=1e6) return '$'+(n/1e6).toFixed(1)+'M'; if(n>=1e3) return '$'+Math.round(n/1e3)+'K'; return '$'+Math.round(n); };
-
 
         // ── Build funnel from real data (same cohort logic as Pipeline tab)
         // The org's open stages (settings.funnelStages, else the app defaults) —
@@ -4419,7 +4401,6 @@ function SavedReportsTab({ showConfirm, accounts = [], reportData, reportsOpps, 
                 setBuilderWhere([]);   // filters are the source's own
                 setBuilderDirty(true);
             };
-            const filterCount = builderWhere.length + (builderPeriod !== 'all' ? 1 : 0);
             return (
                 <div style={{ fontFamily:T.sans, color:T.ink }}>
                     <PromptBanner interpretation={aiInterpretation} onEdit={()=>{ setAiPrompt(aiInterpretation.prompt); setCreateMode('picker'); }} onDismiss={()=>setAiInterpretation(null)}/>
@@ -6093,19 +6074,6 @@ function ActivityHistoryTab({ accounts, contacts, activities, opportunities, lin
                     slip:    { color: T.danger,  label: 'Close slip',glyph:'⇥' },
                     open:    { color: T.ok,      label: 'Created',  glyph: '◆' },
                 };
-
-                // Buyer persona lookup from settings
-                const personaLookup = {};
-                (settings?.buyerPersonas || []).forEach(p => {
-                    personaLookup[p.id] = { color: p.color || T.inkMuted, icon: (p.name||'?')[0] };
-                });
-
-                // Amount data
-                const amount = parseFloat(selectedOpp?.arr || selectedOpp?.revenue || 0) || 0;
-                const amountFmt = amount >= 1000 ? `$${(amount/1000).toFixed(1)}k` : `$${amount.toFixed(0)}`;
-
-                const stageColor = (idx, curIdx) =>
-                    idx < curIdx ? T.ok : idx === curIdx ? T.goldInk : T.inkMuted;
 
                 return (
                     <div>

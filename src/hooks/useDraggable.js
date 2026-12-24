@@ -164,7 +164,6 @@ export function useDraggable({ transparent = false } = {}) {
             if (!current) return current;
             const el     = containerRef.current;
             const W      = el ? el.offsetWidth  : 400;
-            const H      = el ? el.offsetHeight : 300;
             const vw     = window.innerWidth;
             const vh     = window.innerHeight;
             const MARGIN = 60;
@@ -255,13 +254,9 @@ export function useDraggable({ transparent = false } = {}) {
     return {
         dragHandleProps,
         dragOffsetStyle,
-        dragContainerStyle,
         overlayStyle,
-        clickCatcherStyle,
         clickCatcherProps,
-        isDragging,
         containerRef,
-        zIndex,
         onTop,
     };
 }

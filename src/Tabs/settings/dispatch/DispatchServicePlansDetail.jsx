@@ -459,8 +459,7 @@ export const DispatchServicePlansDetail = ({ settings, onBack, setSettingsDirty 
             rightActions={<button onClick={load} disabled={loading} style={btnGhost}>{loading ? 'Loading…' : 'Refresh'}</button>}>
 
             {legacyTiers.length > 0 && (
-                <CSectionCard title="Legacy service agreements"
-                    desc="Before plans existed, coverage was a text label on the customer. These labels are still in use and are not attached to any plan.">
+                <CSectionCard title="Legacy service agreements">
                     <div style={{ fontSize: 12.5, fontFamily: T.sans, color: T.inkMid, lineHeight: 1.6 }}>
                         Found on customers: <strong style={{ color: T.ink }}>{legacyTiers.map(labelise).join(', ')}</strong>.
                         Creating a plan per label gives you somewhere to assign them; the labels themselves are left alone,
@@ -476,7 +475,7 @@ export const DispatchServicePlansDetail = ({ settings, onBack, setSettingsDirty 
                 </CSectionCard>
             )}
 
-            <CSectionCard title="Plans" desc="A plan defines coverage and cadence. Staffing comes from the linked job template.">
+            <CSectionCard title="Plans">
                 <SPTable columns={[
                     { key: 'name',    label: 'Plan',      w: '1.6fr' },
                     { key: 'cadence', label: 'Cadence',   w: '120px' },
@@ -544,5 +543,3 @@ export const DispatchServicePlansDetail = ({ settings, onBack, setSettingsDirty 
         </CategoryDetailChrome>
     );
 };
-
-export default DispatchServicePlansDetail;

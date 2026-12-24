@@ -210,7 +210,7 @@ const accPress = async (body, editing, answer) => {
     const h = accSaveOf([STORED_ACC], (f) => { did.list = typeof f === 'function' ? f(did.list) : f; }, (v) => did.errors.push(v), none, () => 'org_a', () => true,
         async (u, o) => { did.bodies.push([o.method, JSON.parse(o.body)]); return answer; }, sentBody, shownRow, currentOwnerOf,
         refusalWords, heardRefusal, maybeSaid, landedBefore, failureWords, none, none, quiet, () => ({}), none, none, () => new Map(), (l) => l, 'nameTaken');
-    const answered = await h(body, { editingAccount: editing, editingSubAccount: null, parentAccountForSub: null, setShowAccountModal: (v) => did.closed.push(v), setOpportunities: none, setContacts: none });
+    const answered = await h(body, { editingAccount: editing, parentAccountForSub: null, setShowAccountModal: (v) => did.closed.push(v), setOpportunities: none, setContacts: none });
     return { ...did, answered };
 };
 
@@ -410,7 +410,7 @@ test('§0.366 WIRING: the task rail\'s quick Complete bar only for a role that m
 test('DRIVEN (the review of §0.366): a Leads pick or clear names the owner each lead showed; a bulk one the ticked rows in the list alone (§0.373)', () => {
     const lt = code('src/Tabs/LeadsTab.jsx');
     const handlers = new Function('allLeads', 'ticked', 'repPick', 'saveLead', 'setSelected', 'setBulkNote', 'setRepPick', 'requestOrg', 'stillOrg', 'onBulkAnswers',
-        `${between(lt, '    const shownLead = (id) =>', '\n    const held ')}\n${between(lt, '    const untick = ', '\n    const totalRev')}\nreturn { handleRepPick, handleRepClear };`);
+        `${between(lt, '    const shownLead = (id) =>', '\n    const held ')}\n${between(lt, '    const untick = ', '\n\n    return (\n        <div ')}\nreturn { handleRepPick, handleRepClear };`);
     const ALL = [{ id: 'l1', ownerId: 'usr_karen' }, { id: 'l2', ownerId: null }];
     const press = (repPick, act) => {
         const sent = [];

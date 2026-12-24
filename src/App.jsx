@@ -3,7 +3,7 @@ import { readList, tabLists, loadsBanner, areRead, waitsFor, turnedOffIn, sayIfS
 import { useListLoads } from './hooks/useListLoads.js';
 import ListsGate from './components/ui/ListsGate.jsx';
 import { useUser, useClerk, useAuth, useOrganization, useOrganizationList, OrganizationSwitcher, SignIn } from '@clerk/clerk-react';
-import { safeStorage, dbFetch, waitForToken, setRequestOrg, requestOrg, stillOrg } from './utils/storage';
+import { dbFetch, waitForToken, setRequestOrg, requestOrg, stillOrg } from './utils/storage';
 import { dbWrite } from './utils/storage';   // a lead marked Converted once its deal lands (state §0.253)
 import { readRefusal, failureWords, maybeSaid } from './utils/refusalWords.js';
 import { readMyProfile } from './utils/myProfileLoad.js';
@@ -20,7 +20,6 @@ import TasksBadges from './components/ui/TasksBadges.jsx';
 import { isDispatcher, isTechnician, canUseDispatch } from './utils/roles.js';
 import { tabHere, tabClosedWords, landsOnDispatch, TECH_DISPATCH_OFF } from './utils/tabRule.js';
 import { pendingMoveOf, arrivalOf, sliceSeedOf } from './utils/viewingSlice.js';
-import { initialOpportunities, productOptions } from './utils/constants';
 import { orgStages } from './utils/stages.js';
 import { useSettings } from './hooks/useSettings';
 import { useOpportunities } from './hooks/useOpportunities';
@@ -29,7 +28,7 @@ import { useContacts } from './hooks/useContacts';
 import { useTasks } from './hooks/useTasks';
 import { useActivities } from './hooks/useActivities';
 import { useDocuments } from './hooks/useDocuments';
-import { AppProvider, useApp } from './AppContext';
+import { AppProvider } from './AppContext';
 import SalesManagerTab from './Tabs/SalesManagerTab';
 import ReportsTab from './Tabs/ReportsTab';
 import ContactsTab from './Tabs/ContactsTab';
@@ -69,7 +68,6 @@ import { pressNoticeOf, elsewhereNoticeOf, withElsewhere, elsewhereGoneOf } from
 import { mayOfferClaim, claimableSpiffsOf } from './utils/spiffClaims.js';   // who is offered a won deal's SPIFF claim, and which (state §0.367)
 import { parentStackOf } from './utils/pickLink.js';   // Back's parent: one the list holds, a merged-away one as its survivor (state §0.382)
 
-
 function App() {
     // Clerk auth — powered by @clerk/clerk-react
     // A session Clerk has parked as PENDING -- a setup-mfa task after "Require
@@ -103,7 +101,6 @@ function App() {
             setActive({ organization: firstMembership.organization.id });
         }
     }, [orgListLoaded, clerkLoaded, organization, userMemberships?.data]);
-
 
     // The org every request is made for is the org on screen NOW (state §0.173) —
     // set here, as App renders, and read by the token getter below when a request
@@ -204,19 +201,9 @@ function App() {
         viewingRep, setViewingRep,
         accountsDeepFilter, setAccountsDeepFilter,
         dispatchDeepJob, setDispatchDeepJob,
-        contactShowAllDeals, setContactShowAllDeals,
-        accShowAllClosed, setAccShowAllClosed, accShowAllContacts, setAccShowAllContacts,
-        expandedAccounts, setExpandedAccounts, expandedIndustry, setExpandedIndustry,
-        accountsSortDir, setAccountsSortDir, accountsViewMode, setAccountsViewMode, selectedAccounts, setSelectedAccounts,
-        contactsSortBy, setContactsSortBy, selectedContacts, setSelectedContacts,
-        feedFilter, setFeedFilter, mentionsRead, setMentionsRead,
-        pipelineSortField, setPipelineSortField, pipelineSortDir, setPipelineSortDir,
-        quotaForecastFilter, setQuotaForecastFilter, commissionsFilter, setCommissionsFilter,
-        reportOppSortField, setReportOppSortField, reportOppSortDir, setReportOppSortDir,
-        settingsView, setSettingsView, tasksExpandedSections, setTasksExpandedSections,
-        newPainPointInput, setNewPainPointInput, newVerticalMarketInput, setNewVerticalMarketInput,
-        auditSearch, setAuditSearch, auditEntityFilter, setAuditEntityFilter, auditActionFilter, setAuditActionFilter,
-        exportingCSV, setExportingCSV, exportingBackup, setExportingBackup, restoringBackup, setRestoringBackup,
+        contactsSortBy, setContactsSortBy,
+        mentionsRead, setMentionsRead,
+        exportingCSV, setExportingCSV,
     } = uiState;
 
     // ── Caller identity ──────────────────────────────────────────────────
@@ -292,7 +279,7 @@ function App() {
         showDocLinkPicker, setShowDocLinkPicker, docLinkPickerContext, setDocLinkPickerContext,
         editingOpp, setEditingOpp,
         newDealSeed, setNewDealSeed,
-        editingTask, setEditingTask, editingContact, setEditingContact,
+        editingTask, setEditingTask,
         editingActivity, setEditingActivity, activityInitialContext, setActivityInitialContext,
         lastCreatedRepId, setLastCreatedRepId,
         newContactSeed, setNewContactSeed, madeContact, setMadeContact,
@@ -317,10 +304,6 @@ function App() {
         calendarError, setCalendarError, calendarPartial, setCalendarPartial, calendarConnected, setCalendarConnected,
         calendarRead, setCalendarRead,
         calConnectResult, setCalConnectResult,
-        calView, setCalView, calOffset, setCalOffset, showCalConfig, setShowCalConfig,
-        calShowGcal, setCalShowGcal, calShowCalls, setCalShowCalls,
-        calShowMeetings, setCalShowMeetings, calShowWeekends, setCalShowWeekends,
-        calRepFilter, setCalRepFilter, calProvider, setCalProvider,
         logFromCalOpen, setLogFromCalOpen, logFromCalDateFrom, setLogFromCalDateFrom,
         logFromCalDateTo, setLogFromCalDateTo, logFromCalEvents, setLogFromCalEvents,
         logFromCalLoading, setLogFromCalLoading, logFromCalError, setLogFromCalError,
@@ -399,7 +382,6 @@ function App() {
         accounts, setAccounts,
         accountModalError, setAccountModalError,
         accountModalSaving,
-        setAccountModalSaving,
         loadAccounts, getSubAccounts,
         handleDeleteAccounts, handleSaveAccount,
     } = useAccounts(_deps);
@@ -408,7 +390,6 @@ function App() {
         contacts, setContacts,
         contactModalError, setContactModalError,
         contactModalSaving,
-        setContactModalSaving,
         resetContactsOnOrgSwitch,
         loadContacts,
         handleDeleteContacts, handleSaveContact,
@@ -418,7 +399,6 @@ function App() {
         tasks, setTasks,
         taskModalError, setTaskModalError,
         taskModalSaving,
-        setTaskModalSaving,
         loadTasks,
         handleDeleteTask, handleSaveTask,
         handleCompleteTask,
@@ -428,7 +408,6 @@ function App() {
         activities, setActivities,
         activityModalError, setActivityModalError,
         activityModalSaving,
-        setActivityModalSaving,
         loadActivities,
         handleDeleteActivity, handleLogActivity, handleSaveActivity,
     } = useActivities(_deps);   // the shared deps, as the other data hooks: it was handed showConfirm alone (state §0.177)
@@ -617,8 +596,6 @@ loadMyProfile(organization?.id || null);
     loadData();
 }, [clerkUser, organization]);
 
-           
-
     // The guarded tab switch (navigateTo, below — state §0.170) for the shortcuts,
     // read at key time, so the handler needs no dependency on unsaved state.
     const navigateToRef = useRef(null);
@@ -778,10 +755,6 @@ loadMyProfile(organization?.id || null);
     }, [showActivityModal, viewingActivity, lostReasonModal,
         confirmModal, coachingNoteModal, undoToast, showNotifications, showSearchResults, showShortcuts]);
 
-
-
-    // Settings save effect managed by useSettings hook
-
     // Spiff claims: once signed in with an active org, and again per org (§0.125).
     useEffect(() => {
         if (!activeOrgId) return;                 // spiff claims: signed in with an org, or nothing
@@ -798,12 +771,6 @@ loadMyProfile(organization?.id || null);
 
     // Coaching notes (state §0.82) — the server returns only what this caller may see.
     const { reloadCoachingNotes, coachingNotes, coachingNotesError, addCoachingNote, markCoachingNoteRead, deleteCoachingNote } = useCoachingNotes({ waitForToken, orgId: activeOrgId });
-
-
-
-
-
-
 
     // On mount: if landing back from OAuth callback, reset so events load when user goes to Home.
     const calendarFetchAttempted = useRef(false);
@@ -868,11 +835,6 @@ loadMyProfile(organization?.id || null);
             setActiveTab('settings');
         }
     }, [clerkUser, roleKnown]); // eslint-disable-line react-hooks/exhaustive-deps
-    const canEdit = !isReadOnly;
-    const canSeeAll = isAdmin || isManager;
-    const canManageSettings = isAdmin;
-    const canManageUsers = isAdmin;
-    const canDeleteData = isAdmin || isManager;
     // Manager can see only reps assigned to them — their row's profile.managedReps
     // in THIS org (state §0.163; it was Clerk's user-level metadata, one list for
     // every org)
@@ -936,11 +898,6 @@ loadMyProfile(organization?.id || null);
     const overdueCount = overdueTaskCount(visibleTasks, { today: todayLocal(), me: currentUserId, org: activeOrgId, slice: viewingRep });
     const myMentions = unreadMentions(opportunities, { me: currentUserId, name: currentUser, org: activeOrgId, read: mentionsRead });   // the bell's too
 
-    const totalRevenue = visibleOpportunities.reduce((sum, opp) => sum + (parseFloat(opp.arr) || 0), 0);
-    const activeOpps = visibleOpportunities.length;
-    const avgRevenue = activeOpps > 0 ? totalRevenue / activeOpps : 0;
-    
-    // Calculate forecasted revenue by quarter
     // The company's fiscal quarter of a day, from quarters.js — the one reader of the
     // start (fiscalStartOf: January when none is set) and a plain date read as a local
     // day (state §0.203). This copy parsed '2026-10-01' as UTC — 30 Sep west of
@@ -955,48 +912,17 @@ loadMyProfile(organization?.id || null);
         return qk ? `FY${qk.fiscalYear} ${quarter}` : '';
     };
 
-
-
-
-
-    // KPI color helper - returns CSS class and tolerance color based on value.
-    // For quota-relative KPIs, pass annualQuota so percent thresholds resolve correctly.
-    const getKpiColor = (kpiId, value, annualQuota = 0) => {
-        const kpiDefs = settings.kpiConfig || [];
-        const kpi = kpiDefs.find(k => k.id === kpiId);
-        if (!kpi) return { className: 'primary', toleranceColor: null };
-        const className = kpi.color || 'primary';
-        if (kpi.tolerances && kpi.tolerances.length > 0) {
-            const sorted = [...kpi.tolerances].sort((a, b) => b.min - a.min);
-            for (const t of sorted) {
-                // When thresholdType is percent_of_quota, t.min is a % (e.g. 150 = 150% of quota)
-                const effectiveMin = kpi.thresholdType === 'percent_of_quota'
-                    ? (annualQuota * (t.min / 100))
-                    : t.min;
-                if (value >= effectiveMin) return { className, toleranceColor: t.color, toleranceLabel: t.label };
-            }
-            return { className, toleranceColor: sorted[sorted.length - 1].color };
-        }
-        return { className, toleranceColor: null };
-    };
-
-    const handleAddNew = () => {
-        setEditingOpp(null);
-        setShowModal(true);
-    };
-
     const {
         userModalError, setUserModalError, userModalErrorField, userModalErrorUnknown,
         userModalSaving, setUserModalSaving,
         handleSaveUser,
-    } = useUserHandlers({ setSettings, showConfirm: (...a) => _showConfirmRef.current?.(...a), showModal, setLastCreatedRepId, setShowUserModal });
+    } = useUserHandlers({ setSettings, showModal, setLastCreatedRepId, setShowUserModal });
 
     const {
         quotes, setQuotes,
         products, setProducts,
         loadQuotes, loadProducts,
         quoteModalError, setQuoteModalError,
-        quoteModalSaving, setQuoteModalSaving,
         handleSaveQuote,
         handleSaveProduct,
         quotesDeepLinkOppId, setQuotesDeepLinkOppId,
@@ -1170,75 +1096,6 @@ loadMyProfile(organization?.id || null);
         })().catch(() => { if (stillOrg(askedOrg)) { keepAppLink(link); setUndoToast({ error: APP_LINK_WORDS.unread }); } });
     }, [clerkUser, organization?.id, roleKnown, orgListLoaded, orgRead]);   // eslint-disable-line react-hooks/exhaustive-deps
 
-
-    const toggleAccountExpanded = (accountId) => {
-        setExpandedAccounts({
-            ...expandedAccounts,
-            [accountId]: !expandedAccounts[accountId]
-        });
-    };
-
-    const handleAddTask = () => {
-        setTaskRailId('new');
-        setTaskRailMode('new');
-    };
-
-    const handleEditTask = (task) => {
-        setTaskRailId(task.id);
-        setTaskRailMode('view');
-    };
-
-    // handleDeleteTask managed by useTasks hook
-
-
-    // handleSaveTask managed by useTasks hook
-
-    // handleCompleteTask managed by useTasks hook
-
-    const handleAddContact = () => {
-        setContactRailId('new');
-        setContactRailMode('new');
-    };
-
-    const handleEditContact = (contact) => {
-        setContactRailId(contact.id);
-        setContactRailMode('view');
-    };
-
-    // handleDeleteContacts — every contact delete — managed by useContacts (state §0.178)
-
-
-    // handleSaveContact managed by useContacts hook
-
-    const handleEdit = (opp) => {
-        setEditingOpp(opp);
-        setShowModal(true);
-    };
-
-    // handleDeleteDeals — every deal delete — managed by useOpportunities (state §0.178)
-
-
-        // handleSave managed by useOpportunities hook
-
-    // completeLostSave managed by useOpportunities hook
-
-    const handleAddAccount = () => {
-        setAccountRailId('new');
-        setAccountRailMode('new');
-    };
-
-    // getSubAccounts managed by useAccounts hook
-
-    const handleEditAccount = (account, isSubAccount = false) => {
-        setAccountRailId(account.id);
-        setAccountRailMode('view');
-    };
-
-    // handleDeleteAccounts — every account delete — managed by useAccounts (state §0.178)
-
-
-    // handleSaveAccount managed by useAccounts hook
-
     const stageColorPalette = [
         { bg: '#dbeafe', text: '#1e40af' },   // blue
         { bg: '#e9d5ff', text: '#7c3aed' },   // purple
@@ -1296,16 +1153,6 @@ loadMyProfile(organization?.id || null);
         setActivityInitialContext({ opportunityId, contactId });
         setShowActivityModal(true);
     };
-
-    const handleEditActivity = (activity) => {
-        setEditingActivity(activity);
-        setShowActivityModal(true);
-    };
-
-    // handleDeleteActivity managed by useActivities hook
-
-
-    // handleSaveActivity managed by useActivities hook
 
     // ── Calendar strip auto-fetch (hoisted so useEffect can call it) ──────────
     // Only the latest calendar read's answer is kept (state §0.249, review fixes, round 3) — the list hooks' loadGen: an
@@ -1395,7 +1242,7 @@ loadMyProfile(organization?.id || null);
             notes: [ev.summary || '', ev.description || ''].filter(Boolean).join('\n'),
             opportunityId: opportunityId || '',
         };
-        await handleSaveActivity(activityData, { editingActivity, currentUser, opportunities, setShowActivityModal, setFollowUpPrompt });
+        await handleSaveActivity(activityData, { editingActivity, opportunities, setShowActivityModal, setFollowUpPrompt });
         if (!stillOrg(askedOrg)) return;
         setLoggedCalendarIds(prev => new Set([...prev, ev.id]));
         setLogFromCalOppMap(prev => ({ ...prev, [ev.id]: opportunityId || '' }));
@@ -1410,13 +1257,6 @@ loadMyProfile(organization?.id || null);
     const isFeatureEnabled = (flagId) => featureOn(settings?.featureFlags, flagId);
     const dealScoreOf = (opportunity) => (isFeatureEnabled('deal-scoring') ? dealScoreView(opportunity) : null);
 
-    // Win Probability Helper (used by analytics)
-    const getWinProbability = (stage) => {
-        const fStage = (settings.funnelStages || []).find(s => s.name === stage);
-        if (fStage) return fStage.weight / 100;
-        return 0.3;
-    };
-
     // Notification Generation
     useEffect(() => {
         const generateNotifications = () => {
@@ -1427,7 +1267,7 @@ loadMyProfile(organization?.id || null);
             if (!listsOnScreen(activeOrgId)) { setNotifications(prev => (prev.length ? [] : prev)); return; }
             const newNotifications = [];
             const now = new Date();
-            
+
             newNotifications.push(...mentionEntries(myMentions));   // first: an Admin's deals can be a long list
 
             // Whose deals alert whom (Q45 A; taskAlerts.js bellDealsOf).
@@ -1448,7 +1288,7 @@ loadMyProfile(organization?.id || null);
                         });
                     }
                 }
-                
+
                 // Close date reminders
                 if (opp.forecastedCloseDate && opp.stage !== 'Closed Won' && opp.stage !== 'Closed Lost') {
                     const daysToClose = calendarDays(now, opp.forecastedCloseDate);
@@ -1474,11 +1314,11 @@ loadMyProfile(organization?.id || null);
                     }
                 }
             });
-            
+
             // Tasks: the member's own and the ones nobody owns, due today or overdue (state §0.200 —
             // every member's showed, from noon the day before to noon on the due day, never overdue).
             newNotifications.push(...taskBellEntries(tasks, { now, me: currentUserId, org: activeOrgId }));
-            
+
             // Coaching notes addressed to me that I have not read (state §0.82).
             for (const n of unreadFor(coachingNotes.filter(n => n.orgId === activeOrgId), currentUserId, myProfile?.teamId || null)) {
                 newNotifications.push({
@@ -1491,10 +1331,10 @@ loadMyProfile(organization?.id || null);
 
             setNotifications(newNotifications);
         };
-        
+
         generateNotifications();
         const interval = setInterval(generateNotifications, 60000); // Check every minute
-        
+
         return () => clearInterval(interval);
     }, [opportunities, activities, tasks, coachingNotes, currentUserId, myProfile, mentionsRead]);
 
@@ -1541,7 +1381,7 @@ loadMyProfile(organization?.id || null);
                 } catch(e) {}
             }
         };
-        
+
         checkReminders();
         const interval = setInterval(checkReminders, 30000); // Check every 30 seconds
         return () => clearInterval(interval);
@@ -1661,7 +1501,7 @@ loadMyProfile(organization?.id || null);
             showSpiffClaimModal ||
             confirmModal || coachingNoteModal || blockedDeleteModal || lostReasonModal || wonReasonAsk ||
             viewingActivity ||
-            meetingPrepOpen || logFromCalOpen || showCalConfig ||
+            meetingPrepOpen || logFromCalOpen ||
             quickLogOpen || showNavGuard
         );
         document.body.style.overflow = anyOpen ? 'hidden' : '';
@@ -1672,7 +1512,7 @@ loadMyProfile(organization?.id || null);
         showSpiffClaimModal,
         confirmModal, coachingNoteModal, blockedDeleteModal, lostReasonModal, wonReasonAsk,
         viewingActivity,
-        meetingPrepOpen, logFromCalOpen, showCalConfig,
+        meetingPrepOpen, logFromCalOpen,
         quickLogOpen, showNavGuard,
     ]);
 
@@ -1866,7 +1706,6 @@ loadMyProfile(organization?.id || null);
         );
     }
 
-
     // A record's rail, opened (state §0.190): the context's setViewingContact and
     // setViewingAccount, and the header's search results. App kept a viewingContact and a
     // viewingAccount of its own, which nothing drew once the rails replaced the panels, and
@@ -1909,10 +1748,8 @@ loadMyProfile(organization?.id || null);
         tasks, setTasks,
         activities, setActivities,
         leads, setLeads, loadLeads,
-        quotes, setQuotes,
-        products, setProducts,
-        totalRevenue,
-        avgRevenue,
+        quotes,
+        products,
         // Duplicate merge (accounts)
         mergeModal, setMergeModal,
         mergeSaving, mergeError, setMergeError,
@@ -1940,14 +1777,12 @@ loadMyProfile(organization?.id || null);
         getQuarter,
         getQuarterLabel,
         getStageColor,
-        dealScoreOf, isFeatureEnabled, adoptDealScores,
+        dealScoreOf, adoptDealScores,
         exportToCSV,
         showConfirm,
         showCoachingNote,
         coachingNotes, coachingNotesError, addCoachingNote, markCoachingNoteRead, deleteCoachingNote,
-        softDelete,
         addAudit,
-        isRepVisible,
         // Derived
         stages,
         recordWait, loads, retryLoads,   // the lists a window asked for waits for; how each list loaded; the lists named, read again (state §0.294)
@@ -1962,8 +1797,6 @@ loadMyProfile(organization?.id || null);
         handleSaveContact,
         handleDeleteTask,
         handleSaveTask,
-        handleAddTask,
-        handleEditTask,
         handleCompleteTask,
         handleAddActivity,
         handleDeleteActivity,
@@ -1973,22 +1806,17 @@ loadMyProfile(organization?.id || null);
         loadOpportunities,
         loadAccounts,
         loadContacts,
-        loadTasks,
         loadActivities,
         // Detail panel state
         setViewingContact: openContactRail,
         setViewingAccount: openAccountRail,
         setViewingTask: (t) => { if (t) { setTaskRailId(t.id); setTaskRailMode('view'); } else { setTaskRailId(null); } },
-        contactShowAllDeals, setContactShowAllDeals,
-        accShowAllClosed, setAccShowAllClosed,
-        accShowAllContacts, setAccShowAllContacts,
         // Viewing/filtering (managers)
         accountsDeepFilter, setAccountsDeepFilter,   // the accounts a Settings segment or industry names, for the Accounts tab's next opening (state §0.414)
         dispatchDeepJob, setDispatchDeepJob,   // the job a quote's card names, for Dispatch's next opening (state §0.441)
         viewingRep, setViewingRep,   // a rep's app id: the Pipeline board and the Tasks tab narrow to their records (state §0.354)
         // UI state
-        exportingCSV, setExportingCSV,
-        getKpiColor,
+        exportingCSV,
         // Calendar log-from-cal
         logFromCalOpen, setLogFromCalOpen,
         logFromCalDateFrom, setLogFromCalDateFrom,
@@ -2003,20 +1831,19 @@ loadMyProfile(organization?.id || null);
         meetingPrepEvent, setMeetingPrepEvent,
         meetingPrepOpen, setMeetingPrepOpen,
         meetingPrepOppId, setMeetingPrepOppId,
-        calendarEvents, setCalendarEvents, calendarConnected, setCalendarConnected, calendarLoading, setCalendarLoading, calendarError, setCalendarError, calendarPartial,
+        calendarEvents, setCalendarEvents, calendarConnected, setCalendarConnected, calendarLoading, calendarError, calendarPartial,
         calConnectResult, setCalConnectResult, settingsOpenPanel, setSettingsOpenPanel,
         profileTabAsk, setProfileTabAsk, setShowProfilePanel,
         fetchCalendarEvents,
         calendarRead, dropCalendarReads,
         // Navigation
         activeTab, setActiveTab: navigateTo,   // the guarded switch (state §0.170)
-        activePipelineId, setActivePipelineId,
+        setActivePipelineId,
         // Quotes & Price Book
-        loadQuotes, loadProducts,
+        loadQuotes,
         handleSaveQuote,
         handleSaveProduct,
         quoteModalError, setQuoteModalError,
-        quoteModalSaving,
         quotesDeepLinkOppId, setQuotesDeepLinkOppId,
         // SPIFF
         spiffClaims, setSpiffClaims,
@@ -2036,12 +1863,11 @@ loadMyProfile(organization?.id || null);
         oppModalError, setOppModalError,
         oppModalSaving, setOppModalSaving,
         accountModalError, setAccountModalError,
-        accountModalSaving, setAccountModalSaving,
+        accountModalSaving,
         lastCreatedRepId, setLastCreatedRepId,
         newContactSeed, setNewContactSeed, madeContact, setMadeContact,
-        editingContact, setEditingContact,
         contactModalError, setContactModalError,
-        contactModalSaving, setContactModalSaving,
+        contactModalSaving,
         taskRailId, setTaskRailId,
         taskRailMode, setTaskRailMode,
         contactRailId, setContactRailId,
@@ -2051,7 +1877,7 @@ loadMyProfile(organization?.id || null);
         railStack, setRailStack,
         editingTask, setEditingTask,
         taskModalError, setTaskModalError,
-        taskModalSaving, setTaskModalSaving,
+        taskModalSaving,
         showUserModal, setShowUserModal,
         userModalError, setUserModalError, userModalErrorField, userModalErrorUnknown,
         userModalSaving, setUserModalSaving,
@@ -2061,7 +1887,7 @@ loadMyProfile(organization?.id || null);
         viewingActivity, setViewingActivity,
         activityInitialContext, setActivityInitialContext,
         activityModalError, setActivityModalError,
-        activityModalSaving, setActivityModalSaving,
+        activityModalSaving,
         showCsvImportModal, setShowCsvImportModal,
         showLeadImportModal, setShowLeadImportModal,
         showLeadModal, setShowLeadModal,
@@ -2095,15 +1921,9 @@ loadMyProfile(organization?.id || null);
         quickLogForm, setQuickLogForm,
         quickLogContactResults, setQuickLogContactResults,
         // Tab UI state (persists across tab switches)
-        feedFilter, setFeedFilter,
-        expandedAccounts, setExpandedAccounts,
-        accountsSortDir, setAccountsSortDir,
-        accountsViewMode, setAccountsViewMode,
-        selectedAccounts, setSelectedAccounts,
         contactsSortBy, setContactsSortBy,
-        selectedContacts, setSelectedContacts,
         // Responsive
-        isMobile, setIsMobile,
+        isMobile,
     };
 
     return (
@@ -2129,8 +1949,6 @@ loadMyProfile(organization?.id || null);
                 mentionCount={myMentions.length}
                 showNotifications={showNotifications}
                 setShowNotifications={setShowNotifications}
-                showShortcuts={showShortcuts}
-                setShowShortcuts={setShowShortcuts}
                 handleLogout={handleLogout}
                 setShowModal={setShowModal}
                 setEditingOpp={setEditingOpp}
@@ -2338,8 +2156,6 @@ loadMyProfile(organization?.id || null);
             )}
             </>)}
             </React.Fragment>
-
-
 
         </div>
         {/* The modals and rails remount on an org switch (state §0.175): eleven

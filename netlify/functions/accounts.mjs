@@ -1,7 +1,7 @@
 import { db } from '../../db/index.js';
 import { accounts, settings as settingsTable, opportunities, contacts } from '../../db/schema.js';
 import { eq, asc, and, or, isNull, inArray, sql, getTableColumns } from 'drizzle-orm';
-import { verifyAuth, requireRole, canSeeAll, isReadOnly, requireWrite } from './auth.mjs';
+import { verifyAuth, requireRole, canSeeAll, requireWrite } from './auth.mjs';
 import { isRecordId, fitRefusal, batchRefusal } from './_inputs.mjs';   // an id that is an id, values their columns hold (state §0.419)
 import { crmReadScope } from '../../src/utils/roles.js';
 import { dealVisibleTo } from '../../src/utils/roles.js';   // the deals read rule, as the deals GET reads it (state §0.384)
@@ -219,7 +219,7 @@ export const handler = async (event) => {
     if (event.httpMethod === 'OPTIONS') return { statusCode: 204, headers, body: '' };
     const auth = await verifyAuth(event);
     if (auth.error) return { statusCode: auth.status || 401, headers, body: JSON.stringify({ error: auth.error, ...(auth.code ? { code: auth.code } : {}) }) };
-    const { userId, orgId, userRole, managedReps } = auth;
+    const { userId, orgId, userRole } = auth;
 
     // Server-side role enforcement: ReadOnly can never mutate, regardless of
     // what the client UI allows. Runs before any handler logic.
@@ -559,7 +559,6 @@ export const handler = async (event) => {
                 return { statusCode: 404, headers, body: JSON.stringify({ error: 'Account not found' }) };
             }
             const clean = sanitize({ ...prior, ...data });
-            const { id, ...updateData } = clean;
             // Object-level authorization: reps may only edit their own or
             // unassigned accounts. `prior` is the full row, already loaded above,
             // so passing it means no second query -- the policy applied is

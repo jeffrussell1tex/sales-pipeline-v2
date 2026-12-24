@@ -150,5 +150,3 @@ export const DispatchBlockTypesDetail = ({ settings, setSettings, onBack, setSet
         </CategoryDetailChrome>
     );
 };
-
-export default DispatchBlockTypesDetail;

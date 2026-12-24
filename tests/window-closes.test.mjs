@@ -78,7 +78,7 @@ test('THE GUARD: the deal window — its ×, its Cancels, its quotes move and Es
     assert.ok(main.includes('setEditingCommentId(c.id); setEditingCommentText(c.text); editBaseRef.current = c.text;'), 'taken when the Edit opens');
     assert.ok(main.includes('if (openedWith.current === null) openedWith.current = typedNow();'), 'what it opened with, taken once');
     // Moved in §0.372: the window holds the draft itself, so another tab picked keeps it (tests/deal-window.test.mjs).
-    assert.ok(main.includes('    const activityDraft = useActivityDraft();') && main.includes('saving={saving} draft={activityDraft}'), 'the History tab types into it');
+    assert.ok(main.includes('    const activityDraft = useActivityDraft();') && main.includes('onClose={closeDeal} draft={activityDraft}'), 'the History tab types into it');
     assert.ok(between(m, 'function useActivityDraft() {', '\n}\n').includes("const typed = showLogActivity && (newActivity.notes.trim() !== '' || logWith.length > 0);"), 'an activity typed');
     // A note's Delete holds the window once it is out (confirmed), never for a cancelled one.
     const del = between(main, 'const deleteNote = async (commentId) => {', '\n    };');

@@ -590,7 +590,7 @@ test('ReportsTab: the timed sets start from the sliced ones; each sub-tab is han
     assert.match(src, /\? reportsActivities\.filter\(a => inRange\(dayOf\(a\.date \|\| a\.createdAt\), reportRange\)\)/, 'the unsliced start was the bug (0.67)');
     assert.match(src, /\? reportsLeads\.filter\(l => inRange\(dayOf\(l\.createdAt\), reportRange\)\)/);
     assert.match(src, /const lastAct=reportsActivities\.filter\(a=>a\.opportunityId===o\.id\)/, 'Deals at risk');
-    assert.match(src, /<SavedReportsTab\s+showConfirm=\{showConfirm\}\s+accounts=\{accounts\}\s+reportData=\{reportDataIn\([^\n]+\)\}\s+reportsOpps=\{reportsOpps\}\s+reportsTimedActivities=\{reportsTimedActivities\}\s+activities=\{reportsActivities\}\s+sellers=\{scopeSellers\}\s+scopeMembers=\{membersIn\(roster, scopeIds\)\}/);
+    assert.match(src, /<SavedReportsTab\s+showConfirm=\{showConfirm\}\s+accounts=\{accounts\}\s+reportData=\{reportDataIn\([^\n]+\)\}\s+reportsOpps=\{reportsOpps\}\s+activities=\{reportsActivities\}\s+sellers=\{scopeSellers\}\s+scopeMembers=\{membersIn\(roster, scopeIds\)\}/);
     assert.match(src, /<ActivityHistoryTab\s+accounts=\{accounts\}\s+contacts=\{contacts\}\s+activities=\{reportsActivities\}\s+opportunities=\{reportsOpps\}\s+linkDeals=\{visibleAllPipelines\}\s+tasks=\{reportsTasks\}/);
     assert.match(src, /<RecommendationReport\s+currentUser=\{currentUser\}\s+canSeeAll=\{isAdmin \|\| isManager\}\s+members=\{membersIn\(roster, gateIds\)\}/);
     assert.doesNotMatch(src, /activities=\{activities\}|opportunities=\{opportunities\}|tasks=\{tasks\}/, 'no sub-tab may receive a raw array');

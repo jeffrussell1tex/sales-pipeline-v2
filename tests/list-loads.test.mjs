@@ -301,8 +301,6 @@ const NO_GATE = {
     'home spiffClaims': "its SPIFFs panel says claims that were not read (below)",
     'home accounts': "a pinned report's source or join alone — each says its own (REPORT_LISTS, pinned below)",
     'home leads': 'the same',
-    'pipeline accounts': 'taken from the context and read nowhere',
-    'pipeline contacts': 'taken from the context and read nowhere',
 };
 const UNGATED = { documents: 'says its own failed read (docsError, refusals-said 5d)', settings: 'opens whatever list failed, once the settings and the profile were read (the gate over every tab); its panels that count a list, or write to the team, wait (L9)' };
 const takenLists = (path) => {
@@ -494,7 +492,7 @@ test('no tab is drawn from the defaults: none before the settings and the profil
 // THE GUARD's other half: every file under src/ that takes a list through useApp() — the lists it takes are read before it
 // is drawn (its tab's, its window's, its panel's), or it is named with what it does instead.
 const COVERED = {
-    'src/components/FunnelView.jsx': TAB_LISTS.pipeline, 'src/components/KanbanView.jsx': TAB_LISTS.pipeline,
+    'src/components/KanbanView.jsx': TAB_LISTS.pipeline,
     ...Object.fromEntries(['documents/DocumentLinkPicker', 'layout/MeetingPrepPanel', 'layout/QuickLogFab', 'modals/ActivityDetailDialog', 'modals/ContactMergeReviewModal', 'modals/MergeReviewModal',
         'rails/AccountPicker', 'rails/AccountRail', 'rails/ActivityRail', 'rails/ContactRail', 'rails/TaskRail'].map((x) => [`src/components/${x}.jsx`, RECORD_LISTS])),
     'src/components/modals/LeadModal.jsx': LEAD_LISTS,
@@ -548,7 +546,6 @@ const TEAM_HELD = ['src/Tabs/HomeTab.jsx', 'src/Tabs/DispatchTab.jsx', 'src/comp
 const TEAM_NAMED = {
     'src/utils/ruleChoices.js': 'the lists the Automations window picks from, drawn once Settings holds the team (PANEL_LISTS automations; §0.429)',
     'src/Tabs/TasksTab.jsx': 'the Viewing banner\'s name: a team not read reads "a member" and says why (unreadWords) — the tab waits for no team (§0.354)',
-    'src/Tabs/AdminView.jsx': 'the cards and the check, as read (cardSettings)',
     'src/utils/settingsCards.js': 'the same: no team counts nothing, and passes no check (settings-cards)',
     'src/Tabs/settings/quoting/QuoteTemplatesDetail.jsx': 'a template\'s maker by id: none named over a team that was not read (unreadWords; §0.442)',
     'src/utils/reportQuery.js': 'the report engine, whose a record is by id (§0.364): run by the Reports tab and Home, which wait for the team (TAB_LISTS), and by the delivery job over the org\'s own roster read',
@@ -640,8 +637,8 @@ test('the notes read again — RUN: an answer a later read overtook, or for anot
     const a = src.indexOf('    const loadGen = useRef(0);'), b = src.indexOf('    useEffect(() => {'); const c = src.indexOf('    const reloadSaid = useCallback('), d = src.indexOf('    }, [reload]);', c) + 17;
     const { requestOrg, stillOrg } = await import('../src/utils/storage.js');
     const { readRefusal, failureWords } = await import('../src/utils/refusalWords.js');
-    const make = (open) => { const did = { notes: [], errors: [] }; const go = new Function('useRef', 'useCallback', 'requestOrg', 'stillOrg', 'dbFetch', 'URL', 'readRefusal', 'failureWords', 'setCoachingNotes', 'setCoachingNotesLoaded', 'setCoachingNotesError', `${src.slice(a, b)}\n${src.slice(c, d)}\nreturn reloadSaid;`)(
-        (v) => ({ current: v }), (f) => f, requestOrg, stillOrg, open, '/n', readRefusal, failureWords, (v) => did.notes.push(v), () => {}, (v) => did.errors.push(v)); return { did, go }; };
+    const make = (open) => { const did = { notes: [], errors: [] }; const go = new Function('useRef', 'useCallback', 'requestOrg', 'stillOrg', 'dbFetch', 'URL', 'readRefusal', 'failureWords', 'setCoachingNotes', 'setCoachingNotesError', `${src.slice(a, b)}\n${src.slice(c, d)}\nreturn reloadSaid;`)(
+        (v) => ({ current: v }), (f) => f, requestOrg, stillOrg, open, '/n', readRefusal, failureWords, (v) => did.notes.push(v), (v) => did.errors.push(v)); return { did, go }; };
     setRequestOrg('org_a');
     const hs = [held(), held()]; let n = 0;
     const two = make(() => hs[n++].read());

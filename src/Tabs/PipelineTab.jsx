@@ -1,10 +1,8 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useLocalLayer } from '../hooks/useLocalLayer';
 import { useApp } from '../AppContext';
 import { useTabScope } from '../hooks/useTabScope.js';
 import { canEditCrm } from '../utils/roles.js';
-import { dbFetch, requestOrg, stillOrg } from '../utils/storage';
-// "Score all deals": who may ask Claude, and what a deal keeps of an answer (state §0.238).
 import { isoLocal, todayLocal, daysSince, calendarDays, earliestFirst } from '../utils/dateLocal';
 import { defaultPipelineOf, pipelineChipsOf } from '../utils/pipelines.js';
 import { stagesDrawn, laneReader } from '../utils/stages.js';
@@ -22,7 +20,7 @@ import HeldSelect from '../components/ui/HeldSelect.jsx';
 import ViewingBanner from '../components/ui/ViewingBanner.jsx';
 // The Rep and Territory filters and Mine by owner id (state §0.355, B5): the rule, the Rep box's side of it, a territory's members.
 import { isMineOrOpen, inMembers, memberIdOf, rosterById, ownerShownOf, ownerWords, ownerExportName } from '../utils/recordOwner.js';
-import { ME, ALL, repChoices, repEntriesOf, savedRepOf, viewFiltersOf, repIdsOf, repDraftOf, heldRepWords, heldRepOfView, territoriesKnownOf, territoryIdsOf, heldTerritoryWords, repFilterNote } from '../utils/repFilter.js';
+import { ME, ALL, repChoices, savedRepOf, viewFiltersOf, repIdsOf, repDraftOf, heldRepWords, heldRepOfView, territoriesKnownOf, territoryIdsOf, heldTerritoryWords, repFilterNote } from '../utils/repFilter.js';
 
 // ── Design tokens ─────────────────────────────────────────────
 const stageColor = (s) => T.stages[s] || T.inkMuted;
@@ -36,7 +34,7 @@ function FilterPanel({
     pipelineRepFilter,     setPipelineRepFilter,
     pipelineTerritoryFilter, setPipelineTerritoryFilter,
     repOptions, users, allTerritories, knownTerritories, stages,
-    getQuarter, getQuarterLabel, myIdHere,
+    myIdHere,
 }) {
     const [draftPipeline,   setDraftPipeline]   = useState(activePipeline?.id || null);
     const [draftTimeWindow, setDraftTimeWindow] = useState(pipelineQuarterFilter[0] || 'allTime');
@@ -65,14 +63,6 @@ function FilterPanel({
     const heldRep  = heldRepWords(draftRep, repOptions, users);
     const heldTerr = heldTerritoryWords(draftTerritory, allTerritories, knownTerritories);
     const heldStage = draftStage !== '__allOpen__' && !stages.includes(draftStage);   // a saved view's, gone since (state §0.374)
-
-    const today    = new Date();
-    const currentQ = getQuarter(isoLocal(today));
-    const currentQL = getQuarterLabel(currentQ, isoLocal(today));
-    const qNum     = parseInt(currentQ.replace('Q', ''));
-    const nextQNum = qNum < 4 ? qNum + 1 : 1;
-    const nextQDate = new Date(today); nextQDate.setMonth(today.getMonth() + 3);
-    const nextQL   = getQuarterLabel('Q' + nextQNum, isoLocal(nextQDate));
 
     const timeWindows = [
         { key: 'thisQuarter', label: 'This quarter' },
@@ -339,27 +329,22 @@ function ForecastLane({ label, subtitle, opps, total, accent, deps }) {
 
 export default function PipelineTab() {
     const {
-        opportunities, setOpportunities,
-        accounts, contacts, activities, settings,
+        settings,
         myIdHere, userRole, canSeeAll,
         stages, exportToCSV, exportingCSV,
-        showConfirm, softDelete,
         getStageColor, getQuarter, getQuarterLabel,
         dealScoreOf,
-        visibleOpportunities: allVisibleOpportunities, visibleAllPipelines, getKpiColor,
-        setUndoToast, activePipeline, allPipelines,
-        handleDeleteDeals, handleSave, completeLostSave,
+        visibleOpportunities: allVisibleOpportunities, visibleAllPipelines,
+        activePipeline, allPipelines,
+        handleDeleteDeals,
         viewingRep, setViewingRep,
         setEditingOpp, setShowModal, setNewDealSeed,
-        setActivityInitialContext, setEditingActivity, setShowActivityModal,
-        setSpiffClaimContext, setShowSpiffClaimModal,
-        setLostReasonModal, setCsvImportType, setShowCsvImportModal,
+        setCsvImportType, setShowCsvImportModal,
         setActivePipelineId, isMobile,
         activeOrgId,
     } = useApp();
 
     const isAdmin    = userRole === 'Admin';
-    const isManager  = userRole === 'Manager';
     // Who may change CRM records (src/utils/roles.js): Admin, Manager, a rep. A
     // Dispatcher and ReadOnly view; the server's requireWrite is the boundary.
     const canEdit    = canEditCrm(userRole);
@@ -729,7 +714,6 @@ export default function PipelineTab() {
                         setPipelineQuarterFilter={setPipelineQuarterFilter}
                         pipelineStageFilter={pipelineStageFilter}
                         setPipelineStageFilter={setPipelineStageFilter}
-                        canSeeAll={canSeeAll}
                         pipelineRepFilter={pipelineRepFilter}
                         setPipelineRepFilter={setPipelineRepFilter}
                         pipelineTerritoryFilter={pipelineTerritoryFilter}
@@ -739,8 +723,6 @@ export default function PipelineTab() {
                         allTerritories={allTerritories2}
                         knownTerritories={knownTerritories}
                         stages={stagesDrawn(stages, visibleOpportunities)}
-                        getQuarter={getQuarter}
-                        getQuarterLabel={getQuarterLabel}
                         myIdHere={myIdHere}
                     />
                 </div>

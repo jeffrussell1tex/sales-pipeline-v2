@@ -157,5 +157,3 @@ export const ProductTypesDetail = ({ settings, setSettings, onBack, setSettingsD
         </CategoryDetailChrome>
     );
 };
-
-export default ProductTypesDetail;

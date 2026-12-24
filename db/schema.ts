@@ -1339,7 +1339,7 @@ export const mergeLog = pgTable('merge_log', {
     survivorName:     varchar('survivor_name', { length: 255 }),
     archivedId:       text('archived_id').notNull(),
     archivedName:     varchar('archived_name', { length: 255 }),
-    rewrites:         jsonb('rewrites').notNull().default('[]'),          // [{ table, column, kind, ids:[], oldValue, newValue }]
+    rewrites:         jsonb('rewrites').notNull().default('[]'),          // [{ table, column, kind, ids or rows, oldValue, newValue, tiers?, onSurvivor? }] — merge.mjs writes it
     resolvedFields:   jsonb('resolved_fields').default('{}'),
     survivorSnapshot: jsonb('survivor_snapshot').default('{}'),
     archivedSnapshot: jsonb('archived_snapshot').default('{}'),

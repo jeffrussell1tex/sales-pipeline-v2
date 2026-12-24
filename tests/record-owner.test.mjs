@@ -260,7 +260,7 @@ const homeCtx = (me, rows, extra = {}) => ({
     settings: { fiscalYearStart: '', users: ROSTER_A }, stages: [], allPipelines: [{ id: 'new', name: 'New business' }], activePipeline: { id: 'new', name: 'New business' },
     currentUser: me.name, currentUserId: me.id, userRole: 'User', canSeeAll: false, isMobile: false,
     myProfile: me, myProfileHere: me, myIdHere: me.id, settingsOrgId: A, activeOrgId: A,
-    loads: {}, getStageColor: () => ({ text: '#000' }), getKpiColor: () => '#000', setPressNotices: () => {}, setActiveTab: () => {},
+    loads: {}, getStageColor: () => ({ text: '#000' }), setPressNotices: () => {}, setActiveTab: () => {},
     ...extra,
 });
 const drawHome = (ctx) => { const { HomeTab, AppProvider } = builtHome(); return renderToStaticMarkup(createElement(AppProvider, { value: ctx }, createElement(HomeTab))); };

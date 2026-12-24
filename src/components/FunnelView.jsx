@@ -259,7 +259,7 @@ export default function FunnelView({
     selectedOpps = [],
     setSelectedOpps,
 }) {
-    const { stages, settings, activities } = useApp();
+    const { stages } = useApp();
 
     const today = new Date();
 

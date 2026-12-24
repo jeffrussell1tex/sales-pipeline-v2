@@ -323,7 +323,7 @@ const runnerOf = (p) => {
     return { head: lines(head), code: lines(tail) };
 };
 const GRADE = (call) => [
-    'const verdict = withMutant(file, original.replace(re, () => toFileEol(to, original)), () => {',
+    'const verdict = withMutant(file, mutantOf(original, from, to), () => {',
     `const v = gradeParts(partsOf(${call}), runSuites);`,
     'if (v.outcome === CAUGHT) caughtBy[v.by]++;',
     'return v;',
@@ -333,17 +333,19 @@ const GRADE = (call) => [
 const AFTER = [
     'console.log(`${verdict.outcome}  ${name}`);',
     'if (verdict.outcome === SURVIVED) survived++;',
+    'if (Date.now() - begun >= LONG_MS) long.push(`${name}  (${timeWords(Date.now() - begun)}, ${file})`);',
     "if (verdict.outcome === HUNG || verdict.outcome === UNENDED) hung.push(`${name}  (${verdict.outcome}, in the ${verdict.by})`);",
     'if (verdict.outcome === UNENDED) {',
 ];
 const LAST = [
+    "if (long.length) console.log(`${long.length} took ${timeWords(LONG_MS)} or more — on a loaded machine such a one reads HUNG:\\n  ${long.join('\\n  ')}`);",
     "if (hung.length) console.log(`${hung.length} HUNG — past ${HANG_MS / 60000} min, never counted caught; each its own commit's to fix:\\n  ${hung.join('\\n  ')}`);",
     'process.exit(survived || hung.length ? 1 : 0);',
 ];
 
 test('mutate-import.mjs (every entry): the baseline together, then alone, then "green", then the readers, before the first mutant; each mutant graded by its parts alone', () => {
     const { head, code } = runnerOf('scripts/mutate-import.mjs');
-    assert.ok(head.includes("import { readersOf, partsOf, gradeParts, runSuites, runSuitesOut, soloBaseline, repoIsFile, PARTS, CAUGHT, SURVIVED, HUNG, UNENDED, HANG_MS } from './_likely.mjs';"));
+    assert.ok(head.includes("import { readersOf, partsOf, gradeParts, runSuites, runSuitesOut, soloBaseline, repoIsFile, timeWords, PARTS, CAUGHT, SURVIVED, HUNG, UNENDED, HANG_MS, LONG_MS } from './_likely.mjs';"));
     inOrder(code, [
         "const SUITE_LIST = SUITES.split(' ');",
         'const baseline = runSuitesOut(SUITE_LIST);',
@@ -353,7 +355,7 @@ test('mutate-import.mjs (every entry): the baseline together, then alone, then "
         'if (solo.red.length) {',
         'process.exit(1);',
         "console.log('Baseline: green.');",
-        "const READERS = readersOf(SUITE_LIST, { isFile: repoIsFile, read: (p) => readFileSync(p, 'utf8') });",
+        "const READERS = readersOf(SUITE_LIST, { isFile: repoIsFile, read });",
         'armRestoreOnExit();   // no exit path leaves a mutant on disk (§0.102)',
         'const caughtBy = Object.fromEntries(PARTS.map((p) => [p, 0]));',
         'for (const [name, file, from, to] of mutations) {',
@@ -374,7 +376,7 @@ test('mutate-import.mjs (every entry): the baseline together, then alone, then "
 
 test('mutate-scope.mjs (a batch\'s): the same order — the baseline together and alone, "green", the readers, then each mutant by its parts alone', () => {
     const { code } = runnerOf('scripts/mutate-scope.mjs');
-    assert.ok(code.includes("import { readersOf, partsOf, gradeParts, runSuites, runSuitesOut, soloBaseline, PARTS, CAUGHT, SURVIVED, HUNG, UNENDED, HANG_MS } from './_likely.mjs';"));
+    assert.ok(code.includes("import { readersOf, partsOf, gradeParts, runSuites, runSuitesOut, soloBaseline, repoIsFile as isFile, timeWords, PARTS, CAUGHT, SURVIVED, HUNG, UNENDED, HANG_MS, LONG_MS } from './_likely.mjs';"));
     inOrder(code, [
         'const baseline = runSuitesOut(suites);',
         'if (baseline.red) {',

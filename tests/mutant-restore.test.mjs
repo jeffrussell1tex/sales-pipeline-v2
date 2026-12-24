@@ -111,7 +111,7 @@ test('the harness goes through the sidecar and never writes a mutant itself', ()
     const code = src.split('\n').filter(l => !l.trim().startsWith('//')).join('\n');
     assert.match(code, /import \{ armRestoreOnExit, withMutant \} from '\.\/_mutant\.mjs';/, 'the harness imports the sidecar');
     assert.match(code, /^armRestoreOnExit\(\);/m, 'the exit hook is armed at top level, before the first mutant');
-    assert.match(code, /withMutant\(file, original\.replace\(re, \(\) => toFileEol\(to, original\)\), \(\) => \{/, 'each mutant is applied through withMutant');
+    assert.match(code, /withMutant\(file, mutantOf\(original, from, to\), \(\) => \{/, 'each mutant is applied through withMutant');
     // The word appears inside the sidecar's own mutant entries (strings); what is
     // forbidden is the harness importing or CALLING it.
     assert.doesNotMatch(code, /import \{[^}]*\bwriteFileSync\b/, 'REGRESSION: the harness no longer imports writeFileSync');

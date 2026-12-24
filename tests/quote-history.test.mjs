@@ -41,7 +41,7 @@ test('QH5 "Show discounts" turned on or off is a line of its own, saying which w
 test('QH4 every action the server records of a quote has its words, and every kind of line its look', () => {
     const dir = new URL('../netlify/functions/', import.meta.url);
     const wrote = new Set(readdirSync(dir).filter((f) => f.endsWith('.mjs')).flatMap((f) => [...read(`netlify/functions/${f}`).matchAll(/'(quote\.[a-z]+)'/g)].map((m) => m[1])));
-    assert.ok(wrote.size >= 11, `${wrote.size}`);
+    assert.ok(wrote.size >= 12, `${wrote.size}`);
     assert.deepEqual([...wrote].filter((a) => !HISTORY_WORDS[a]), [], 'an action drawn by its bare name');
     const tab = read('src/Tabs/QuotesTab.jsx'), meta = tab.slice(tab.indexOf('const ACTIVITY_META = {'), tab.indexOf('const QuoteActivityLog = ('));
     for (const type of new Set([...Object.values(HISTORY_WORDS).map(([t]) => t), 'cleared'])) assert.match(meta, new RegExp(`\\n    ${type}: +\\{ color`), type);

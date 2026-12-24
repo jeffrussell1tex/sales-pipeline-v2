@@ -376,7 +376,6 @@ export const ApiKeysDetail = ({ onBack }) => {
     };
 
     const activeCount  = keys.filter(k => !k.revokedAt).length;
-    const revokedCount = keys.filter(k =>  k.revokedAt).length;
 
     const visible = keys.filter(k => {
         if (filter === 'Active')  return !k.revokedAt;

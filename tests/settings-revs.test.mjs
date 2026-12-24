@@ -448,7 +448,7 @@ const NOBODY_SENDS = {
     companyProfile: 'unused: the seeds alone write it', verticals: 'unused: a fallback of the team window never reached',
     dispatchJobs: 'unused: the jobs are a table',
     // Saved by no screen, read by one.
-    kpiConfig: "the seeds write it; getKpiColor (App.jsx) reads it", customerTypes: 'an older list: AccountRail, AccountsTab and the job templates page read it',
+    kpiConfig: 'the seeds write it; read by nothing since §0.448', customerTypes: 'an older list: AccountRail, AccountsTab and the job templates page read it',
     assignmentRules: 'no page since §0.375: an account create still reads it', dispatchVehicles: "the vehicles page's import card reads it",
     dispatchEquipment: "the vehicles page's import card and the job templates page read it",
     // Columns.

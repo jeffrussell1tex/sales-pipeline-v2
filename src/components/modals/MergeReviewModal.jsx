@@ -32,7 +32,7 @@ const FIELDS = [
 const norm = (v) => String(v ?? '').trim().toLowerCase();
 const has = (v) => String(v ?? '').trim() !== '';
 
-function StatRow({ acc, counts }) {
+function StatRow({ counts }) {
     return (
         <div style={{ display: 'flex', gap: 14, marginTop: 10, fontSize: 12, color: C.ink2 }}>
             <span><b style={{ fontWeight: 700, color: C.ink }}>{counts.opps}</b> opps</span>
@@ -113,7 +113,6 @@ export default function MergeReviewModal() {
 
     const survivor = survivorId === accB.id ? accB : accA;
     const archived = survivorId === accB.id ? accA : accB;
-    const sCounts = countsFor(survivor);
     const aCounts = countsFor(archived);
     // The summary's: what merge.mjs moves by id, and the name it writes (mergeWindow.js mergeMoves; the review of §0.218).
     const moves = mergeMoves(archived, survivor, { opportunities, contacts }, choices);
@@ -215,7 +214,7 @@ export default function MergeReviewModal() {
                                     </div>
                                     <div style={{ fontSize: '0.95rem', fontWeight: 700, color: C.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{acc.name}</div>
                                     <div style={{ fontSize: 12, color: C.muted, marginTop: 2 }}>{levelName(acc.accountTier)} · {accountOwnerLineOf(acc, roster, { unread }).words}{acc.industry ? ` · ${acc.industry}` : ''}</div>
-                                    <StatRow acc={acc} counts={c} />
+                                    <StatRow counts={c} />
                                 </div>
                             );
                         })}

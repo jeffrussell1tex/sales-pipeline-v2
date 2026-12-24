@@ -490,7 +490,7 @@ function ForecastTab({ lines, say, commitHasEstimates, card, cardHdr, eyebrow, r
 // `fyRange` is the board's fiscal year { from, to } (planYear's): a rep's FY
 // attainment is that year's won by close day against that year's plan — not
 // every deal ever (state §0.80), and never another year's plan (§0.203).
-function AdminTab({ cardWords, closeWords, card, cardHdr, currentUser, eyebrow, fyRange, isAdmin, opportunities, saveState, setActiveTab, setSettings, setSpiffClaims, settings, showConfirm, spiffClaims, visibleReps, activeOrgId,
+function AdminTab({ cardWords, closeWords, card, cardHdr, eyebrow, fyRange, isAdmin, opportunities, saveState, setActiveTab, setSettings, setSpiffClaims, settings, showConfirm, spiffClaims, visibleReps, activeOrgId,
                    planYear, setQuotaYear, thisYear, breakdown, fiscalStart, settingsLoaded,
                    quotaDrafts, onQuotaChange, tiersDraft, setTiersDraft, spiffsDraft, setSpiffsDraft, saveQuotas, quotaSending, cancelQuotas, saveCommission, cancelCommission, commissionSending, saveSpiffBoard, cancelSpiffBoard, spiffsSending, claimLines, say, claimFilter, setClaimFilter }) {
     // The territories a rep stands in (state §0.351; DESIGN.md Q9 A — Jeff, 13 Dec: "List, then name", "Under every list"):
@@ -1113,7 +1113,7 @@ function TeamTab({ card, cardHdr, repStats, settings, qLabel, teamClosed, teamQu
             Benchmarks: win rate < 45%, last activity > 7d, stuck deals > 14d.
         ────────────────────────────────────────────────────────────── */}
         {(() => {
-            const WB = 45, AB = 7, SD = 14;
+            const WB = 45, AB = 7;
             const FC = {
                 danger:  { bg:'rgba(156,58,46,0.08)',  border:'rgba(156,58,46,0.3)',  text:T.danger, dot:T.danger },
                 warning: { bg:'rgba(184,115,51,0.10)', border:T.gold,                 text:T.warn,   dot:T.warn   },
@@ -1911,7 +1911,7 @@ export default function SalesManagerTab() {
             {subTab === 'admin'    && <AdminTab
                 card={card} cardHdr={cardHdr} eyebrow={eyebrow}
                 settings={settings} setSettings={setSettings}
-                opportunities={opportunities} currentUser={currentUser} isAdmin={isAdmin}
+                opportunities={opportunities} isAdmin={isAdmin}
                 visibleReps={visibleReps} fyRange={fyRange}
                 activeOrgId={activeOrgId}
                 planYear={planYear} setQuotaYear={setQuotaYear} thisYear={curQ.fiscalYear} breakdown={quotaBreakdown} fiscalStart={fiscalStart} settingsLoaded={settingsLoaded}

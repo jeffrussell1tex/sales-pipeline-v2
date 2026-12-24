@@ -92,13 +92,13 @@ for (const [name, table] of TABLES) {
 // The row the GET serves (newest first, as settings.mjs reads it). Refused when
 // there is none, or Dispatch is off: both are fixed in the app, not here. And
 // refused when it is partial: the Features screen's Save sends only its own
-// switches, and the rest (stages, field visibility, quotas, KPIs) arrives with
+// switches, and the rest (stages, quotas, KPIs) arrives with
 // the autosave that follows it (useSettings.js) — a row without them means that
 // did not happen, and seeding onto it would test a blank org.
 const [existingSettings] = await db.select().from(S.settings).where(eq(S.settings.orgId, orgId)).orderBy(desc(S.settings.updatedAt)).limit(1);
 if (!existingSettings) die(`${clerkOrg.name} has no settings row yet. Sign in to localhost:8888 as its Admin, turn on Dispatch under Settings → Features & AI (the app saves its whole settings then), and rerun.`);
 if (existingSettings.extra?.dispatchEnabled !== true) die(`Dispatch is off in ${clerkOrg.name}. Turn it on under Settings → Features & AI and rerun: the seed's jobs and invoices need it.`);
-if (!(existingSettings.extra?.funnelStages?.length || existingSettings.stages?.length) || !Object.keys(existingSettings.fieldVisibility || {}).length) die(`${clerkOrg.name}'s settings row has no stages or no field visibility: partial, which the app's own saves do not leave. Stop and look before seeding onto it.`);
+if (!(existingSettings.extra?.funnelStages?.length || existingSettings.stages?.length)) die(`${clerkOrg.name}'s settings row has no stages: partial, which the app's own saves do not leave. Stop and look before seeding onto it.`);
 
 // ── the report ──────────────────────────────────────────────────────────────
 console.log(`\nAccelerep QA seed — ${clerkOrg.name} (${orgId}), today ${plan.today}${APPLY ? (RESET ? ' — APPLY + RESET' : ' — APPLY') : ' — DRY RUN (nothing is written)'}`);

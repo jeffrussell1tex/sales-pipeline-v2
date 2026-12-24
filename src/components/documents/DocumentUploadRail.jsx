@@ -11,7 +11,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { useApp } from '../../AppContext';
 import { useEscapeLayer } from '../../hooks/useEscapeLayer';
 import {
-    T, fmtSize, baseName, fileMeta, FileTypeBadge, CategoryPill, LinkChip,
+    T, fmtSize, baseName, fileMeta, FileTypeBadge, LinkChip,
     VisibilityControl, PeopleChooser, CATEGORIES,
 } from './atoms';
 import { validateFile } from '../../utils/documentsStorage';

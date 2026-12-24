@@ -206,7 +206,7 @@ const ColorControl = ({ label, value, presets, onChange }) => (
 );
 
 // A select rendered as a segmented font picker so the typeface shows itself.
-const FontPicker = ({ options, value, onChange, italicFirst }) => (
+const FontPicker = ({ options, value, onChange }) => (
   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
     {options.map((o) => {
       const f = fontOf(o);
@@ -247,7 +247,7 @@ export const EditBrandModal = ({ initial = BRAND_PRESET, initialRev = null, onCl
   const [previewSections, setPreviewSections] = React.useState(['cover', 'lines', 'terms', 'signature']);
   const set = (key, val) => setBrand((b) => ({ ...b, [key]: val }));
   const dirty = JSON.stringify(brand) !== JSON.stringify(initial);
-  const { setSettings, showConfirm } = useApp();
+  const { setSettings } = useApp();
   // One close for Escape, the scrim, × and Cancel through the one order (state §0.232): a brand changed asks "Discard
   // changes?" (Discard / Keep editing), nothing while its save is out. Its own Escape listener — unmarked, re-bound every
   // render, asking through the confirm on the same keypress App's handler read — is gone.

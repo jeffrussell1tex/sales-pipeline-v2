@@ -107,7 +107,7 @@ test('the one hook handed a fresh object is handed one: useMerge, its names read
 
 test('the deals load takes nothing from App: each deal lands as the server stores it, no quarter made for one with none — RUN', async () => {
     const src = read('src/hooks/useOpportunities.js');
-    assert.ok(src.includes('    const { showConfirm, softDelete, setUndoToast } = deps;'), 'the hook\'s top copies no quarter helper');
+    assert.ok(src.includes('    const { showConfirm, setUndoToast } = deps;'), 'the hook\'s top copies no quarter helper');
     const load = src.slice(src.indexOf("const loadOpportunities = () => readList('opportunities', {"), src.indexOf('// Deleting deals (state §0.178)'));
     const sets = [];
     const loadDeals = new Function('readList', 'dbFetch', 'loadGen', 'deps', 'setOpportunities', `${load}\nreturn loadOpportunities;`)((_n, o) => o.take([{ id: 'd1', arr: '5', forecastedCloseDate: '2026-11-10', closeQuarter: null, probability: null }, { id: 'd2', closeQuarter: 'FY2026 Q2' }]), null, { current: 0 }, {}, (v) => sets.push(v));

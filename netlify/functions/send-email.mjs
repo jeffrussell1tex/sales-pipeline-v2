@@ -551,9 +551,9 @@ export const emailTemplates = {
 
     /**
      * Weekly pipeline summary sent to managers every Monday morning.
-     * @param {{ managerName, weekOf, totalArr, dealsOpen, dealsWonThisWeek, dealsLostThisWeek, arrWonThisWeek, topMovers: Array<{ name, account, fromStage, toStage, arr }> }} data
+     * @param {{ managerName, weekOf, totalArr, dealsOpen, dealsWonThisWeek, arrWonThisWeek, topMovers: Array<{ name, account, fromStage, toStage, arr }> }} data
      */
-    weeklyManagerSummary({ managerName, weekOf, totalArr, dealsOpen, dealsWonThisWeek, dealsLostThisWeek, arrWonThisWeek, topMovers, orgId }) {
+    weeklyManagerSummary({ managerName, weekOf, totalArr, dealsOpen, dealsWonThisWeek, arrWonThisWeek, topMovers, orgId }) {
         const subject = `Weekly pipeline summary — week of ${weekOf}`;
         const moverRows = (topMovers || []).map(d => `
             <div class="detail-row">

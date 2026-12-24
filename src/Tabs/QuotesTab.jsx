@@ -57,7 +57,6 @@ const fmt = (n) => {
     if (v >= 1e3) return '$' + (v / 1e3).toFixed(1) + 'K';
     return '$' + Math.round(v).toLocaleString();
 };
-const pct = (n) => (parseFloat(n) || 0).toFixed(1) + '%';
 const eyebrow = (color) => ({ fontSize: 10, fontWeight: 700, color: color || T.inkMuted, letterSpacing: 0.8, textTransform: 'uppercase', fontFamily: T.sans });
 
 const relDate = (iso) => {

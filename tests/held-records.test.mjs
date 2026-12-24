@@ -124,7 +124,7 @@ test('HR4 the contact panel: a buyer persona stored by its id reads by its name,
 
 test('HR5 the Contacts export writes the persona by the same reading', () => {
     const files = [], contacts = [CHAMPION.id, 'Champion', GONE, 'Skeptic', ''].map((buyerPersona, i) => ({ ...CARA, id: `c${i}`, lastName: `Lee${i}`, buyerPersona }));
-    const st = open('ContactsTab', { contacts, visibleContacts: contacts, selectedContacts: [], contactsSortBy: 'lastName', settings: { users: [ANN], buyerPersonas: PERSONAS }, exportToCSV: (...a) => files.push(a) });
+    const st = open('ContactsTab', { contacts, visibleContacts: contacts, contactsSortBy: 'lastName', settings: { users: [ANN], buyerPersonas: PERSONAS }, exportToCSV: (...a) => files.push(a) });
     st.s.press(st.s.all((n) => n.type === 'button' && /export/i.test(st.s.textOf(n)))[0]);
     assert.deepEqual(files[0][2].map((r) => r.at(-1)).sort(), ['Champion', 'Champion', 'A persona (not in your personas)', 'Skeptic', ''].sort(), 'REGRESSION: an id in the file');
 });
@@ -198,7 +198,7 @@ test('HR10 the Accounts filter: an industry, segment or type off the choices is 
     // holds is no word off the list; a merged-away account's is none.
     const rows = [{ ...ACME, industry: 'Energy' }, { ...ACME, id: 'a2', name: 'Bolt', ownerId: 'usr_bo', industry: 'Mining' }, { ...ACME, id: 'a3', name: 'Cove', industry: 'Farming', mergeArchived: true, mergedIntoId: 'a1' }];
     const tab = app('accountsTab', "export { default as AccountsTab } from './src/Tabs/AccountsTab.jsx'; export { AppProvider } from './src/AppContext.jsx'; export { setRequestOrg } from './src/utils/storage.js';");
-    const st = open('AccountsTab', { accounts: rows, visibleAccounts: rows, selectedAccounts: [] }, tab);
+    const st = open('AccountsTab', { accounts: rows, visibleAccounts: rows }, tab);
     st.s.press(st.s.all((n) => n.type === 'button' && /^\W*Filters?\W*$/.test(st.s.textOf(n)))[0]);
     assert.ok(st.s.text().includes('Acme') && !st.s.text().includes('Bolt'), 'the tab stands on Mine');
     assert.deepEqual(optionsOf(st.s, st.s.field('Industry')).map((o) => o.words), ['All industries', 'Energy', 'Mining'], 'REGRESSION: the industries of the accounts under Mine alone, or a merged-away one\'s');

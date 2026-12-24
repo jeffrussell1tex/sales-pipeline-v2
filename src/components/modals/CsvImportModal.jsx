@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useMemo } from 'react';
 import { useDraggable, useResizable } from '../../hooks/useDraggable';
 import ImportWindow, { MappingRows, priBtn, secBtn } from './ImportWindow.jsx';
 import { autoMapHeaders } from '../../utils/csvAutoMap';
@@ -288,7 +288,6 @@ export default function CsvImportModal({ importType, contacts, accounts, opportu
         // The plan's rows each with its row in the file (state §0.337): the Preview numbers them as the file does.
         return { ...mapped, records: plan.records, rowNumbers: plan.rowNumbers, conflicts: plan.conflicts, refused: plan.refused, mapped: mapped.records };
     };
-    const getMappedData = () => getMapped().records;
 
     // ---------------------------------------------------------------------------
     // "Preview → Conflicts" transition
@@ -351,9 +350,6 @@ export default function CsvImportModal({ importType, contacts, accounts, opportu
 
         // Build a Set of incoming indices that are conflicts
         const conflictIndexSet = new Set(resolvedConflicts.map(c => c.incomingIndex));
-        const skipIndexSet = new Set(
-            resolvedConflicts.filter(c => c.action === 'skip').map(c => c.incomingIndex)
-        );
 
         // Records that are not conflicted at all → always INSERT. A contact's and an account's carry their row in the file
         // (`_row`, never sent — the handler keeps it apart) so the owner check names a refused row by it (state §0.369).

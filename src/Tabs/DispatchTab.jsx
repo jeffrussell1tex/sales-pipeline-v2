@@ -92,8 +92,6 @@ const shiftForDate = (tech, dateStr) => {
 const blocksOnDate = (blocks, techId, dateStr) =>
     (blocks || []).filter(b => b.techId === techId && b.startDate <= dateStr && b.endDate >= dateStr);
 
-const addDaysStr = (str, n) => { const d = fromYmd(str); d.setDate(d.getDate() + n); return ymd(d); };
-
 const hhToNum = (t) => { const [h, m] = String(t || '').split(':').map(Number); return (h || 0) + (m || 0) / 60; };
 // What a queue card's "◷" reads (§0.117): a SCHEDULED job with an exact time
 // shows the time; anything else shows the date, and an unscheduled job with a
@@ -814,7 +812,7 @@ const UnassignedCard = ({ job, skills, onClick }) => {
 };
 
 // ── Timeline job block ────────────────────────────────────────────────────────
-const TimelineBlock = ({ job, conflict, colWidth, onClick, lane, laneCount }) => {
+const TimelineBlock = ({ job, conflict, colWidth, onClick, lane }) => {
     const pc = prioColor(job.priority);
     const left = (job.start - 7) * colWidth + 4;
     const width = job.durationHrs * colWidth - 8;
@@ -1035,8 +1033,7 @@ const BoardView = ({ jobs, allJobs = jobs, techs, noRows, skills, blocks, blockT
                                     {techJobs.map(j => (
                                         <TimelineBlock key={j.id} job={j} conflict={techConflicts.has(j.id)}
                                             colWidth={COL_W} onClick={() => onJobClick(j)}
-                                            lane={laneMap.get(j.id) || 0}
-                                            laneCount={laneCount}/>
+                                            lane={laneMap.get(j.id) || 0}/>
                                     ))}
                                 </div>
                             </div>
@@ -1113,7 +1110,7 @@ const CrewNextStep = ({ crewNames, addedCount, crewSlots, held, dateStr, onDate,
 
 // allJobs and allTechs: every loaded one, for who is busy and what is reserved — the filters decide only what is offered
 // (state §0.444: a job the filters hid was booked over). filterWords: the filters in force, said above the queue.
-const CrewBuilderView = ({ jobs, allJobs = jobs, techs, allTechs, filterWords = '', onClearFilters, skills, equipUnits = [], vehicles = [], blocks, blockTypes, licenses, selectedJobId, onSelectJob, onBack, onScheduled, onHeld, onAdopt, kept, onCreateBridgeJob, onOpenJob }) => {
+const CrewBuilderView = ({ jobs, allJobs = jobs, techs, allTechs, filterWords = '', onClearFilters, skills, equipUnits = [], vehicles = [], blocks, blockTypes, licenses, selectedJobId, onSelectJob, onScheduled, onHeld, onAdopt, kept, onCreateBridgeJob, onOpenJob }) => {
     const [queueSort, setQueueSort] = useState('Priority');
     // The list is what its heading says (Jeff, 11 Sep: "Doesn't it make more
     // sense to only show unscheduled jobs under that list"): jobs still to
@@ -1918,7 +1915,7 @@ const normaliseTech = (t) => ({
 // drop beside the cells (state §0.444; weekDrop.js dropTargetOf says what each
 // means): a technician's name, a day's header, the empty space under the last
 // technician and the "Needs a crew" label.
-const WeekBoardView = ({ jobs, allJobs = jobs, techs, noRows, skills, blocks, blockTypes, anchor, onJobClick, onMove, moveState, onDismiss }) => {
+const WeekBoardView = ({ jobs, allJobs = jobs, techs, noRows, blocks, blockTypes, anchor, onJobClick, onMove, moveState, onDismiss }) => {
     const weekStart = startOfWeek(anchor);
     const days = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
     const todayStr = ymd(new Date());
@@ -2128,7 +2125,7 @@ const WeekBoardView = ({ jobs, allJobs = jobs, techs, noRows, skills, blocks, bl
 // ── Month board: calendar grid ────────────────────────────────────────────────
 // Per-tech rows are unreadable at month scale, so this drops that dimension.
 // The question changes from "who is free" to "how heavy is that week".
-const MonthBoardView = ({ jobs, techs, anchor, onJobClick, onPickDay }) => {
+const MonthBoardView = ({ jobs, anchor, onJobClick, onPickDay }) => {
     const first = startOfMonth(anchor);
     const gridStart = startOfWeek(first);
     const weeks = 6;
@@ -2909,7 +2906,7 @@ const accountOptionLabel = (a, byId, takenBy) => {
     return `${a.name}${parentNote(a, byId)}${other ? ` — in Dispatch as ${other.customerNumber || other.name}` : ''}`;
 };
 
-const CustomerEditForm = ({ draft, set, accounts, accountsById, takenBy, techs, plans, propertyTypes, planOnDraft, linkedAccount, heldLink, copyFromAccount,
+const CustomerEditForm = ({ draft, set, accounts, accountsById, takenBy, plans, propertyTypes, planOnDraft, linkedAccount, heldLink, copyFromAccount,
     prefTech, prefMissing, prefOptions, saving, status, onSave, onCancel }) => (
     <Held saving={saving} style={{ maxWidth: 620 }}>
             <CustFieldRow label="Name *">
@@ -3118,7 +3115,6 @@ const CustomersView = ({ customers, accounts, techs, jobs, plans, planVisits, pr
     const [fAttention, setFAttention] = React.useState(() => new Set());
 
     const todayStr = React.useMemo(() => ymd(new Date()), []);
-    const soonStr  = React.useMemo(() => { const d = new Date(); d.setDate(d.getDate() + 30); return ymd(d); }, []);
 
     const stats = React.useMemo(() => {
         const m = {};
@@ -3555,7 +3551,7 @@ const CustomersView = ({ customers, accounts, techs, jobs, plans, planVisits, pr
                 {/* ── RIGHT: the service-customer record ─────────────────── */}
                 <div style={{ minHeight: 0, overflow: 'auto', padding: '18px 24px 24px' }}>
                     {editing && draft ? (
-                        <CustomerEditForm draft={draft} set={set} accounts={accounts} accountsById={accountsById} takenBy={takenBy} techs={techs} plans={plans}
+                        <CustomerEditForm draft={draft} set={set} accounts={accounts} accountsById={accountsById} takenBy={takenBy} plans={plans}
                             propertyTypes={propertyTypes}
                             heldLink={draftHeld} linkedAccount={draftAccount && !isMergeArchived(draftAccount) ? draftAccount : null} copyFromAccount={copyFromAccount}
                             planOnDraft={planOnDraft} prefTech={prefTech} prefMissing={prefMissing} prefOptions={prefOptions}
@@ -4549,7 +4545,7 @@ const editorBody = (base, at, { opened, place, draft, loc, kept = [], lost = [] 
     return { id: base.id, ...body, ...(ADDRESS.some(k => typed[k]) ? { newLocation: typed } : { locationId: null }), fromAddress: at ? addressOf(at) : null };
 };
 
-const JobsView = ({ jobsRaw, customers, locations, techs, skills, licenseLevels, categories, jobTypes, equipment = [], kept, onSaved, onSaid, openJobRequest, onOpened, leave = (go) => go(), showConfirm }) => {
+const JobsView = ({ jobsRaw, customers, locations, skills, licenseLevels, categories, jobTypes, equipment = [], kept, onSaved, onSaid, openJobRequest, onOpened, leave = (go) => go(), showConfirm }) => {
     const [query,      setQuery]      = React.useState('');
     const [statusFilt, setStatusFilt] = React.useState('all');
     const [selectedId, setSelectedId] = React.useState(null);
@@ -5855,8 +5851,9 @@ const TechJobCard = ({ job, customerName, card, onCard, onUpdate, busy }) => {
         try {
             await onUpdate(job.id, body).catch((e) => {
                 // Refused over a note the job holds from such a press, not from another member: typed over that one, and sent once more.
+                if (!e.job || !stillOrg(askedOrg)) throw e;
                 const over = {};
-                if (e.job && stillOrg(askedOrg)) for (const [k, field, from] of sent) {
+                for (const [k, field, from] of sent) {
                     const held = e.job[field] || '', { from: was, text, maybe = [] } = card[k];
                     if (held === was || held === text) continue;
                     if (!maybe.includes(held)) throw e;
@@ -6808,8 +6805,6 @@ export default function DispatchTab() {
         });
     }, [jobsWithBridge, filterSkill, filterVehicle, filterLicense, filterTeam]);
 
-    const todayStr = new Date().toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
-
     const navBtn = { padding: '4px 8px', background: 'transparent', border: `1px solid ${T.border}`,
         borderRadius: T.r, fontSize: 13, color: T.inkMid, cursor: 'pointer', fontFamily: T.sans, lineHeight: 1 };
 
@@ -7573,19 +7568,19 @@ export default function DispatchTab() {
                                 blocks={blocks} blockTypes={settings?.dispatchBlockTypes || []}
                                 dateStr={ymd(boardAnchor)} onJobClick={handleJobClick}/>
                         ) : boardRange === 'week' ? (
-                            <WeekBoardView jobs={rangeJobs} allJobs={jobs} techs={filteredTechs} noRows={noRows} skills={skills}
+                            <WeekBoardView jobs={rangeJobs} allJobs={jobs} techs={filteredTechs} noRows={noRows}
                                 blocks={blocks} blockTypes={settings?.dispatchBlockTypes || []}
                                 anchor={boardAnchor} onJobClick={handleJobClick}
                                 onMove={handleWeekMove} moveState={weekMove}
                                 onDismiss={() => setWeekMove({ busy: false, error: '', notice: '' })}/>
                         ) : (
-                            <MonthBoardView jobs={rangeJobs} techs={filteredTechs}
+                            <MonthBoardView jobs={rangeJobs}
                                 anchor={boardAnchor} onJobClick={handleJobClick}
                                 onPickDay={ds => { setBoardAnchor(fromYmd(ds)); setBoardRange('today'); }}/>
                         )}
                     </div>
                 ) : view === 'jobs' ? (
-                    <JobsView jobsRaw={jobsRaw} customers={customers} locations={locations} techs={techs} skills={skills} equipment={equipment}
+                    <JobsView jobsRaw={jobsRaw} customers={customers} locations={locations} skills={skills} equipment={equipment}
                         openJobRequest={openJobRequest} showConfirm={showConfirm}
                         onOpened={() => setOpenJobRequest(null)} leave={leaveView} kept={kept} onSaid={sayAbove}
                         licenseLevels={licLevels}
@@ -7650,7 +7645,6 @@ export default function DispatchTab() {
                         selectedJobId={selectedJobId}
                         onSelectJob={setSelectedJobId}
                         onOpenJob={openJobRecord}
-                        onBack={() => leaveView(() => setView('board'))}
                         onAdopt={adoptJob} kept={kept}
                         onHeld={({ jobId, jobName, techIds, crewNames, serverJob, location, sent }) => {
                             // Crew on the job, no time: the week board shows it on their row as

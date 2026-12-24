@@ -628,7 +628,7 @@ test('useAccounts: a new account under a parent takes the lowest tier above it; 
     assert.ok(src.includes('const byIdOf = (list) => new Map((list || []).map(a => [a.id, a]));'));
     assert.ok(!src.includes('getAccountDepth') && !src.includes('getTierFromDepth') && !src.includes('_forceTier'), 'one rule, not a copy');
     const save = between(src, 'const handleSaveAccount = async (', 'return {\n        accounts,');
-    const edit = between(save, 'if (editingAccount) {', '} else if (editingSubAccount) {');
+    const edit = between(save, 'if (editingAccount) {', '} else if (parentAccountForSub) {');
     assert.ok(edit.includes("if ('parentAccountId' in formData && (formData.parentAccountId || null) !== (editingAccount.parentAccountId || null)) {"), 'only a move — a payload naming no parent leaves it as stored (H7)');
     assert.ok(edit.includes('const moved = branchTiers(accounts, editingAccount.id, formData.parentAccountId || null, formData.accountTier);'), 'its own tier asked for first: kept where it fits (D21)');
     assert.ok(edit.includes("if (moved.problem) {\n                        setAccountModalError(parentRefusal('below-site', null, formData.name || editingAccount.name));\n                        return;\n                    }"), 'refused before anything is sent');

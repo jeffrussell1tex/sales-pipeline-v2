@@ -35,7 +35,6 @@ const answered = async (send, { body = true } = {}) => {
 
 export function useCoachingNotes({ waitForToken, orgId = null, enabled = true } = {}) {
     const [coachingNotes, setCoachingNotes] = useState([]);
-    const [coachingNotesLoaded, setCoachingNotesLoaded] = useState(false);
     const [coachingNotesError, setCoachingNotesError] = useState('');
 
     const loadGen = useRef(0);   // an answer, or a failure, a later read overtook is dropped (state §0.295): a first sign-in reads them twice
@@ -58,7 +57,6 @@ export function useCoachingNotes({ waitForToken, orgId = null, enabled = true } 
         }
         if (!stillOrg(askedOrg) || gen !== loadGen.current) return false;
         setCoachingNotes(Array.isArray(data?.coachingNotes) ? data.coachingNotes : []);
-        setCoachingNotesLoaded(true);
         setCoachingNotesError('');
         return true;
     }, []);
@@ -67,7 +65,6 @@ export function useCoachingNotes({ waitForToken, orgId = null, enabled = true } 
         // Nothing before an org is active, and never another org's notes after a
         // switch: the list resets, then loads for THIS org (state §0.125).
         setCoachingNotes(prev => (prev.length ? [] : prev));
-        setCoachingNotesLoaded(false);
         setCoachingNotesError('');
         if (!enabled || !orgId) return;
         let cancelled = false;
@@ -125,5 +122,5 @@ export function useCoachingNotes({ waitForToken, orgId = null, enabled = true } 
         return { ok: true };
     }, []);
 
-    return { coachingNotes, coachingNotesLoaded, coachingNotesError, reloadCoachingNotes: reloadSaid, addCoachingNote, markCoachingNoteRead, deleteCoachingNote };
+    return { coachingNotes, coachingNotesError, reloadCoachingNotes: reloadSaid, addCoachingNote, markCoachingNoteRead, deleteCoachingNote };
 }

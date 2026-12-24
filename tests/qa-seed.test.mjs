@@ -167,6 +167,13 @@ test('the same inputs give the same plan; a roster with no rep is refused; dates
     assert.equal(plan.roles.repA, 'Karen Russell', 'Karen first — the rep every earlier pass used');
 });
 
+test('a quote, a product and a deal are made by the org\'s Admin, never the deal\'s rep: the maker is the server\'s to say (§0.448)', () => {
+    for (const table of ['quotes', 'products', 'opportunities']) {
+        assert.ok(R[table].length > 0, table);
+        for (const r of R[table]) assert.equal(r.createdBy, 'Jeff Russell', `REGRESSION: ${table} ${r.id} made by its deal's rep`);
+    }
+});
+
 test('the runner: Clerk must name the org, no foreign rows, columns checked, the app\'s settings row first, insert-only by default, never a delete', () => {
     const s = readFileSync(new URL('../scripts/seed-qa-org.mjs', import.meta.url), 'utf8').split(/\r?\n/).filter(l => !l.trim().startsWith('//')).join('\n');
     assert.ok(s.includes("if (clerkOrg.name !== expectName) die("));
@@ -191,7 +198,8 @@ test('the runner: Clerk must name the org, no foreign rows, columns checked, the
     // wherever a key is missing (the GET's null/[] spread over the defaults).
     assert.ok(s.includes('if (!existingSettings) die('), 'no settings row: refused, the app writes it');
     assert.ok(s.includes('if (existingSettings.extra?.dispatchEnabled !== true) die('), 'Dispatch off: refused');
-    assert.ok(s.includes('!Object.keys(existingSettings.fieldVisibility || {}).length) die('), 'a partial row (no stages, no field visibility): refused');
+    assert.ok(s.includes("if (!(existingSettings.extra?.funnelStages?.length || existingSettings.stages?.length)) die(`${clerkOrg.name}'s settings row has no stages: partial,"), 'a partial row (no stages): refused');
+    assert.ok(!s.includes('fieldVisibility'), 'REGRESSION: asks for a column nothing writes since §0.171, so every new org is refused');
     assert.ok(s.indexOf('if (!existingSettings) die(') < s.indexOf('if (!APPLY) {'), 'refused on a dry run too');
     assert.ok(!/insert\(S\.settings\)/.test(s), 'the seed never inserts a settings row');
     assert.ok(s.includes('.where(and(eq(S.settings.id, existingSettings.id), eq(S.settings.orgId, orgId), ...added.map('), 'the merge lands on the row the app reads, in this org');

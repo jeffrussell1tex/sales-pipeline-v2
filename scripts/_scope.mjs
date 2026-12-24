@@ -16,6 +16,26 @@
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 export const anchorRe = (from, flags = '') => new RegExp(escapeRe(from).replace(/\r?\n/g, '\\r?\\n'), flags);
 export const matchesOf = (src, from) => (src.match(anchorRe(from, 'g')) || []).length;
+// A file's text with an entry's mutant on, in the file's own line endings.
+export const mutantOf = (src, from, to) => src.replace(anchorRe(from), () => (src.includes('\r\n') ? to.replace(/\r?\n/g, '\r\n') : to.replace(/\r\n/g, '\n')));
+
+// The stale check, both runners': the entries whose anchor their file lacks, or whose file is gone; and those whose anchor
+// it holds more than once — the harness mutates the first, so such a mutant may be on another line (state §0.255).
+export function staleCheck(mutations, { isFile, read }) {
+    const text = new Map();
+    const stale = [], notUnique = [];
+    for (const m of mutations) {
+        if (!text.has(m[1])) text.set(m[1], isFile(m[1]) ? read(m[1]) : '');
+        const n = matchesOf(text.get(m[1]), m[2]);
+        if (n === 0) stale.push(m); else if (n > 1) notUnique.push(m);
+    }
+    return { stale, notUnique };
+}
+// What it found, a line or two an entry.
+export const staleWords = ({ stale, notUnique }) => [
+    ...stale.map(([n, f]) => `STALE  ${n}\n       anchor not found in ${f}`),
+    ...notUnique.map(([n, f]) => `NOT UNIQUE  ${n}\n       its anchor matches more than once in ${f}`),
+];
 
 // The SUITES string and the mutations array, read from the harness's text — never by running it (it runs on import).
 export function parseHarness(text) {

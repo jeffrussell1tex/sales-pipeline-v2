@@ -667,7 +667,7 @@ test("T9 — merge.mjs's Undo, each pin in its own function: the merge logs each
     // Isolation (CLAUDE.md): every read and write the Undo and Past merges make names this org; none deletes
     const fresh = between(g, 'const undoRowsOf = async (table, log, orgId) => {', 'const reverseContactMerge = ') + lm;
     const at = [...fresh.matchAll(/db\.(update|select|insert|delete)\(/g)].map((m) => m.index);
-    assert.ok(at.length >= 26, `the statements read: ${at.length}`);
+    assert.ok(at.length >= 30, `the statements read: ${at.length}`);
     at.forEach((i, k) => {
         const stmt = fresh.slice(i, k + 1 < at.length ? at[k + 1] : fresh.length);
         assert.match(stmt, /\.orgId, orgId\)/, `a statement names no org: ${stmt.split('\n')[0].trim().slice(0, 100)}`);

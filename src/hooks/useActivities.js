@@ -117,7 +117,7 @@ export function useActivities(deps) {
         ctx?.quiet ? QUIET_RAIL : { setActivityModalError, setActivityModalSaving });
     const saveActivity = async (
         activityData,
-        { editingActivity, currentUser, opportunities,
+        { editingActivity, opportunities,
           setShowActivityModal, setFollowUpPrompt },
         { setActivityModalError, setActivityModalSaving },
     ) => {
@@ -193,7 +193,6 @@ export function useActivities(deps) {
         activityModalError,
         setActivityModalError,
         activityModalSaving,
-        setActivityModalSaving,
         loadActivities,
         handleDeleteActivity,
         handleLogActivity,

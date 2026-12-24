@@ -1,7 +1,7 @@
-import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useApp } from '../../AppContext';
 import { dbFetch, requestOrg, stillOrg } from '../../utils/storage';
-import { readRefusal, failureWords, landedBefore, maybeSaid, writeRefusal } from '../../utils/refusalWords.js';
+import { failureWords, landedBefore, maybeSaid, writeRefusal } from '../../utils/refusalWords.js';
 import { T } from '../../tokens.js';
 import { useCloseRequest } from '../../hooks/useCloseRequest';
 import { ownerOptionsOf, leadRouteOptionsOf, leadRoutingOf } from '../../utils/ownerPicks.js';
@@ -258,7 +258,7 @@ const BLANK = { firstName:'', lastName:'', company:'', email:'', phone:'', title
 const UNASSIGNED = '__unassigned__';
 
 export default function LeadModal({ onClose, onSaved, onSavedOpenCockpit }) {
-    const { leads, contacts, settings, showConfirm, canSeeAll, currentUser, escapeBlocked, myIdHere, activeOrgId } = useApp();
+    const { leads, contacts, settings, canSeeAll, currentUser, escapeBlocked, myIdHere, activeOrgId } = useApp();
 
     // The members a new lead may be given, by id (state §0.366; src/utils/ownerPicks.js): "Reassign manually" offers
     // Pipeline's rule + you (Q16 A, counted over the org's leads); the round-robin the Sales Reps and the members who

@@ -236,7 +236,6 @@ export function useContacts(deps) {
         contactModalError,
         setContactModalError,
         contactModalSaving,
-        setContactModalSaving,
         loadContacts,
         handleDeleteContacts,
         handleSaveContact,

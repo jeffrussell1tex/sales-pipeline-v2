@@ -1,8 +1,7 @@
 // settings/company/CompanyProfileDetail.jsx
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { useRegisterSave } from '../shared/useRegisterSave.js';
 import { usePanelRevs } from '../shared/usePanelRevs.js';
-import { dbFetch } from '../../../utils/storage';
 import { putSettings, settingsSaid, keptAfterCancel } from '../shared/saveSettings.js';
 import { T } from '../shared/tokens.js';
 import { CField, CInput, CTextarea, CSelect, CSectionCard, DetailPageChrome } from '../shared/form.jsx';

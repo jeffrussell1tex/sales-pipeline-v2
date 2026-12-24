@@ -105,20 +105,15 @@ export default function ModalLayer() {
     const {
         showModal, setShowModal, editingOpp, setEditingOpp, newDealSeed, setNewDealSeed,
         oppModalError, setOppModalError, oppModalSaving, setOppModalSaving,
-        accountModalError, setAccountModalError, accountModalSaving, setAccountModalSaving,
         lastCreatedRepId, setLastCreatedRepId, setNewContactSeed, madeContact, setMadeContact,
-        editingContact, setEditingContact,
-        contactModalError, setContactModalError, contactModalSaving, setContactModalSaving,
-        accountRailId, setAccountRailId, accountRailMode, setAccountRailMode,
-        railStack, setRailStack,
-        editingTask, setEditingTask,
-        taskModalError, setTaskModalError, taskModalSaving, setTaskModalSaving,
-        taskRailId, setTaskRailId, taskRailMode, setTaskRailMode,
+        setAccountRailId,
+        setRailStack,
+        setEditingTask,
+        taskRailId, setTaskRailId, setTaskRailMode,
         showUserModal, setShowUserModal,
         userModalError, setUserModalError, userModalErrorField, userModalErrorUnknown, userModalSaving, setUserModalSaving, handleSaveUser,
-        showActivityModal, setShowActivityModal, editingActivity, setEditingActivity,
-        activityInitialContext, setActivityInitialContext,
-        activityModalError, setActivityModalError, activityModalSaving, setActivityModalSaving,
+        showActivityModal, setShowActivityModal, setEditingActivity,
+        setActivityInitialContext,
         showCsvImportModal, setShowCsvImportModal, csvImportType,
         showLeadImportModal, setShowLeadImportModal,
         showLeadModal, setShowLeadModal,
@@ -138,21 +133,18 @@ export default function ModalLayer() {
         dismissedDueTodayAlerts, setDismissedDueTodayAlerts,
         snoozedDueAlerts, setSnoozedDueAlerts,
         showShortcuts, setShowShortcuts,
-        followUpPrompt, setFollowUpPrompt,
-        quickLogOpen, setQuickLogOpen, quickLogForm, setQuickLogForm,
-        quickLogContactResults, setQuickLogContactResults,
+        quickLogOpen, setQuickLogOpen,
         // Data
         opportunities, setOpportunities, accounts, setAccounts,
-        contacts, setContacts, tasks, setTasks, activities,
+        contacts, setContacts, tasks, activities,
         currentUserId, activeOrgId,
         leads, setLeads, settings, setSettings, currentUser, stages, allPipelines, activePipeline,
         spiffClaims, setSpiffClaims,
-        handleSave, handleSaveAccount, handleSaveContact, handleSaveTask, handleSaveActivity,
-        handleDeleteActivity, handleDeleteTask, handleLogActivity, saveDealNote,
-        softDelete, showConfirm, loadOpportunities, loadAccounts,
-        loadContacts, loadTasks, loadActivities, loadLeads,
-        setActiveTab, activeTab,
-        setViewingContact, setViewingAccount,
+        handleSave,
+        handleDeleteActivity, handleLogActivity, saveDealNote,
+        showConfirm, loadOpportunities, loadAccounts,
+        loadContacts, loadLeads,
+        setActiveTab,
         isMobile,
         escapeBlocked,
         // The lists the record windows read (state §0.294)
@@ -284,7 +276,6 @@ export default function ModalLayer() {
 
             {showUserModal && (
                 <UserModal
-                    settings={settings}
                     onClose={() => { document.activeElement?.blur(); setShowUserModal(false); setUserModalError(null); setUserModalSaving(false); }}
                     onDismissError={() => setUserModalError(null)}
                     onSave={handleSaveUser}

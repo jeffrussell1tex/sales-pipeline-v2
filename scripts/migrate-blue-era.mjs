@@ -303,4 +303,4 @@ for (const file of FILES.filter((f) => fs.existsSync(path.join(ROOT, f)))) {   /
         console.log(`  written and re-parsed (${back.includes('\r\n') ? 'CRLF' : 'LF'})`);
     }
 }
-console.log(`\n${total} replacement(s) across ${FILES.length} files${APPLY ? ' — APPLIED' : ' — DRY RUN (add --apply)'}.`);
+console.log(`\n${total} replacement(s) across ${FILES.filter((f) => fs.existsSync(path.join(ROOT, f))).length} files${APPLY ? ' — APPLIED' : ' — DRY RUN (add --apply)'}.`);

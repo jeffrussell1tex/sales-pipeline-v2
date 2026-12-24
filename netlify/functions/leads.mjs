@@ -1,7 +1,7 @@
 import { db } from '../../db/index.js';
 import { leads } from '../../db/schema.js';
 import { eq, asc, and, sql } from 'drizzle-orm';
-import { verifyAuth, canSeeAll, isReadOnly, requireRole, requireWrite } from './auth.mjs';
+import { verifyAuth, canSeeAll, requireRole, requireWrite } from './auth.mjs';
 import { addressesRefused, addressBatchRefused } from '../../src/utils/orgIdentity.js';   // an address named anew reads as one (state §0.430)
 import { isRecordId, fitRefusal, repeatRefusal } from './_inputs.mjs';   // an id that is an id, values their columns hold (state §0.419)
 import { crmReadScope } from '../../src/utils/roles.js';

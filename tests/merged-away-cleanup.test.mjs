@@ -571,7 +571,7 @@ test('C9 — Dispatch → a customer\'s "Linked CRM account": no merged-away acc
         S(16) + '{heldLink?.note && <div style={{ marginTop: 5, fontSize: 11, color: T.inkMuted, fontFamily: T.sans }}>{heldLink.note}</div>}',
     );
     assert.ok(!d.includes('{(accounts || []).map(a => <option key={a.id} value={a.id}>{a.name}</option>)}'), 'REGRESSION: the select offers every account, merged-away included');
-    assert.ok(d.includes('const CustomerEditForm = ({ draft, set, accounts, accountsById, takenBy, techs, plans, propertyTypes, planOnDraft, linkedAccount, heldLink, copyFromAccount,'));
+    assert.ok(d.includes('const CustomerEditForm = ({ draft, set, accounts, accountsById, takenBy, plans, propertyTypes, planOnDraft, linkedAccount, heldLink, copyFromAccount,'));
     // The record view's chip.
     once(d, S(36) + '{(linkedAccount || selHeld) && (');
     assert.equal(count(d, 'Linked to account · {selHeld ? selHeld.label : linkedAccount.name}'), 1);

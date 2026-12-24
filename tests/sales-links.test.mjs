@@ -858,7 +858,7 @@ test("the suites: every suite's 'graded by the harness' pin reads the SUITES val
         }
     }
     // Its count, raised by the batch that adds a pin (§0.406; Jeff, 15 Dec, Q118 A) — below it, a pin could go unseen.
-    assert.ok(pins.length >= 57, `the scan finds the suites' pins (a scan that finds none proves nothing): ${pins.length}`);
+    assert.ok(pins.length >= 60, `the scan finds the suites' pins (a scan that finds none proves nothing): ${pins.length}`);
     for (const { f, src, line } of pins) {
         assert.equal(line, `assert.ok(suites.includes('tests/${f}'), 'SUITES runs this file');`, `${f}: its own path, looked for in the SUITES value`);
         assert.ok(src.includes(SUITES_PARSE), `${f}: suites is the SUITES line's value, split on spaces`);
@@ -927,6 +927,6 @@ test("a Manager's claims list is their team's because the reps the Admin tab is 
     assert.deepEqual(repsFor({ users, teams }, 'usr_max', false, deals), ['Max East', 'Karen Russell', 'Ravi Shah']);
     const call = between(m, "{subTab === 'admin'    && <AdminTab", 'settingsLoaded={settingsLoaded}');
     order(call,
-        ind(16, 'opportunities={opportunities} currentUser={currentUser} isAdmin={isAdmin}'),
+        ind(16, 'opportunities={opportunities} isAdmin={isAdmin}'),
         ind(16, 'visibleReps={visibleReps} fyRange={fyRange}'));
 });

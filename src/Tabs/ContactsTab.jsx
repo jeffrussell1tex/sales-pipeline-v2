@@ -5,7 +5,6 @@ import { useTabScope } from '../hooks/useTabScope.js';
 import { tickedIds, hiddenTicksWords, allTicked, toggleAllShown } from '../utils/tickedRows.js';
 import { canEditCrm } from '../utils/roles.js';
 import { activeDealsOf } from '../utils/contactDeals.js';
-import { dbFetch, dbWrite, requestOrg, stillOrg } from '../utils/storage';
 import { unarchived } from '../utils/pickLink.js';
 import { isMineOrOpen } from '../utils/recordOwner.js';
 import { mineNoteOf } from '../utils/accountOwner.js';
@@ -584,20 +583,17 @@ function CompanyTwoPane({
 // ─────────────────────────────────────────────────────────────────────────────
 export default function ContactsTab() {
     const {
-        contacts, setContacts,
+        contacts,
         opportunities, accounts, activities, tasks, settings,
-        myIdHere, activeOrgId, userRole, canSeeAll,
-        showConfirm, softDelete,
+        myIdHere, activeOrgId, userRole,
         visibleContacts: allVisibleContacts,
         handleDeleteContacts,
-        contactRailId, setContactRailId, contactRailMode, setContactRailMode,
+        setContactRailId, setContactRailMode,
         setViewingContact,
         setViewingAccount,
         contactsSortBy, setContactsSortBy,
-        selectedContacts, setSelectedContacts,
         exportToCSV, exportingCSV,
-        setCsvImportType, setShowCsvImportModal, setUndoToast,
-        isMobile,
+        setCsvImportType, setShowCsvImportModal,
     } = useApp();
 
     // Who may change CRM records (src/utils/roles.js): Admin, Manager, a rep. A

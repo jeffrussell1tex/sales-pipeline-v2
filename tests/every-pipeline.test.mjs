@@ -171,7 +171,7 @@ test('EP5 Home\'s quota card counts a deal of hers won this quarter in a pipelin
         activePipeline: { id: 'new', name: 'New business' },
         currentUser: 'Rae Rep', currentUserId: 'usr_me', userRole: 'User', canSeeAll: false, isMobile: false,
         myProfile: me, myProfileHere: me, myIdHere: 'usr_me', settingsOrgId: 'org_a', activeOrgId: 'org_a',
-        loads: {}, getStageColor: () => '#000', getKpiColor: () => '#000', setPressNotices: () => {}, setActiveTab: () => {},
+        loads: {}, getStageColor: () => '#000', setPressNotices: () => {}, setActiveTab: () => {},
     };
     const html = renderToStaticMarkup(createElement(AppProvider, { value: ctx }, createElement(HomeTab)));
     assert.ok(html.includes('of $100K'), 'the quarter\'s quota is drawn');

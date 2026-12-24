@@ -1,7 +1,7 @@
 import { db } from '../../db/index.js';
 import { tasks } from '../../db/schema.js';
 import { eq, asc, and, sql, getTableColumns } from 'drizzle-orm';
-import { verifyAuth, requireRole, canSeeAll, isReadOnly, requireWrite } from './auth.mjs';
+import { verifyAuth, requireRole, canSeeAll, requireWrite } from './auth.mjs';
 import { isRecordId, fitRefusal } from './_inputs.mjs';   // an id that is an id, values their columns hold (state §0.419)
 import { crmReadScope, roleLabelOf } from '../../src/utils/roles.js';
 import { restoredCreated } from '../../src/utils/restoredCreated.js';
@@ -51,7 +51,7 @@ export const handler = async (event) => {
     if (event.httpMethod === 'OPTIONS') return { statusCode: 204, headers, body: '' };
     const auth = await verifyAuth(event);
     if (auth.error) return { statusCode: auth.status || 401, headers, body: JSON.stringify({ error: auth.error, ...(auth.code ? { code: auth.code } : {}) }) };
-    const { userId, orgId, userRole, managedReps } = auth;
+    const { userId, orgId, userRole } = auth;
     // The day a task is dated where a request makes it done and names none — every screen names its member's own (state §0.396).
     const dayNow = () => requestDay(event);
     // What the GET below shows this caller, of one task: asked of a task read again once its rules ran (state §0.358).

@@ -129,8 +129,6 @@ export const DispatchJobTypesDetail = ({ settings, setSettings, onBack, setSetti
 
     useRegisterSave(settingsSaveRef, dirty, handleSave);
 
-    const catName = (id) => cats.find(c => c.id === id)?.name || null;
-
     return (
         <CategoryDetailChrome
             crumb="Job categories & types"
@@ -255,5 +253,3 @@ export const DispatchJobTypesDetail = ({ settings, setSettings, onBack, setSetti
         </CategoryDetailChrome>
     );
 };
-
-export default DispatchJobTypesDetail;

@@ -179,15 +179,14 @@ export default function AccountRail() {
         accounts, contacts, setContacts, settings, opportunities, setOpportunities, activities,
         accountRailId, setAccountRailId,
         accountRailMode, setAccountRailMode,
-        contactRailId, setContactRailId,
-        contactRailMode, setContactRailMode,
+        setContactRailId,
+        setContactRailMode,
         railStack, setRailStack,
-        showActivityModal, setShowActivityModal, setActivityInitialContext, setViewingActivity,
+        setShowActivityModal, setActivityInitialContext, setViewingActivity,
         handleSaveAccount,
         accountModalError, setAccountModalError,
         accountModalSaving,
-        taskRailId: _taskRailId, setTaskRailId, taskRailMode: _taskRailMode, setTaskRailMode, setEditingTask,
-        handleAddActivity,
+        setTaskRailId, setTaskRailMode, setEditingTask,
         escapeBlocked,
         openMeetingPrep,
         getSubAccounts,
@@ -447,7 +446,6 @@ export default function AccountRail() {
         const left = isNew ? [] : [...own.leave, ...untouchedAccountFields(openedSave.current, body).filter((k) => !wentOut.current.has(k))];
         const answered = await handleSaveAccount(leaveOut(saveData, left), {
             editingAccount:   isNew ? null : account,
-            editingSubAccount: null,
             parentAccountForSub: saveData.parentAccountId
                 ? (accounts || []).find(a => a.id === saveData.parentAccountId) || null
                 : null,

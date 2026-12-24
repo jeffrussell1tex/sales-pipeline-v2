@@ -245,7 +245,6 @@ export const DispatchJobTemplatesDetail = ({ settings, setSettings, onBack, setS
     const [saving,   setSaving]   = useState(false);
     const [saveError, setSaveError] = useState('');
     const [selectedId, setSelectedId] = useState(saved[0]?.id || null);
-    const [showAdd,  setShowAdd]  = useState(false);
     const [tmplMenu, setTmplMenu] = useState(null);
     // The tokens this panel opened with (state §0.226): its save names them, a landed save re-bases them, and a second
     // save while one is out shares the first one's outcome.
@@ -422,7 +421,7 @@ export const DispatchJobTemplatesDetail = ({ settings, setSettings, onBack, setS
                     </CSectionCard>
                     {/* Selected template form */}
                     {selected && (
-                        <CSectionCard title={selected.name || 'New template'} desc="Edit the template fields below.">
+                        <CSectionCard title={selected.name || 'New template'}>
                             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
                                 <div>
                                     <div style={{ fontSize:11, fontWeight:700, color:T.inkMuted, textTransform:'uppercase', letterSpacing:0.6, marginBottom:5, fontFamily:T.sans }}>Template name</div>

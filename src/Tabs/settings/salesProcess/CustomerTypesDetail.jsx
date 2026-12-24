@@ -1,9 +1,8 @@
 // settings/salesProcess/CustomerTypesDetail.jsx
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { useLocalLayer } from '../../../hooks/useLocalLayer';
 import { useRegisterSave } from '../shared/useRegisterSave.js';
 import { useTyped } from '../shared/useTyped.js';
-import { dbFetch } from '../../../utils/storage';
 import { T } from '../shared/tokens.js';
 import { putSettings, settingsSaid, keptAfterCancel } from '../shared/saveSettings.js';
 import { usePanelRevs } from '../shared/usePanelRevs.js';
@@ -23,7 +22,7 @@ const DEFAULT_CUST_TYPES = [
 
 const BLANK_TIER = { tier:'', hex:'#7a6a48' };
 
-export const CustomerTypesDetail = ({ settings, setSettings, onBack, setActiveTab, setSettingsDirty, settingsSaveRef }) => {
+export const CustomerTypesDetail = ({ settings, setSettings, onBack, setSettingsDirty, settingsSaveRef }) => {
     const saved    = settings?.customerTypeTiers?.length ? settings.customerTypeTiers : DEFAULT_CUST_TYPES;
     const [tiers, setTiers]     = useState(() => JSON.parse(JSON.stringify(saved)));
     const [dirty, setDirty]     = useState(false);

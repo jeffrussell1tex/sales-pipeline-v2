@@ -870,7 +870,7 @@ const UsersSeatPage = ({ settings, onBack, onUsers, seats, seatsFailed }) => {
     );
 };
 
-const UsersSecurityPage = ({ settings, onBack, onUsers, mfaData, mfaFailed }) => {
+const UsersSecurityPage = ({ onBack, onUsers, mfaData, mfaFailed }) => {
     // Everything on this page is REAL or says it is unknown (§0.59). The
     // first version derived "MFA" from smsNotifications.enabled — a
     // notification preference standing in for a security fact — hardcoded
@@ -1955,7 +1955,7 @@ export const UsersDetail = ({ settings, onBack, askLeave = (go) => go(), setSett
     if (peopleView === 'export')   return <UsersExportPage   settings={settings} onBack={onBack} onUsers={onUsers} mfaByEmail={mfaByEmail} clerkById={clerkById}/>;
     if (peopleView === 'pending')  return <UsersPendingPage  settings={settings} onBack={onBack} onUsers={onUsers}/>;
     if (peopleView === 'seats')    return <UsersSeatPage     settings={settings} onBack={onBack} onUsers={onUsers} seats={seats} seatsFailed={seatsFailed}/>;
-    if (peopleView === 'security') return <UsersSecurityPage settings={settings} onBack={onBack} onUsers={onUsers} mfaData={mfaData} mfaFailed={mfaFailed}/>;
+    if (peopleView === 'security') return <UsersSecurityPage onBack={onBack} onUsers={onUsers} mfaData={mfaData} mfaFailed={mfaFailed}/>;
     // A removal leaves the member's page for the list, with what it has to say there (state §0.222: the lists left).
     if (peopleView === 'profile' && viewingUser) return <UserProfilePage user={viewingUser} settings={settings} onBack={onBack} onUsers={() => askLeave(onUsers)} onRemoved={(note, here) => { setUserActionError(note || ''); if (here) onUsers(); }}
         setSettingsDirty={setSettingsDirty} settingsSaveRef={settingsSaveRef} mfaByEmail={mfaByEmail} clerkById={clerkById} mfaFailed={mfaFailed}/>;

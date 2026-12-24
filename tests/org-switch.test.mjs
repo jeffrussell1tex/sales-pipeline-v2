@@ -67,7 +67,7 @@ test('App sets the request org as it renders, and the token getter reads it when
     const getterAt = app.indexOf('window.__getClerkToken = () => getToken({ organizationId: requestOrg() });');
     assert.ok(setAt >= 0 && getterAt > setAt, 'set in the render, before the getter is installed');
     assert.ok(!app.includes('getToken({ organizationId: organization.id })'), 'REGRESSION: a getter that closes over the org of the render that installed it');
-    assert.ok(app.includes("import { safeStorage, dbFetch, waitForToken, setRequestOrg, requestOrg, stillOrg } from './utils/storage';"));
+    assert.ok(app.includes("import { dbFetch, waitForToken, setRequestOrg, requestOrg, stillOrg } from './utils/storage';"));
 });
 
 // ── 2. The lists ─────────────────────────────────────────────────────────────

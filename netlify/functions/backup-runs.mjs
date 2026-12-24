@@ -79,10 +79,7 @@
 import { db } from '../../db/index.js';
 import { backups, backupSchedule, auditLog } from '../../db/schema.js';
 import { and, eq, inArray, asc, desc, ne, like, or, sql } from 'drizzle-orm';
-import { stampTriggerError } from './_heartbeat.mjs';
 import { dispatchJob } from './_jobDispatch.mjs';
-import { signTrigger, TRIGGER_HEADER } from './_jobTrigger.mjs';
-import { jobsEnabled, siteKey } from '../../src/utils/jobHealth.js';
 import { writeAudit, auditValues, recordAudit as record } from './_lib.mjs';
 import { streamAudit } from './_auditStream.mjs';
 import { randomUUID } from 'node:crypto';

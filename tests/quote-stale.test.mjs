@@ -137,9 +137,9 @@ test('THE GUARD: no Quotes screen press sends its copy of a quote — a move nam
 
 // The hook, RUN from its source with stubs: what a stale refusal and an answer that cannot be read leave in the list.
 const hookSrc = between(read('src/hooks/useQuotes.js'), '    const handleSaveQuote = useCallback(', '\n    }, []);');
-const hookOf = (deps) => new Function('useCallback', 'setQuotes', 'setQuoteModalError', 'setQuoteModalSaving', 'requestOrg', 'stillOrg', 'dbFetch',
+const hookOf = (deps) => new Function('useCallback', 'setQuotes', 'setQuoteModalError', 'requestOrg', 'stillOrg', 'dbFetch',
     'failureWords', 'refusalWords', 'heardRefusal', 'landedBefore', 'maybeSaid', 'storedRowOf', 'loadProducts', `${hookSrc}\n    }, []);\nreturn handleSaveQuote;`)(
-    (f) => f, deps.setQuotes, (w) => deps.errors.push(w), () => {}, () => 'org_a', () => true, deps.fetch,
+    (f) => f, deps.setQuotes, (w) => deps.errors.push(w), () => 'org_a', () => true, deps.fetch,
     failureWords, refusalWords, heardRefusal, landedBefore, maybeSaid, deps.stored || (async () => null), deps.loadProducts || (() => {}));
 const answer = (status, body) => ({ ok: status < 300, status, json: async () => { if (body === undefined) throw new Error('unreadable'); return body; }, headers: { get: () => 'application/json' } });
 const runSave = async (res, { editing = { id: 'qt_1', status: 'Draft', notes: 'as loaded', stamp: 's1' }, body = { id: 'qt_1', status: 'Draft', ifStamp: 's1' } } = {}) => {

@@ -1,5 +1,5 @@
 // settings/data/ExportDetail.jsx
-import React, { useState, useEffect, useRef } from 'react';
+import React from 'react';
 import { useLocalLayer } from '../../../hooks/useLocalLayer';
 import { useApp } from '../../../AppContext';
 import { dbFetch, dbWrite, requestOrg, stillOrg } from '../../../utils/storage';

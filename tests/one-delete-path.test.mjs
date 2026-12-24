@@ -288,3 +288,8 @@ test('§0.287 review: every org-wide wipe (?clear=true) under netlify/functions/
     assert.deepEqual(wipes.sort(), ['accounts.mjs', 'activities.mjs', 'contacts.mjs', 'leads.mjs', 'opportunities.mjs', 'tasks.mjs', 'users.mjs'],
         'the seven org-wide wipes, each read — a new one is read here too; one gone, take it out');
 });
+
+test('a checkout is LF on every machine — a pin over several lines failed on a Windows one', () => {
+    const rules = read('.gitattributes').split(/\r?\n/);
+    for (const ext of ['mjs', 'js', 'jsx', 'ts']) assert.ok(rules.includes(`*.${ext} text eol=lf`), ext);
+});

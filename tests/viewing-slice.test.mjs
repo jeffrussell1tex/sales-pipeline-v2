@@ -78,7 +78,7 @@ const ctxOf = ({ viewingRep = null, deals = DEALS, tasks = [], activities = [], 
     accounts: [], contacts: [], stages: ['Lead', 'Proposal', 'Closed Won', 'Closed Lost'], allPipelines: [{ id: 'p1', name: 'P' }], activePipeline: { id: 'p1', name: 'P' },
     loads, activeOrgId: ORG, userRole: 'Admin', canSeeAll: true, isMobile: false, currentUser: ADA.name, currentUserId: ADA.id, myIdHere: ADA.id,
     viewingRep, calendarEvents, calendarConnected, calendarError: null, calendarLoading: false, calendarRead: true, taskRailId: null, taskRailMode: null,
-    getStageColor: () => '#000000', getKpiColor: () => '#000000', dealScoreOf: () => null, getQuarter: () => 'Q4', getQuarterLabel: () => 'Q4',
+    getStageColor: () => '#000000', dealScoreOf: () => null, getQuarter: () => 'Q4', getQuarterLabel: () => 'Q4',
 }, { get(t, k) { if (k in t) return t[k]; if (typeof k === 'string' && /^(set|handle|show|load|add|export|soft|complete|fetch)/.test(k)) return noop; return undefined; } });
 const draw = (tab, ctx, store) => {
     const { AppProvider } = built();

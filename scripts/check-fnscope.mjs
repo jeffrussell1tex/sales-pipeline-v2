@@ -33,13 +33,13 @@ const walk = (dir, out = []) => {
 };
 
 const targets = process.argv.slice(2).length ? process.argv.slice(2) : [...walk('netlify/functions'), ...walk('db')];
-let total = 0, parseFails = 0;
+let total = 0;
 for (const file of targets) {
     let findings;
     try {
         findings = undeclaredIn(fs.readFileSync(file, 'utf8'), { file });
     } catch (err) {
-        parseFails++; total++;
+        total++;
         console.error(`PARSE FAIL  ${file}\n  ${err.message}`);
         continue;
     }

@@ -1,13 +1,12 @@
 // settings/salesProcess/BuyerPersonasDetail.jsx
-import React, { useState, useEffect, useMemo } from 'react';
+import React from 'react';
 import { useLocalLayer } from '../../../hooks/useLocalLayer';
 import { useRegisterSave } from '../shared/useRegisterSave.js';
 import { useApp } from '../../../AppContext';
 import { unarchived } from '../../../utils/pickLink.js';
-import { dbFetch } from '../../../utils/storage';
 import { putSettings, settingsSaid, keptAfterCancel } from '../shared/saveSettings.js';
 import { usePanelRevs } from '../shared/usePanelRevs.js';
-import { T, eb } from '../shared/tokens.js';
+import { T } from '../shared/tokens.js';
 import { CSectionCard } from '../shared/form.jsx';
 import { CategoryDetailChrome } from '../shared/CategoryDetailChrome.jsx';
 import { plural } from '../../../utils/plural.js';

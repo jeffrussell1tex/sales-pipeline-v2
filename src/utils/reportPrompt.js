@@ -26,7 +26,7 @@
 import { fieldsFor, filtersFor, whereLabel, isReportSource, REPORT_CHARTS, REPORT_PERIODS } from './reportQuery.js';
 import { quarterOf, fiscalStartOf } from './quarters.js';
 import { fiscalRange, priorRange } from './reportPeriod.js';
-import { isoLocal, parseLocalDate } from './dateLocal.js';
+import { isoLocal } from './dateLocal.js';
 
 /** Prompts the picker offers as examples — every one of them fully understood here (the test proves it). */
 export const PROMPT_STARTERS = Object.freeze([
@@ -133,7 +133,6 @@ const CHART_WORDS = [
 ];
 
 // ── money and numbers ───────────────────────────────────────────────────────
-const MONEY = /\$?\s*(\d[\d,]*(?:\.\d+)?)\s*(k|m|thousand|million)?\b/;
 const money = (m) => Math.round(Number(m[1].replace(/,/g, '')) * (m[2] === 'k' || m[2] === 'thousand' ? 1e3 : m[2] === 'm' || m[2] === 'million' ? 1e6 : 1));
 
 // ── the row filters, by source ──────────────────────────────────────────────

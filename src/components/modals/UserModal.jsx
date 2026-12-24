@@ -38,10 +38,8 @@ const Toggle = ({ label, desc, checked, onChange }) => (
 );
 
 // A new member only: a member's edit is Settings → Users' profile page (state §0.406; Jeff, 15 Dec, Q42 A).
-export default function UserModal({ settings: settingsProp, onClose, onSave, errorMessage, errorField = null, errorUnknown = false, onDismissError, saving }) {
-    // Always use context settings to ensure territories/teams/verticals are current
-    const { settings: contextSettings, escapeBlocked } = useApp();
-    const settings = contextSettings || settingsProp;
+export default function UserModal({ onClose, onSave, errorMessage, errorField = null, errorUnknown = false, onDismissError, saving }) {
+    const { escapeBlocked } = useApp();
     const [formData, setFormData] = useState({
         prefix: '', firstName: '', middleName: '', lastName: '', suffix: '', nickName: '',
         name: '', title: '', company: '', department: '', workLocation: '',
@@ -53,7 +51,7 @@ export default function UserModal({ settings: settingsProp, onClose, onSave, err
     const [activeUserTab, setActiveUserTab] = useState('primary');
     // The Notes box clips its textarea, so the textarea's own focus ring (index.css .form-group) would be cut off: the box draws it.
     const [notesFocused, setNotesFocused] = useState(false);
-    const { dragHandleProps, dragOffsetStyle, overlayStyle, clickCatcherStyle, clickCatcherProps, containerRef, onTop } = useDraggable();
+    const { dragHandleProps, dragOffsetStyle, overlayStyle, clickCatcherProps, containerRef, onTop } = useDraggable();
     const { size, getResizeHandleProps } = useResizable(650, 520, 440, 340);
 
     // The window's Escape (state §0.252): it does what its Cancel does — nothing while the save is out (guide §18b80

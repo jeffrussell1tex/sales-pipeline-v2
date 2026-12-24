@@ -799,7 +799,7 @@ test('Part 2a-2c: WIRING — the task writes read their answer through taskWrite
     const t = code(read('src/Tabs/TasksTab.jsx'));
     const row = between(t, 'function QRow(', '\n}\n');
     assert.ok(!row.includes("'HTTP '") && !row.includes('res.json()'), 'REGRESSION: QRow reads its own answer again ("HTTP N", the body)');
-    assert.ok(row.includes('handleCompleteTask, setTasks, setViewingTask, setEditingTask, onOpen, onRefused }) {'));
+    assert.ok(row.includes('handleCompleteTask, setTasks, setViewingTask, onOpen, onRefused }) {'));
     assert.ok(t.includes("import { taskWriteAnswer } from '../utils/taskWrite.js';") && t.includes("import { pressNoticeOf } from '../utils/pressNotice.js';"));
     assert.ok(between(t, 'export default function TasksTab() {', '} = useApp();').includes('setPressNotices,'));
     assert.ok(t.includes('const qRowProps = { opportunities, canEdit, handleCompleteTask, setTasks, setViewingTask, setEditingTask, onOpen: openFeedItem, onRefused: sayRefused };'));
@@ -2397,7 +2397,7 @@ const coaching = async ({ answers = [], orgId = 'org_a', switchOrg = null, initi
         },
         () => org, (o) => o === org, readRefusal, failureWords, quiet, refusalWords, heardRefusal, landedBefore, (v) => ({ current: v }))({ orgId, waitForToken: async () => {} });
     await settle();
-    const [notes, , error] = cells;
+    const [notes, error] = cells;
     if (initial && !switchOrg) notes.set(initial);
     return { hook, notes, error, sent, setOrg: (o) => { org = o; } };
 };
@@ -2526,7 +2526,7 @@ test('Part 7b: WIRING — the hook reads ok first and never rejects; App hands o
     order(effect, "setCoachingNotesError('');", 'const askedOrg = requestOrg();', 'await reload();', '} catch (err) {',
         'if (!cancelled && stillOrg(askedOrg)) setCoachingNotesError(failureWords(err));');
     assert.ok(!effect.includes('console.warn'), 'REGRESSION: a failed load said only to the console');
-    assert.ok(hook.includes('return { coachingNotes, coachingNotesLoaded, coachingNotesError, reloadCoachingNotes: reloadSaid, addCoachingNote, markCoachingNoteRead, deleteCoachingNote };'));
+    assert.ok(hook.includes('return { coachingNotes, coachingNotesError, reloadCoachingNotes: reloadSaid, addCoachingNote, markCoachingNoteRead, deleteCoachingNote };'));
     const app = read('src/App.jsx');
     assert.ok(app.includes('const { reloadCoachingNotes, coachingNotes, coachingNotesError, addCoachingNote, markCoachingNoteRead, deleteCoachingNote } = useCoachingNotes({ waitForToken, orgId: activeOrgId });'));
     assert.ok(between(app, 'const appContextValue = {', '\n    };').includes('coachingNotes, coachingNotesError, addCoachingNote, markCoachingNoteRead, deleteCoachingNote,'), 'handed to the screens');
@@ -4458,7 +4458,7 @@ const saveAccount = async ({ answer, create = false, switchOrg = false, formId =
         (...a) => did.audits.push(a), () => ({ tiers: new Map() }), () => 'refused', () => 'account',
         (l) => new Map(l.map((a) => [a.id, a])), withTiers, quiet,
         sentBody, shownRow, currentOwnerOf, 'nameTaken');
-    await handleSaveAccount({ name: 'Acme', industry: 'Glass', ...(formId ? { id: formId } : {}) }, { editingAccount: create ? null : ACME, editingSubAccount: null, parentAccountForSub: null,
+    await handleSaveAccount({ name: 'Acme', industry: 'Glass', ...(formId ? { id: formId } : {}) }, { editingAccount: create ? null : ACME, parentAccountForSub: null,
         setShowAccountModal: (v) => did.closed.push(v), setOpportunities: () => {}, setContacts: () => {} });
     return { ...did, list: accts.value, same: accts.value === list, said: did.errors[did.errors.length - 1] };
 };
@@ -4660,7 +4660,7 @@ test('Part 10: the member window — each refusal in the house words, nothing li
 // The quote window's save and the Price Book's product save (useQuotes: useCallback-wrapped).
 // Since §0.262 (the unknown-save rule, Part 3; Part 6): the words' helpers, and storedRowOf — the row read again after
 // "already in use" (`stored`, the stub's answer).
-const quotesFn = (start, name) => p10Fn('src/hooks/useQuotes.js', start, '\n    }, []);', ['useCallback', 'setQuotes', 'setProducts', 'setQuoteModalError', 'setQuoteModalSaving',
+const quotesFn = (start, name) => p10Fn('src/hooks/useQuotes.js', start, '\n    }, []);', ['useCallback', 'setQuotes', 'setProducts', 'setQuoteModalError',
     'requestOrg', 'stillOrg', 'dbFetch', 'failureWords', 'refusalWords', 'heardRefusal', 'landedBefore', 'maybeSaid', 'storedRowOf'], name);
 const saveQuoteOrProduct = async (which, { answer, create = false, switchOrg = false, stored = null }) => {
     const quotes = stateOf([{ id: 'qt_1', title: 'as loaded' }]);
@@ -4671,7 +4671,7 @@ const saveQuoteOrProduct = async (which, { answer, create = false, switchOrg = f
     const h = (which === 'quote'
         ? quotesFn('    const handleSaveQuote = useCallback(', 'handleSaveQuote')
         : quotesFn('    const handleSaveProduct = useCallback(', 'handleSaveProduct'))(
-        (f) => f, quotes.set, products.set, (v) => did.errors.push(v), (v) => did.saving.push(v), () => 'org_a', (o) => o === org.now,
+        (f) => f, quotes.set, products.set, (v) => did.errors.push(v), () => 'org_a', (o) => o === org.now,
         p10Fetch(did, answer, org, switchOrg), failureWords, refusalWords, heardRefusal, landedBefore, maybeSaid,
         async (url, key, id) => { did.reread = [url, key, id]; return stored; });
     const answered = await h({ title: 'T', name: 'P', ...(create ? { id: which === 'quote' ? 'qt_new' : 'prod_new' } : {}) }, create ? null : (which === 'quote' ? { id: 'qt_1' } : { id: 'prod_1' }));
@@ -10660,7 +10660,7 @@ test('Part 12 fixes, round 2 (L2): the lead import — a chunk refused after ear
     const unsaid = await unproven.onImport(filed).then(() => null, (e) => e);
     assert.deepEqual([unsaid?.receipt?.error, unproven.did.sent], ['The file could not be checked — nothing was imported. Try again.', []]);
     assert.ok(read(P12FXL2_LAYER).includes('setLeads(prev => [...(prev||[]), lead]);\n                        if (!lead.orgId) loadLeads();'), "a lead kept from the window's own copy is read back: it holds no owner id and no org");
-    assert.ok(read(P12FXL2_LAYER).includes('loadContacts, loadTasks, loadActivities, loadLeads,') && read('src/App.jsx').replace(/\r\n/g, '\n').includes('        leads, setLeads, loadLeads,\n'), 'handed to the layer');
+    assert.ok(read(P12FXL2_LAYER).includes('loadContacts, loadLeads,') && read('src/App.jsx').replace(/\r\n/g, '\n').includes('        leads, setLeads, loadLeads,\n'), 'handed to the layer');
 });
 
 test('Part 12 fixes, round 2 (L2): the lead import modal — once any lead landed the Results say how many, and no second Import re-sends them; nothing landed, Preview says why; a failure in plain words — RUN', async () => {
@@ -11516,7 +11516,7 @@ test('Part 12 fix C3: WIRING — calendarRead is the org\'s (reset on a switch),
     assert.ok(between(app, '    const {\n        calendarEvents, setCalendarEvents, calendarLoading', '} = calState;').includes('calendarRead, setCalendarRead,'), 'App takes it from the hook');
     assert.ok(between(app, '    const appContextValue = {', '\n    };').includes('        calendarRead, dropCalendarReads,\n'), 'REGRESSION: the screens never get calendarRead or dropCalendarReads');
     assert.equal(count(app, 'setCalendarRead('), 1, 'set by a landed read alone');
-    assert.ok(between(app, '    const appContextValue = {', '\n    };').includes('setCalendarError, calendarPartial,'), 'REGRESSION (§0.421): no screen hears which calendar could not be read');
+    assert.ok(between(app, '    const appContextValue = {', '\n    };').includes('calendarError, calendarPartial,'), 'REGRESSION (§0.421): no screen hears which calendar could not be read');
     assert.ok(hook.includes('        calendarPartial: calendarHere ? calendarPartial : null, setCalendarPartial,\n'), 'and never the last organization\'s');
     order(app, 'const calendarReadGen = useRef(0);', 'const dropCalendarReads = ', 'const fetchCalendarEvents = async () => {', 'const gen = ++calendarReadGen.current;',
         'if (gen !== calendarReadGen.current) return;', 'setCalendarRead(true);', 'if (gen !== calendarReadGen.current) return;', 'if (gen === calendarReadGen.current) {');
@@ -12270,7 +12270,7 @@ const P12FXC4_CHECKING = { home: 'checking', tasks: 'checking', panel: { status:
 test('Part 12 fix C4: the switch\'s own render never draws the last org\'s calendar — a read that found none, no "Connect your calendar…", "Calendar not connected" or "Not connected"; the new org\'s read drawn once it lands — RUN', async () => {
     const seen = await p12fxC4Run('org_a', [
         (cal) => { cal.setCalendarRead(true); cal.setCalendarConnected(false); },               // org A's read lands: none
-        (cal, { org }) => { org.now = 'org_b'; cal.setCalView('day'); },                          // the switch's own render
+        (cal, { org }) => { org.now = 'org_b'; cal.setLogFromCalDateTo('2026-01-01'); },                          // the switch's own render
         (cal, { commit }) => { commit(); cal.setCalendarLoading(true); },                         // its commit; App's Home effect reads
         (cal) => { cal.setCalendarConnected(true); cal.setCalendarEvents([p12fxC4EvB]); cal.setCalendarRead(true); cal.setCalendarLoading(false); },
     ]);
@@ -12293,8 +12293,8 @@ test('Part 12 fix C4: the switch\'s own render hands the new org none of the las
     const ERR = 'The calendar could not be read — The server returned 502.';
     const seen = await p12fxC4Run('org_a', [
         (cal) => { cal.setCalendarRead(true); cal.setCalendarConnected(true); cal.setCalendarEvents([p12fxC4EvA]); cal.setCalendarError(ERR); cal.setCalendarLoading(true); },
-        (cal, { org }) => { org.now = 'org_b'; cal.setCalView('day'); },
-        (cal) => { cal.setCalOffset(1); },                                                        // a second render before the commit
+        (cal, { org }) => { org.now = 'org_b'; cal.setLogFromCalDateTo('2026-01-01'); },
+        (cal) => { cal.setLogFromCalDateTo('2026-01-02'); },                                                        // a second render before the commit
         (cal, { commit }) => { commit(); },
     ]);
     assert.deepEqual(p12fxC4Strip(seen[1]), [[p12fxC4EvA], true, ERR, true, true], 'org A: its own strip');
@@ -12314,7 +12314,7 @@ test('Part 12 fix C4: no org on screen, no calendar — a strip never handed out
     assert.deepEqual(p12fxC4Strip(none[1]), P12FXC4_NOT_READ, 'REGRESSION: a calendar handed out with no org active');
     const toNone = await p12fxC4Run('org_a', [
         (cal) => { cal.setCalendarRead(true); cal.setCalendarConnected(true); cal.setCalendarEvents([p12fxC4EvA]); },
-        (cal, { org }) => { org.now = null; cal.setCalView('day'); },
+        (cal, { org }) => { org.now = null; cal.setLogFromCalDateTo('2026-01-01'); },
         (cal, { commit }) => { commit(); },
         (cal) => { cal.setCalendarRead(true); cal.setCalendarConnected(true); },
     ]);
@@ -12465,18 +12465,18 @@ test('Part 12 fixes, round 4 (G4): WIRING — THE GUARD\'s floors are the counts
     assert.ok(s.includes('\nconst SWEPT = srcFiles();\n'), 'REGRESSION: the scans no longer read every source under src/');
     const iii = between(s, "test('(iii) under src/,", "test('(iii) self-test (§0.248)");
     // Moved in §0.287: 192 -> 228, 187 -> 188 — refusals-said's floors raised to the counts measured 23 Nov (a floor with room
-    // to spare passes a deletion: the scoped run's survivor). Moved in §0.411: 216 -> 229, 242 -> 360, measured.
-    assert.ok(p12fxG4Floor(iii, 'assert.ok(reads >= ') >= 227, 'REGRESSION: scan (iii)\'s floor below the 227 body reads measured in §0.445');   // five of them are one now: jobSend.js
+    // to spare passes a deletion: the scoped run's survivor). Moved in §0.411: 216 -> 229, 242 -> 360, measured. 231 since §0.448.
+    assert.ok(p12fxG4Floor(iii, 'assert.ok(reads >= ') >= 231, 'REGRESSION: scan (iii)\'s floor below the 231 body reads measured in §0.448');
     assert.ok(p12fxG4Floor(iii, 'assert.ok(SWEPT.length >= ') >= P12FXG4_SOURCES, 'REGRESSION: scan (iii) no longer held at the 365 sources under src/');
     assert.ok(p12fxG4Floor(iii, 'assert.ok(bad <= ') <= 49, 'REGRESSION: scan (iii)\'s ceiling above the 49 reads made on a refused answer measured in §0.433');
     order(iii, 'for (const f of SWEPT) {', 'assert.ok(SWEPT.length >= ', 'assert.ok(reads >= ');
-    // Moved in §0.411: 187 catch clauses over 55 files -> 269 handlers over every source.
+    // Moved in §0.411: 187 catch clauses over 55 files -> 269 handlers over every source. 274 since §0.448, measured.
     const iv = between(s, "test('(iv) under src/,", "test('(iv) self-test");
-    assert.ok(p12fxG4Floor(iv, 'assert.ok(handlers >= ') >= 269, 'REGRESSION: scan (iv)\'s floor below the 269 handlers of caught failures measured in §0.411');
+    assert.ok(p12fxG4Floor(iv, 'assert.ok(handlers >= ') >= 274, 'REGRESSION: scan (iv)\'s floor below the 274 handlers of caught failures measured in §0.448');
     order(iv, 'for (const f of SWEPT) {', 'const r = caughtMessagesOf(read(f));', 'handlers += r.handlers;', 'assert.ok(handlers >= ');
     const i = between(s, "test('(i) every error state under src/ is read", "test('(i) self-test");
-    // Moved in §0.411: 125 -> 130, measured.
-    assert.ok(p12fxG4Floor(i, 'assert.ok(states >= ') >= 130, 'REGRESSION: scan (i)\'s floor below the 130 error states measured in §0.411');
+    // Moved in §0.411: 125 -> 130, measured. 136 since §0.448.
+    assert.ok(p12fxG4Floor(i, 'assert.ok(states >= ') >= 136, 'REGRESSION: scan (i)\'s floor below the 136 error states measured in §0.448');
     order(i, 'unreadStatesIn(', 'assert.ok(states >= ');
 });
 
@@ -12830,8 +12830,8 @@ const P12FXF3_NONE = { panel: '', company: '', apps: '' };
 test('Part 12 fixes, last pass (F3): the switch\'s own render never says the last org\'s calendar Connect — no "Google Calendar connected — …" in the panel, Company calendar or Connected apps; the new org\'s own drawn once its tag moves — RUN', async () => {
     const seen = await p12fxF3Run('org_a', [
         (cal) => { cal.setCalConnectResult(P12FXF3_A); },                                        // org A lands back from its Connect
-        (cal, { org }) => { org.now = 'org_b'; cal.setCalView('day'); },                          // the switch's own render
-        (cal) => { cal.setCalOffset(1); },                                                        // a second render before the commit
+        (cal, { org }) => { org.now = 'org_b'; cal.setLogFromCalDateTo('2026-01-01'); },                          // the switch's own render
+        (cal) => { cal.setLogFromCalDateTo('2026-01-02'); },                                                        // a second render before the commit
         (cal, { commit }) => { commit(); },                                                       // its commit: the tag, then App's reset
         (cal) => { cal.setCalConnectResult(P12FXF3_B); },                                         // org B's own Connect returns
     ]);
@@ -12856,7 +12856,7 @@ test('Part 12 fixes, last pass (F3): the switch\'s own render never says the las
 test('Part 12 fixes, last pass (F3): Connected apps and Company calendar remount in the switch\'s render with none of the last org\'s outcome; no org on screen, none; the first load\'s return (the OAuth landing) still drawn — RUN', async () => {
     const apps = await p12fxF3Run('org_a', [
         (cal) => { cal.setCalConnectResult(P12FXF3_A_APPS); },
-        (cal, { org }) => { org.now = 'org_b'; cal.setCalView('day'); },
+        (cal, { org }) => { org.now = 'org_b'; cal.setLogFromCalDateTo('2026-01-01'); },
     ]);
     assert.deepEqual(await p12fxF3Lines(apps[1].result), { panel: '', company: '', apps: 'Google Calendar connected — your company calendar is live.' },
         'org A: Connected apps says its own outcome');
@@ -12866,14 +12866,14 @@ test('Part 12 fixes, last pass (F3): Connected apps and Company calendar remount
     assert.equal(none[1].result, null, 'REGRESSION: a connect-return handed out with no org active');
     const toNone = await p12fxF3Run('org_a', [
         (cal) => { cal.setCalConnectResult(P12FXF3_A); },
-        (cal, { org }) => { org.now = null; cal.setCalView('day'); },
+        (cal, { org }) => { org.now = null; cal.setLogFromCalDateTo('2026-01-01'); },
         (cal, { commit }) => { commit(); cal.setCalConnectResult(P12FXF3_A); },
     ]);
     assert.deepEqual([toNone[2].result, toNone[3].result], [null, null], 'REGRESSION: with no org active, a connect-return handed out');
     // The first load: the hook mounts before the org is known; App's landing effect waits for the role in the org
     // (roleKnown), after the tag has moved in the first load's commit, which App's reset skips.
     const first = await p12fxF3Run(null, [
-        (cal, { org }) => { org.now = 'org_a'; cal.setCalView('day'); },
+        (cal, { org }) => { org.now = 'org_a'; cal.setLogFromCalDateTo('2026-01-01'); },
         (cal, { effects }) => { effects(); cal.setCalConnectResult(P12FXF3_A); },
     ]);
     assert.equal(first[2].result, P12FXF3_A, 'REGRESSION: the OAuth landing\'s outcome never drawn in the org it came back to');
@@ -13065,7 +13065,7 @@ test('Part 12 fixes, last pass (F4): WIRING — one test of the server\'s own re
 // operand logged; nothing written), and set to the count: only the number moved. A floor written `>` holds one under
 // the count (`files.length > 241` holds the 242 sources under src/; `> 347` the 348 under src/ and netlify/functions/);
 // a floor inside a loop holds the least of its rounds (app-links' templates 11 of 21/11/12; audit-close's tables, the
-// schema 21 columns, the shaper 14 reads). refusals-said's five (126, 242, 192, 54, 188; (i) 125 and (iii) 216 since §0.296; since §0.411 130, 360, 229, 269) and this file's (242, 242, 6; 360, 360, 6 since §0.411)
+// schema 21 columns, the shaper 14 reads). refusals-said's five (126, 242, 192, 54, 188; (i) 125 and (iii) 216 since §0.296; since §0.411 130, 360, 229, 269; since §0.448 136, 365, 231, 274) and this file's (242, 242, 6; 360, 360, 6 since §0.411)
 // were re-measured after this pass and already stood at their counts (G4 holds them). This test holds every floor this
 // pass raised: lowered, it fails here — say the new count, and why, in both places.
 const P12FXG5_FLOORS = [
@@ -13079,45 +13079,45 @@ const P12FXG5_FLOORS = [
     ['tests/border-sides.test.mjs', 'assert.ok(files.length > ', [241], 'the 242 sources under src/'],
     ['tests/deal-engagement.test.mjs', 'assert.ok(files.length > ', [347], 'the 348 sources under src/ and netlify/functions/'],
     ['tests/deal-fields.test.mjs', 'assert.ok(files.length > ', [347], 'the 348 sources under src/ and netlify/functions/'],
-    ['tests/forecast-call.test.mjs', 'assert.ok(tags.length >= ', [24], 'the Sales Manager tab\'s 24 buttons'],
-    ['tests/invoices.test.mjs', 'assert.ok((f.match(/eq\\(invoices\\.orgId, orgId\\)/g) || []).length >= ', [10], 'the 10 invoice statements by org'],   // 9 -> 10, §0.287
-    ['tests/itest-targets-test-db.test.mjs', 'assert.ok(suites.length >= ', [66], 'the 66 integration suites'],   // 65 -> 66, §0.342 (export-schedules.itest.mjs; its review #21)
+    ['tests/forecast-call.test.mjs', 'assert.ok(tags.length >= ', [25], 'the Sales Manager tab\'s 25 buttons'],
+    ['tests/invoices.test.mjs', 'assert.ok((f.match(/eq\\(invoices\\.orgId, orgId\\)/g) || []).length >= ', [11], 'the 11 invoice statements by org'],   // §0.448, measured
+    ['tests/itest-targets-test-db.test.mjs', 'assert.ok(suites.length >= ', [116], 'the 116 integration suites'],   // §0.448, measured
     ['tests/job-roster.test.mjs', 'assert.ok(SCHEDULED_JOBS.length >= ', [9], 'the 9 scheduled jobs'],   // 6 -> 7, §0.287; 7 -> 8, §0.340; 8 -> 9, §0.342
-    ['tests/merge-undo.test.mjs', 'assert.ok(at.length >= ', [26], 'the Undo\'s and Past merges\' 26 statements'],
+    ['tests/merge-undo.test.mjs', 'assert.ok(at.length >= ', [30], 'the Undo\'s and Past merges\' 30 statements'],
     ['tests/merge-undo.test.mjs', 'assert.ok(files.length > ', [241], 'the 242 sources under src/'],
-    ['tests/merged-away-lists.test.mjs', 'assert.ok(g.files.length >= ', [58], 'the 58 files that import useApp'],
-    ['tests/merged-away-lists.test.mjs', 'assert.ok(Object.keys(found).length >= ', [17], 'the 17 functions that read accounts or contacts'],   // 16 -> 17, §0.340
+    ['tests/merged-away-lists.test.mjs', 'assert.ok(g.files.length >= ', [78], 'the 78 files that import useApp'],
+    ['tests/merged-away-lists.test.mjs', 'assert.ok(Object.keys(found).length >= ', [22], 'the 22 functions that read accounts or contacts'],   // §0.448, measured
     ['tests/open-states.test.mjs', 'assert.ok(states.length >= ', [22], 'the 22 open-states'],   // moved in §0.354: viewingTeam and viewingTerritory gone (26 -> 24); the notes popover and the house prompt retired (24 -> 22)
     ['tests/open-states.test.mjs', 'assert.ok(files.length > ', [241, 241], 'the 242 sources under src/, both walks'],
     ['tests/org-roles.test.mjs', 'assert.ok(files.length > ', [347], 'the 348 sources under netlify/functions/ and src/'],
-    ['tests/quota-plan.test.mjs', 'assert.ok(seen >= ', [14, 10], 'the 14 quota reads, then the 10 members writes'],
+    ['tests/quota-plan.test.mjs', 'assert.ok(seen >= ', [19, 11], 'the 19 quota calls, then the 11 members writes'],
     ['tests/quote-templates.test.mjs', 'assert.ok(money.length >= ', [22], 'the Quotes tab\'s 22 money lines'],   // the preview's cells counted since §0.442
     ['tests/quote-templates.test.mjs', 'assert.ok(money.filter(([, ctx]) => ctx.includes(\'fontFamily: T.sans\')).length >= ', [18], 'the 18 that name the app face'],
     ['tests/resize-targets.test.mjs', 'assert.ok(files.length > ', [241], 'the 242 sources under src/'],
     ['tests/resize-targets.test.mjs', 'assert.ok(all.length >= ', [8], 'the 8 window listeners'],   // AnchoredMenu's one took the place of five menus' own; 12 since AI scoring batch 2B took the bulkScore listener out
     ['tests/rounded-scrollers.test.mjs', 'assert.ok(files.length > ', [241], 'the 242 sources under src/'],
-    ['tests/sales-links.test.mjs', 'assert.ok(pins.length >= ', [57], 'the suites\' 57 "graded by the harness" pins'],   // 33 -> 57, §0.406 (Q118 A)
+    ['tests/sales-links.test.mjs', 'assert.ok(pins.length >= ', [60], 'the suites\' 60 "graded by the harness" pins'],   // §0.448, measured
     ['tests/search-match.test.mjs', 'assert.ok(SRC.length > ', [241], 'the 242 sources under src/'],
     ['tests/self-profile.test.mjs', 'assert.ok(keys.size >= ', [10], 'the profile panel\'s 10 saved keys'],   // lowered from 11 in §0.407: the email is saved by no form of the panel
-    ['tests/settings-hygiene.test.mjs', 'assert.ok(resolved.length >= ', [7], 'users.mjs\'s 7 caller-name reads'],
-    ['tests/settings-leave-guard.test.mjs', 'assert.ok(panels.length >= ', [26], 'the 26 Settings panels with a save slot'],
-    ['tests/single-token-file.test.mjs', 'assert.ok(readers.length >= ', [113], 'the 113 files that read T'],
-    ['tests/tab-layers.test.mjs', 'assert.ok(files.length > ', [85], 'the 86 files under the tabs'],
+    ['tests/settings-hygiene.test.mjs', 'assert.ok(resolved.length >= ', [8], 'users.mjs\'s 8 caller-name reads'],
+    ['tests/settings-leave-guard.test.mjs', 'assert.ok(panels.length >= ', [28], 'the 28 Settings panels with a save slot'],
+    ['tests/single-token-file.test.mjs', 'assert.ok(readers.length >= ', [124], 'the 124 files that read T'],
+    ['tests/tab-layers.test.mjs', 'assert.ok(files.length > ', [101], 'the 102 files under the tabs'],
     // The main session, last pass: the two function-file walks the fixer left at `> 0` (the verifier's G5 residuals).
-    ['tests/org-scoping.test.mjs', 'assert.ok(files.length > ', [116], 'the 117 function files the org-scoping guard scans (124, less its 7 skipped)'],   // 102 -> 116, §0.342, measured
-    ['tests/function-imports.test.mjs', 'assert.ok(files.length > ', [123], 'the 124 function files whose imports must resolve'],   // 105 -> 123, §0.342, measured
+    ['tests/org-scoping.test.mjs', 'assert.ok(files.length > ', [128], 'the 129 function files the org-scoping guard scans (136, less its 7 skipped)'],   // §0.448, measured
+    ['tests/function-imports.test.mjs', 'assert.ok(files.length > ', [135], 'the 136 function files whose imports must resolve'],   // §0.448, measured
     // §0.287 (23 Nov): the code counts a deletion lowers, each raised to its count — the scoped run's survivor passed a
     // floor with one to spare (owner-writes' missed writes, 15 of 16).
-    ['tests/owner-writes.test.mjs', 'assert.ok(seen >= ', [16], 'the 16 missed writes\' awaited answers'],
+    ['tests/owner-writes.test.mjs', 'assert.ok(seen >= ', [21], 'the 21 missed writes\' awaited answers'],
     ['tests/settings-links.test.mjs', 'assert.ok(keys.length >= ', [81], 'the settings PUT\'s 81 keys'],
     ['tests/settings-revs.test.mjs', 'assert.ok(keys.length >= ', [81], 'the settings PUT\'s 81 keys'],
-    ['tests/escape-layers.test.mjs', 'assert.ok(all.length >= ', [11], 'the 11 key listeners'],
-    ['tests/escape-layers.test.mjs', 'assert.ok(escapes.length >= ', [10], 'the 10 Escape listeners'],
-    ['tests/late-answers.test.mjs', 'assert.ok(exported.length >= ', [20], 'the hooks folder\'s 20 exported hooks'],
+    ['tests/escape-layers.test.mjs', 'assert.ok(all.length >= ', [12], 'the 12 key listeners'],
+    ['tests/escape-layers.test.mjs', 'assert.ok(escapes.length >= ', [11], 'the 11 Escape listeners'],
+    ['tests/late-answers.test.mjs', 'assert.ok(exported.length >= ', [27], 'the hooks folder\'s 27 exported hooks'],
 ];
 const p12fxG5Floors = (s, needle) => s.split(needle).slice(1).map((after) => Number(/^\d+/.exec(after)?.[0]));
 
-test('Part 12 fixes, last pass (G5): WIRING — every source walk\'s floor across tests/ is held at the count its own walk measured after the last pass (single-token-file 113 T readers, the itest guard 66 suites, the Settings save slots 26, the src/ walks 242, the src/ and functions walks 348, and the rest), so a walk that lost files fails its own suite', () => {
+test('Part 12 fixes, last pass (G5): WIRING — every source walk\'s floor across tests/ is held at the count its own walk measured, so a walk that lost files fails its own suite', () => {
     assert.equal(P12FXG5_FLOORS.length, 41, 'the floors this pass raised (and §0.287\'s six), each listed once');
     for (const [file, needle, floors, what] of P12FXG5_FLOORS) {
         const got = p12fxG5Floors(read(file), needle);

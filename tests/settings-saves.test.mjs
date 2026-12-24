@@ -2654,7 +2654,7 @@ test("S10 — the Sales Manager's commission plan and SPIFF board, run as writte
         assert.notEqual(third, first, `${card}: REGRESSION — the flight never cleared: every later save answers the first one's outcome`);
         assert.equal(st.sends.length, 2);
         assert.equal(st[card](), third, `${card}: a refusal is shared too`);
-        st.sends[1].resolve({ ok: false, status: 500, error: 'The server returned 500.' });
+        st.sends[1].resolve({ ok: false, status: 500, error: 'The server returned 500.', unknown: true });
         await assert.rejects(third, (e) => e.message === words);
         st[card]();
         assert.equal(st.sends.length, 3, `${card}: cleared after a refusal`);
@@ -2770,7 +2770,7 @@ test("S10 — the Sales Manager's cards locked through their own save, run as wr
         assert.deepEqual(st.flags, [[key, true], [key, false]], `${card}: REGRESSION (state §0.228) — never unlocked once its save landed`);
         st.redrafted();
         const second = st[card]();
-        st.sends[1].resolve({ ok: false, status: 500, error: 'The server returned 500.' });
+        st.sends[1].resolve({ ok: false, status: 500, error: 'The server returned 500.', unknown: true });
         await second.catch(() => {}); await tick();
         assert.deepEqual(st.flags.slice(2), [[key, true], [key, false]], `${card}: REGRESSION (state §0.228) — never unlocked once its save was refused: the draft kept and nothing can change it`);
     }

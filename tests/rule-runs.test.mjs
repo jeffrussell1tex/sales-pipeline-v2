@@ -346,7 +346,7 @@ const VALUES = { absent: undefined, null: null, false: false, zero: 0, empty: ''
 const JUNK = /\b(?:null|undefined|NaN)\b|\[object Object\]/;
 // Fields every caller hands (a deal by its name, else its account, else "Deal"): never none.
 const GIVEN = new Set(['dealName', 'quoteNumber', 'customerName', 'toStage', 'weekOf', 'daysSilent', 'daysInStage', 'daysLapsed', 'daysLeft', 'alertType', 'keptDays', 'managerDealAlert.repName', 'dealStuck.stage']);
-const RUNS = 1698;
+const RUNS = 1692;
 test('RR15 RENDER: every email and Slack template, each field in each state, renders with no tag raw, and none it may lack as "null"', () => {
     const junk = [];
     let runs = 0;

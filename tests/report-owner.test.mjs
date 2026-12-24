@@ -105,5 +105,5 @@ test('THE GUARD: every field and filter of every source counts the same over tho
             asked++;
         }
     }
-    assert.ok(asked >= 70, `every field and filter: ${asked}`);
+    assert.ok(asked >= 73, `every field and filter: ${asked}`);
 });

@@ -4,7 +4,7 @@ import { db } from '../../db/index.js';
 import { auditLog, users } from '../../db/schema.js';
 import { eq, and, inArray, sql } from 'drizzle-orm';
 import { bulkInsert as coreBulkInsert, bulkUpsert as coreBulkUpsert, ownerMayWrite } from './_bulk.mjs';
-import { ownerColumnOf, ownerKeyFor, ownerNameKeyFor, mayMutate, OWNERSHIP_FORBIDDEN, isAppUserId, keepsOwner } from './_ownership.mjs';
+import { ownerColumnOf, ownerKeyFor, ownerNameKeyFor, mayMutate, OWNERSHIP_FORBIDDEN, keepsOwner } from './_ownership.mjs';
 // The owner a save names, one rule (state §0.365): the pure decision, and the one compare of the name the row holds.
 import { sendsHeldName } from './_ownership.mjs';
 import { decideOwner, ownerReads, rowsRefusal, ambiguousWords, importBlankOf } from '../../src/utils/ownerDecide.js';

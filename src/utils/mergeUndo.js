@@ -18,8 +18,8 @@ export const UNDO_CHANGED = 'One of these records changed while the merge was be
 
 // Why this merge can no longer be undone — the server's words — or null when it can. log: its merge_log row;
 // archived, survivor: the two records as they stand now in this org (undefined when gone); survivorInto: the
-// record the survivor was merged into since, when it was. The reverse ran over each of these before (OPEN_ITEMS
-// §4.7): it moved links back to a deleted record, or pulled a later merge's rows back from its survivor.
+// record the survivor was merged into since, when it was. The reverse ran over each of these before (state
+// §0.207): it moved links back to a deleted record, or pulled a later merge's rows back from its survivor.
 export function undoRefusal({ log, archived, survivor, survivorInto }) {
     if (log?.status === 'reversed') return ALREADY_UNDONE;
     const was = `“${log?.archivedName}”`, into = `“${log?.survivorName}”`;
@@ -119,7 +119,7 @@ export function survivorRestore(entityType, log, current) {
 // and a row whose tier changed since only where it ranks above it (the re-check, 17 Oct: a site moved to the top and
 // back is a business unit, never put back under a business unit). What the rule refuses stays where it stands and is
 // kept, counted in the answer — never a refusal of the whole Undo (Jeff, 17 Oct: Q3 "Keep later edits"; 18 Oct: "Yes,
-// both" — what would break the parent rules is left where it is and counted; OPEN_ITEMS §4.7: "keep the survivor's
+// both" — what would break the parent rules is left where it is and counted; state §0.207: "keep the survivor's
 // current parent when the check fails"): a loop (the record merged away moved under the survivor since), a site (the
 // record merged away made one since), an account under the survivor that would not rank below the tier it gets back
 // (one added since), a row under the record merged away that would not rank above it (its tier changed since).

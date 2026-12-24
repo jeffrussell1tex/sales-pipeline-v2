@@ -289,7 +289,7 @@ export function buildQaSeed({ orgId, today, roster }) {
             ...pending, ...approved,
             sentAt: status === 'Sent to Customer' ? at(d(-2)) : null,
             acceptedAt: status === 'Accepted' ? at(o.wonDate || d(-1)) : null,
-            syncedToOpp: status === 'Accepted', createdBy: o.salesRep || admin?.name || null,
+            syncedToOpp: status === 'Accepted', createdBy: admin?.name || null,   // who made it, never the deal's rep (state §0.448)
             notes: null,
         };
     });

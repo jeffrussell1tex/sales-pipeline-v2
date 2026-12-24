@@ -44,10 +44,10 @@ export const textTaskAssigned = async (task, ctx) => {
 const dealNameOf = (deal) => deal.opportunityName || deal.account || 'a deal';
 
 /** A deal handed to a member. */
-export const textDealAssigned = (deal, ctx) => textOwner(deal, ctx, ({ repName, by }) =>
-    smsTemplates.dealAssigned({ repName, dealName: dealNameOf(deal), account: deal.account || '', assignedBy: by, opportunityId: deal.id, orgId: ctx.orgId }));
+export const textDealAssigned = (deal, ctx) => textOwner(deal, ctx, ({ by }) =>
+    smsTemplates.dealAssigned({ dealName: dealNameOf(deal), account: deal.account || '', assignedBy: by, opportunityId: deal.id, orgId: ctx.orgId }));
 
 /** A deal the save moved from `fromStage` to the stage it is in: won, or moved. */
 export const textDealMoved = (deal, fromStage, ctx) => textOwner(deal, ctx, ({ repName, by }) => (deal.stage === 'Closed Won'
-    ? smsTemplates.dealClosedWon({ repName, dealName: dealNameOf(deal), account: deal.account || '', arr: Number(deal.arr) || 0 })
+    ? smsTemplates.dealClosedWon({ repName, dealName: dealNameOf(deal), arr: Number(deal.arr) || 0 })
     : smsTemplates.stageChanged({ dealName: dealNameOf(deal), fromStage: fromStage || '—', toStage: deal.stage, changedBy: by, opportunityId: deal.id, orgId: ctx.orgId })));

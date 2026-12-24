@@ -205,22 +205,20 @@ function SpiffPanel({ spiffs, claims, unread }) {
 export default function HomeTab() {
     const {
         opportunities, accounts, contacts, tasks, activities, settings,
-        currentUser, userRole, canSeeAll, spiffClaims,
+        currentUser, userRole, spiffClaims,
         getStageColor,
-        getKpiColor,
-        visibleAllPipelines, stages,   // every pipeline the caller may see (state §0.328) — the deal links' list
+        visibleAllPipelines,   // every pipeline the caller may see (state §0.328) — the deal links' list
         calendarEvents, calendarConnected, calendarLoading, calendarError, fetchCalendarEvents, calendarRead, calendarPartial,
         setActiveTab, isMobile,
         coachingNotes, coachingNotesError, markCoachingNoteRead, currentUserId, setPressNotices,
         myProfile, myProfileHere, myIdHere, leads,   // myIdHere: my app id once my row is this org's (state §0.350)
         settingsOrgId, activeOrgId,
         setEditingOpp, setShowModal,
-        setEditingTask,
         setTaskRailId, setTaskRailMode,
         setActivityInitialContext, setEditingActivity, setShowActivityModal,
-        meetingPrepEvent, setMeetingPrepEvent,
-        meetingPrepOpen, setMeetingPrepOpen,
-        meetingPrepOppId, setMeetingPrepOppId,
+        setMeetingPrepEvent,
+        setMeetingPrepOpen,
+        setMeetingPrepOppId,
         loads,   // whether each list was read (state §0.294)
     } = useApp();
 
