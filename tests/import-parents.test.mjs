@@ -89,7 +89,7 @@ test('sendLevels: a request that failed whole sends no level after it, and the a
     const two = fakePost();
     const cut = await sendLevels(LEVELS, async (rows, offset) => { const r = await two.post(rows, offset); ok = false; return r; }, { stillOrg: () => ok });
     assert.deepEqual([cut.stopped, two.calls.length], [true, 1], 'the org switched: nothing more sent, and the answer says so');
-    assert.deepEqual(await sendLevels(undefined, post), { stopped: false, res: { landed: [], failed: [], error: null, why: null, unsure: 0, attempted: 0 } });
+    assert.deepEqual(await sendLevels(undefined, post), { stopped: false, res: { landed: [], failed: [], error: null, why: null, unsure: 0, takenRows: [], attempted: 0 } });
 });
 
 test('sendLevels: the first refused row\'s reason and the rows that may have saved reach the Results, whichever level they were in (state §0.420) — RUN', async () => {
@@ -106,11 +106,11 @@ test('sendLevels: the first refused row\'s reason and the rows that may have sav
 
 test("THE GUARD: ModalLayer's account import sends the plan's rows level by level, each level knowing which rows landed; a failed request sends no level after it; an overwrite sends neither the name nor the Parent Account", () => {
     const m = code(read('src/components/layout/ModalLayer.jsx'));
-    assert.ok(m.includes("import { importLevels, sendLevels } from '../../utils/importParents.js';"));
+    assert.ok(m.includes("import { importLevels, sendLevels, withoutTaken } from '../../utils/importParents.js';"));
     // Repointed §0.369: each row's row in the file kept apart, never sent.
     assert.ok(m.includes('const levels = importLevels(newAccounts, () => crypto.randomUUID())\n                            .map((level) => level.map(({ _row: fileRow, ...r }) => { if (Number.isFinite(fileRow)) rowOfId.set(r.id, fileRow); return newAccountRow(r, currentUserId, blankOwnerId); }));'));   // repointed §0.369: each row's blank owner as the import chose
     assert.ok(!/importPasses|importParentId|subsAfterParents|allAccountsSoFar/.test(m), 'no parent found by name in the handler — the plan found it at Preview');
-    assert.ok(m.includes('const sentLevels = await sendLevels(levels,'), 'the levels sent by sendLevels (run above)');
+    assert.ok(m.includes('const sentLevels = await sendLevels(kept.levels,'), 'the levels left once the taken names are out, sent by sendLevels (run above; §0.447)');
     assert.ok(m.includes("(rows, offset) => bulk.postNew('/.netlify/functions/accounts', rows, { onProgress, progressOffset: offset, progressTotal: totalProgress, stillOrg: still }),"), 'each level at its offset, stopping on an org switch');
     assert.ok(m.includes('{ stillOrg: still, onLanded: (landed) => setAccounts(prev => [...prev, ...landed.map(r => ({ ...r, orgId: askedOrg }))]) });'), 'what saved reaches the screen before a failure is said — carrying the org it was sent to (§0.356)');
     // The owners read back by id once every request has answered — never while the overwrite is in flight (§0.356's review).
@@ -118,7 +118,7 @@ test("THE GUARD: ModalLayer's account import sends the plan's rows level by leve
       const sent = body.indexOf('const { res } = sentLevels;'), put = body.indexOf('const ow = await bulk.putBulk('), back = body.indexOf('                        if (created) loadAccounts();\n\n                        return settle(');
       assert.ok(sent > -1 && put > sent && back > put, 'the read-back after the overwrite');
       assert.ok(body.includes('                            created = res.landed.length;\n'), 'what landed counted');
-      assert.ok(body.includes('                            if (!isClean(receipt) && created) loadAccounts();\n                            if (!isClean(receipt)) throw'), 'and read back when a failure ends it first');
+      assert.ok(body.includes('                            if (res.error && created) loadAccounts();\n                            if (res.error) throw'), 'and read back when a failure ends it first');
       assert.equal((body.slice(sent, put).match(/loadAccounts\(\)/g) || []).length, 1, 'REGRESSION: a read begun before the overwrite puts the old values back'); }
     assert.ok(m.includes('if (sentLevels.stopped) return stopped();'));
     assert.ok(m.includes('const { res } = sentLevels;'), 'one receipt for every level');

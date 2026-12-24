@@ -14,8 +14,9 @@
 //   the row, naming each by its parent; a name only accounts merged into another have refuses it, naming the one
 //   it was merged into (the duplicate a merge removed is not made again). Two rows of the file matching one
 //   account refuse both.
-// - Two new rows of one name under one Parent Account cell refuse both (Q6); under different parents both are
-//   made (UKG's twin "Shell - Port Allen", a unit and a site, are real).
+// - Two new rows that make one name — case and outer spaces aside, as the server reads a name (accountNameKey) — refuse
+//   both, whatever their parents: an org has one account of a name (state §0.447; Jeff, 15 Dec, Q22: "A"). Two alike only
+//   as searchKey reads ("Acme Inc", "Acme, Inc.") refuse both under one Parent Account cell (Q6), and are made under two.
 // - A new row's Parent Account is ONE account: a live account of the caller's list or a new row of the file —
 //   two (an account and a row of the file, two accounts, two rows) refuse the row, naming them; a site, a name
 //   only a merged-away account has, no account at all, the row itself, a parent row refused, or a chain that
@@ -25,7 +26,7 @@
 // The caller's own list — a Sales Rep's holds her accounts and the unassigned ones (Q2: "Leave it, decide
 // later"). Pure — no React, no DOM.
 import { searchKey, viaParent } from './searchMatch.js';
-import { unarchived, isMergeArchived, survivorOf, parentLabel, resolveLink, siteOutOfReach, siteNotAccount } from './pickLink.js';
+import { unarchived, isMergeArchived, survivorOf, parentLabel, resolveLink, siteOutOfReach, siteNotAccount, accountNameKey } from './pickLink.js';
 import { parentProblem, parentRefusal, rankOf } from './accountParent.js';
 import { dealKeeps } from './dealAccount.js';
 import { stageToStore } from './stages.js';
@@ -55,6 +56,9 @@ const rowsNamed = (numbers) => {
     return `rows ${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}`;
 };
 const capital = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+// A row whose parent, a row of the file (or several of its name), is refused: refused with it — here at Preview, and by
+// the server's answer (importParents.js withoutTaken).
+export const parentRefusedWords = (text, rows) => `Its parent ${quoted(text)} (${rowsNamed(rows)}) is refused too.`;
 
 // The one live account a name only merged-away accounts have leads to, or null (none, or more than one).
 function survivorNamed(gone, all) {
@@ -139,6 +143,9 @@ export function planAccountImport(records, rowNumbers, accounts) {
         if (idx.length < 2) continue;
         for (const i of idx) refuse(i, 'Account Name', rows[i].name, `${capital(rowsNamed(idx.map(rowOf)))} each make ${quoted(rows[i].name)} under the same Parent Account — keep one of them.`);
     }
+    // Two of one name under different parents too (state §0.447).
+    refuseGroups(groupBy(fresh, (i) => accountNameKey(rows[i].name)), refuse, 'Account Name', (i) => rows[i].name,
+        (idx, i) => `${capital(rowsNamed(idx.map(rowOf)))} each make ${quoted(rows[i].name)} — one account of a name. Keep one of them, or give each its own name.`);
 
     // 4. Each new row's parent: one account of the list or one new row of the file, placed parents first. Every new
     // row of the file counts as one of its name — a refused twin too: a name three rows have is no one row because
@@ -177,7 +184,7 @@ export function planAccountImport(records, rowNumbers, accounts) {
                 // order of the file (the review of 3a).
                 if (rowsOf.length > 1 && rowsOf.some((j) => !refused.has(j) && !placed.has(j))) { waiting.push(i); continue; }
                 if (rowsOf.length > 1 && rowsOf.every((j) => refused.has(j))) {
-                    refuse(i, field, text, `Its parent ${quoted(text)} (${rowsNamed(rowsOf.map(rowOf))}) is refused too.`);
+                    refuse(i, field, text, parentRefusedWords(text, rowsOf.map(rowOf)));
                     moved = true;
                     continue;
                 }
@@ -197,7 +204,7 @@ export function planAccountImport(records, rowNumbers, accounts) {
                 }
                 if (rowsOf.length === 1) {
                     const j = rowsOf[0];
-                    if (refused.has(j)) { refuse(i, field, text, `Its parent ${quoted(text)} (row ${rowOf(j)}) is refused too.`); moved = true; continue; }
+                    if (refused.has(j)) { refuse(i, field, text, parentRefusedWords(text, [rowOf(j)])); moved = true; continue; }
                     if (!placed.has(j)) { waiting.push(i); continue; }
                     const up = placed.get(j);
                     if (up.tier === 'site') refuse(i, field, text, parentRefusal('site', rows[j].name));
@@ -223,7 +230,7 @@ export function planAccountImport(records, rowNumbers, accounts) {
         let j = upOf(i);
         for (let n = 0; j !== undefined && j !== i && n < pending.length; n++) j = upOf(j);
         if (j === i) refuse(i, 'Parent Account', rows[i].parentAccount, 'Its Parent Account leads back to this row — a chain of parents in this file closes on itself.');
-        else refuse(i, 'Parent Account', rows[i].parentAccount, `Its parent ${quoted(rows[i].parentAccount)} (row ${rowOf(upOf(i))}) is refused too.`);
+        else refuse(i, 'Parent Account', rows[i].parentAccount, parentRefusedWords(rows[i].parentAccount, [rowOf(upOf(i))]));
     }
 
     // The rows kept, in the file's order; the conflicts index into them.

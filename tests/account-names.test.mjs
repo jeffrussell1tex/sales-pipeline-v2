@@ -2,7 +2,7 @@
 // duplicates"; guide §18b192). A create or a rename to a name another live account of the org has is refused in words, nothing
 // written; pairs that stand are left as they are. THE GUARD: the accounts endpoint run with the database faked
 // (tests/gates/engine.mjs), the picker and its foot mounted; the race itself runs on the real database
-// (tests/integration/accounts.itest.mjs, "§0.378").
+// (tests/integration/accounts.itest.mjs, "§0.378"; an import's, tests/integration/import-names.itest.mjs, §0.447).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createElement } from 'react';
@@ -150,6 +150,157 @@ test('AN7 a rename whose guard aborted asks the name again: a twin found is refu
     assert.deepEqual([lost.status, lost.body.code, batches(lost).length], [403, undefined, 2], 'REGRESSION: a rep\'s claim refused beside a name asked answered as the name — asked again, then the claim\'s own answer');
     const other = await run('PUT', { id: 'x1', name: 'Ineos' }, { auth: REP });
     assert.deepEqual([other.status, twinReads(other)], [403, 0], 'a rep learns nothing of a name on a row they may not save');
+});
+
+// ── An import (state §0.447; the batch plan's step 106; Jeff, 15 Dec, Q22: "A", Q23: "A") ──────────────────────────────
+
+const boom = (code) => Object.assign(new Error(code), { cause: { code } });
+const LOCKS = "select pg_advisory_xact_lock(s.k) from (select distinct hashtext($1 || lower(btrim(r.name))) as k from jsonb_to_recordset($2::jsonb) as r(id text, name text) order by k) s";
+const CHECK = 'select 1 / (case when (select count(*) from "accounts", jsonb_to_recordset($1::jsonb) as r(id text, name text) where "accounts"."org_id" = $2 and "accounts"."id" <> r.id and "accounts"."merge_archived" is not true and lower(btrim("accounts"."name")) = lower(btrim(r.name))) = 0 then 1 else 0 end)';
+const isTwinsRead = (op) => op.kind === 'select' && op.table === 'accounts' && !!op.fields && 'rowId' in op.fields;
+const live = (id, name, more = {}) => ({ id, orgId: 'org_a', name, ownerId: 'usr_me', parentAccountId: null, accountTier: 'account', mergeArchived: false, ...more });
+const key = (v) => String(v).replace(/^ +| +$/g, '').toLowerCase();
+// The org's accounts, kept as an import writes them. A statement on names matches as its own SQL says: a condition its text
+// leaves out holds nothing back. `before(n, kept)` — what another member did before the n-th batch ran; `bad` — a name Postgres refuses.
+const importing = async (body, { auth = ADMIN, standing = [], qs = {}, before = () => {}, bad = null, lost = () => false, read = null } = {}) => {
+    invalidateRoster();
+    const kept = standing.map((a) => ({ ...a })), seen = new Map(), landed = [];
+    const twinsOf = ({ text, params }) => {
+        const asked = JSON.parse(params.find((p) => typeof p === 'string' && p.startsWith('[')));
+        return asked.flatMap((r) => kept.filter((a) => key(a.name) === key(r.name)
+            && (!/"org_id" = \$/.test(text) || params.includes(a.orgId)) && (!/"id" <> r\.id/.test(text) || a.id !== r.id) && (!/"merge_archived" is not true/.test(text) || !a.mergeArchived)).map((a) => ({ ...a, rowId: r.id })));
+    };
+    // A batch lands whole or not at all: whether its names' check, or the test, refuses it is asked once, as it starts.
+    const refused = () => {
+        const b = G.ops.findLast((o) => o.kind === 'batch');
+        if (!b) return false;
+        if (!seen.has(b)) {
+            before(seen.size + 1, kept);
+            const check = b.list.find((o) => o.kind === 'execute' && o.sql().text === CHECK);
+            seen.set(b, lost(seen.size + 1) || (!!check && twinsOf(check.sql()).length > 0));
+        }
+        return seen.get(b);
+    };
+    Object.assign(G, { ops: [], sql: true, auth, execute: () => { if (refused()) throw boom('22012'); return []; }, rows: (op) => {
+        if (op.table === 'users') return auth === REP ? [OLIVE, ME] : [ME, OLIVE];
+        if (op.table !== 'accounts') return [];
+        if (isTwinsRead(op)) { if (read) read(); return twinsOf(op.sql()); }
+        if (op.kind === 'insert') {
+            if (refused()) throw boom('22012');
+            if (op.given.some((r) => r.name === bad)) throw boom('22P02');
+            if (op.given.some((r) => kept.some((a) => a.id === r.id))) throw boom('23505');
+            kept.push(...op.given.map((r) => ({ mergeArchived: false, ...r }))); landed.push(...op.given.map((r) => r.id));
+            return op.given;
+        }
+        if (op.kind === 'update') { const strays = kept.filter((a) => landed.includes(a.id) && a.parentAccountId && !kept.some((p) => p.id === a.parentAccountId)); for (const a of strays) Object.assign(a, op.given); return strays; }
+        const q = op.sql();
+        return kept.filter((a) => !/"accounts"\."id" in \(/.test(q.text) || q.params.includes(a.id));
+    } });
+    const r = await (await load('accounts'))({ httpMethod: 'POST', headers: {}, queryStringParameters: qs, body: JSON.stringify(body) }, {});
+    return { status: r.statusCode, body: JSON.parse(r.body), text: r.body, ops: G.ops, kept, landed };
+};
+const batchesOf = (r) => r.ops.filter((o) => o.kind === 'batch').map((b) => b.list.map((o) => (o.kind === 'insert' ? { ids: o.given.map((x) => x.id) } : o.sql())));
+const HERE = (name) => `An account named “${name}” already exists — reload the page, then import this row again.`;
+const HIDDEN = "An account of this name exists that you can't open — ask an Admin.";
+const AROUND = 'The accounts around these rows changed while they were saving — import these rows again.';
+
+test('AN11 an import makes no second account of a name: that row refused, by its row, the others land; the same file sent again after a lost answer makes none', async () => {
+    const r = await importing([{ id: 'n1', name: '  ineos ' }, { id: 'n2', name: 'Arkema' }, { id: 'n3', name: 'Yak' }], { standing: [INEOS] });
+    assert.equal(r.status, 201, r.text);
+    assert.deepEqual([r.body.inserted, r.body.insertedIds, r.body.failed], [2, ['n2', 'n3'], [{ id: 'n1', error: HERE('INEOS'), code: NAME_TAKEN, field: 'name' }]], 'REGRESSION: a second INEOS imported');
+    assert.deepEqual(r.landed, ['n2', 'n3']);
+    const again = await importing([{ id: 'm1', name: 'Arkema' }, { id: 'm2', name: 'Yak' }, { id: 'm3', name: 'Zed' }], { standing: r.kept });
+    assert.deepEqual([again.landed, again.body.failed.map((f) => f.id)], [['m3'], ['m1', 'm2']], 'what landed is refused in words, the rest lands');
+    const all = await importing([{ id: 'n1', name: 'Ineos' }], { standing: [INEOS] });
+    assert.deepEqual([all.status, all.body.inserted, all.body.insertedIds, all.body.timedOut, batchesOf(all).length, all.ops.some((o) => o.kind === 'insert')], [201, 0, [], false, 0, false], 'nothing left: nothing sent, no audit row');
+});
+
+test('AN12 the words say no more than the member may read: an account they may open is named; another rep\'s is not — nor its id, nor its owner; of a pair, the one they may open speaks', async () => {
+    const HID = live('acc_hid', 'Hidden Co', { ownerId: 'usr_me' });
+    const words = async (auth, standing, qs) => { const r = await importing([{ id: 'n1', name: 'HIDDEN CO ' }], { auth, standing, qs }); return [r.body.failed?.[0]?.error ?? r.body.taken?.[0]?.error, r.text]; };
+    for (const qs of [{}, { check: 'owners' }]) {
+        assert.equal((await words(ADMIN, [HID], qs))[0], HERE('Hidden Co'));
+        const [said, body] = await words(REP, [HID], qs);
+        assert.equal(said, HIDDEN);
+        for (const bit of ['Hidden Co', 'acc_hid', 'usr_me']) assert.ok(!body.includes(bit), `REGRESSION: a rep told ${bit} of another rep's account`);
+        assert.equal((await words(REP, [{ ...HID, ownerId: 'usr_olive' }], qs))[0], HERE('Hidden Co'), 'her own');
+        assert.equal((await words(REP, [{ ...HID, ownerId: null }], qs))[0], HERE('Hidden Co'), 'one nobody owns');
+        const pair = [HID, live('acc_2', 'Hidden co', { ownerId: 'usr_olive' })];
+        for (const two of [pair, [...pair].reverse()]) assert.equal((await words(REP, two, qs))[0], HERE('Hidden co'), 'the one of the two she may open');
+    }
+});
+
+test('AN13 every batch of an import opens with the org\'s lock and its accounts as read (under a parent), then the names\' locks, then the names\' check, then its rows — each slice of a failed one too, over the whole list', async () => {
+    const top = live('p1', 'Shell');
+    const rows = ['Ann Co', 'Bad Co', 'Cam Co', 'Dee Co'].map((name, i) => ({ id: `n${i + 1}`, name, ...(i === 0 ? { parentAccountId: 'p1' } : {}) }));
+    const r = await importing(rows, { standing: [top], bad: 'Bad Co' });
+    assert.deepEqual([r.status, r.landed, r.body.failed], [201, ['n1', 'n3', 'n4'], [{ id: 'n2', error: 'This row could not be saved.' }]], r.text);
+    const all = batchesOf(r);
+    assert.deepEqual(all.map((b) => b.at(-1).ids), [['n1', 'n2', 'n3', 'n4'], ['n1', 'n2'], ['n1'], ['n2'], ['n3', 'n4']], 'the failed chunk halved to the row at fault; the names of the rows that landed never held against the rest');
+    const named = JSON.stringify(rows.map(({ id, name }) => ({ id, name })));
+    for (const b of all) {
+        assert.equal(b.length, 5);
+        assert.deepEqual(b[0].params, ['accountTree:org_a']);
+        assert.match(b[1].text, /^with r as \(select \* from jsonb_to_recordset\(/);
+        assert.deepEqual(b.slice(2, 4), [{ text: LOCKS, params: ['accountName:org_a:', named] }, { text: CHECK, params: [named, 'org_a'] }]);
+    }
+    // One lock for a name, whoever takes it: a create's own key, over the same org's text.
+    const single = await run('POST', { id: 'n1', name: 'Arkema' }, { twins: [] });
+    const lock = batches(single)[0].list[0].sql();
+    assert.deepEqual([lock.text.includes('hashtext($1 || lower(btrim($2)))'), lock.params[0]], [true, 'accountName:org_a:']);
+    const flat = await importing([{ id: 'n1', name: 'Ann Co' }, { id: 'n2' }]);
+    assert.deepEqual(batchesOf(flat), [[{ text: LOCKS, params: ['accountName:org_a:', '[{"id":"n1","name":"Ann Co"}]'] }, { text: CHECK, params: ['[{"id":"n1","name":"Ann Co"}]', 'org_a'] }, { ids: ['n1', 'n2'] }]], 'no parent: no org\'s lock; a row with no name asks none');
+    const under = await importing([{ id: 'n1', name: 'Ineos', parentAccountId: 'p1' }, { id: 'n2', name: 'Yak' }], { standing: [INEOS, top] });
+    assert.deepEqual(batchesOf(under).map((b) => b.map((s) => s.text || s.ids)), [[LOCKS, CHECK, ['n2']]], 'a refused row\'s parent holds nothing');
+    const unnamed = await importing([{ id: 'n1', parentAccountId: 'p1' }], { standing: [top] });
+    assert.deepEqual(batchesOf(unnamed).map((b) => [b.length, b[0].params, b[2].ids]), [[3, ['accountTree:org_a'], ['n1']]], 'a parent and no name: the org\'s lock, its accounts, the row');
+    const none = await importing([{ id: 'n2' }, { id: 'n3', name: '  ' }]);
+    assert.deepEqual([none.landed, batchesOf(none).length, none.ops.some(isTwinsRead)], [['n2', 'n3'], 0, false], 'no name and no parent: nothing asked');
+    const one = r.ops.find(isTwinsRead).sql();
+    assert.equal(one.text, 'select r.id as "rowId", "accounts"."id", "accounts"."name", "accounts"."owner_id", "accounts"."merge_archived" from "accounts" inner join jsonb_to_recordset($1::jsonb) as r(id text, name text) on (lower(btrim("accounts"."name")) = lower(btrim(r.name)) and "accounts"."id" <> r.id) where ("accounts"."org_id" = $2 and "accounts"."merge_archived" is not true)');
+    assert.deepEqual([one.params, r.ops.filter(isTwinsRead).length], [[named, 'org_a'], 1], 'one read for the list, by the check\'s own key');
+});
+
+test('AN14 a name taken between the read and the write: judged again, that row refused and the rest land; lost again, refused in words with nothing landed; lost after a first part landed, said on the rest', async () => {
+    const file = [{ id: 'n1', name: 'Zed' }, { id: 'n2', name: 'Yak' }];
+    const once = await importing(file, { before: (n, kept) => { if (n === 1) kept.push(live('acc_z', 'ZED')); } });
+    assert.deepEqual([once.status, once.landed, once.body.failed], [201, ['n2'], [{ id: 'n1', error: HERE('ZED'), code: NAME_TAKEN, field: 'name' }]], 'REGRESSION: two members importing one name both land');
+    assert.equal(batchesOf(once).length, 2);
+    const twice = await importing(file, { lost: () => true });
+    assert.deepEqual([twice.status, twice.body, twice.landed, batchesOf(twice).length], [409, { error: AROUND, code: 'stale' }, [], 2]);
+    const long = Array.from({ length: 401 }, (_, i) => ({ id: `n${i}`, name: `New ${i}` }));
+    const late = await importing(long, { before: (n, kept) => { if (n === 2) kept.push(live('acc_z', 'new 400')); } });
+    assert.deepEqual([late.status, late.body.inserted, late.body.failed], [201, 400, [{ id: 'n400', error: AROUND }]], late.text.slice(0, 200));
+});
+
+test('AN15 the import\'s check answers the rows of a taken name beside the count, nothing written; an owner refusal comes first and whole; a merged-away twin, the row\'s own id, a blank name and another org\'s account are no twin', async () => {
+    const qs = { check: 'owners' };
+    const file = [{ id: 'n1', name: 'Ineos' }, { id: 'n2', name: 'Arkema' }, { id: 'n3', name: 'Own' }, { id: 'n4', name: '' }, { id: 'n5', name: 'Away' }];
+    const standing = [INEOS, live('acc_m', 'ARKEMA', { mergeArchived: true }), live('n3', 'Own'), live('acc_b', ''), live('acc_o', 'Away', { orgId: 'org_b' })];
+    const r = await importing(file, { standing, qs });
+    assert.deepEqual([r.status, r.body], [200, { checked: 5, taken: [{ id: 'n1', error: HERE('INEOS') }] }]);
+    assert.ok(!r.ops.some((o) => o.kind !== 'select'), 'nothing written');
+    assert.deepEqual((await importing(file.slice(1), { standing, qs })).body, { checked: 4, taken: [] }, 'always a list');
+    assert.deepEqual((await importing([], { qs })).body, { checked: 0, taken: [] });
+    const owner = await importing([...file, { id: 'n6', name: 'Six', accountOwner: 'Nobody Here' }], { standing, qs });
+    assert.deepEqual([owner.status, 'taken' in owner.body, owner.ops.some(isTwinsRead)], [400, false, false]);
+    const sent = await importing(file, { standing });
+    assert.deepEqual([sent.landed, sent.body.failed.map((f) => [f.id, f.error])], [['n2', 'n4', 'n5'], [['n1', HERE('INEOS')], ['n3', 'That id is already in use.']]], 'the write judges alike; a row that landed before is answered as its id is');
+});
+
+test('AN16 two rows of one request that make one name are both refused; a sub-account sent under a refused row lands with no parent, counted', async () => {
+    const r = await importing([{ id: 'n1', name: 'Port Allen' }, { id: 'n2', name: ' PORT ALLEN', parentAccountId: 'n4' }, { id: 'n3', name: 'Yak' }, { id: 'n4', name: 'Shell' }]);
+    assert.deepEqual([r.landed, r.body.failed.map((f) => [f.id, f.error, f.code])], [['n3', 'n4'], [['n1', 'Two rows of this import make “Port Allen”. Keep one of them.', NAME_TAKEN], ['n2', 'Two rows of this import make “PORT ALLEN”. Keep one of them.', NAME_TAKEN]]]);
+    const below = await importing([{ id: 'n1', name: 'Ineos' }, { id: 'n2', name: 'Ineos Lane', parentAccountId: 'n1' }], { standing: [INEOS] });
+    assert.deepEqual([below.landed, below.body.failed.map((f) => f.id), below.body.linksCleared], [['n2'], ['n1'], 1]);
+    assert.equal(below.kept.find((a) => a.id === 'n2').parentAccountId, null, 'REGRESSION: a sub-account under an account that was never made');
+});
+
+test('AN17 the names not read: the import and its check fail whole, nothing written', async () => {
+    for (const qs of [{}, { check: 'owners' }]) {
+        const r = await importing([{ id: 'n1', name: 'Ineos' }], { standing: [INEOS], qs, read: () => { throw boom('57P01'); } });
+        assert.deepEqual([r.status, r.landed, r.ops.some((o) => o.kind !== 'select')], [500, [], false], 'REGRESSION: a failed read taken for no twin');
+    }
 });
 
 // ── The picker ─────────────────────────────────────────────────────────────────────────────────────────────────────────

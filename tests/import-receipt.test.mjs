@@ -10,7 +10,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
     emptyReceipt, mergeReceipts, receiptFromInsert, receiptFromUpdate,
-    receiptFromPreflight, isClean, isPartial, describeReceipt,
+    receiptFromPreflight, receiptFromRefused, isClean, isPartial, describeReceipt,
     ImportError, receiptFromError,
 } from '../src/utils/importReceipt.js';
 
@@ -72,12 +72,19 @@ test('merging the phases of one import sums the counts', () => {
     invariant(r);
 });
 
-test('the first error wins, because later phases never ran', () => {
-    const r = mergeReceipts(
-        receiptFromInsert({ attempted: 3, landed: [], error: 'accounts failed' }),
-        receiptFromUpdate({ attempted: 0, updated: 0, error: 'second' }),
-    );
-    assert.equal(r.error, 'accounts failed');
+test('the rows the server refused are joined over the phases, counted as refused, outside attempted (state §0.447)', () => {
+    const row = (rowNumber) => ({ rowNumber, field: 'Account Name', value: 'Zed', why: 'Taken.' });
+    const r = mergeReceipts(receiptFromPreflight({ refused: 1 }), receiptFromRefused([row(2), row(5)]), { ...receiptFromInsert({ attempted: 2, landed: [{}] }), refusedRows: [row(7)] });
+    assert.deepEqual([r.refused, r.failed, r.attempted, r.refusedRows], [3, 1, 2, [row(2), row(5), row(7)]]);
+    invariant(r);
+    assert.equal(isClean(receiptFromRefused([row(2)])), false);
+    assert.equal(isClean(receiptFromRefused([])), true);
+});
+
+test('each error is said, once: the overwrites go on after a row refused by itself (state §0.447)', () => {
+    const said = (...errors) => mergeReceipts(...errors.map((error) => ({ ...emptyReceipt(), error }))).error;
+    assert.deepEqual([said('one.', 'two.'), said('one.', 'one.'), said(null, 'two.', null), said(null, null)], ['one. two.', 'one.', 'two.', null], 'REGRESSION (§0.447): why the overwrites did not save was said nowhere');
+    assert.deepEqual([said('Down (ref a)', 'Down (ref b)'), said('Too many requests', 'Rea is off.'), said('Down (ref a)', 'Down (ref b). 400 rows were saved.')], ['Down (ref a)', 'Too many requests. Rea is off.', 'Down (ref b). 400 rows were saved.'], 'one failure twice is one, and two never run together');
 });
 
 test('merging nothing, or holes, yields an empty receipt rather than NaN', () => {

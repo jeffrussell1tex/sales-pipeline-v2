@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useDraggable, useResizable } from '../../hooks/useDraggable';
-import ResizeHandles from '../../hooks/ResizeHandles';
+import ImportWindow, { MappingRows, priBtn, secBtn } from './ImportWindow.jsx';
 import { autoMapHeaders } from '../../utils/csvAutoMap';
 import { mapCsvRows, describeDropped, filledCells } from '../../utils/csvMapping';
 import { parseCsv, readCsvFile, NOT_UTF8 } from '../../utils/csvCells.js';   // the one CSV parser (state §0.332)
@@ -15,6 +15,7 @@ import { DEFAULT_INVITE_EXPIRY_DAYS } from '../../utils/inviteExpiry.js';
 import { T } from '../../tokens.js';
 import { useApp } from '../../AppContext';
 import { useEscapeLayer } from '../../hooks/useEscapeLayer';
+import { plural, pluralise } from '../../utils/plural.js';
 // Who an import's rows are (state §0.369): the words, the deals, contacts and accounts imports' blank owner choice by id, held
 // while the team is unread.
 import { importOwnerWords, blankOwnerIdOf } from '../../utils/importRows';
@@ -26,12 +27,8 @@ import OwnerSelect from '../ui/OwnerSelect.jsx';
 // The blank owner choice each import offers an Admin or a Manager (state §0.369; Jeff, 18 Dec: "Pick on the import", "offer
 // the same choice on contacts and accounts imports"): its words. The contacts file maps no owner column, so every new contact.
 const BLANK_CHOICE = Object.freeze({ opportunities: 'Rows with no Sales Rep go to', accounts: 'Rows with no Account Owner go to', contacts: 'New contacts go to' });
-// The record each choice's member owns — whose words a member it holds that its options leave out is drawn in.
+// The record a row makes: a count's noun, and whose words a member the choice holds that its options leave out is drawn in.
 const BLANK_ENTITY = Object.freeze({ opportunities: 'opportunity', accounts: 'account', contacts: 'contact' });
-
-const modalActions = { display:'flex', justifyContent:'flex-end', gap:8, marginTop:20, paddingTop:16, borderTop:`1px solid ${T.border}` };
-const priBtn = { padding:'8px 16px', background:T.ink, color:T.surface, border:'none', borderRadius:T.r, fontSize:12.5, fontWeight:600, cursor:'pointer', fontFamily:T.sans };
-const secBtn = { padding:'8px 16px', background:T.surface, color:T.ink, border:`1px solid ${T.borderStrong}`, borderRadius:T.r, fontSize:12.5, fontWeight:600, cursor:'pointer', fontFamily:T.sans };
 
 // ---------------------------------------------------------------------------
 // Duplicate detection helpers
@@ -102,7 +99,7 @@ const recordLabel = (rec, importType) => {
 export default function CsvImportModal({ importType, contacts, accounts, opportunities, users, teams, territories, stages = null, dealPipeline = '', onClose, onImportContacts, onImportAccounts, onImportOpportunities, onImportUsers }) {
     // steps: upload → mapping → preview → conflicts (if any) → results
     const [step, setStep] = useState('upload');
-    const { dragHandleProps, dragOffsetStyle, overlayStyle, clickCatcherStyle, clickCatcherProps, containerRef, onTop } = useDraggable();
+    const { dragHandleProps, dragOffsetStyle, overlayStyle, clickCatcherProps, containerRef, onTop } = useDraggable();
     const { size, getResizeHandleProps } = useResizable(800, 580, 520, 380);
     const [csvHeaders, setCsvHeaders] = useState([]);
     const [csvRows, setCsvRows] = useState([]);
@@ -367,6 +364,8 @@ export default function CsvImportModal({ importType, contacts, accounts, opportu
         // keeps what is stored (state §0.216; Jeff, 30 Oct, Q14: "Keep what's stored"; csvMapping.js filledCells).
         const overwrites = resolvedConflicts
             .filter(c => c.action === 'overwrite')
+            // A contact's Overwrite carries its row too: one whose Company is refused is listed by it (state §0.447).
+            .map(c => (importType === 'contacts' ? { ...c, incoming: fileRowOf(c.incoming, c.incomingIndex) } : c))
             .map(c => ({ ...filledCells(c.incoming), _existingId: c.existing.id }));
 
         const skippedCount = resolvedConflicts.filter(c => c.action === 'skip').length;
@@ -375,6 +374,8 @@ export default function CsvImportModal({ importType, contacts, accounts, opportu
         // failure; both belong on the receipt, because an import that discarded
         // six rows before sending them is not a clean import.
         const preflight = receiptFromPreflight({ skipped: skippedCount, dropped: droppedCount, refused: refused.length });
+        // The rows the import itself refused, by their rows in the file, beside the ones Preview did (state §0.447).
+        const listRefused = (receipt) => setRefusedRows([...refused, ...(receipt?.refusedRows || [])].sort((a, b) => a.rowNumber - b.rowNumber));
 
         try {
             let result;
@@ -395,6 +396,7 @@ export default function CsvImportModal({ importType, contacts, accounts, opportu
             } else {
                 throw new Error(`Unknown import type: "${importType}"`);
             }
+            listRefused(result);
             setImportStats(mergeReceipts(preflight, result || emptyReceipt()));
         } catch (err) {
             // The handlers throw an ImportError carrying a receipt, so the
@@ -405,6 +407,7 @@ export default function CsvImportModal({ importType, contacts, accounts, opportu
             // rendered "1 of 5 records saved": both numbers wrong, in the
             // reassuring direction. Guide 18b15.
             const fromHandler = receiptFromError(err);
+            listRefused(fromHandler);
             setImportStats(mergeReceipts(
                 preflight,
                 // No receipt means a bug in a handler, not a counted partial
@@ -500,11 +503,9 @@ export default function CsvImportModal({ importType, contacts, accounts, opportu
         padding: '10px 14px',
     });
 
-    const entityLabel = importType === 'contacts' ? 'contacts'
-        : importType === 'opportunities' ? 'opportunities'
-        : importType === 'users' ? 'team members'
-        : 'accounts';
     const isUsers = importType === 'users';
+    const entity = BLANK_ENTITY[importType];   // none for a team member
+    const entityLabel = isUsers ? 'team members' : pluralise(entity);
 
     // ---------------------------------------------------------------------------
     // Step indicator
@@ -524,6 +525,98 @@ export default function CsvImportModal({ importType, contacts, accounts, opportu
 
     const currentStepIdx = visibleSteps.indexOf(step);
 
+    // Review's list: who gets an invitation.
+    const skipIdx = new Set(conflicts.map(c => c.incomingIndex));
+    const toInvite = isUsers && step === 'conflicts'
+        ? previewData.filter((_, idx) => !skipIdx.has(idx)).map(r => inviteFrom(r, { teams, territories }))
+        : [];
+    const none = toInvite.length === 0;
+    const r = importStats || emptyReceipt();   // what the Results say
+    const clean = isClean(r);
+
+    // ---------------------------------------------------------------------------
+    // Each step's buttons, in the window's footer (state §0.447)
+    // ---------------------------------------------------------------------------
+
+    const working = (words) => (
+        <>
+            <span style={{
+                width: '14px', height: '14px', border: '2px solid rgba(255,255,255,0.4)',
+                borderTopColor: 'white', borderRadius: '50%',
+                animation: 'spin 0.7s linear infinite', display: 'inline-block', flexShrink: 0
+            }} />
+            {words}
+        </>
+    );
+
+    // No way back, and so to Cancel or a second file, while an import is out (state §0.447; guide §18b127).
+    const backBtn = { ...secBtn, ...(importing ? { opacity: 0.5, cursor: 'default' } : null) };
+    const footer = (
+        <>
+            {step === 'upload' && (
+                <button type="button" style={secBtn} onClick={onClose}>Cancel</button>
+            )}
+            {step === 'mapping' && (
+                <>
+                    <button type="button" style={secBtn} onClick={() => setStep('upload')}>← Back</button>
+                    <button type="button" style={priBtn} onClick={() => setStep('preview')}>
+                        Preview Import →
+                    </button>
+                </>
+            )}
+            {step === 'preview' && (
+                <>
+                    <button type="button" style={backBtn} disabled={importing} onClick={() => setStep('mapping')}>← Back</button>
+                    <button
+                        type="button"
+                        onClick={handleCheckDuplicates}
+                        disabled={importing || choiceUnread || previewData.length === 0}
+                        style={{ ...priBtn, display: 'flex', alignItems: 'center', gap: '8px', opacity: (importing || choiceUnread || previewData.length === 0) ? 0.5 : 1, cursor: previewData.length === 0 ? 'not-allowed' : 'pointer' }}
+                    >
+                        {importing ? working(importProgress > 0 ? `Saving… ${importProgress}%` : 'Checking…')
+                            : isUsers ? 'Review →' : 'Check for Duplicates →'}
+                    </button>
+                </>
+            )}
+            {step === 'conflicts' && isUsers && (
+                <>
+                    <button type="button" style={backBtn} disabled={importing} onClick={() => setStep('preview')}>← Back</button>
+                    <button
+                        type="button"
+                        onClick={handleImportFromConflicts}
+                        disabled={importing || none}
+                        style={{ ...priBtn, display: 'flex', alignItems: 'center', gap: '8px', opacity: (importing || none) ? 0.5 : 1, cursor: none ? 'not-allowed' : 'pointer' }}
+                    >
+                        {importing ? working(importProgress > 0 ? `Sending… ${importProgress}%` : 'Sending…') : (
+                            <>Send {toInvite.length} invitation{toInvite.length === 1 ? '' : 's'} →</>
+                        )}
+                    </button>
+                </>
+            )}
+            {step === 'conflicts' && !isUsers && (
+                <>
+                    <button type="button" style={backBtn} disabled={importing} onClick={() => setStep('preview')}>← Back</button>
+                    <button
+                        type="button"
+                        onClick={handleImportFromConflicts}
+                        disabled={importing || choiceUnread}
+                        style={{ ...priBtn, display: 'flex', alignItems: 'center', gap: '8px', opacity: importing ? 0.8 : choiceUnread ? 0.5 : 1 }}
+                    >
+                        {importing ? working(importProgress > 0 ? `Saving… ${importProgress}%` : 'Saving…')
+                            : `Import ${plural(previewData.length - conflicts.filter(c => c.action === 'skip').length, entity)} →`}
+                    </button>
+                </>
+            )}
+            {step === 'results' && (
+                <>
+                    {/* No second Import over rows that may have saved (state §0.261): their ids were this run's — Close and reload. */}
+                    {!clean && !r.maybe && <button style={secBtn} onClick={() => setStep('preview')}>← Back</button>}
+                    <button style={priBtn} onClick={onClose}>{clean ? 'Done' : 'Close'}</button>
+                </>
+            )}
+        </>
+    );
+
     // ---------------------------------------------------------------------------
     // Render
     // ---------------------------------------------------------------------------
@@ -531,85 +624,12 @@ export default function CsvImportModal({ importType, contacts, accounts, opportu
     return (
         <>
         <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
-        <div style={{ ...overlayStyle }} />
-        <div {...clickCatcherProps} />
-        <div
-            ref={containerRef}
-            onClick={e => e.stopPropagation()}
-            style={{
-                ...dragOffsetStyle,
-                width: size.w,
-                height: size.h,
-                overflow: 'hidden',   // the body below scrolls; the shell clips, so its corners stay round (state §0.213)
-                background: T.surface,
-                borderRadius: '12px',
-                boxShadow: '0 12px 40px rgba(0,0,0,0.18)',
-                border: `1px solid ${T.border}`,
-                display: 'flex',
-                flexDirection: 'column',
-            }}
+        <ImportWindow
+            drag={{ dragHandleProps, dragOffsetStyle, overlayStyle, clickCatcherProps, containerRef }}
+            size={size} getResizeHandleProps={getResizeHandleProps}
+            title={`Import ${importType === 'contacts' ? 'Contacts' : importType === 'opportunities' ? 'Opportunities' : isUsers ? 'Team Members' : 'Accounts'} from CSV`}
+            steps={visibleLabels} at={currentStepIdx} importing={importing} onClose={onClose} footer={footer}
         >
-            {/* ── Header ── */}
-            <h2 {...dragHandleProps} style={{
-                margin: 0,
-                padding: '16px 20px',
-                background: '#1c1917',
-                color: T.surface,
-                fontSize: '15px',
-                fontWeight: '600',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                borderRadius: '12px 12px 0 0',
-                cursor: 'grab',
-                userSelect: 'none',
-                flexShrink: 0,
-            }}>
-                Import {importType === 'contacts' ? 'Contacts' : importType === 'opportunities' ? 'Opportunities' : isUsers ? 'Team Members' : 'Accounts'} from CSV
-                <button
-                    onClick={() => { if (!importing) onClose(); }} disabled={importing}
-                    style={{ background: 'rgba(255,255,255,0.1)', border: 'none', color: T.surface, borderRadius: '6px', width: '28px', height: '28px', fontSize: '18px', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', lineHeight: 1 }}
-                >×</button>
-            </h2>
-
-            {/* ── Step indicator ── */}
-            <div style={{ padding: '12px 24px', borderBottom: `1px solid ${T.border}`, flexShrink: 0, overflowX: 'auto' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 0 }}>
-                    {visibleLabels.map((label, idx) => {
-                        const isDone = idx < currentStepIdx;
-                        const isActive = idx === currentStepIdx;
-                        return (
-                            <React.Fragment key={label}>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                                    <div style={{
-                                        width: '22px', height: '22px', borderRadius: '50%',
-                                        display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                        fontSize: '11px', fontWeight: '600', flexShrink: 0,
-                                        background: isDone ? T.ok : isActive ? '#1c1917' : T.surface2,
-                                        color: isDone ? T.surface : isActive ? T.surface : T.inkMuted,
-                                        border: isDone || isActive ? 'none' : `1px solid ${T.border}`,
-                                    }}>
-                                        {isDone ? '✓' : idx + 1}
-                                    </div>
-                                    <span style={{
-                                        fontSize: '12px',
-                                        fontWeight: isActive ? '600' : '400',
-                                        color: isActive ? '#1c1917' : isDone ? T.inkMid : T.inkMuted,
-                                        whiteSpace: 'nowrap',
-                                    }}>{label}</span>
-                                </div>
-                                {idx < visibleLabels.length - 1 && (
-                                    <div style={{ flex: 1, height: '1px', background: T.border, margin: '0 8px', minWidth: '12px' }} />
-                                )}
-                            </React.Fragment>
-                        );
-                    })}
-                </div>
-            </div>
-
-            {/* ── Body ── */}
-            <div style={{ flex: 1, overflowY: 'auto', padding: '20px 24px' }}>
-
                 {/* ── Step: Upload ── */}
                 {step === 'upload' && (
                     <div>
@@ -647,9 +667,6 @@ export default function CsvImportModal({ importType, contacts, accounts, opportu
                                 {parseError}
                             </div>
                         )}
-                        <div style={modalActions}>
-                            <button type="button" style={secBtn} onClick={onClose}>Cancel</button>
-                        </div>
                     </div>
                 )}
 
@@ -659,54 +676,11 @@ export default function CsvImportModal({ importType, contacts, accounts, opportu
                         <p style={{ color: T.inkMid, marginBottom: '16px', fontSize: '14px' }}>
                             Found <strong>{csvRows.length}</strong> rows and <strong>{csvHeaders.length}</strong> columns. Map your CSV columns to app fields:
                         </p>
-                        <div style={{ display: 'grid', gap: '12px', marginBottom: '24px' }}>
-                            {appFields.map(field => (
-                                <div key={field.key} style={{
-                                    display: 'grid', gridTemplateColumns: '180px 1fr 104px', gap: '16px', alignItems: 'center',
-                                    padding: '8px 0', borderBottom: `1px solid ${T.border}`
-                                }}>
-                                    <label style={{ fontWeight: '600', fontSize: '14px', color: T.ink }}>
-                                        {field.label}{field.required ? ' *' : ''}
-                                    </label>
-                                    <select
-                                        value={fieldMapping[field.key] !== undefined ? fieldMapping[field.key] : ''}
-                                        onChange={e => {
-                                            const v = e.target.value === '' ? undefined : parseInt(e.target.value);
-                                            setFieldMapping({ ...fieldMapping, [field.key]: v });
-                                            setMappingConfidence({ ...mappingConfidence, [field.key]: v === undefined ? undefined : 1 });
-                                        }}
-                                        style={{
-                                            padding: '8px', border: `1px solid ${T.border}`, borderRadius: '6px',
-                                            background: fieldMapping[field.key] !== undefined ? 'rgba(58,90,122,0.08)' : T.surface,
-                                            fontSize: '14px', color: T.ink
-                                        }}
-                                    >
-                                        <option value="">— Skip this field —</option>
-                                        {csvHeaders.map((h, idx) => (
-                                            <option key={idx} value={idx}>{h} {csvRows[0] && csvRows[0][idx] ? `(e.g. "${csvRows[0][idx].substring(0, 30)}")` : ''}</option>
-                                        ))}
-                                    </select>
-                                    <div style={{ display:'flex', alignItems:'center', gap:6 }}>
-                                        {fieldMapping[field.key] !== undefined && (() => {
-                                            const conf = mappingConfidence[field.key] ?? 1;
-                                            const low = conf < 0.85;
-                                            return (<>
-                                                <div style={{ width:56, height:5, background:T.surface2, border:`1px solid ${T.border}`, borderRadius:3, overflow:'hidden' }}>
-                                                    <div style={{ width:`${Math.round(conf*100)}%`, height:'100%', background: low ? T.warn : T.ok }}/>
-                                                </div>
-                                                <span style={{ fontFamily:'ui-monospace,Menlo,monospace', fontSize:10.5, color: low ? T.warn : T.inkMuted }}>{Math.round(conf*100)}%</span>
-                                            </>);
-                                        })()}
-                                    </div>
-                                </div>
-                            ))}
-                        </div>
-                        <div style={modalActions}>
-                            <button type="button" style={secBtn} onClick={() => setStep('upload')}>← Back</button>
-                            <button type="button" style={priBtn} onClick={() => setStep('preview')}>
-                                Preview Import →
-                            </button>
-                        </div>
+                        <MappingRows width={size.w} fields={appFields} headers={csvHeaders} firstRow={csvRows[0]} mapping={fieldMapping} confidence={mappingConfidence}
+                            onPick={(key, idx) => {
+                                setFieldMapping({ ...fieldMapping, [key]: idx });
+                                setMappingConfidence({ ...mappingConfidence, [key]: idx === undefined ? undefined : 1 });
+                            }} />
                     </div>
                 )}
 
@@ -791,28 +765,6 @@ export default function CsvImportModal({ importType, contacts, accounts, opportu
                                 ...and {previewData.length - 10} more records
                             </div>
                         )}
-                        <div style={modalActions}>
-                            <button type="button" style={secBtn} onClick={() => setStep('mapping')}>← Back</button>
-                            <button
-                                type="button"
-                                onClick={handleCheckDuplicates}
-                                disabled={importing || choiceUnread || previewData.length === 0}
-                                style={{ ...priBtn, display: 'flex', alignItems: 'center', gap: '8px', opacity: (importing || choiceUnread || previewData.length === 0) ? 0.5 : 1, cursor: previewData.length === 0 ? 'not-allowed' : 'pointer' }}
-                            >
-                                {importing ? (
-                                    <>
-                                        <span style={{
-                                            width: '14px', height: '14px', border: '2px solid rgba(255,255,255,0.4)',
-                                            borderTopColor: 'white', borderRadius: '50%',
-                                            animation: 'spin 0.7s linear infinite', display: 'inline-block', flexShrink: 0
-                                        }} />
-                                        {importProgress > 0 ? `Saving… ${importProgress}%` : 'Checking…'}
-                                    </>
-                                ) : (
-                                    <>{isUsers ? 'Review →' : 'Check for Duplicates →'}</>
-                                )}
-                            </button>
-                        </div>
                     </div>
                 )}
 
@@ -822,13 +774,7 @@ export default function CsvImportModal({ importType, contacts, accounts, opportu
                     on Pending invites sends a fresh link), and so is a row naming a
                     role, team or territory this workspace does not have, or a name
                     already taken. */}
-                {step === 'conflicts' && isUsers && (() => {
-                    const skipIdx = new Set(conflicts.map(c => c.incomingIndex));
-                    const toInvite = previewData
-                        .filter((_, idx) => !skipIdx.has(idx))
-                        .map(r => inviteFrom(r, { teams, territories }));
-                    const none = toInvite.length === 0;
-                    return (
+                {step === 'conflicts' && isUsers && (
                     <div>
                         <div style={{ display: 'flex', gap: '12px', marginBottom: '16px' }}>
                             <div style={summaryCardStyle('neutral')}>
@@ -919,32 +865,8 @@ export default function CsvImportModal({ importType, contacts, accounts, opportu
                                     style={{ ...secBtn, fontSize: '12px', padding: '4px 12px', opacity: conflictPage >= conflictPages - 1 ? 0.4 : 1, cursor: conflictPage >= conflictPages - 1 ? 'default' : 'pointer' }}>Next →</button>
                             </div>
                         )}
-
-                        <div style={modalActions}>
-                            <button type="button" style={secBtn} onClick={() => setStep('preview')}>← Back</button>
-                            <button
-                                type="button"
-                                onClick={handleImportFromConflicts}
-                                disabled={importing || none}
-                                style={{ ...priBtn, display: 'flex', alignItems: 'center', gap: '8px', opacity: (importing || none) ? 0.5 : 1, cursor: none ? 'not-allowed' : 'pointer' }}
-                            >
-                                {importing ? (
-                                    <>
-                                        <span style={{
-                                            width: '14px', height: '14px', border: '2px solid rgba(255,255,255,0.4)',
-                                            borderTopColor: 'white', borderRadius: '50%',
-                                            animation: 'spin 0.7s linear infinite', display: 'inline-block', flexShrink: 0
-                                        }} />
-                                        {importProgress > 0 ? `Sending… ${importProgress}%` : 'Sending…'}
-                                    </>
-                                ) : (
-                                    <>Send {toInvite.length} invitation{toInvite.length === 1 ? '' : 's'} →</>
-                                )}
-                            </button>
-                        </div>
                     </div>
-                    );
-                })()}
+                )}
 
                 {/* ── Step: Conflicts ── */}
                 {step === 'conflicts' && !isUsers && (
@@ -1011,6 +933,8 @@ export default function CsvImportModal({ importType, contacts, accounts, opportu
 
                         {/* Conflicts table */}
                         <div style={{ border: `1px solid ${T.border}`, borderRadius: '8px', overflow: 'hidden', marginBottom: '12px' }}>
+                            {/* Scrolls sideways where the window is narrow: each row's own Skip / Overwrite was cut off (state §0.447). */}
+                            <div style={{ overflowX: 'auto' }}>
                             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
                                 <thead>
                                     <tr>
@@ -1050,6 +974,7 @@ export default function CsvImportModal({ importType, contacts, accounts, opportu
                                     })}
                                 </tbody>
                             </table>
+                            </div>
                         </div>
 
                         {conflictPages > 1 && (
@@ -1070,31 +995,6 @@ export default function CsvImportModal({ importType, contacts, accounts, opportu
                             <strong>Skip</strong> leaves the existing record unchanged.&nbsp;
                             <strong>Overwrite</strong> replaces it with the data from your CSV.
                         </div>
-
-                        <div style={modalActions}>
-                            <button type="button" style={secBtn} onClick={() => setStep('preview')}>← Back</button>
-                            <button
-                                type="button"
-                                onClick={handleImportFromConflicts}
-                                disabled={importing || choiceUnread}
-                                style={{ ...priBtn, display: 'flex', alignItems: 'center', gap: '8px', opacity: importing ? 0.8 : choiceUnread ? 0.5 : 1 }}
-                            >
-                                {importing ? (
-                                    <>
-                                        <span style={{
-                                            width: '14px', height: '14px', border: '2px solid rgba(255,255,255,0.4)',
-                                            borderTopColor: 'white', borderRadius: '50%',
-                                            animation: 'spin 0.7s linear infinite', display: 'inline-block', flexShrink: 0
-                                        }} />
-                                        {importProgress > 0 ? `Saving… ${importProgress}%` : 'Saving…'}
-                                    </>
-                                ) : (
-                                    <>
-                                        Import {(previewData.length - conflicts.filter(c => c.action === 'skip').length)} {entityLabel} →
-                                    </>
-                                )}
-                            </button>
-                        </div>
                     </div>
                 )}
 
@@ -1107,8 +1007,6 @@ export default function CsvImportModal({ importType, contacts, accounts, opportu
                     when nothing was created, and an all-notFound overwrite read
                     "3 overwritten" when the server had matched zero ids. */}
                 {step === 'results' && (() => {
-                    const r = importStats || emptyReceipt();
-                    const clean = isClean(r);
                     const partial = isPartial(r);
                     const unsure = !clean && !partial && r.maybe > 0;   // none known to have landed, some that may have (state §0.406)
                     const tiles = [
@@ -1141,7 +1039,7 @@ export default function CsvImportModal({ importType, contacts, accounts, opportu
                         <p style={{ color: T.inkMid, marginBottom: '24px', fontSize: '14px', maxWidth: 520, marginLeft: 'auto', marginRight: 'auto' }}>
                             {isUsers
                                 ? describeReceipt(r, 'invitation', { created: 'sent', failed: 'not sent', skipped: 'skipped', none: 'No invitation was sent', noneSure: 'No invitation is known to have been sent', maybe: 'may have been sent — reload the page to see whether they were' })
-                                : describeReceipt(r, importType === 'contacts' ? 'contact' : importType === 'accounts' ? 'account' : 'opportunity')}
+                                : describeReceipt(r, entity)}
                             {importType === 'contacts' && r.companies > 0 && ` ${r.companies} new compan${r.companies === 1 ? 'y was' : 'ies were'} added to your Accounts list.`}
                         </p>
 
@@ -1206,20 +1104,10 @@ export default function CsvImportModal({ importType, contacts, accounts, opportu
                                 {r.discrepancy} record{r.discrepancy === 1 ? '' : 's'} returned an inconsistent result — refresh to see their current state.
                             </p>
                         )}
-
-                        <div style={{ display: 'flex', gap: '12px', justifyContent: 'center' }}>
-                            {/* No second Import over rows that may have saved (state §0.261): their ids were this run's — Close and reload. */}
-                            {!clean && !r.maybe && <button style={secBtn} onClick={() => setStep('preview')}>← Back</button>}
-                            <button style={priBtn} onClick={onClose}>{clean ? 'Done' : 'Close'}</button>
-                        </div>
                     </div>
                     );
                 })()}
-
-            </div>{/* end body */}
-
-            <ResizeHandles getResizeHandleProps={getResizeHandleProps} />
-        </div>
+        </ImportWindow>
         </>
     );
 }

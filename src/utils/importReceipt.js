@@ -56,7 +56,7 @@ export const emptyReceipt = () => ({
     discrepancy: 0,      // server's own count disagreed with its own id lists (reason)
     skipped:     0,      // user chose skip at the conflicts step — never sent
     dropped:     0,      // mapper discarded before the request — never sent
-    refused:     0,      // a name in the row is no one record (state §0.215) — refused at Preview, never sent
+    refused:     0,      // a name in the row is no one record (state §0.215), or is taken (§0.447) — refused at Preview or by the check, never sent
     attempted:   0,      // created + updated + failed + unread + maybe
     error:       null,   // fatal transport/server message, if any
     why:         null,   // the first refused row's reason, in the server's words (state §0.420) — a row's, never the import's
@@ -67,6 +67,9 @@ export const emptyReceipt = () => ({
     companies:   0,
     ambiguousOwners: [],
     unmatchedOwners: [],
+    // The rows refused once the server was asked, by their row in the file: [{ rowNumber, field, value, why }], the plan's
+    // entries (importLinks.js), listed with the Preview's (state §0.447).
+    refusedRows: [],
 });
 
 const OWNER_KEYS = ['ambiguousOwners', 'unmatchedOwners'];
@@ -76,8 +79,15 @@ const OWNER_KEYS = ['ambiguousOwners', 'unmatchedOwners'];
 // three (it creates missing accounts first), so summing has to be the default
 // rather than something each handler open-codes.
 //
-// The first fatal error wins: later phases do not run after one, so a second
-// error would be describing work that never started.
+// Each error is said, once: the overwrites go on after a row refused by itself,
+// and what ended them stands beside what was said of the new rows (state §0.447).
+// A server's failure carries a ref of its own each time: the same words with another ref are said once.
+const bare = (said) => said.replace(/ \(ref [^)]*\)/g, '').replace(/\.$/, '');
+const alsoSaid = (was, now) => {
+    if (!was || !now) return was || now || null;
+    if (bare(was).includes(bare(now))) return was;
+    return bare(now).startsWith(bare(was)) ? now : `${was.replace(/\.?$/, '.')} ${now}`;
+};
 export const mergeReceipts = (...parts) => {
     const out = emptyReceipt();
     for (const p of parts) {
@@ -85,9 +95,10 @@ export const mergeReceipts = (...parts) => {
         for (const k of Object.keys(out)) {
             if (k === 'error' || k === 'why') continue;
             if (OWNER_KEYS.includes(k)) { out[k] = [...new Set([...out[k], ...(Array.isArray(p[k]) ? p[k] : [])])]; continue; }
+            if (k === 'refusedRows') { out[k].push(...(p[k] || [])); continue; }
             out[k] += p[k] || 0;
         }
-        if (!out.error && p.error) out.error = p.error;
+        out.error = alsoSaid(out.error, p.error);
         if (!out.why && p.why) out.why = p.why;
     }
     return out;
@@ -182,6 +193,12 @@ export const receiptFromPreflight = ({ skipped = 0, dropped = 0, refused = 0 } =
     dropped,
     refused,
 });
+
+// The rows the server's check refused, none sent (state §0.447).
+export const receiptFromRefused = (refusedRows) => ({ ...emptyReceipt(), refused: refusedRows.length, refusedRows });
+
+// The Overwrites a failed request before them left unsent (state §0.447): not saved, and counted — they were said nowhere.
+export const receiptFromUnsent = (n) => ({ ...emptyReceipt(), failed: n, attempted: n });
 
 // ── Predicates ───────────────────────────────────────────────────────────────
 

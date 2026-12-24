@@ -124,9 +124,14 @@ test('THE GUARD: the user window and the coaching note — nothing mid-save, by 
 });
 
 test('THE GUARD: the imports, the merge reviews, the SPIFF claim and the activity rail — nothing mid-save, by any close', () => {
+    // Both draw the one window (state §0.447): its × is held there, and it has no other close.
+    const iw = read('src/components/modals/ImportWindow.jsx');
+    assert.ok(iw.includes('onClick={() => { if (!importing) onClose(); }} disabled={importing}'), 'the import window: its ×');
+    assert.equal(count(iw, 'onClose()'), 1);
+    assert.equal(count(iw, 'onClick={onClose}'), 0);
     for (const f of ['src/components/modals/CsvImportModal.jsx', 'src/components/modals/LeadImportModal.jsx']) {
         const s = read(f);
-        assert.ok(s.includes('onClick={() => { if (!importing) onClose(); }} disabled={importing}'), `${f}: its ×`);
+        assert.ok(s.includes('importing={importing} onClose={onClose} footer={footer}'), `${f}: its window told of the import`);
         // A plain close only where no import runs: the upload step's Cancel and the results' Done — an import runs on
         // the preview (and the conflicts) and ends before the results show.
         const plain = [...s.matchAll(/onClick=\{onClose\}/g)].map((m) => m.index);
@@ -215,6 +220,7 @@ test('THE GUARD: every draggable window\'s Escape asks whether it is the one dra
         assert.ok(/const \{[^}]*\bonTop\b[^}]*\} = useDraggable\(\);/.test(s), `${f}: takes onTop from useDraggable`);
         const asks = s.includes('if (!onTop()) return;') || s.includes("() => escapeBlocked('draggable') || !onTop()");
         assert.ok(asks, `${f}: its Escape is held while another window is drawn over it`);
-        assert.ok(s.includes('<div {...clickCatcherProps} />'), `${f}: draws its click catcher, so no press reaches a window under it (state §0.403)`);
+        const drawn = s.includes('<ImportWindow\n') ? read('src/components/modals/ImportWindow.jsx') : s;   // the imports' one window (state §0.447)
+        assert.ok(drawn.includes('<div {...clickCatcherProps} />') && (drawn === s || /drag=\{\{[^}]*\bclickCatcherProps\b[^}]*\}\}/.test(s)), `${f}: draws its click catcher, so no press reaches a window under it (state §0.403)`);
     }
 });

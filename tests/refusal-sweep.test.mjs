@@ -10695,7 +10695,9 @@ test('Part 12 fixes, round 2 (L2): WIRING — the lead import ends on its receip
     assert.ok(m.includes("import { receiptFromError, describeReceipt, describeOwners } from '../../utils/importReceipt';"));
     assert.ok(m.includes("import { failureWords } from '../../utils/refusalWords.js';"));
     assert.ok(!/err\.message|'Import failed: '/.test(m), 'REGRESSION: "Import failed: " and a raw message');
-    const results = between(m, "{step === 'results' && importStats && (", '<ResizeHandles');
+    const results = between(m.slice(m.indexOf('<ImportWindow\n')), "{step === 'results' && importStats && (", '</ImportWindow>');   // the step's body
+    assert.equal(count(between(m, 'const footer = (', '\n    );'), 'doImport'), 1, 'REGRESSION: a second Import in the footer');
+    assert.ok(between(m, 'const footer = (', '\n    );').includes("{step === 'results' && importStats && (\n                <button onClick={onClose} style={priBtn}>Done</button>\n            )}"), 'REGRESSION: the Results offer more than Done');
     assert.ok(!results.includes('doImport'), 'REGRESSION: an Import on the Results');
     assert.ok(results.includes("{importStats.said ? 'Partially Imported' : 'Import Complete'}"));
     assert.ok(results.includes("{importStats.said && <p style={{ color:T.inkMid, fontSize:'0.8125rem', margin:'0 auto', maxWidth:480, overflowWrap:'anywhere' }}>{importStats.said}</p>}"),
@@ -11713,8 +11715,8 @@ test('Part 12 fixes, round 3 (L3): WIRING — the lead import\'s Results draw th
     assert.ok(m.includes("import { receiptFromError, describeReceipt, describeOwners } from '../../utils/importReceipt';"));
     const doImport = between(m, '    const doImport = async () => {', '\n    };');
     assert.equal(count(doImport, 'owners: describeOwners(receipt) });'), 2, 'REGRESSION: a Results path without the owner names');
-    const results = between(m, "{step === 'results' && importStats && (", '<ResizeHandles');
-    order(results, "{importStats.said ? 'Partially Imported' : 'Import Complete'}", 'Leads Imported</div>',
+    const results = between(m.slice(m.indexOf('<ImportWindow\n')), "{step === 'results' && importStats && (", '</ImportWindow>');   // the step's body
+    order(results, "{importStats.said ? 'Partially Imported' : 'Import Complete'}", "{nounFor(importStats.added, 'Lead')} Imported</div>",
         '{(importStats.owners || []).map(line => (',
         "<p key={line} style={{ color:T.warn, fontSize:'0.8125rem', margin:'0 auto 0.75rem', maxWidth:480, overflowWrap:'anywhere' }}>{line}</p>",
         '{importStats.errors.length > 0 && (');

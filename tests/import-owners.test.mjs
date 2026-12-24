@@ -208,7 +208,7 @@ test('HANDLERS: "Rows with no … go to:" — Unassigned (a null id beside a bla
 test('HANDLERS: the check before the first write — ?check=true (deals, leads), ?check=owners (contacts, accounts) — answers the write\'s owner refusal or the rows counted, writing nothing; a check of no list is a 400', async () => {
     for (const [f, { table, nameKey, make, check }] of Object.entries(IMPORTS)) {
         const passed = await run(f, { qs: { check }, body: [make('r1'), make('r2', { ownerId: 'usr_bob' })], table });
-        assert.deepEqual([passed.status, passed.body, passed.wrote], [200, { checked: 2 }, 0], `${f}: ${JSON.stringify(passed.body)}`);
+        assert.deepEqual([passed.status, passed.body, passed.wrote], [200, { checked: 2, ...(f === 'accounts' ? { taken: [] } : {}) }, 0], `${f}: ${JSON.stringify(passed.body)}`);
         const refused = await run(f, { qs: { check }, body: [make('r1'), make('r2', { [nameKey]: 'Otto Off' })], table });
         assert.deepEqual([refused.status, refused.body.code, refused.body.ids, refused.wrote], [400, 'inactive', ['r2'], 0], `${f}: ${JSON.stringify(refused.body)}`);
         const one = await run(f, { qs: { check }, body: make('r1'), table });
@@ -219,7 +219,7 @@ test('HANDLERS: the check before the first write — ?check=true (deals, leads),
     const linked = await run('contacts', { qs: { check: 'owners' }, body: [IMPORTS.contacts.make('r1', { accountId: 'acct_made_later' })], table: 'contacts' });
     assert.deepEqual([linked.status, linked.body], [200, { checked: 1 }], JSON.stringify(linked.body));
     const parented = await run('accounts', { qs: { check: 'owners' }, body: [IMPORTS.accounts.make('r1', { parentAccountId: 'acct_made_later' })], table: 'accounts' });
-    assert.deepEqual([parented.status, parented.body], [200, { checked: 1 }], JSON.stringify(parented.body));
+    assert.deepEqual([parented.status, parented.body], [200, { checked: 1, taken: [] }], JSON.stringify(parented.body));
     // A check another endpoint takes is none here: the leads' ?check=owners writes (their check is 'true' alone).
     const leadOwners = await run('leads', { qs: { check: 'owners' }, body: [IMPORTS.leads.make('r1')], table: 'leads' });
     assert.ok(leadOwners.wrote > 0 && leadOwners.status === 201, `the leads endpoint takes ?check=true alone — ${JSON.stringify(leadOwners.body)}`);
@@ -460,7 +460,7 @@ const handlerOf = (ml, start, end) => {
 test('DRIVEN: the contacts and accounts imports ask the owners first — a refusal sends nothing and names the file\'s rows; a pass sends each new row\'s blank owner as chosen', async () => {
     const receipts = await import('../src/utils/importReceipt.js');
     const rowsMod = await import('../src/utils/importRows.js');
-    const { importLevels, sendLevels } = await import('../src/utils/importParents.js');
+    const { importLevels, sendLevels, withoutTaken } = await import('../src/utils/importParents.js');
     const ml = src('src/components/layout/ModalLayer.jsx');
     const none = () => {};
     const settle = (r) => { if (!receipts.isClean(r)) throw new receipts.ImportError(r, 'contact'); return r; };
@@ -476,11 +476,11 @@ test('DRIVEN: the contacts and accounts imports ask the owners first — a refus
 
     // Contacts.
     const cNames = ['requestOrg', 'stillOrg', 'newContactRow', 'currentUserId', 'currentUser', 'precheckImport', 'bulk', 'stopped', 'ImportError', 'emptyReceipt',
-        'setAccounts', 'onProgress', 'setContacts', 'heldAsStamped', 'receiptFromInsert', 'receiptFromUpdate', 'applyOverwrites', 'loadContacts', 'settle', 'mergeReceipts'];
+        'setAccounts', 'onProgress', 'setContacts', 'heldAsStamped', 'receiptFromInsert', 'receiptFromUpdate', 'applyOverwrites', 'loadContacts', 'settle', 'mergeReceipts', 'receiptFromRefused'];
     const cSrc = handlerOf(ml, 'onImportContacts={async (newContacts, overwrites = [], { blankOwnerId } = {}) => {', '\n                    onImportAccounts={');
     const contactsImport = (bulk) => new Function(...cNames, `return ${cSrc};`)(
         () => 'org_a', () => true, rowsMod.newContactRow, 'usr_adm', 'Ada Admin', precheckImport, bulk, () => ({ stopped: true }), receipts.ImportError, receipts.emptyReceipt,
-        none, none, none, rowsMod.heldAsStamped, receipts.receiptFromInsert, receipts.receiptFromUpdate, none, none, settle, receipts.mergeReceipts);
+        none, none, none, rowsMod.heldAsStamped, receipts.receiptFromInsert, receipts.receiptFromUpdate, none, none, settle, receipts.mergeReceipts, receipts.receiptFromRefused);
     const NEWC = () => [{ firstName: 'Ann', lastName: 'One', _row: 4, _company: { key: 'acme', name: 'Acme' } }, { firstName: 'Bo', lastName: 'Two', _row: 6 }];
     const cRefused = fake(refuseFirst);
     await assert.rejects(contactsImport(cRefused.bulk)(NEWC(), []), (e) => {
@@ -502,11 +502,11 @@ test('DRIVEN: the contacts and accounts imports ask the owners first — a refus
 
     // Accounts.
     const aNames = ['requestOrg', 'stillOrg', 'importLevels', 'newAccountRow', 'currentUserId', 'precheckImport', 'bulk', 'stopped', 'ImportError', 'emptyReceipt',
-        'onProgress', 'sendLevels', 'setAccounts', 'receiptFromInsert', 'isClean', 'loadAccounts', 'mergeReceipts', 'applyOverwrites', 'receiptFromUpdate', 'settle'];
+        'onProgress', 'sendLevels', 'setAccounts', 'receiptFromInsert', 'isClean', 'loadAccounts', 'mergeReceipts', 'applyOverwrites', 'receiptFromUpdate', 'settle', 'withoutTaken', 'receiptFromRefused'];
     const aSrc = handlerOf(ml, 'onImportAccounts={async (newAccounts, overwrites = [], { blankOwnerId } = {}) => {', '\n                    onImportOpportunities={');
     const accountsImport = (bulk) => new Function(...aNames, `return ${aSrc};`)(
         () => 'org_a', () => true, importLevels, rowsMod.newAccountRow, 'usr_adm', precheckImport, bulk, () => ({ stopped: true }), receipts.ImportError, receipts.emptyReceipt,
-        none, sendLevels, none, receipts.receiptFromInsert, receipts.isClean, none, receipts.mergeReceipts, none, receipts.receiptFromUpdate, settle);
+        none, sendLevels, none, receipts.receiptFromInsert, receipts.isClean, none, receipts.mergeReceipts, none, receipts.receiptFromUpdate, settle, withoutTaken, receipts.receiptFromRefused);
     const NEWA = () => [{ _ref: 0, name: 'Top', _row: 3 }, { _ref: 1, name: 'Named', accountOwner: 'Bob Day', _row: 5 }];
     const aRefused = fake(refuseFirst);
     await assert.rejects(accountsImport(aRefused.bulk)(NEWA(), []), (e) => e instanceof receipts.ImportError && e.receipt.error === 'Nothing was imported. These rows name a deactivated member. Row 3 of the file.');
@@ -524,7 +524,7 @@ test('DRIVEN: the check asked is the one named — checkBulk sends ?check=owners
     const { makeBulkClient } = await import('../src/utils/bulkClient.js');
     const urls = [];
     const client = makeBulkClient(async (url, init) => { urls.push([url, init.method]); return new Response(JSON.stringify({ checked: JSON.parse(init.body).length }), { status: 200 }); });
-    assert.deepEqual(await client.checkBulk('/.netlify/functions/contacts', [{ id: 'c1' }], { method: 'POST', check: 'owners' }), { ok: true });
+    assert.deepEqual(await client.checkBulk('/.netlify/functions/contacts', [{ id: 'c1' }], { method: 'POST', check: 'owners' }), { ok: true, taken: [] });
     await client.checkBulk('/.netlify/functions/leads', [{ id: 'l1' }], { method: 'POST' });
     await client.checkBulk('/.netlify/functions/opportunities', [{ id: 'd1' }], { method: 'PUT', check: 'anything else' });
     assert.deepEqual(urls, [['/.netlify/functions/contacts?check=owners', 'POST'], ['/.netlify/functions/leads?check=true', 'POST'], ['/.netlify/functions/opportunities?check=true', 'PUT']]);
@@ -536,7 +536,7 @@ test('DRIVEN: the check asked is the one named — checkBulk sends ?check=owners
 test('DRIVEN: the leads import checks the whole file first — a refusal sends nothing and names the file\'s rows; any import whose check was cut by an org switch sends nothing, the org since switched back too', async () => {
     const receipts = await import('../src/utils/importReceipt.js');
     const rowsMod = await import('../src/utils/importRows.js');
-    const { importLevels, sendLevels } = await import('../src/utils/importParents.js');
+    const { importLevels, sendLevels, withoutTaken } = await import('../src/utils/importParents.js');
     const ml = src('src/components/layout/ModalLayer.jsx');
     const none = () => {};
     const settle = (r) => { if (!receipts.isClean(r)) throw new receipts.ImportError(r, 'lead'); return r; };
@@ -572,23 +572,28 @@ test('DRIVEN: the leads import checks the whole file first — a refusal sends n
 
     // The contacts and accounts imports alike.
     const cNames = ['requestOrg', 'stillOrg', 'newContactRow', 'currentUserId', 'currentUser', 'precheckImport', 'bulk', 'stopped', 'ImportError', 'emptyReceipt',
-        'setAccounts', 'onProgress', 'setContacts', 'heldAsStamped', 'receiptFromInsert', 'receiptFromUpdate', 'applyOverwrites', 'loadContacts', 'settle', 'mergeReceipts'];
+        'setAccounts', 'onProgress', 'setContacts', 'heldAsStamped', 'receiptFromInsert', 'receiptFromUpdate', 'applyOverwrites', 'loadContacts', 'settle', 'mergeReceipts', 'receiptFromRefused'];
     const cSrc = handlerOf(ml, 'onImportContacts={async (newContacts, overwrites = [], { blankOwnerId } = {}) => {', '\n                    onImportAccounts={');
     const cOrg = { now: 'org_a' };
     const cBack = fake(awayAndBack, cOrg);
-    const contactsImport = new Function(...cNames, `return ${cSrc};`)(
-        () => cOrg.now, (o) => o === cOrg.now, rowsMod.newContactRow, 'usr_adm', 'Ada Admin', precheckImport, cBack.bulk, () => STOPPED, receipts.ImportError, receipts.emptyReceipt,
-        none, none, none, rowsMod.heldAsStamped, receipts.receiptFromInsert, receipts.receiptFromUpdate, none, none, settle, receipts.mergeReceipts);
-    assert.equal(await contactsImport([{ firstName: 'Ann', lastName: 'One', _row: 4, _company: { key: 'acme', name: 'Acme' } }], []), STOPPED);
+    const contactsOver = (bulk) => new Function(...cNames, `return ${cSrc};`)(
+        () => cOrg.now, (o) => o === cOrg.now, rowsMod.newContactRow, 'usr_adm', 'Ada Admin', precheckImport, bulk, () => STOPPED, receipts.ImportError, receipts.emptyReceipt,
+        none, none, none, rowsMod.heldAsStamped, receipts.receiptFromInsert, receipts.receiptFromUpdate, none, none, settle, receipts.mergeReceipts, receipts.receiptFromRefused);
+    const ONE = () => [{ firstName: 'Ann', lastName: 'One', _row: 4, _company: { key: 'acme', name: 'Acme' } }];
+    assert.equal(await contactsOver(cBack.bulk)(ONE(), []), STOPPED);
     assert.equal(cBack.did.posts, 0, 'REGRESSION (§0.369): a contact check cut by an org switch made a company or a contact');
+    // Its new companies' check cut so (state §0.447).
+    const coBack = fake((rows, o, org) => ('name' in rows[0] ? awayAndBack(rows, o, org) : { ok: true }), cOrg);
+    assert.equal(await contactsOver(coBack.bulk)(ONE(), []), STOPPED);
+    assert.deepEqual([coBack.did.checks, coBack.did.posts], [2, 0], 'REGRESSION (§0.447): a company check cut by an org switch made a company or a contact');
     const aNames = ['requestOrg', 'stillOrg', 'importLevels', 'newAccountRow', 'currentUserId', 'precheckImport', 'bulk', 'stopped', 'ImportError', 'emptyReceipt',
-        'onProgress', 'sendLevels', 'setAccounts', 'receiptFromInsert', 'isClean', 'loadAccounts', 'mergeReceipts', 'applyOverwrites', 'receiptFromUpdate', 'settle'];
+        'onProgress', 'sendLevels', 'setAccounts', 'receiptFromInsert', 'isClean', 'loadAccounts', 'mergeReceipts', 'applyOverwrites', 'receiptFromUpdate', 'settle', 'withoutTaken', 'receiptFromRefused'];
     const aSrc = handlerOf(ml, 'onImportAccounts={async (newAccounts, overwrites = [], { blankOwnerId } = {}) => {', '\n                    onImportOpportunities={');
     const aOrg = { now: 'org_a' };
     const aBack = fake(awayAndBack, aOrg);
     const accountsImport = new Function(...aNames, `return ${aSrc};`)(
         () => aOrg.now, (o) => o === aOrg.now, importLevels, rowsMod.newAccountRow, 'usr_adm', precheckImport, aBack.bulk, () => STOPPED, receipts.ImportError, receipts.emptyReceipt,
-        none, sendLevels, none, receipts.receiptFromInsert, receipts.isClean, none, receipts.mergeReceipts, none, receipts.receiptFromUpdate, settle);
+        none, sendLevels, none, receipts.receiptFromInsert, receipts.isClean, none, receipts.mergeReceipts, none, receipts.receiptFromUpdate, settle, withoutTaken, receipts.receiptFromRefused);
     assert.equal(await accountsImport([{ _ref: 0, name: 'Top', _row: 3 }], []), STOPPED);
     assert.equal(aBack.did.posts, 0, 'REGRESSION (§0.369): an account check cut by an org switch sent a level');
 });

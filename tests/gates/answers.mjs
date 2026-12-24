@@ -120,6 +120,12 @@ export const ANSWERS = {
             ["a rep's create naming a name no live account has (§0.378)", "201 201 201 disp tech ro unk out"],
             ["a rep's create naming a name another live account has (§0.378)", "409 409 409 disp tech ro unk out"],
             ["a rep's rename of their own account to a name no live account has (§0.378)", "200 200 200 disp tech ro unk out"],
+            // An import's names (§0.447): a taken one's row is refused in the answer, never the request — a rep's as an Admin's; lost
+            // twice to a name taken as it wrote, a 409.
+            ["an import one of whose rows has another rep's account's name (§0.447)", "201 201 201 disp tech ro unk out"],
+            ["a check of an import one of whose rows has another rep's account's name (§0.447)", "200 200 200 disp tech ro unk out"],
+            ["an import whose name was taken as it wrote, judged again (§0.447)", "201 201 201 disp tech ro unk out"],
+            ["an import whose name was taken as it wrote, twice (§0.447)", "409 409 409 disp tech ro unk out"],
             // The twin a delete was let go by (§0.383): an Admin's delete alone, as every account delete.
             ["a delete an open deal lets go because a twin of its name stands holds the twin in its batch (§0.383)", "200 role role disp tech ro unk out"],
             ["a delete whose twin changed meanwhile is refused in words, nothing deleted (§0.383)", "409 role role disp tech ro unk out"],

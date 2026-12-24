@@ -542,8 +542,9 @@ test('each new Escape does what the layer\'s own close does, and nothing mid-sav
     for (const f of ['src/components/modals/CsvImportModal.jsx', 'src/components/modals/LeadImportModal.jsx']) {
         // Held, too, while another window is drawn over it (state §0.252) — and its × never mid-import, as its Escape.
         assert.ok(read(f).includes("    useEscapeLayer(true, () => { if (!importing) onClose(); }, () => escapeBlocked('draggable') || !onTop());"), `${f}: never mid-import`);
-        assert.ok(read(f).includes('onClick={() => { if (!importing) onClose(); }} disabled={importing}'), `${f}: its × never mid-import`);
+        assert.ok(read(f).includes('importing={importing} onClose={onClose} footer={footer}'), `${f}: its window told of the import`);
     }
+    assert.ok(read('src/components/modals/ImportWindow.jsx').includes('onClick={() => { if (!importing) onClose(); }} disabled={importing}'), 'their one window (state §0.447): its × never mid-import');
     // The coaching note: as its Cancel and backdrop — nothing while the note is being sent (state §0.252).
     assert.ok(read('src/components/modals/CoachingNoteDialog.jsx').includes("    useEscapeLayer(true, () => { if (!saving) onClose(); }, app && app.escapeBlocked ? app.escapeBlocked('coachingNote') : false);"), 'never mid-save');
     assert.ok(read('src/components/modals/MergeReviewModal.jsx').includes("    useEscapeLayer(!!mergeModal, () => { if (!mergeSaving) { setMergeError?.(null); setMergeModal(null); } }, escapeBlocked('merge'));"), 'never mid-merge');

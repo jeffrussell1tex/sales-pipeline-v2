@@ -291,7 +291,7 @@ const SITES = [
     { file: 'src/components/layout/AppHeader.jsx', box: "top: isMobile ? 0 : 56, right: isMobile ? 0 : 16", what: 'the profile panel' },
     { file: 'src/Tabs/settings/people/TeamsDetail.jsx', box: "width:520, maxHeight:'90vh'", what: 'the team editor' },
     { file: 'src/Tabs/settings/people/TerritoriesDetail.jsx', box: "width:460, maxHeight:'88vh'", what: 'the territory editor' },
-    { file: 'src/components/modals/CsvImportModal.jsx', box: 'height: size.h', what: 'the CSV import window' },
+    { file: 'src/components/modals/ImportWindow.jsx', box: 'height: size.h', what: 'the import window' },
     { file: 'src/components/modals/CsvImportModal.jsx', inner: "maxHeight: '298px'", what: 'the CSV preview table' },
     { file: 'src/components/modals/CsvImportModal.jsx', inner: "maxHeight: '258px'", what: 'the CSV invite list' },
     { file: 'src/components/modals/CsvImportModal.jsx', box: "maxWidth: 560, margin: '0 auto 20px'", what: 'the CSV not-invited list' },

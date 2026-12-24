@@ -18,8 +18,8 @@ import { openDealOfAccount, openDealOfAnyAccount, openDealRefusal, dealLabel, ti
 import { notMerged, mergedDeleteRefusal, mergedPutRefusal, survivorSeenBy, mergedAwayIds, mergedApart, mergeMarkBack } from './_mergedDelete.mjs';   // a merged-away account is never deleted (state §0.282), nor saved over (§0.389)
 import { partialRows, cellsStanding } from './_sanitize.mjs';
 import { checkOf, checkPassedOf, checkNotListOf, checkOwnersOnlyOf } from '../../src/utils/importCheck.js';   // the import's owner check (state §0.369)
-import { checkBulkLinks, clearStrayLinks, accountNameTwin, accountNameStill, treeLock, placeStill } from './_links.mjs';
-import { NAME_TAKEN, accountNameKey, nameTakenWords } from '../../src/utils/pickLink.js';   // one account of a name (state §0.378)
+import { checkBulkLinks, clearStrayLinks, accountNameTwin, accountNameStill, accountNameTwins, accountNamesStill, treeLock, placeStill } from './_links.mjs';
+import { NAME_TAKEN, accountNameKey, nameTakenWords, importNameTakenWords } from '../../src/utils/pickLink.js';   // one account of a name (state §0.378)
 import { placeAccount, placeBulkRows, restorePlace, placeRests, liftedBelow, tierChanges, sitesMade, movedSinceDelete } from '../../src/utils/accountParent.js';
 import { searchKey } from '../../src/utils/searchMatch.js';
 import { restoredCreated } from '../../src/utils/restoredCreated.js';
@@ -30,18 +30,35 @@ import { alias } from 'drizzle-orm/pg-core';   // the lift reads each sub-accoun
 import { LINKEDIN_REFUSED, linkedInRefused } from '../../src/utils/linkHrefs.js';
 import { fitColumn } from '../../src/utils/columnFit.js';   // a Settings list's name, cut to its column (state §0.335)
 
+// Whether the caller may open an account: the GET's read rule, their own id read once.
+const mayOpenOf = async ({ userId, orgId, userRole }) => {
+    const scope = crmReadScope(userRole), callerId = scope === 'own' ? await getCallerId(userId, orgId) : null;
+    return (twin) => scope === 'all' || (scope === 'own' && (!twin.ownerId || twin.ownerId === callerId));
+};
 // A name another live account of the org has (state §0.378; Jeff, 15 Dec, Q22: "A"): refused, nothing written — the
 // account named, with its id, where the caller may open it (the GET's read rule), else only that one exists (Q23's words).
-async function nameTakenAnswer(twin, { userId, orgId, userRole, headers }) {
-    const scope = crmReadScope(userRole);
-    const canOpen = scope === 'all' || (scope === 'own' && (!twin.ownerId || twin.ownerId === await getCallerId(userId, orgId)));
+async function nameTakenAnswer(twin, { headers, ...caller }) {
+    const canOpen = (await mayOpenOf(caller))(twin);
     return { statusCode: 409, headers, body: JSON.stringify({ error: nameTakenWords({ name: twin.name, canOpen }), code: NAME_TAKEN, field: 'name', ...(canOpen ? { id: twin.id } : {}) }) };
+}
+// An import's rows of a name another account has, or two of them share (state §0.447; the same answers): each refused by its row,
+// [{ id, error }], the others written. Two of one request are the app's own refusal at Preview; here a request made by hand.
+async function namesTakenOf(rows, caller) {
+    const twins = await accountNameTwins(caller.orgId, rows);
+    const mayOpen = twins.size ? await mayOpenOf(caller) : null;
+    const times = new Map();
+    for (const r of rows) times.set(accountNameKey(r.name), (times.get(accountNameKey(r.name)) || 0) + 1);
+    return rows.filter((r) => accountNameKey(r.name)).flatMap(({ id, name }) => {
+        const held = twins.get(id), open = held?.find(mayOpen);
+        if (held) return [{ id, error: importNameTakenWords({ name: open?.name, canOpen: !!open }) }];
+        return times.get(accountNameKey(name)) > 1 ? [{ id, error: `Two rows of this import make “${String(name).trim()}”. Keep one of them.` }] : [];
+    });
 }
 const NAME_RACE = 'An account of this name was being saved at the same moment — try again.';
 // The accounts a parent was judged on moved, merged or were re-tiered while the save was made (placeStill, state §0.395): judged
 // once more on the accounts as they stand — its real refusal, or it lands — then this.
 const PLACE_RACE = 'The accounts around this one changed while this was saving. Nothing was saved — try again.';
-const PLACE_RACE_ROWS = 'The accounts these rows stand under changed while they were saving — import these rows again.';
+const PLACE_RACE_ROWS = 'The accounts around these rows changed while they were saving — import these rows again.';   // a parent, or a name (§0.447)
 const placeRace = (headers, error = PLACE_RACE) => ({ statusCode: 409, headers, body: JSON.stringify({ error, code: 'stale' }) });
 
 // A bulk create's parent: a live account of this org, or one of the batch's own (state §0.199). One merged
@@ -300,7 +317,7 @@ export const handler = async (event) => {
             if (checking && !Array.isArray(data)) return checkNotListOf(headers);
             // Bulk insert — body is an array
             if (Array.isArray(data)) {
-                if (data.length === 0) return { statusCode: 200, headers, body: JSON.stringify(checking ? { checked: 0 } : { accounts: [], inserted: 0, failed: [] }) };
+                if (data.length === 0) return { statusCode: 200, headers, body: JSON.stringify(checking ? { checked: 0, taken: [] } : { accounts: [], inserted: 0, failed: [] }) };
                 if (data.some(d => !isRecordId(d?.id))) return { statusCode: 400, headers, body: JSON.stringify({ error: 'every row requires an id' }) };
                 // Every row's owner by the single create's rule, first (state §0.369; PLAN step 31; Jeff, 18 Dec: "All four
                 // imports", "Refuse whole file"): an Account Owner named, or an owner by id, is an active, joined member of this
@@ -312,7 +329,8 @@ export const handler = async (event) => {
                 const owners = await ownersDecided(data, { entity: 'account', orgId, clerkUserId: userId, canSeeAll: canSeeAll(userRole), create: true, labelOf: (r) => r.name });
                 const ownerRefusal = ownerAnswer(owners, headers);
                 if (ownerRefusal) return ownerRefusal;
-                if (checking) return checkPassedOf(data, headers);   // the owners asked, nothing written (state §0.369)
+                // The owners asked, then the names (state §0.447): the rows of a taken one said, nothing written (state §0.369).
+                if (checking) return checkPassedOf(data, headers, { taken: await namesTakenOf(data, auth) });
                 // A parent among the batch's own new rows needs no read; an id this org already holds is no new
                 // row (its insert will not land), so a parent naming it is asked as any parent is (state §0.199).
                 const batchIds = data.map(d => d.id);
@@ -335,21 +353,28 @@ export const handler = async (event) => {
                 if (placed.error) return { statusCode: placed.status, headers, body: JSON.stringify({ error: placed.error, field: 'parentAccountId', ids: placed.ids }) };
                 // Rules read once for the batch, not once per row.
                 const rules = await loadTerritoryRules(orgId);
-                const rows = data.map(d => {
+                // A row of a name an account has is refused in words, by its row, and the rest land (state §0.447).
+                const namesRefused = (await namesTakenOf(data, auth)).map((r) => ({ ...r, code: NAME_TAKEN, field: 'name' }));
+                const refusedIds = new Set(namesRefused.map((r) => r.id)), kept = data.filter((d) => !refusedIds.has(d.id));
+                const rows = kept.map(d => {
                     const clean = { ...sanitize(d), ...(placed.tiers.has(d.id) ? { accountTier: placed.tiers.get(d.id) } : {}) };
                     return { ...clean, ...(applyTerritoryRules(rules, clean) || {}), ...owners.decided.get(d.id).write };
                 });
                 // Chunked with per-row isolation by bisection — see bulkInsert in
                 // _lib.mjs (18b8). One malformed row no longer discards the import.
-                // The org's accounts its rows stand under, still as they were judged on, in each chunk's own batch (state §0.395).
-                const rests = placeRests(tree, { parentIds: data.map(d => d.parentAccountId).filter(Boolean) });
+                // The org's accounts its rows stand under, still as they were judged on, in each chunk's own batch (state §0.395);
+                // then its names, still no other account's (state §0.447).
+                const rests = placeRests(tree, { parentIds: kept.map(d => d.parentAccountId).filter(Boolean) });
+                const named = kept.filter((d) => accountNameKey(d.name));
+                const held = () => [...(rests.rows.length ? placeStill(orgId, rests) : []), ...accountNamesStill(orgId, named)];
                 let result;
                 try {
-                    result = await bulkInsert({ table: accounts, rows, orgId, ...(rests.rows.length ? { claim: () => placeStill(orgId, rests), claimWords: PLACE_RACE_ROWS } : {}) });
+                    result = await bulkInsert({ table: accounts, rows, orgId, ...(rests.rows.length || named.length ? { claim: held, claimWords: PLACE_RACE_ROWS } : {}) });
                 } catch (e) {
                     if (!claimRefused(e)) throw e;   // none has landed: the rows are judged again, once
                     return event.placeAgain ? placeRace(headers, PLACE_RACE_ROWS) : handler({ ...event, placeAgain: true });
                 }
+                result.failed.unshift(...namesRefused);
                 // A row of the batch that did not land leaves no link to it: a parent naming one is cleared
                 // (state §0.199 — the batch's own rows were counted live).
                 if (result.failed.length) {

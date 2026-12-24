@@ -6,10 +6,44 @@
 // ("Row 4" for the file's row 6). A duplicate email was skipped with nothing said, counted on a tile that also counted
 // rows missing a name ("Skipped (dupes)"); each is named now, with its row and the email, and counted on its own.
 
+import { autoMapHeaders } from './csvAutoMap.js';
 import { addressCellRefusal, amountOfCell, cellRefusal } from './importCells.js';
 
 export const LEAD_STATUSES = ['New', 'Contacted', 'Qualified', 'Working', 'Converted', 'Dead'];
 export const LEAD_SOURCES  = ['Web Form', 'LinkedIn', 'Trade Show', 'Referral', 'CSV Import', 'Cold List', 'Email', 'Other'];
+
+export const LEAD_FIELDS = [
+    { key: 'firstName',    label: 'First Name',     required: true },
+    { key: 'lastName',     label: 'Last Name',      required: true },
+    { key: 'company',      label: 'Company' },
+    { key: 'title',        label: 'Title / Job Title' },
+    { key: 'email',        label: 'Email' },
+    { key: 'phone',        label: 'Phone' },
+    { key: 'source',       label: 'Source' },
+    { key: 'status',       label: 'Status' },
+    { key: 'score',        label: 'Lead Score (0-100)' },
+    { key: 'estimatedARR', label: 'Estimated ARR' },
+    { key: 'assignedTo',   label: 'Assigned To' },
+    { key: 'notes',        label: 'Notes' },
+];
+// Columns a lead has no field of its own for: each stands in for `of` where no column of the file is that field's.
+const STAND_INS = [
+    { key: 'mobile',        label: 'Mobile',         of: 'phone' },
+    { key: 'homePhone',     label: 'Home Phone',     of: 'phone' },
+    { key: 'otherPhone',    label: 'Other Phone',    of: 'phone' },
+    { key: 'personalEmail', label: 'Personal Email', of: 'email' },
+    { key: 'note',          label: 'Note',           of: 'notes' },
+];
+/** Which column of a file is each lead field's (state §0.447), by the one matcher (csvAutoMap.js); a stand-in's bar warns. */
+export function leadColumnsOf(headers) {
+    const { mapping, confidence } = autoMapHeaders(headers, [...LEAD_FIELDS, ...STAND_INS]);
+    for (const { key, of } of STAND_INS) {
+        if (mapping[key] !== undefined && mapping[of] === undefined) { mapping[of] = mapping[key]; confidence[of] = 0.7; }
+        delete mapping[key];
+        delete confidence[key];
+    }
+    return { mapping, confidence };
+}
 
 /** The rows of a parsed file under its header: each { cells, row }, a row of empty cells left out. */
 export const leadRowsOf = (records) => (records || []).slice(1).filter((r) => r.cells.some((c) => c));

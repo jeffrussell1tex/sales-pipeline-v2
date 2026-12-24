@@ -85,6 +85,18 @@ const names = [
     { what: 'a rep\'s rename of their own account to a name no live account has (§0.378)', method: 'PUT', body: { id: 'x1', name: 'Beta' }, rows: (op) => named(op, [own(account)]), userId },
 ];
 
+// An import asks every row's name too (state §0.447): the row of a taken one refused by its row, the rest written behind the
+// names' locks and check (_links.mjs accountNamesStill); a name taken as it wrote is judged again, once.
+const imported = (twin) => (op) => ({ users, accounts: op.fields && 'rowId' in op.fields ? (twin ? [{ ...account, id: 'acc_t', name: 'New Co', ownerId: 'usr_other', rowId: 'n1' }] : []) : op.kind === 'insert' ? [].concat(op.given).map((r) => ({ id: r.id })) : [] }[op.table] || []);
+const taken = (times) => (op) => { if (/^select 1 \/ \(case when \(select count\(\*\) from "accounts", jsonb/.test(op.sql().text) && globalThis.__gates.ops.filter((o) => o.kind === 'batch').length <= times) throw Object.assign(new Error('division by zero'), { code: '22012' }); return []; };
+const twoRows = [{ id: 'n1', name: 'New Co' }, { id: 'n2', name: 'Beta' }];
+const importNames = [
+    { what: "an import one of whose rows has another rep's account's name (§0.447)", method: 'POST', body: twoRows, rows: imported(true), userId },
+    { what: "a check of an import one of whose rows has another rep's account's name (§0.447)", method: 'POST', qs: { check: 'owners' }, body: twoRows, rows: imported(true), userId },
+    { what: 'an import whose name was taken as it wrote, judged again (§0.447)', method: 'POST', body: twoRows, rows: imported(false), userId, execute: taken(1) },
+    { what: 'an import whose name was taken as it wrote, twice (§0.447)', method: 'POST', body: twoRows, rows: imported(false), userId, execute: taken(2) },
+];
+
 // An account delete an open deal with no id lets go because a twin of its name stands (state §0.383): its batch holds the twin
 // (tiesStill, the batch's first statement); a twin changed meanwhile aborts it, and the guard is asked again (tieRefusal).
 const twinRows = { users, accounts: [account, { ...account, id: 'x2' }], opportunities: [{ id: 'o1', orgId: 'org_a', opportunityName: 'Acme renewal', account: 'Acme', accountId: null, stage: 'Proposal', contactIds: [], contacts: '' }] };
@@ -124,7 +136,7 @@ export const REQUESTS = {
     // The accounts PUT asks the same step 5b (the review of §0.366): no screen sends an account's from today (the account
     // rail's Assign Rep is a label), but the endpoint answers it — a rep is never told who has another's account.
     accounts: [...requests('accounts', account, { city: 'Dallas' }), ...owners('accounts', account, 'accountOwner', { id: 'n1', name: 'New Co' }), ...picks('accounts', account),
-        ...imports('accounts', 'accountOwner', { id: 'n1', name: 'New Co' }), ...names, ...twins, ...mergedAway('accounts', account), ...places],
+        ...imports('accounts', 'accountOwner', { id: 'n1', name: 'New Co' }), ...names, ...importNames, ...twins, ...mergedAway('accounts', account), ...places],
     activities: [...requests('activities', activity, { notes: 'Left a message' }), ...authors],
     contacts: [...requests('contacts', contact, { city: 'Dallas' }), ...owners('contacts', contact, 'assignedRep', { id: 'n1', firstName: 'Bo', lastName: 'Chen' }), ...picks('contacts', contact),
         // Item 5 (OPEN_ITEMS 4.6 contacts-owner-before-check): the owner asked only after the ownership check.

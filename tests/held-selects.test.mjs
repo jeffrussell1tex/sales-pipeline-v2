@@ -256,7 +256,7 @@ const HAND_DRAWN = {
 // What a stored value can be that no list holds: a reader answers one of its choices for every one.
 const JUNK = ['zz', '', null, undefined, 7, {}, []];
 // `given`: what the select is handed; a state left out of it is drawn from its own first value. `values`: what can reach it.
-// `also`: a value its list holds, for a select no junk draws. `writes`: how often its file names who writes it (`setX.key`: the calls that can write that key) — a new writer is read, and
+// `also`: a value its list holds, for a select no junk draws. `writes`: how often its file names who writes it (`setX.key`: the calls that can write that key; `file setX`: a writer in the file that hands the value in) — a new writer is read, and
 // its count raised, by whoever adds it. Every `why` says who writes it, or which reader answers for it.
 const read = (given, why, writes = {}, also = []) => ({ kind: 'read', given, values: [...JUNK, ...also], why, writes });
 const state = (given, writes, why) => ({ kind: 'state', given: () => given, values: [null], why, writes });
@@ -269,9 +269,9 @@ const EXCEPTIONS = {
     'components/layout/ModalLayer.jsx {taskDueSnoozeH}': state({ taskDueSnoozeH: modalStart('taskDueSnoozeH') }, { setTaskDueSnoozeH: 2 }, 'this select alone sets it'),
     'components/layout/ModalLayer.jsx {taskDueSnoozeM}': state({ taskDueSnoozeM: modalStart('taskDueSnoozeM') }, { setTaskDueSnoozeM: 2 }, 'this select alone sets it'),
     'components/modals/CoachingNoteDialog.jsx {teamId}': state({ teams: list('t1') }, { setTeamId: 2 }, 'the first of the teams it is handed; the dialog mounts anew'),
-    "components/modals/CsvImportModal.jsx {fieldMapping[field.key] !== undefined ? fieldMapping[field.key] : ''}": state({ field: { key: 'name' }, csvHeaders: ['Name'], csvRows: [] }, { setFieldMapping: 3 }, "each file's own columns, matched as it is read"),
     'components/modals/CsvImportModal.jsx {c.action}': state({ c: { action: 'skip' } }, { setConflictAction: 2, setConflicts: 6 }, "the import's plan starts every conflict at skip (importLinks.js, userImport.js)"),
-    "components/modals/LeadImportModal.jsx {fieldMapping[field.key] !== undefined ? fieldMapping[field.key] : ''}": state({ field: { key: 'name' }, csvHeaders: ['Name'] }, { setFieldMapping: 3 }, "each file's own columns, matched as it is read"),
+    "components/modals/ImportWindow.jsx {mapping[field.key] !== undefined ? mapping[field.key] : ''}": state({ field: { key: 'name' }, headers: ['Name'], firstRow: ['Acme'], mapping: {}, confidence: {} },
+        { onPick: 2, 'components/modals/CsvImportModal.jsx setFieldMapping': 3, 'components/modals/LeadImportModal.jsx setFieldMapping': 3 }, "each file's own columns, matched as it is read by the window that hands them in"),
     'components/modals/OpportunityModal.jsx {newActivity.type}': state({ newActivity: { type: 'Call' } }, { 'setNewActivity.type': 2 }, 'the History tab\'s draft starts at Call, here and after a save'),
     "components/modals/UserModal.jsx {formData.prefix || ''}": state({}, { 'setFormData.prefix': 2 }, 'a new member only: no stored row opens in this window'),
     "components/modals/UserModal.jsx {formData.userType || 'User'}": state({}, { 'setFormData.userType': 3 }, 'a new member only: no stored row opens in this window'),
@@ -366,7 +366,7 @@ test('HS1 THE GUARD: every select of src stands in one class, and every option c
     assert.deepEqual(Object.keys(HAND_DRAWN).filter((k) => EXCEPTIONS[k]), []);
     // The scan sees every one: the counts as they stand, each class by itself.
     const count = (cls) => selects.filter((s) => s.cls === cls).length;
-    assert.deepEqual({ literal: count('literal'), run: count('run'), held: count('HeldSelect'), hand: Object.keys(HAND_DRAWN).length, exceptions: Object.keys(EXCEPTIONS).length }, { literal: 5, run: 109, held: 42, hand: 66, exceptions: 58 });
+    assert.deepEqual({ literal: count('literal'), run: count('run'), held: count('HeldSelect'), hand: Object.keys(HAND_DRAWN).length, exceptions: Object.keys(EXCEPTIONS).length }, { literal: 5, run: 108, held: 42, hand: 66, exceptions: 57 });
 });
 
 test('HS2 every hand-drawn select draws a value its list lacks as itself, disabled, and a listed one as its choice — RUN', () => {
@@ -380,8 +380,7 @@ test('HS3 every exception lands on one of its choices whatever can reach it — 
     const faults = Object.entries(EXCEPTIONS).flatMap(([key, { kind, given, values, why, writes }]) => {
         const out = values.map((v) => [v, faultOf(key, given(v), landsFault)]).filter(([, f]) => f).map(([v, f]) => `${JSON.stringify(v)}: ${f}`);
         if (!values.some((v) => { try { return show(drawn[key], given(v)); } catch { return false; } })) out.push('never drawn');
-        const ast = read0.get(key.split(' ')[0]).ast;
-        for (const [name, n] of Object.entries(writes)) { const now = writers(ast, name); if (now !== n) out.push(`${name} ${now} times, not ${n}: read the new writer`); }
+        for (const [name, n] of Object.entries(writes)) { const now = writers(read0.get((name.includes(' ') ? name : key).split(' ')[0]).ast, name.split(' ').at(-1)); if (now !== n) out.push(`${name} ${now} times, not ${n}: read the new writer`); }
         if (kind === 'state' && !Object.keys(writes).length) out.push('a state with no writer counted');
         if (!why || /no screen writes/i.test(why)) out.push('a why that names no writer or reader: a restore or a request can write it');
         return out.map((f) => `${key} — ${f}`);

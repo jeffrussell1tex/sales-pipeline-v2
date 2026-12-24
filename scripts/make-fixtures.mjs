@@ -195,10 +195,8 @@ const opportunities = [
 ];
 
 // ── leads ────────────────────────────────────────────────────────────────────
-// LeadImportModal has its OWN field list and its OWN matcher — it never adopted
-// csvAutoMap, so it still uses first-match-wins substring matching in both
-// directions. Headers below are exact matches for the field keys, which is the
-// only reliable input to that matcher.
+// Mapped by the one matcher (leadImport.js leadColumnsOf, over csvAutoMap — state §0.447). Headers below are exact
+// matches for the field keys.
 //
 // Status and Source are validated against fixed vocabularies: an unrecognised
 // Status silently becomes 'New', an unrecognised Source becomes the raw string.

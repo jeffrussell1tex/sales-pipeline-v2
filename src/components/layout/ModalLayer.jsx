@@ -9,7 +9,7 @@ import { defaultPipelineOf } from '../../utils/pipelines.js';
 import { showTargetOf, pressShow, elsewhereWordsOf } from '../../utils/pressNotice.js';   // a notice's Show (state §0.387)
 import { nextStanding, standingCount, dueStands, reminderStands, dueKey, reminderKey } from '../../utils/taskAlerts.js';
 import { buildOpportunityRow, newContactRow, newAccountRow, heldAsStamped } from '../../utils/importRows';
-import { importLevels, sendLevels } from '../../utils/importParents.js';
+import { importLevels, sendLevels, withoutTaken } from '../../utils/importParents.js';
 import { teamsWithMembers } from '../../utils/teamMembership.js';
 // A SPIFF claim's rules, the server's too (state §0.367): the member picked by id, the body with no figures, the pairs left.
 import { claimFigures, claimRepOptionsOf, claimRepSendable, claimBodyOf, claimKeyOf, heldPairKey, claimableSpiffsOf, CHOOSE_MEMBER_WORDS } from '../../utils/spiffClaims.js';
@@ -20,7 +20,7 @@ import TaskAlertText from '../ui/TaskAlertText.jsx';
 import { addToSettingsList } from '../../Tabs/settings/shared/saveSettings.js';
 import { TEAMS_CHANGED_TWICE, teamsGoneSaid } from '../../utils/settingsRevs.js';
 import {
-    mergeReceipts, receiptFromInsert, receiptFromUpdate, isClean, companiesStopped, ImportError, emptyReceipt, unreadOnRoster,
+    mergeReceipts, receiptFromInsert, receiptFromUpdate, receiptFromRefused, receiptFromUnsent, isClean, companiesStopped, ImportError, emptyReceipt, unreadOnRoster,
 } from '../../utils/importReceipt';
 import OpportunityModal from '../modals/OpportunityModal';
 import ContactRail from '../rails/ContactRail';
@@ -488,7 +488,7 @@ export default function ModalLayer() {
                         // (18b15) — the accounts phase in particular used to
                         // throw "2 of 3 new companies failed to save", which the
                         // modal regexed and rendered as contacts.
-                        const totalProgress = newContacts.length + overwrites.length;
+                        let totalProgress = newContacts.length + overwrites.length;
                         const phases = [];
                         // An import cut by an org switch stops (state §0.175): no next
                         // chunk with the new org's token, nothing set on its screen.
@@ -521,7 +521,7 @@ export default function ModalLayer() {
                         // stamps the member's name, read back below. Built here, before any company is made: the owners are
                         // checked first.
                         const rowOfId = new Map();
-                        const contactsWithIds = newContacts.map((c) => {
+                        let contactsWithIds = newContacts.map((c) => {
                             const made1 = { ...newContactRow(paired(c), currentUserId, blankOwnerId), id: crypto.randomUUID(), createdAt: new Date().toISOString() };
                             if (Number.isFinite(c._row)) rowOfId.set(made1.id, c._row);
                             return made1;
@@ -531,11 +531,11 @@ export default function ModalLayer() {
                         // company either. The rows' other links are asked at the write (their companies are made first).
                         const pre = await precheckImport({ checkBulk: bulk.checkBulk, url: '/.netlify/functions/contacts', rows: contactsWithIds, rowOfId, stillOrg: still, check: 'owners' });
                         if (!stillOrg(askedOrg) || pre?.stopped) return stopped();
-                        if (pre) throw new ImportError({ ...emptyReceipt(), failed: totalProgress, attempted: totalProgress, error: pre.words }, 'contact');
+                        if (pre?.words) throw new ImportError({ ...emptyReceipt(), failed: totalProgress, attempted: totalProgress, error: pre.words }, 'contact');
 
                         let companies = 0;
                         if (made.size > 0) {
-                            const newAccts = [...made.values()].map(({ id, name }) => ({
+                            let newAccts = [...made.values()].map(({ id, name }) => ({
                                 id, name,
                                 verticalMarket: '', address: '', city: '', state: '',
                                 zip: '', country: '', website: '', phone: '', accountOwner: '',
@@ -543,6 +543,24 @@ export default function ModalLayer() {
                                 // decided by the accounts import's owner rule; no id here (no profile yet), the server's blank.
                                 ...(currentUserId ? { ownerId: currentUserId } : {}),
                             }));
+                            // Their names asked before one is made (state §0.447; Jeff, 15 Dec, Q23: "A"): a company another
+                            // account has the name of is not made, and every row naming it, an overwrite too, is left out and
+                            // listed with why; the rest import.
+                            const named = await precheckImport({ checkBulk: bulk.checkBulk, url: '/.netlify/functions/accounts', rows: newAccts, stillOrg: still, check: 'owners' });
+                            if (!stillOrg(askedOrg) || named?.stopped) return stopped();
+                            if (named?.words) throw new ImportError({ ...emptyReceipt(), failed: totalProgress, attempted: totalProgress, error: named.words }, 'contact');
+                            const whyOf = new Map((named?.taken || []).map((t) => [t.id, t.error]));
+                            const refusedRows = [];
+                            const kept = ({ _company: co, _row: rowNumber }) => {
+                                const why = whyOf.get(made.get(co?.key)?.id);
+                                if (why) refusedRows.push({ rowNumber, field: 'Company', value: co.name, why });
+                                return !why;
+                            };
+                            contactsWithIds = contactsWithIds.filter((_, i) => kept(newContacts[i]));
+                            overwrites = overwrites.filter(kept);
+                            newAccts = newAccts.filter((a) => !whyOf.has(a.id));
+                            totalProgress -= refusedRows.length;
+                            phases.push(receiptFromRefused(refusedRows));
                             const acc = await bulk.postNew('/.netlify/functions/accounts', newAccts, { stillOrg: still });
                             if (!stillOrg(askedOrg)) return stopped();
                             if (acc.landed.length > 0) setAccounts(prev => [...prev, ...acc.landed.map(r => ({ ...r, orgId: askedOrg }))]);   // the org it was sent to: Mine reads it (§0.356)
@@ -551,11 +569,10 @@ export default function ModalLayer() {
                             // stops rather than importing them orphaned: every contact is counted as not saved, and the
                             // companies apart — they were counted, and named, as contacts.
                             if (companies < newAccts.length) {
-                                const total = newContacts.length + overwrites.length;
-                                throw new ImportError({
-                                    ...emptyReceipt(), failed: total, attempted: total, companies,
+                                throw new ImportError(mergeReceipts(...phases, {
+                                    ...emptyReceipt(), failed: totalProgress, attempted: totalProgress, companies,
                                     error: companiesStopped(acc, newAccts.length),
-                                }, 'contact');
+                                }), 'contact');
                             }
                         }
                         // Phase 2: the new contacts, built and checked above.
@@ -591,7 +608,7 @@ export default function ModalLayer() {
                         return settle(mergeReceipts(...phases, { ...emptyReceipt(), companies }), 'contact');
                     }}
                     onImportAccounts={async (newAccounts, overwrites = [], { blankOwnerId } = {}) => {
-                        const totalProgress = newAccounts.length + overwrites.length;
+                        let totalProgress = newAccounts.length + overwrites.length;
                         const phases = [];
                         const askedOrg = requestOrg();   // an import cut by an org switch stops (state §0.175)
                         const still = () => stillOrg(askedOrg);
@@ -608,13 +625,18 @@ export default function ModalLayer() {
                         const rowOfId = new Map();
                         const levels = importLevels(newAccounts, () => crypto.randomUUID())
                             .map((level) => level.map(({ _row: fileRow, ...r }) => { if (Number.isFinite(fileRow)) rowOfId.set(r.id, fileRow); return newAccountRow(r, currentUserId, blankOwnerId); }));
-                        const allWithIds = levels.flat();
                         // Every new account's owner checked before the first level is sent (state §0.369; PLAN step 31; Jeff,
                         // 18 Dec: "Refuse whole file"): an Account Owner who cannot own records refuses the file, nothing
                         // sent. A row's Parent Account may be a row of the file a level above makes — asked at the write.
-                        const pre = await precheckImport({ checkBulk: bulk.checkBulk, url: '/.netlify/functions/accounts', rows: allWithIds, rowOfId, stillOrg: still, check: 'owners' });
+                        const pre = await precheckImport({ checkBulk: bulk.checkBulk, url: '/.netlify/functions/accounts', rows: levels.flat(), rowOfId, stillOrg: still, check: 'owners' });
                         if (!stillOrg(askedOrg) || pre?.stopped) return stopped();
-                        if (pre) throw new ImportError({ ...emptyReceipt(), failed: totalProgress, attempted: totalProgress, error: pre.words }, 'account');
+                        if (pre?.words) throw new ImportError({ ...emptyReceipt(), failed: totalProgress, attempted: totalProgress, error: pre.words }, 'account');
+                        // A row whose name another account has is not sent, nor the rows under it: listed with why, the rest
+                        // import (state §0.447; Jeff, 15 Dec, Q22, Q23: "A").
+                        const kept = withoutTaken(levels, pre?.taken || [], rowOfId);
+                        const allWithIds = kept.levels.flat();
+                        totalProgress -= kept.refusedRows.length;
+                        phases.push(receiptFromRefused(kept.refusedRows));
 
                         // The accounts the POST landed: the copy holds the owner names the file sent, not the ids the server
                         // read them as, so the list reads them again as stored and each owner is drawn and filtered by id
@@ -625,7 +647,7 @@ export default function ModalLayer() {
                         if (allWithIds.length > 0) {
                             onProgress(0, totalProgress);
                             // Each level's landed rows reach the screen as they land — before a failure is said.
-                            const sentLevels = await sendLevels(levels,
+                            const sentLevels = await sendLevels(kept.levels,
                                 (rows, offset) => bulk.postNew('/.netlify/functions/accounts', rows, { onProgress, progressOffset: offset, progressTotal: totalProgress, stillOrg: still }),
                                 { stillOrg: still, onLanded: (landed) => setAccounts(prev => [...prev, ...landed.map(r => ({ ...r, orgId: askedOrg }))]) });   // the org it was sent to: Mine reads it (§0.356)
                             if (sentLevels.stopped) return stopped();
@@ -646,6 +668,8 @@ export default function ModalLayer() {
                             const parentOf = new Map(allWithIds.map(r => [r.id, r.parentAccountId]));
                             const orphaned = res.landed.filter(r => lostIds.has(parentOf.get(r.id)));
                             const receipt = receiptFromInsert(res);
+                            // A name taken since the check: its row counted as not saved, and listed (state §0.447).
+                            receipt.refusedRows = withoutTaken([res.failed], res.takenRows, rowOfId).refusedRows;
                             if (lostParents.length > 0) {
                                 receipt.error = [
                                     receipt.error,
@@ -653,8 +677,9 @@ export default function ModalLayer() {
                                 ].filter(Boolean).join(' ');
                             }
                             phases.push(receipt);
-                            if (!isClean(receipt) && created) loadAccounts();
-                            if (!isClean(receipt)) throw new ImportError(mergeReceipts(...phases), 'account');
+                            // A failed request ends it here; a row refused by itself does not hold back the overwrites (state §0.447).
+                            if (res.error && created) loadAccounts();
+                            if (res.error) throw new ImportError(mergeReceipts(...phases, receiptFromUnsent(overwrites.length)), 'account');
                         }
 
                         // Overwrites — PUT with the existing id, state from appliedIds. The account keeps its name (the
@@ -746,10 +771,10 @@ export default function ModalLayer() {
                             if (!stillOrg(askedOrg)) return stopped();
                             if (res.landed.length > 0) setOpportunities(prev => [...prev, ...heldAsStamped(res.landed, 'salesRep', currentUserId, currentUser).map(r => ({ ...r, orgId: askedOrg }))]);   // the org it was sent to: Mine and the filters read it (§0.355)
                             created = res.landed.length;
-                            const receipt = receiptFromInsert(res);
-                            phases.push(receipt);
-                            if (!isClean(receipt) && created) loadOpportunities();
-                            if (!isClean(receipt)) throw new ImportError(mergeReceipts(...phases), 'opportunity');
+                            phases.push(receiptFromInsert(res));
+                            // As the accounts import's: only a failed request ends it here (state §0.447).
+                            if (res.error && created) loadOpportunities();
+                            if (res.error) throw new ImportError(mergeReceipts(...phases, receiptFromUnsent(overwrites.length)), 'opportunity');
                         }
 
                         // PUT overwrites.

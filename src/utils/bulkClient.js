@@ -78,12 +78,13 @@ export async function precheckDealImport({ checkBulk, url, newRows, overwrites, 
 // The leads, contacts and accounts imports' check (state §0.369; PLAN step 31; Jeff, 18 Dec: "Refuse whole file"): the new
 // rows asked of the bulk POST's dry run before the first write — `check` 'true' (the leads: every refusal) or 'owners'
 // (the contacts and accounts: the owners, which their rows' other links wait on an earlier part for). → null when every
-// part would be taken; { stopped: true } on an org switch; else { words } — nothing was sent.
+// part would be taken; { stopped: true } on an org switch; { words } — nothing was sent; and of the accounts, { taken } — the
+// rows, by id, whose name another account has, each with why (state §0.447): left out, the rest sent.
 export async function precheckImport({ checkBulk, url, rows, rowOfId, stillOrg, check = 'true' }) {
     if (!Array.isArray(rows) || rows.length === 0) return null;
     if (stillOrg && !stillOrg()) return { stopped: true };
     const c = await checkBulk(url, rows, { method: 'POST', stillOrg, check });
-    if (c.ok) return null;
+    if (c.ok) return c.taken?.length ? { taken: c.taken } : null;
     if (c.stopped) return { stopped: true };
     return { words: c.unproven ? CHECK_UNPROVEN : precheckWords(c.error, c.ids, rowOfId) };
 }
@@ -120,6 +121,7 @@ export function makeBulkClient(fetchFn) {
         const landed = [];
         const failed = [];
         let why = null;   // the first refused row's reason, in the server's words (state §0.420)
+        const takenRows = [];   // { id, error } of each account whose name was taken since the check (state §0.447)
         const owners = ownerNames();
         // unsure (state §0.261, the unknown-save rule): the rows of the chunk whose answer proved nothing — a request that
         // threw, a 5xx, a page, a wordless 4xx — which may have saved: never counted as "did not save".
@@ -138,6 +140,7 @@ export function makeBulkClient(fetchFn) {
             if (!r.ok) { error = refusalWords(r, body); if (!heardRefusal(r.status, body)) unsure = chunk.length; break; }   // the server's words with their ref, else its status (§0.249)
             addOwners(owners, body);
             why = why || (Array.isArray(body?.failed) ? body.failed.map((f) => f?.error).find((w) => typeof w === 'string' && w.trim()) : null) || null;
+            for (const f of Array.isArray(body?.failed) ? body.failed : []) if (f?.code === 'nameTaken') takenRows.push({ id: f.id, error: f.error });
 
             if (Array.isArray(body?.insertedIds)) {
                 const ids = new Set(body.insertedIds);
@@ -154,7 +157,7 @@ export function makeBulkClient(fetchFn) {
         }
         // `attempted` is the caller's whole list. Rows in chunks after a fatal
         // error were never sent, and reporting only `failed` would omit them.
-        return { landed, failed, error, why, attempted: items.length, unsure, ...ownersOut(owners) };
+        return { landed, failed, error, why, takenRows, attempted: items.length, unsure, ...ownersOut(owners) };
     };
 
     // ── PUT overwrites, reporting exactly which ids the server accepted ──────
@@ -219,11 +222,13 @@ export function makeBulkClient(fetchFn) {
 
     // ── The dry run: every part asked, nothing written (state §0.366) ─────────
     //
-    // Never throws. → { ok: true } when every part answered a check's 200 ({ checked: n } for its n rows); else the first
-    // part's stop: a refusal heard in the server's words { error, ids }, an answer that proves nothing { unproven }, an
-    // org switch { stopped }.
+    // Never throws. → { ok: true, taken } when every part answered a check's 200 ({ checked: n } for its n rows) — taken, the
+    // accounts' { id, error } of every part (state §0.447; none from a server that names none); else the first part's stop:
+    // a refusal heard in the server's words { error, ids }, an answer that proves nothing { unproven }, an org switch
+    // { stopped }.
     // `check`: 'true' (every refusal) or 'owners' (the owners alone — state §0.369).
     const checkBulk = async (url, items, { method = 'PUT', stillOrg, check = 'true' } = {}) => {
+        const taken = [];
         for (let i = 0; i < items.length; i += BULK_CHUNK) {
             if (stillOrg && !stillOrg()) return { ok: false, stopped: true, error: ORG_SWITCHED };
             const chunk = items.slice(i, i + BULK_CHUNK);
@@ -236,8 +241,9 @@ export function makeBulkClient(fetchFn) {
             }
             // A 200 that is no check's answer proves nothing of the check — never read as "would be taken".
             if (body?.checked !== chunk.length) return { ok: false, unproven: true };
+            if (Array.isArray(body.taken)) taken.push(...body.taken);
         }
-        return { ok: true };
+        return { ok: true, taken };
     };
 
     return { postNew, putBulk, checkBulk };

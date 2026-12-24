@@ -151,7 +151,7 @@ for (const [f, [table, nameKey, , check]] of Object.entries(IMPORTS)) {
         }
         const rows = rowsOf(f, [{}, { ownerId: U.bob }, { [nameKey]: 'bob owner' }]);
         const before_ = await orgRows(A);
-        assert.deepEqual(await call(f, ADMIN, 'POST', rows, { check }), { status: 200, body: { checked: 3 } });
+        assert.deepEqual(await call(f, ADMIN, 'POST', rows, { check }), { status: 200, body: { checked: 3, ...(f === 'accounts' ? { taken: [] } : {}) } });
         assert.deepEqual(await orgRows(A), before_, 'a passing check wrote nothing');
         const landed = await call(f, ADMIN, 'POST', rows);
         assert.ok(isOk(landed), JSON.stringify(landed.body));

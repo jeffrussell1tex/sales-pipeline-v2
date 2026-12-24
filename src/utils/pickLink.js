@@ -362,6 +362,11 @@ export function nameTwinOf(list, name, selfId = null) {
 export const nameTakenWords = ({ name, canOpen }) => (canOpen
     ? `An account named “${String(name ?? '').trim()}” already exists — open it, or give this account another name.`
     : "An account of this name exists that you can't open — ask an Admin.");
+// An import's row of a name another account has, said beside its row in the file (state §0.447): one the member can open, that
+// their list did not hold when the file was read — else the row was a conflict at Preview — or one they can't.
+export const importNameTakenWords = ({ name, canOpen }) => (canOpen
+    ? `An account named “${String(name ?? '').trim()}” already exists — reload the page, then import this row again.`
+    : nameTakenWords({ canOpen: false }));
 // What the account rail asks before it sends (twins-rename): a new account's name, or a name changed from the stored one, that a
 // live account of the list already has. A name kept, or changed in case alone on the row itself, asks nothing.
 export function renameTwinOf({ accounts, name, selfId = null, storedName = '', isNew = false }) {

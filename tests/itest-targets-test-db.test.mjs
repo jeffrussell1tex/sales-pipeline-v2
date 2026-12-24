@@ -74,7 +74,7 @@ test('a suite fakes who is signed in and nothing else: every role rule beside it
         assert.deepEqual(own, [], `REGRESSION: ${f} writes a role rule of its own`);
         fakes += n;
     }
-    assert.ok(fakes >= 91, `${fakes} sign-ins faked`);
+    assert.ok(fakes >= 96, `${fakes} sign-ins faked`);
     // The shared ones are the app's, every name auth.mjs hands on beside what reads a session.
     for (const [k, v] of Object.entries(GATES)) assert.equal(v, APPS[k], k);
     const handed = /export \{([^}]*)\};/.exec(readFileSync(new URL('../netlify/functions/auth.mjs', import.meta.url), 'utf8'))[1].split(',').map((x) => x.trim()).filter(Boolean);

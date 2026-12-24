@@ -1,35 +1,22 @@
 import React, { useState, useRef } from 'react';
 import { useDraggable, useResizable } from '../../hooks/useDraggable';
-import ResizeHandles from '../../hooks/ResizeHandles';
+import ImportWindow, { MappingRows, priBtn, secBtn } from './ImportWindow.jsx';
 import { T } from '../../tokens.js';
 import { useApp } from '../../AppContext';
 import { useEscapeLayer } from '../../hooks/useEscapeLayer';
 import { receiptFromError, describeReceipt, describeOwners } from '../../utils/importReceipt';
 import { failureWords } from '../../utils/refusalWords.js';
+import { nounFor, plural } from '../../utils/plural.js';
 import { parseCsv, readCsvFile, NOT_UTF8 } from '../../utils/csvCells.js';   // the one CSV parser (state §0.332); a file not UTF-8 refused (§0.337)
-import { leadRowsOf, planLeadImport, pastedTextRefusal, leftOutLines } from '../../utils/leadImport.js';   // each row by its row in the file (state §0.337)
+import { LEAD_FIELDS, leadColumnsOf, leadRowsOf, planLeadImport, pastedTextRefusal, leftOutLines } from '../../utils/leadImport.js';   // each row by its row in the file (state §0.337)
 import { importOwnerWords } from '../../utils/importRows';   // whose the leads are (state §0.369)
-
-const LEAD_FIELDS = [
-    { key: 'firstName',    label: 'First Name',     required: true },
-    { key: 'lastName',     label: 'Last Name',      required: true },
-    { key: 'company',      label: 'Company' },
-    { key: 'title',        label: 'Title / Job Title' },
-    { key: 'email',        label: 'Email' },
-    { key: 'phone',        label: 'Phone' },
-    { key: 'source',       label: 'Source' },
-    { key: 'status',       label: 'Status' },
-    { key: 'score',        label: 'Lead Score (0-100)' },
-    { key: 'estimatedARR', label: 'Estimated ARR' },
-    { key: 'assignedTo',   label: 'Assigned To' },
-    { key: 'notes',        label: 'Notes' },
-];
 
 export default function LeadImportModal({ onClose, onImport, existingLeads = [] }) {
     const [step, setStep]               = useState('upload');   // upload | mapping | preview | results
     const [csvHeaders, setCsvHeaders]   = useState([]);
     const [csvRows, setCsvRows]         = useState([]);
     const [fieldMapping, setFieldMapping] = useState({});
+    const [mappingConfidence, setMappingConfidence] = useState({});
     const [parseError, setParseError]   = useState('');
     const [importStats, setImportStats] = useState(null);
     const [importing, setImporting]     = useState(false);
@@ -56,20 +43,9 @@ export default function LeadImportModal({ onClose, onImport, existingLeads = [] 
         setCsvHeaders(headers);
         setCsvRows(rows);
 
-        // Auto-map headers → lead fields
-        const auto = {};
-        LEAD_FIELDS.forEach(field => {
-            const fLow = field.label.toLowerCase().replace(/[^a-z]/g, '');
-            const kLow = field.key.toLowerCase();
-            const idx  = headers.findIndex(h => {
-                const hLow = h.toLowerCase().replace(/[^a-z]/g, '');
-                return hLow === fLow || hLow === kLow ||
-                       hLow.includes(kLow) || kLow.includes(hLow) ||
-                       fLow.includes(hLow) || hLow.includes(fLow);
-            });
-            if (idx !== -1) auto[field.key] = idx;
-        });
-        setFieldMapping(auto);
+        const { mapping, confidence } = leadColumnsOf(headers);
+        setFieldMapping(mapping);
+        setMappingConfidence(confidence);
         setStep('mapping');
     };
 
@@ -99,6 +75,7 @@ export default function LeadImportModal({ onClose, onImport, existingLeads = [] 
 
     const goToPreview = () => {
         const result = buildLeads();
+        setParseError('');   // what failed was the last Preview's import
         setPreview(result);
         setStep('preview');
     };
@@ -133,56 +110,52 @@ export default function LeadImportModal({ onClose, onImport, existingLeads = [] 
     };
 
     // ── Shared styles ─────────────────────────────────────────────────────────
-    const overlay  = { position:'fixed', inset:0, background:'rgba(15,23,42,0.5)', display:'flex', alignItems:'center', justifyContent:'center', zIndex:1000, padding:'1rem' };
-    const { dragHandleProps, dragOffsetStyle, overlayStyle, clickCatcherStyle, clickCatcherProps, containerRef, onTop } = useDraggable();
+    const { dragHandleProps, dragOffsetStyle, overlayStyle, clickCatcherProps, containerRef, onTop } = useDraggable();
     const { size, getResizeHandleProps } = useResizable(680, 540, 480, 360);
-    // The shell CsvImportModal wears (state §0.136): the warm surface, radius 12, a border, the dark drag-handle header.
-    const modal    = { background:T.surface, borderRadius:'12px', border:`1px solid ${T.border}`, width:'96vw', maxWidth:'680px', maxHeight:'90vh', display:'flex', flexDirection:'column', boxShadow:'0 12px 40px rgba(0,0,0,0.18)', overflow:'hidden' };
-    const hdr      = { padding:'16px 20px', background:'#1c1917', color:T.surface, display:'flex', alignItems:'center', justifyContent:'space-between', flexShrink:0, cursor:'grab', userSelect:'none' };
-    const body     = { padding:'1.25rem', overflowY:'auto', flex:1, minHeight:0 };
-    const ftr      = { padding:'0.875rem 1.25rem', borderTop:`1px solid ${T.border}`, display:'flex', justifyContent:'flex-end', gap:'0.625rem', flexShrink:0 };
-    const btn      = (bg,color=T.surface) => ({ padding:'0.4rem 1rem', border:'none', borderRadius:'7px', background:bg, color, fontSize:'0.8125rem', fontWeight:'700', cursor:'pointer', fontFamily:'inherit' });
     const off      = { opacity:0.5, cursor:'default' };   // a button that is off is drawn so (state §0.412)
     const unmapped = !LEAD_FIELDS.filter(f=>f.required).every(f => fieldMapping[f.key] !== undefined);
     const lblStyle = { fontSize:'0.6875rem', fontWeight:'700', color:T.inkMid, marginBottom:'0.3rem', display:'block' };
-    const selStyle = { width:'100%', padding:'0.35rem 0.5rem', border:`1px solid ${T.border}`, borderRadius:'6px', fontSize:'0.8125rem', fontFamily:'inherit', background:T.surface, color:T.ink };
 
-    const stepLabel = (s, label, n) => (
-        <div style={{ display:'flex', alignItems:'center', gap:'0.375rem' }}>
-            <div style={{ width:'20px', height:'20px', borderRadius:'50%', background: step===s?T.ink:T.border, color:step===s?T.surface:T.inkMuted, display:'flex', alignItems:'center', justifyContent:'center', fontSize:'0.625rem', fontWeight:'800', flexShrink:0 }}>{n}</div>
-            <span style={{ fontSize:'0.75rem', fontWeight:step===s?'700':'500', color:step===s?T.ink:T.inkMuted }}>{label}</span>
-        </div>
+    // Each step's buttons, in the window's footer.
+    const footer = (
+        <>
+            {step === 'upload' && (
+                <button onClick={onClose} style={secBtn}>Cancel</button>
+            )}
+            {step === 'mapping' && (
+                <>
+                    {unmapped && <span style={{ marginRight:'auto', fontSize:'12px', color:T.inkMid }}>Map First Name and Last Name to go on.</span>}
+                    <button onClick={() => setStep('upload')} style={secBtn}>← Back</button>
+                    <button onClick={goToPreview} style={{ ...priBtn, ...(unmapped ? off : null) }} disabled={unmapped}>
+                        Preview Import →
+                    </button>
+                </>
+            )}
+            {step === 'preview' && preview && (
+                <>
+                    <button onClick={() => setStep('mapping')} disabled={importing} style={{ ...secBtn, ...(importing ? off : null) }}>← Back</button>
+                    <button onClick={doImport} disabled={importing || preview.leads.length===0} style={{ ...priBtn, ...(preview.leads.length===0 ? off : null) }}>
+                        {importing ? 'Importing…' : `✓ Import ${plural(preview.leads.length, 'Lead')}`}
+                    </button>
+                </>
+            )}
+            {step === 'results' && importStats && (
+                <button onClick={onClose} style={priBtn}>Done</button>
+            )}
+        </>
     );
 
     return (
-        <>
-        <div style={{ ...overlayStyle }} />
-        <div {...clickCatcherProps} />
-        <div ref={containerRef} style={{ ...dragOffsetStyle, ...modal, width: size.w, height: size.h, maxWidth: 'none', maxHeight: 'none' }} onClick={e => e.stopPropagation()}>
-                {/* Header */}
-                <div {...dragHandleProps} style={{ ...dragHandleProps.style, ...hdr }}>
-                    <div>
-                        <h3 style={{ fontSize:'15px', fontWeight:'600', color:T.surface, margin:0 }}>Import Leads from CSV</h3>
-                        <p style={{ fontSize:'0.75rem', color:T.surfaceInkFg, margin:'0.125rem 0 0' }}>Upload a CSV file to bulk-import leads</p>
-                    </div>
-                    <button onClick={() => { if (!importing) onClose(); }} disabled={importing} style={{ background:'none', border:'none', fontSize:'1.25rem', cursor:'pointer', color:T.surfaceInkFg, lineHeight:1 }}>×</button>
-                </div>
-
-                {/* Step indicators */}
-                <div style={{ padding:'0.625rem 1.25rem', borderBottom:`1px solid ${T.surface2}`, display:'flex', gap:'1.25rem', background:T.surface2 }}>
-                    {stepLabel('upload','Upload','1')}
-                    <div style={{ color:T.borderStrong, fontSize:'0.75rem', alignSelf:'center' }}>›</div>
-                    {stepLabel('mapping','Map Columns','2')}
-                    <div style={{ color:T.borderStrong, fontSize:'0.75rem', alignSelf:'center' }}>›</div>
-                    {stepLabel('preview','Preview','3')}
-                    <div style={{ color:T.borderStrong, fontSize:'0.75rem', alignSelf:'center' }}>›</div>
-                    {stepLabel('results','Done','4')}
-                </div>
-
+        <ImportWindow
+            drag={{ dragHandleProps, dragOffsetStyle, overlayStyle, clickCatcherProps, containerRef }}
+            size={size} getResizeHandleProps={getResizeHandleProps}
+            title="Import Leads from CSV" sub="Upload a CSV file to bulk-import leads"
+            steps={['Upload', 'Map Columns', 'Preview', 'Done']} at={['upload', 'mapping', 'preview', 'results'].indexOf(step)}
+            importing={importing} onClose={onClose} footer={footer}
+        >
                 {/* ── STEP 1: Upload ── */}
                 {step === 'upload' && (
-                    <>
-                    <div style={body}>
+                    <div>
                         {parseError && <div style={{ background:`${T.danger}14`, border:`1px solid ${T.danger}33`, borderRadius:'8px', padding:'0.75rem', color:T.danger, fontSize:'0.8125rem', marginBottom:'1rem' }}>{parseError}</div>}
 
                         {/* Drop zone */}
@@ -204,7 +177,7 @@ export default function LeadImportModal({ onClose, onImport, existingLeads = [] 
                             <textarea value={pasteText} onChange={e => setPasteText(e.target.value)} placeholder={"First Name,Last Name,Company,Email,Source\nJohn,Smith,Acme Corp,john@acme.com,LinkedIn"} style={{ display:'block', width:'100%', height:'120px', padding:'0.625rem', border:'none', borderRadius:0, outlineOffset:'-2px', fontSize:'0.75rem', fontFamily:'monospace', resize:'vertical', boxSizing:'border-box' }} />
                             </div>
                             <div style={{ display:'flex', justifyContent:'flex-end', marginTop:'0.5rem' }}>
-                                <button onClick={readPasted} disabled={!pasteText.trim()} style={{ ...btn(T.ink), opacity: pasteText.trim() ? 1 : 0.5, cursor: pasteText.trim() ? 'pointer' : 'not-allowed' }}>Read pasted text</button>
+                                <button onClick={readPasted} disabled={!pasteText.trim()} style={{ ...priBtn, opacity: pasteText.trim() ? 1 : 0.5, cursor: pasteText.trim() ? 'pointer' : 'not-allowed' }}>Read pasted text</button>
                             </div>
                         </div>
 
@@ -221,46 +194,25 @@ export default function LeadImportModal({ onClose, onImport, existingLeads = [] 
                             <div style={{ fontSize:'0.6875rem', color:T.inkMuted, marginTop:'0.5rem' }}>* Required. A row whose email is already a lead, or repeats an earlier row's, is skipped and named on the Preview. Imported leads run no automations and no webhooks.</div>
                         </div>
                     </div>
-                    <div style={ftr}>
-                        <button onClick={onClose} style={btn(T.surface2,T.inkMid)}>Cancel</button>
-                    </div>
-                    </>
                 )}
 
                 {/* ── STEP 2: Mapping ── */}
                 {step === 'mapping' && (
-                    <>
-                    <div style={body}>
+                    <div>
                         <div style={{ background:`${T.info}14`, border:`1px solid ${T.info}14`, borderRadius:'8px', padding:'0.625rem 0.875rem', fontSize:'0.8125rem', color:T.info, marginBottom:'1rem' }}>
                             Found <strong>{csvRows.length} rows</strong> and <strong>{csvHeaders.length} columns</strong>. Map your CSV columns to lead fields below.
                         </div>
-                        <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:'0.625rem' }}>
-                            {LEAD_FIELDS.map(field => (
-                                <div key={field.key}>
-                                    <label style={lblStyle}>
-                                        {field.label}{field.required && <span style={{ color:T.danger }}> *</span>}
-                                    </label>
-                                    <select value={fieldMapping[field.key] !== undefined ? fieldMapping[field.key] : ''} onChange={e => setFieldMapping(prev => ({ ...prev, [field.key]: e.target.value === '' ? undefined : parseInt(e.target.value) }))} style={selStyle}>
-                                        <option value="">— skip —</option>
-                                        {csvHeaders.map((h,i) => <option key={i} value={i}>{h}</option>)}
-                                    </select>
-                                </div>
-                            ))}
-                        </div>
+                        <MappingRows width={size.w} fields={LEAD_FIELDS} headers={csvHeaders} firstRow={csvRows[0]?.cells} mapping={fieldMapping} confidence={mappingConfidence}
+                            onPick={(key, idx) => {
+                                setFieldMapping({ ...fieldMapping, [key]: idx });
+                                setMappingConfidence({ ...mappingConfidence, [key]: idx === undefined ? undefined : 1 });
+                            }} />
                     </div>
-                    <div style={ftr}>
-                        <button onClick={() => setStep('upload')} style={btn(T.surface2,T.inkMid)}>← Back</button>
-                        <button onClick={goToPreview} style={{ ...btn(T.ink), ...(unmapped ? off : null) }} disabled={unmapped}>
-                            Preview Import →
-                        </button>
-                    </div>
-                    </>
                 )}
 
                 {/* ── STEP 3: Preview ── */}
                 {step === 'preview' && preview && (
-                    <>
-                    <div style={body}>
+                    <div>
                         {/* The import request fires from THIS step, but parseError
                             was only ever rendered inside the upload step — so a
                             failed import set an error nobody could see and the
@@ -332,19 +284,11 @@ export default function LeadImportModal({ onClose, onImport, existingLeads = [] 
                             <div style={{ textAlign:'center', padding:'2rem', color:T.inkMuted }}>No valid leads to import.</div>
                         )}
                     </div>
-                    <div style={ftr}>
-                        <button onClick={() => setStep('mapping')} style={btn(T.surface2,T.inkMid)}>← Back</button>
-                        <button onClick={doImport} disabled={importing || preview.leads.length===0} style={{ ...btn(T.ok), ...(preview.leads.length===0 ? off : null) }}>
-                            {importing ? 'Importing…' : `✓ Import ${preview.leads.length} Lead${preview.leads.length!==1?'s':''}`}
-                        </button>
-                    </div>
-                    </>
                 )}
 
                 {/* ── STEP 4: Results ── */}
                 {step === 'results' && importStats && (
-                    <>
-                    <div style={{ ...body, textAlign:'center', padding:'2rem' }}>
+                    <div style={{ textAlign:'center', padding:'12px 8px' }}>
                         {/* Some leads landed and a later request failed (§0.249, the review's round 2): how many were
                             saved, in the house words — this step has no Import, so none is sent twice. */}
                         <div style={{ fontSize:'3rem', marginBottom:'0.75rem' }}>{importStats.said ? '⚠️' : '✅'}</div>
@@ -353,7 +297,7 @@ export default function LeadImportModal({ onClose, onImport, existingLeads = [] 
                         <div style={{ display:'flex', gap:'1rem', justifyContent:'center', margin:'1.25rem 0' }}>
                             <div style={{ background:`${T.ok}18`, border:`1px solid ${T.ok}40`, borderRadius:'10px', padding:'0.875rem 1.25rem', textAlign:'center' }}>
                                 <div style={{ fontSize:'1.5rem', fontWeight:'800', color:T.ok }}>{importStats.added}</div>
-                                <div style={{ fontSize:'0.75rem', color:T.ok, fontWeight:'600' }}>Leads Imported</div>
+                                <div style={{ fontSize:'0.75rem', color:T.ok, fontWeight:'600' }}>{nounFor(importStats.added, 'Lead')} Imported</div>
                             </div>
                             {importStats.failed > 0 && (
                                 <div style={{ background:`${T.danger}14`, border:`1px solid ${T.danger}33`, borderRadius:'10px', padding:'0.875rem 1.25rem', textAlign:'center' }}>
@@ -379,13 +323,7 @@ export default function LeadImportModal({ onClose, onImport, existingLeads = [] 
                             </div>
                         )}
                     </div>
-                    <div style={ftr}>
-                        <button onClick={onClose} style={btn(T.ink)}>Done</button>
-                    </div>
-                    </>
                 )}
-            </div>
-            <ResizeHandles getResizeHandleProps={getResizeHandleProps} />
-                </>
+        </ImportWindow>
     );
 }

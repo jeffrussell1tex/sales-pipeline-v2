@@ -65,6 +65,12 @@ const ALIASES = {
     salesRep:       [['salesrep', 1], ['owner', 0.9], ['rep', 0.9], ['assignedto', 0.9], ['opportunityowner', 1]],
     stage:          [['stage', 1], ['salesstage', 1], ['dealstage', 1], ['status', 0.7]],
     arr:            [['arr', 1], ['annualrecurringrevenue', 1], ['amount', 0.9], ['value', 0.7], ['dealvalue', 0.9]],
+    // lead-only (state §0.447): the lead import had a matcher of its own. No other importer has these keys.
+    source:         [['leadsource', 1], ['originalsource', 0.9]],
+    status:         [['leadstatus', 1]],
+    score:          [['leadscore', 1], ['leadscore0100', 1]],
+    estimatedARR:   [['estarr', 1], ['arr', 1], ['annualrecurringrevenue', 1], ['dealvalue', 0.9], ['amount', 0.9], ['value', 0.7]],
+    assignedTo:     [['assignedrep', 1], ['leadowner', 1], ['owner', 0.9], ['contactowner', 0.9], ['salesrep', 0.9], ['assigned', 0.9]],
     // team-member-only — Settings → Users → Import CSV (state §0.167). No other
     // importer has these keys, so nothing above maps differently.
     memberName:     [['fullname', 1], ['name', 1], ['displayname', 1], ['membername', 1], ['employeename', 1], ['username', 0.7]],
@@ -72,22 +78,37 @@ const ALIASES = {
     team:           [['team', 1], ['teamname', 1], ['salesteam', 1], ['group', 0.7]],
 };
 
+// Aliases that are a word of the header or no match (state §0.447): as an ending, `lname` read "Full Name" as a last name; as a
+// beginning, `first` read "First Contact Date" as a first name — so those two only as the header's last word ("Contact First").
+const WORDS = { fname: false, lname: false, mname: false, first: true, last: true };
+// "FIRST_NM", "First MI": a short tail after the name's own word is no last word.
+const wordsOf = (header) => String(header).replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z]+/).filter((w) => w && !/^(nm|mi|and|middle|suffix)$/.test(w));
+const wordIn = (alias, words) => (WORDS[alias] ? words[words.length - 1] === alias : words.includes(alias));
+// An owner's id, email or day is no owner's name: the file was refused whole for it.
+const NO_OWNER = /id$|(?<!candi)date|email|phone|alias|unassigned|assigned(on|at|by)$/;
+
 // Headers a field must NEVER take, regardless of substring overlap. These exist
 // for the case where the RIGHT column is absent: without them, a CSV containing
 // "Company Main Phone" but no "Company" would still put a phone number in the
 // Company field. No mapping is strictly better than a wrong one — a blank cell
 // is visible, a phone number in a company column reads as data.
+// Google writes "E-mail 1 - Label" ("* Work") before "E-mail 1 - Value": the kind of an entry, never the entry.
+const KIND = /(type|label)$/;
 const DENY = {
-    company:       [/phone|fax|email|url|web|address|street|city|state|zip|postal/],
+    company:       [KIND, /phone|fax|email|url|web|address|street|city|state|zip|postal/],
     name:          [/phone|fax|email|url|owner|parent|address|street/],
     account:       [/phone|fax|email|owner|address|street/],
-    address:       [/email|web|url|phone|fax/],
-    phone:         [/mobile|cell|fax|pager|home|car|other|radio|telex|tty|callback|assistant|companymain|ext/],
+    address:       [KIND, /email|web|url|phone|fax/],
+    phone:         [KIND, /mobile|cell|fax|pager|home|car|other|radio|telex|tty|callback|assistant|companymain|ext/],
     mobile:        [/fax|pager|business|work|home|office/],
-    email:         [/optout|status|invalid|display|2|3/],
-    personalEmail: [/optout|status|invalid|display/],
+    email:         [KIND, /optout|status|invalid|display|2|3/],
+    personalEmail: [KIND, /optout|status|invalid|display/],
     title:         [/courtesy|salutation|honorific|prefix/],
     website:       [/email/],
+    estimatedARR:  [/\dvalue$/],
+    assignedTo:    [NO_OWNER],
+    accountOwner:  [NO_OWNER],
+    salesRep:      [NO_OWNER],
     // A person's whole name, never a part of one or another thing's: "First
     // Name" alone ends in "name" and would take the slot, and so would "Team Name".
     memberName:    [/first|last|middle|given|family|surname|team|territory|company|account|manager|owner/],
@@ -113,10 +134,13 @@ export const scoreMatch = (fieldKey, fieldLabel, header) => {
     for (const [alias, weight] of ALIASES[fieldKey] || []) weights.set(alias, weight);
 
     let best = 0;
+    const words = wordsOf(header);
     for (const [alias, weight] of weights) {
         if (!alias) continue;
         if (h === alias) {
             best = Math.max(best, weight);              // exact
+        } else if (alias in WORDS) {
+            if (wordIn(alias, words)) best = Math.max(best, weight * 0.8);
         } else if (h.startsWith(alias) || h.endsWith(alias)) {
             best = Math.max(best, weight * 0.8);        // prefix/suffix — "businessphone2"
         } else if (h.includes(alias) && alias.length >= 4) {

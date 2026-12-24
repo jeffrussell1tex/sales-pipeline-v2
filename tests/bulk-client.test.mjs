@@ -15,7 +15,7 @@
 //     matched zero ids rendered as success
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { makeBulkClient, BULK_CHUNK, precheckDealImport, precheckWords, CHECK_UNPROVEN, ORG_SWITCHED } from '../src/utils/bulkClient.js';
+import { makeBulkClient, BULK_CHUNK, precheckDealImport, precheckImport, precheckWords, CHECK_UNPROVEN, ORG_SWITCHED } from '../src/utils/bulkClient.js';
 
 // ── fake fetch ───────────────────────────────────────────────────────────────
 // Records each request and replays a queued response. A response is
@@ -238,12 +238,24 @@ const checks = (sent) => ({ body: { checked: sent.length } });
 
 test('checkBulk asks every part with ?check=true, in BULK_CHUNK parts, by the method named — and nothing else', async () => {
     reset(checks);
-    assert.deepEqual(await client().checkBulk('/.netlify/functions/opportunities', rows(1000), { method: 'POST' }), { ok: true });
+    assert.deepEqual(await client().checkBulk('/.netlify/functions/opportunities', rows(1000), { method: 'POST' }), { ok: true, taken: [] });
     assert.deepEqual(requests.map((r) => [r.url, r.method, r.size]), [
         ['/.netlify/functions/opportunities?check=true', 'POST', 400], ['/.netlify/functions/opportunities?check=true', 'POST', 400], ['/.netlify/functions/opportunities?check=true', 'POST', 200]]);
     reset(checks);
     await client().checkBulk('/x', rows(1));
     assert.equal(requests[0].method, 'PUT', 'a PUT unless named');
+});
+
+test('checkBulk and postNew hand on the accounts whose name is taken, over every part — the check\'s list, and a write\'s failed rows of that code alone (state §0.447)', async () => {
+    reset((sent) => ({ body: { checked: sent.length, taken: [{ id: sent[0].id, error: 'Taken.' }] } }));
+    const taken = [{ id: 'r0', error: 'Taken.' }, { id: 'r400', error: 'Taken.' }];
+    assert.deepEqual(await client().checkBulk('/accounts', rows(500), { method: 'POST', check: 'owners' }), { ok: true, taken });
+    assert.deepEqual(await precheckImport({ checkBulk: client().checkBulk, url: '/accounts', rows: rows(500), check: 'owners' }), { taken });
+    reset(checks);
+    assert.equal(await precheckImport({ checkBulk: client().checkBulk, url: '/accounts', rows: rows(2), check: 'owners' }), null, 'none named: nothing to leave out');
+    reset((sent) => ({ body: { insertedIds: sent.slice(2).map((r) => r.id), failed: [{ id: sent[0].id, error: 'Taken.', code: 'nameTaken' }, { id: sent[1].id, error: 'Too long.' }] } }));
+    const r = await client().postNew('/accounts', rows(500));
+    assert.deepEqual([r.takenRows, r.failed.map((x) => x.id)], [taken, ['r0', 'r1', 'r400', 'r401']]);
 });
 
 test('checkBulk: a refusal heard in the server\'s words stops at its part, naming its ids; the parts after are never asked', async () => {

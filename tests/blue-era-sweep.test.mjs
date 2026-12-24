@@ -17,6 +17,7 @@ const code = (src) => src.split(/\r?\n/).filter(l => !l.trim().startsWith('//'))
 const FILES = [
     'src/components/layout/ModalLayer.jsx',
     'src/components/modals/LeadImportModal.jsx',
+    'src/components/modals/ImportWindow.jsx',   // its shell and buttons, both importers' (state §0.447)
     // OutlookImportModal and ContactModal, two of the six, were deleted (D8, 11 Oct 2026): nothing drew them.
     'src/components/modals/UserModal.jsx',
     'src/App.jsx',
@@ -46,8 +47,11 @@ test('the blues went by role: a primary button is the ink button, a link or bord
     assert.ok(m.includes("background: confirmModal.danger !== false ? `${T.danger}14` : `${T.info}14`"), 'the icon wash is a token with an alpha');
     assert.ok(m.includes("background: T.surface, color: T.inkMid"), 'Cancel is the surface with mid ink');
     const li = code(read('src/components/modals/LeadImportModal.jsx'));
-    assert.ok(li.includes("style={btn(T.ink)}"), 'the primary button through the btn helper is ink');
-    assert.ok(li.includes("style={btn(T.surface2,T.inkMid)}"), 'the secondary is surface2 / mid ink');
+    const iw = code(read('src/components/modals/ImportWindow.jsx'));   // the buttons of both importers (state §0.447)
+    assert.ok(/export const priBtn = \{[^}]*background:T\.ink, color:T\.surface,/.test(iw), 'the primary button is ink');
+    assert.ok(/export const secBtn = \{[^}]*background:T\.surface, color:T\.ink, border:/.test(iw), 'the secondary is the surface, bordered');
+    const buttons = [...li.matchAll(/<button\b[^\n]*/g)].map((b) => b[0]);
+    assert.ok(buttons.length >= 7 && buttons.every((b) => /style=\{(?:priBtn|secBtn|\{ \.\.\.(?:priBtn|secBtn),)/.test(b)), `every button of the lead import is one of the two: ${buttons.join('\n')}`);
     assert.ok(li.includes("e.currentTarget.style.borderColor=T.info"), 'a drag-over border is info');
     const app = code(read('src/App.jsx'));
     assert.ok(app.includes('<rect width="100" height="100" rx="20" fill={T.ink}/>'), 'the sign-in mark is ink');
@@ -59,9 +63,15 @@ test('the blues went by role: a primary button is the ink button, a link or bord
 
 test('LeadImportModal wears CsvImportModal’s chrome: the warm surface, radius 12, a border, the dark drag-handle header', () => {
     const li = code(read('src/components/modals/LeadImportModal.jsx'));
-    assert.ok(li.includes("const modal    = { background:T.surface, borderRadius:'12px', border:`1px solid ${T.border}`,"), 'the shell');
-    assert.ok(li.includes("const hdr      = { padding:'16px 20px', background:'#1c1917', color:T.surface, display:'flex', alignItems:'center', justifyContent:'space-between', flexShrink:0, cursor:'grab', userSelect:'none' };"), 'the header band');
-    assert.ok(li.includes("<h3 style={{ fontSize:'15px', fontWeight:'600', color:T.surface, margin:0 }}>Import Leads from CSV</h3>"), 'the title on the band');
+    // One window drawn by both (state §0.447): neither has a shell, a header or a title of its own.
+    for (const m of [li, code(read('src/components/modals/CsvImportModal.jsx'))]) {
+        assert.ok(m.includes("import ImportWindow, { MappingRows, priBtn, secBtn } from './ImportWindow.jsx';") && m.split('<ImportWindow\n').length === 2, 'the one window');
+        assert.ok(!/<h2\b|#1c1917', color: ?T\.surface|dragHandleProps\.style/.test(m), 'REGRESSION: a header of its own');
+    }
+    const iw = code(read('src/components/modals/ImportWindow.jsx'));
+    assert.ok(iw.includes("                background: T.surface,\n                borderRadius: '12px',\n") && iw.includes('                border: `1px solid ${T.border}`,\n                display: \'flex\',\n                flexDirection: \'column\',\n'), 'the shell');
+    assert.ok(iw.includes("                padding: '16px 20px',\n                background: '#1c1917',\n                color: T.surface,\n"), 'the header band');
+    assert.ok(iw.includes("<h2 style={{ margin: 0, fontSize: '15px', fontWeight: '600' }}>{title}</h2>") && li.includes('title="Import Leads from CSV"'), 'the title on the band');
     assert.ok(!li.includes('📥'), 'no emoji in the title');
 });
 

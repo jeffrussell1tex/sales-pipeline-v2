@@ -1,6 +1,6 @@
 // tests/helpers/dispatchSql.mjs — what one statement of Dispatch comes to over rows held in memory (state §0.446): drizzle's own
 // SQL, read for the shapes these handlers write — and, or, not, [not] exists over another select (which may name the row
-// outside it), =, <>, <, in, is [not] null, is [not] distinct from, a list of ids holding one, a revision token — and the claims
+// outside it), =, <>, <, in, is [not] null, is [not] distinct from, lower, btrim, a list of ids holding one, a revision token — and the claims
 // `select 1 / …`. A condition it does not know is taken as met. It is no Postgres: the integration suites are.
 const camel = (s) => s.replace(/_(\w)/g, (_, c) => c.toUpperCase());
 
@@ -17,7 +17,7 @@ const places = (s, word) => {
     }
     return at;
 };
-const split = (s, word) => { const at = places(s, word); return [0, ...at.map((i) => i + word.length)].map((from, i) => s.slice(from, at[i] ?? s.length)); };
+export const split = (s, word) => { const at = places(s, word); return [0, ...at.map((i) => i + word.length)].map((from, i) => s.slice(from, at[i] ?? s.length)); };
 const bare = (s) => { let t = s.trim(); while (t.startsWith('(') && places(t, ')')[0] === t.length - 1) t = t.slice(1, -1).trim(); return t; };
 // A stored list of ids: a list, JSON text of one, or one id (jobChanges.js crewOf).
 const ids = (v) => { let list = v; if (typeof v === 'string') try { list = JSON.parse(v); } catch { list = [v]; } return [].concat(list ?? []).filter((x) => x && typeof x === 'string'); };
@@ -30,6 +30,7 @@ export function answerOf({ text: raw, params }, rowsOf) {
         let m = /^\$(\d+)(::\w+)?$/.exec(t);
         if (m) return { v: params[m[1] - 1] ?? null };
         if ((m = /^'([^']*)'$/.exec(t))) return { v: m[1] };
+        if ((m = /^(lower|btrim)\((.*)\)$/.exec(t))) { const a = value(m[2], scope); return a && { v: a.v === null ? null : m[1] === 'lower' ? String(a.v).toLowerCase() : String(a.v).replace(/^ +| +$/g, '') }; }
         if ((m = /^"(\w+)"\."(\w+)"$/.exec(t))) { const at = scope.find((x) => x.table === m[1]); return at ? { v: at.row[camel(m[2])] ?? null } : null; }
         if ((m = /^\(case when jsonb_typeof\("settings"\."extra"->'revs'->\$(\d+)::text\) = 'string' then .* end\)$/.exec(t))) { const at = scope.find((x) => x.table === 'settings'); return { v: at?.row.extra?.revs?.[params[m[1] - 1]] ?? null }; }
         return null;

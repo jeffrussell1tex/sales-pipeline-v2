@@ -83,7 +83,7 @@ test('TU3 judged again once when its accounts changed, or when it lost to a writ
     const rowsOf = (op) => (op.table === 'accounts' && /btrim/.test(op.sql?.()?.text || '') ? [] : byId(TWO)(op));
     const WORDS = 'The accounts around this one changed while this was saving. Nothing was saved — try again.';
     for (const [method, body, words] of [['PUT', move, WORDS], ['PUT', { ...move, name: 'Renamed' }, WORDS], ['POST', create, WORDS],
-        ['POST', { ...create, accountTier: 'site', restore: true }, WORDS], ['PUT', { id: 'z1', parentAccountId: 'p1', accountTier: 'site', restore: true }, WORDS], ['POST', [create], 'The accounts these rows stand under changed while they were saving — import these rows again.']]) {
+        ['POST', { ...create, accountTier: 'site', restore: true }, WORDS], ['PUT', { id: 'z1', parentAccountId: 'p1', accountTier: 'site', restore: true }, WORDS], ['POST', [create], 'The accounts around these rows changed while they were saving — import these rows again.']]) {
         const once = await ask('accounts', method, body, rowsOf, { refuse: (t, n) => (PLACE.test(t) && n === 0 ? '22012' : null) });
         assert.ok(once.status < 300, `${method}: the second try lands — ${JSON.stringify(once.body)}`);
         const twice = await ask('accounts', method, body, rowsOf, { refuse: (t) => (PLACE.test(t) ? '22012' : null) });
@@ -221,7 +221,7 @@ test('TU7 an import whose accounts changed after its first rows landed says so o
     assert.deepEqual([...new Set(said.failed.map((f) => f.error))], ['Moved.']);
     assert.match((await run({})).failed[0].error, /^Your stages were changed/);
     const file = await ask('accounts', 'POST', Array.from({ length: 401 }, (_, i) => ({ id: 'n' + i, name: 'New ' + i, parentAccountId: 'p1' })), byId(TWO), { refuse: (() => { let asked = 0; return (t) => (PLACE.test(t) && ++asked > 1 ? '22012' : null); })() });
-    assert.deepEqual([file.status, file.body.failed.map((f) => f.error)], [201, ['The accounts these rows stand under changed while they were saving — import these rows again.']], JSON.stringify(file.body).slice(0, 300));
+    assert.deepEqual([file.status, file.body.failed.map((f) => f.error)], [201, ['The accounts around these rows changed while they were saving — import these rows again.']], JSON.stringify(file.body).slice(0, 300));
 });
 
 test('TU8 an import\'s Overwrite writes the cells each row names; one a row leaves out stands as stored, the owner\'s two together, an account\'s name always', async () => {

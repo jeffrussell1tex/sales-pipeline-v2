@@ -46,6 +46,7 @@ import { numberedHere } from '../../src/utils/memberName.js';
 import { OWNER_NAME_KEYS } from '../../src/utils/recordOwner.js';
 import { linksFollowed, parentsFollowed } from '../../src/utils/restoredLinks.js';
 import { placeRests } from '../../src/utils/accountParent.js';
+import { accountNameKey } from '../../src/utils/pickLink.js';
 
 // The table each kind of link names — Dispatch's since §0.201; a quote line's product since §0.204 (any of the
 // org's, an inactive one too: a product is only ever deactivated); a member's pinned report since §0.205 — a saved
@@ -170,6 +171,25 @@ export async function accountNameTwin(orgId, name, selfId) {
     // What the SQL matched is the twin — the guard's own key, never a second one (Postgres's lower and JavaScript's differ on a
     // few letters: a row the guard counts that a JS filter dropped answered "try again" for ever). Live and not itself, again.
     return rows.find((r) => r && r.mergeArchived !== true && String(r.id) !== String(selfId)) || null;
+}
+// …and of an import's rows, [{ id, name }], in one read and two statements (state §0.447; Jeff, 15 Dec, Q22: "A"). The locks are
+// the single save's, so an import, a create and a rename of one name wait for one another; taken in one order, so two imports
+// never wait on each other. The rows are the whole list written, not the slice: a slice of a failed chunk asks again, and a row
+// that landed has its own id. Counted, as placeStill: none is the usual answer.
+const askedNames = (rows) => sql`jsonb_to_recordset(${JSON.stringify(rows.map(({ id, name }) => ({ id, name })))}::jsonb) as r(id text, name text)`;
+export const accountNamesStill = (orgId, rows) => (!rows.length ? [] : [
+    db.execute(sql`select pg_advisory_xact_lock(s.k) from (select distinct hashtext(${`accountName:${orgId}:`} || ${nameKeySql(sql`r.name`)}) as k from ${askedNames(rows)} order by k) s`),
+    db.execute(sql`select 1 / (case when (select count(*) from ${accounts}, ${askedNames(rows)} where ${accounts.orgId} = ${orgId} and ${accounts.id} <> r.id and ${accounts.mergeArchived} is not true and ${nameKeySql(accounts.name)} = ${nameKeySql(sql`r.name`)}) = 0 then 1 else 0 end)`),
+]);
+// Map(row id → the live accounts of its name); a row with no name asks nothing.
+export async function accountNameTwins(orgId, rows) {
+    const named = rows.filter((r) => accountNameKey(r.name)), twins = new Map();
+    if (!named.length) return twins;
+    const found = await db.select({ rowId: sql`r.id`.as('rowId'), id: accounts.id, name: accounts.name, ownerId: accounts.ownerId, mergeArchived: accounts.mergeArchived }).from(accounts)
+        .innerJoin(askedNames(named), and(sql`${nameKeySql(accounts.name)} = ${nameKeySql(sql`r.name`)}`, sql`${accounts.id} <> r.id`))
+        .where(and(eq(accounts.orgId, orgId), sql`${accounts.mergeArchived} is not true`));
+    for (const { rowId, ...twin } of found) twins.set(rowId, [...(twins.get(rowId) || []), twin]);
+    return twins;
 }
 
 // The stage each deal a write sends is in (state §0.299; guide §18b142): one of its org's, in the org's spelling. A create

@@ -2041,7 +2041,7 @@ From Jeff: Preset buttons.
 
 ### 106. Importers
 
-*importers · L · low*
+*importers · L · low* · **BUILT 24 Dec 2026 (§0.447; harness deferred; not pushed)**
 
 Importers; the server's duplicate-name check (§0.294 (i)). A rep's import row whose name only another rep's account has (`4.8/twins-import`, listed at step 42): decided 15 Dec, ANSWERS-2.md Q23 A (refused in words). A new company the contact import makes (`4.2/contact-import-company-owner`, listed at step 42): decided 15 Dec, ANSWERS-2.md Q100 A (owned by the importer, by member id). That item built 18 Dec in §0.369 (step 31), ahead of this step, with `4.2/account-import-owner-report` below; the rest of this step stays open.
 

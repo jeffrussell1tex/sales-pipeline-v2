@@ -73,7 +73,7 @@ test('one account of the name — read as searchKey reads it, case, spacing and 
     assert.equal(why(deep, 4), "“S” is a site — a site can't have accounts under it. Pick the account or business unit it belongs to.", 'nothing under the site the file makes');
     const punct = plan([{ name: 'Odd', parentAccount: '!!!' }]);
     assert.equal(why(punct, 2), 'No account is named “!!!” — import it first, or fix the name.', 'punctuation alone names no account');
-    const marks = plan([{ name: '---', parentAccount: '' }, { name: '---', parentAccount: '' }, { name: 'X', parentAccount: '' }, { name: 'X', parentAccount: '-' }], [...ACCOUNTS, { id: 'dashes', name: '---' }]);
+    const marks = plan([{ name: '---', parentAccount: '' }, { name: '---', parentAccount: '' }, { name: 'X', parentAccount: '' }, { name: 'X.', parentAccount: '-' }], [...ACCOUNTS, { id: 'dashes', name: '---' }]);
     assert.equal(why(marks, 2), '“---” has no letter or digit — an account name needs one.', 'a name that reads as none is refused — never made again beside one of its text (the review of 3a)');
     assert.equal(why(marks, 3), '“---” has no letter or digit — an account name needs one.');
     assert.equal(why(marks, 5), 'No account is named “-” — import it first, or fix the name.', 'a blank Parent cell and one of punctuation are not one cell (the review of 3a)');
@@ -104,10 +104,10 @@ test('the file\'s own rows are parents at any depth — Account > Unit > Site la
         [4, 'Its Parent Account leads back to this row — a chain of parents in this file closes on itself.'],
         [5, 'Its Parent Account leads back to this row — a chain of parents in this file closes on itself.'],
     ], 'only a row its chain comes back to is on the loop (the review of 3a)');
-    const walk = plan([{ name: 'P', parentAccount: 'Q' }, { name: 'P', parentAccount: '' }, { name: 'Q', parentAccount: 'P' }]);
+    const walk = plan([{ name: 'P', parentAccount: 'Q' }, { name: 'P.', parentAccount: '' }, { name: 'Q', parentAccount: 'P' }]);   // two spellings (repointed §0.447: two of one name refuse both)
     assert.equal(why(walk, 4), 'More than one account is named “P” — rows 2 and 3 of this file. Import this row without a Parent Account and set its parent on its page.');
     assert.equal(why(walk, 2), 'Its parent “Q” (row 4) is refused too.', 'its parent row refused — said so, never as a loop (the review of 3a)');
-    const orderA = [{ name: 'Unit', parentAccount: 'Ghost1' }, { name: 'Unit', parentAccount: 'Ghost2' }, { name: 'Site', parentAccount: 'Unit' }];
+    const orderA = [{ name: 'Unit', parentAccount: 'Ghost1' }, { name: 'Unit.', parentAccount: 'Ghost2' }, { name: 'Site', parentAccount: 'Unit' }];
     const whyOf = (rows) => Object.fromEntries(plan(rows).refused.map((r) => [`${rows[r.rowNumber - 2].name}/${r.value}`, r.why.replace(/\(rows? [^)]*\)/, '(rows)')]));
     assert.deepEqual(whyOf([orderA[2], orderA[0], orderA[1]]), whyOf(orderA), 'the same rows in another order: the same reasons (the review of 3a)');
     assert.equal(whyOf(orderA)['Site/Unit'], 'Its parent “Unit” (rows) is refused too.');
@@ -119,12 +119,12 @@ test('two rows of the file of one name are two — the row naming it is refused,
     const p = plan([{ name: 'shell', parentAccount: '' }, { name: 'Kid', parentAccount: 'Shell' }]);
     assert.deepEqual(p.conflicts.map((c) => [c.incoming.name, c.existing.id]), [['shell', 'shell']], 'a row named as an account is its conflict, never a second Shell');
     assert.deepEqual(p.records.filter((r) => '_ref' in r).map((r) => [r.name, r._parent]), [['Kid', { id: 'shell' }]], 'the row naming it stands under the account');
-    const three = plan([{ name: 'Port Allen', parentAccount: 'Shell' }, { name: 'Port Allen', parentAccount: 'SHELL' }, { name: 'Port Allen', parentAccount: 'Acme Inc' }, { name: 'Dock', parentAccount: 'Port Allen' }]);
+    const three = plan([{ name: 'Port Allen', parentAccount: 'Shell' }, { name: 'Port Allen', parentAccount: 'SHELL' }, { name: 'Port-Allen', parentAccount: 'Acme Inc' }, { name: 'Dock', parentAccount: 'Port Allen' }]);
     assert.equal(why(three, 5), 'More than one account is named “Port Allen” — rows 2, 3 and 4 of this file. Import this row without a Parent Account and set its parent on its page.', 'three rows of the name: refused whatever became of two of them (REGRESSION, the review of 3a: the one left after Q6 was taken)');
-    assert.deepEqual(three.records.map((r) => r.name), ['Port Allen'], 'the row under Acme is made; Dock is not');
-    const two = plan([{ name: 'Gamma', parentAccount: '' }, { name: 'gamma', parentAccount: 'Shell' }, { name: 'Kid', parentAccount: 'GAMMA' }]);
-    assert.equal(why(two, 4), 'More than one account is named “GAMMA” — rows 2 and 3 of this file. Import this row without a Parent Account and set its parent on its page.', 'two rows of the file of the name, under different parents: both made (Q6), the row naming them refused');
-    assert.deepEqual(two.records.map((r) => r.name), ['Gamma', 'gamma']);
+    assert.deepEqual(three.records.map((r) => r.name), ['Port-Allen'], 'the row under Acme, another name, is made; Dock is not');
+    const two = plan([{ name: 'Gamma', parentAccount: '' }, { name: 'gamma.', parentAccount: 'Shell' }, { name: 'Kid', parentAccount: 'GAMMA' }]);
+    assert.equal(why(two, 4), 'More than one account is named “GAMMA” — rows 2 and 3 of this file. Import this row without a Parent Account and set its parent on its page.', 'two rows of the file alike but for punctuation, under different parents: both made (repointed §0.447: two of one name are refused, tests/import-names.test.mjs IN1), the row naming them refused');
+    assert.deepEqual(two.records.map((r) => r.name), ['Gamma', 'gamma.']);
 });
 
 test("Q6: two new rows of one name under one Parent Account are both refused; a row's own name two live accounts share, or only a merged-away account has, refuses it; two rows matching one account refuse both", () => {
@@ -511,7 +511,7 @@ test("THE GUARD (state §0.216): the modal plans the contact and deal imports at
     assert.ok(deals.includes('const { _link: link, _row: fileRow, ...csv } = o;') && deals.includes('return { ...row, account: link.name, accountId: link.id, ...(link.site ? { site: link.site } : {}) };'), "each deal by its account's id and own name, a site typed in full its Site Name");
     assert.ok(deals.includes('currentUserId,'), 'Q11: the importer by id');
     assert.ok(deals.includes('if (created) loadOpportunities();') && deals.includes('phases.push(receiptFromUpdate(ow));') && deals.indexOf('if (created) loadOpportunities();') > deals.indexOf('phases.push(receiptFromUpdate(ow));'), 'the deals read again as stored — the owner and name the server stamped — once the overwrite is answered (the review of 3b)');
-    assert.ok(deals.includes('if (!isClean(receipt) && created) loadOpportunities();'), 'and before a failure is said');
+    assert.ok(deals.includes('if (res.error && created) loadOpportunities();\n                            if (res.error) throw'), 'and before a failure is said');
 });
 
 // Repointed §0.369: importerOwners is gone — the four bulk creates ask the single saves' rule of every row (ownersDecided,
@@ -524,7 +524,7 @@ test("THE GUARD (state §0.216, §0.217, §0.369): the four bulk creates decide 
         ['netlify/functions/opportunities.mjs', 'opportunity', "gate: 'deal', ", 'if (checking) return checkPassed(data, headers);'],
         ['netlify/functions/leads.mjs', 'lead', "gate: 'lead', ", 'if (checking) return checkPassedOf(data, headers);'],
         ['netlify/functions/contacts.mjs', 'contact', '', 'if (checking) return checkPassedOf(data, headers);'],
-        ['netlify/functions/accounts.mjs', 'account', '', 'if (checking) return checkPassedOf(data, headers);'],
+        ['netlify/functions/accounts.mjs', 'account', '', 'if (checking) return checkPassedOf(data, headers, { taken: await namesTakenOf(data, auth) });'],   // the names too (§0.447)
     ]) {
         const src = read(file);
         const post = src.slice(src.indexOf('// Bulk insert'), src.indexOf('// Single insert'));
