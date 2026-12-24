@@ -46,3 +46,7 @@ export const notesEdited = (left, notes) => {
     const now = String(notes ?? '').trim();
     return now ? { ...left, refused: { ...left.refused, notes: now } } : null;
 };
+
+// A page of another version (state §0.450): offered once, kept until its ✕; its Reload is the only thing that reloads.
+export const withReload = (list) => ((list || []).some((n) => n?.reload) ? list : [...(list || []), {
+    ...pressNoticeOf('A new version of the app is out', 'this page can no longer save. What is typed in an open form stays until you reload, so copy what you need first.'), reload: true }]);

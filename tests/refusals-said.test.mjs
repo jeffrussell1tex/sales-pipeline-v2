@@ -713,6 +713,8 @@ const BODY_FIRST = [
         why: 'Resend: the per-invite `errors` read at any status, by design; the refusal said in refusalWords\' words after it' },
     { file: 'src/components/layout/ModalLayer.jsx', text: 'd = await res.json().catch(() => ({}));',
         why: 'the invitation import: the per-invite `errors` read at any status, by design; a refusal stops the run in refusalWords\' words' },
+    { file: 'src/utils/errorReport.js', text: 'const body = await res.clone().json().catch(() => null);',
+        why: 'a 5xx read from a copy, only for whether a function of ours answered it (§0.450): nothing is drawn, the caller reads its own' },
     { file: 'src/Tabs/settings/integrations/ConnectedAppsDetail.jsx', text: 'const data = await res.json();',
         why: 'the jobs line is silent by design: drawn only when `res.ok` and its list read — a failed read draws no line and claims nothing' },
 ];

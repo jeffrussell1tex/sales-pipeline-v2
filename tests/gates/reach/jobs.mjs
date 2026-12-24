@@ -10,7 +10,7 @@ const rowsOf = (map) => (op) => { const r = map[op.table]; return typeof r === '
 
 // A job runs at an instant: a Monday's noon, UTC.
 const NOW = '2026-12-21T12:00:00.000Z';
-const atNoon = (r) => ({ method: 'POST', qs: {}, at: NOW, ...r, env: { JOBS_ENABLED: 'true', SETTINGS_ENCRYPTION_KEY: 'gate-test-key', ...r.env } });
+const atNoon = (r) => ({ method: 'POST', qs: {}, at: NOW, ...r, env: { JOBS_ENABLED: 'true', SETTINGS_ENCRYPTION_KEY: 'gate-test-key', VITE_SENTRY_DSN: `https://${'ab'.repeat(16)}@o1.ingest.us.sentry.io/42`, ...r.env } });
 // A background run, reached by a tick this site signed; the lease taken and given back.
 const ticked = (job, what, rows, execute) => {
     const { body, signature } = signTrigger({ at: NOW, site: 'local' }, { SETTINGS_ENCRYPTION_KEY: 'gate-test-key' }, job);

@@ -65,7 +65,8 @@ export { APP_ROLES, isAppRole, isAdmin, isManager, canSeeAll, isReadOnly, isTech
 export { requireWrite, requireRole } from '${new URL('netlify/functions/_roleGate.mjs', ROOT)}';
 export const pendingSessionRefusal = () => null;
 import { unsavableRequest } from '${new URL('netlify/functions/_inputs.mjs', ROOT)}';
-export const verifyAuth = async (event) => (globalThis.__gates.auth.error ? null : unsavableRequest(event)) || globalThis.__gates.auth;
+import { oldPageRefusal } from '${new URL('src/utils/pageVersion.js', ROOT)}';
+export const verifyAuth = async (event) => (globalThis.__gates.auth.error ? null : oldPageRefusal(event) || unsavableRequest(event)) || globalThis.__gates.auth;
 `);
 const CLERK = dataUrl(`
 const G = globalThis.__gates;
@@ -111,7 +112,7 @@ registerHooks({
     },
 });
 // No secret or key of the machine's own, and no job switched on: a request names what it needs (`env`).
-for (const k of Object.keys(process.env)) if (/SECRET|_KEY|TOKEN|DATABASE|JOBS_|^R2_|GOOGLE|MICROSOFT|RESEND|TWILIO|INBOUND|^URL$|^SITE|^APP_URL$|CLERK|ANTHROPIC/.test(k)) delete process.env[k];
+for (const k of Object.keys(process.env)) if (/SECRET|_KEY|TOKEN|DATABASE|JOBS_|^R2_|GOOGLE|MICROSOFT|RESEND|TWILIO|INBOUND|^URL$|^SITE|^APP_URL$|CLERK|ANTHROPIC|SENTRY/.test(k)) delete process.env[k];
 process.env.CLERK_SECRET_KEY = 'sk_test_gates';
 globalThis.fetch = async (...a) => { G.ops.push({ kind: 'fetch', table: '' }); if (G.net) return G.net(...a); throw new Error('no network in this test'); };
 // The one sender's network leg (state §0.345): a post to a customer's address is a send — a write — answered as the suite

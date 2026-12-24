@@ -599,7 +599,7 @@ export const handler = async (event) => {
 
     return { statusCode: 405, headers, body: JSON.stringify({ error: 'Method not allowed' }) };
   } catch (err) {
-    return { statusCode: 500, headers, body: serverErrorBody(err, 'documents') };
+    return { statusCode: 500, headers, body: await serverErrorBody(err, 'documents') };
   }
 };
 

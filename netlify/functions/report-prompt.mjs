@@ -134,6 +134,6 @@ export const handler = async (event) => {
         });
         return answer(200, reply);
     } catch (err) {
-        return { statusCode: 500, headers, body: serverErrorBody(err, 'report-prompt') };
+        return { statusCode: 500, headers, body: await serverErrorBody(err, 'report-prompt') };
     }
 };

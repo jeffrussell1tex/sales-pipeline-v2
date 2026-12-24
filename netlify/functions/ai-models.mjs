@@ -60,6 +60,6 @@ export const handler = async (event) => {
         const ids = new Set(Array.isArray(listed?.data) ? listed.data.map((m) => m?.id).filter((id) => typeof id === 'string') : []);
         return answer(200, { checked: true, callable: AI_MODELS.map((m) => m.id).filter((id) => ids.has(id)) });
     } catch (err) {
-        return { statusCode: 500, headers, body: serverErrorBody(err, 'ai-models') };
+        return { statusCode: 500, headers, body: await serverErrorBody(err, 'ai-models') };
     }
 };

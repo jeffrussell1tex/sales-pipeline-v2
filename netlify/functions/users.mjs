@@ -492,7 +492,7 @@ export const handler = async (event) => {
 
             return { statusCode: 200, headers, body: JSON.stringify({ user: row ? flatten(row) : null, ...(joined && row ? { joined: true } : {}) }) };
         } catch (err) {
-            return { statusCode: 500, headers, body: serverErrorBody(err, 'users') };
+            return { statusCode: 500, headers, body: await serverErrorBody(err, 'users') };
         }
     }
 
@@ -559,7 +559,7 @@ export const handler = async (event) => {
         } catch (err) {
             // An address another member holds, said as every save says it (state §0.202).
             if (err.code === 'EMAIL_DUPLICATE') return { statusCode: 409, headers, body: JSON.stringify({ error: err.message, field: 'email' }) };
-            return { statusCode: 500, headers, body: serverErrorBody(err, 'users') };
+            return { statusCode: 500, headers, body: await serverErrorBody(err, 'users') };
         }
     }
 
@@ -614,7 +614,7 @@ export const handler = async (event) => {
                 body: JSON.stringify({ users: rows.map(DIRECTORY_FIELDS), directory: true }),
             };
         } catch (err) {
-            return { statusCode: 500, headers, body: serverErrorBody(err, 'users') };
+            return { statusCode: 500, headers, body: await serverErrorBody(err, 'users') };
         }
     }
 
@@ -1445,6 +1445,6 @@ export const handler = async (event) => {
         return { statusCode: 405, headers, body: JSON.stringify({ error: 'Method not allowed' }) };
 
     } catch (err) {
-        return { statusCode: 500, headers, body: serverErrorBody(err, 'users') };
+        return { statusCode: 500, headers, body: await serverErrorBody(err, 'users') };
     }
 };

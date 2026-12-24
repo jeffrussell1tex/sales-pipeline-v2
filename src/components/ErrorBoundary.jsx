@@ -1,5 +1,6 @@
 import React from 'react';
 import { T } from '../tokens.js';
+import { reportCrash } from '../utils/errorReport.js';
 
 class ErrorBoundary extends React.Component {
     constructor(props) {
@@ -13,6 +14,7 @@ class ErrorBoundary extends React.Component {
 
     componentDidCatch(error, info) {
         console.error('[ErrorBoundary]', this.props.tabName || 'Unknown tab', error, info.componentStack);
+        reportCrash(error, this.props.tabName);
     }
 
     handleReset() {

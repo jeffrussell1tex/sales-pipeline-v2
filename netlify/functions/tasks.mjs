@@ -271,6 +271,6 @@ export const handler = async (event) => {
     } catch (err) {
         const amb = ambiguousOwnerResponse(err, headers);
         if (amb) return amb;
-        return { statusCode: 500, headers, body: serverErrorBody(err, 'tasks') };
+        return { statusCode: 500, headers, body: await serverErrorBody(err, 'tasks') };
     }
 };

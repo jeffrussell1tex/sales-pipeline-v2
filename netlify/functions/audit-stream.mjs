@@ -135,6 +135,6 @@ export const handler = async (event) => {
 
         return json(405, { error: 'Method not allowed' });
     } catch (err) {
-        return { statusCode: 500, headers, body: serverErrorBody(err, 'audit-stream') };
+        return { statusCode: 500, headers, body: await serverErrorBody(err, 'audit-stream') };
     }
 };

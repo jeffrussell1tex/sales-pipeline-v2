@@ -142,6 +142,6 @@ export const handler = async (event) => {
         };
 
     } catch (err) {
-        return { statusCode: 500, headers, body: serverErrorBody(err, 'calendar-add-event') };
+        return { statusCode: 500, headers, body: await serverErrorBody(err, 'calendar-add-event') };
     }
 };

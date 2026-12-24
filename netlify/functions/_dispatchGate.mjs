@@ -25,7 +25,7 @@ import { db } from '../../db/index.js';
 import { settings as settingsTable } from '../../db/schema.js';
 import { eq } from 'drizzle-orm';
 import { dispatchDecision } from './_dispatchDecision.mjs';
-import { faultOf } from './_faults.mjs';
+import { faultOf, reportFault } from './_faults.mjs';
 
 export async function orgExtraOf(orgId) {
     if (!orgId) throw new Error('_dispatchGate: orgId is required');
@@ -39,6 +39,7 @@ export async function dispatchGate(auth, event, headers, opts = {}) {
         extra = await orgExtraOf(auth?.orgId);
     } catch (err) {
         console.error('dispatchGate: the workspace settings could not be read', faultOf(err));
+        await reportFault('dispatch gate', err);
         return { response: { statusCode: 500, headers, body: JSON.stringify({ error: 'Server error: the workspace settings could not be read' }) } };
     }
     return dispatchDecision(auth, event, headers, extra, opts);

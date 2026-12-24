@@ -1171,6 +1171,6 @@ export const handler = async (event) => {
         if (claimRefused(err)) return event.stagesAgain ? { statusCode: 409, headers, body: JSON.stringify({ error: STAGES_MOVED, field: 'stage' }) } : handler({ ...event, stagesAgain: true });
         const amb = ambiguousOwnerResponse(err, headers);
         if (amb) return amb;
-        return { statusCode: 500, headers, body: serverErrorBody(err, 'opportunities') };
+        return { statusCode: 500, headers, body: await serverErrorBody(err, 'opportunities') };
     }
 };

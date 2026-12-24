@@ -99,7 +99,7 @@ test('DOOR: a request holding a NUL anywhere is refused in words by the sign-in 
     for (const fine of [{ name: spelt }, { name: `C:${spelt}` }, { name: `"${spelt}"` }, { name: 'u0000' }, {}, 'not json', '']) assert.equal(at(fine), null, JSON.stringify(fine));
     for (const e of [undefined, {}, { body: null, queryStringParameters: null }]) assert.equal(unsavableRequest(e), null);
     const auth = readFileSync(new URL('../netlify/functions/auth.mjs', import.meta.url), 'utf8');
-    assert.ok(auth.includes('return auth.error ? auth : unsavableRequest(event) || auth;'), 'asked of every signed-in request, and of no other');
+    assert.ok(auth.includes('return auth.error ? auth : oldPageRefusal(event) || unsavableRequest(event) || auth;'), 'asked of every signed-in request, and of no other');
 });
 
 test('DOOR: what comes from outside is stored without its NULs — nobody is there to be told', () => {

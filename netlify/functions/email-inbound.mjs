@@ -443,6 +443,6 @@ export const handler = async (event) => {
             console.error('email-inbound: not logged, to be sent again —', faultOf(error));
             return { statusCode: 503, headers, body: JSON.stringify({ error: 'The message could not be read from the email provider. Send it again.' }) };
         }
-        return { statusCode: 500, headers, body: serverErrorBody(error, 'email-inbound') };
+        return { statusCode: 500, headers, body: await serverErrorBody(error, 'email-inbound') };
     }
 };

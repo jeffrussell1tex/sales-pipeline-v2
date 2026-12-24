@@ -52,6 +52,6 @@ export const handler = async (event) => {
         // verdict is 'disabled' for every job when it is false, whatever the rows say.
         return { statusCode: 200, headers: HEADERS, body: JSON.stringify({ now: new Date().toISOString(), site, enabled: jobsEnabled(process.env), jobs: rows.map(publicJob) }) };
     } catch (err) {
-        return { statusCode: 500, headers: HEADERS, body: serverErrorBody(err, 'job-status') };
+        return { statusCode: 500, headers: HEADERS, body: await serverErrorBody(err, 'job-status') };
     }
 };

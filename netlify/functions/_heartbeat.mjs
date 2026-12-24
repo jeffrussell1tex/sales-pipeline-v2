@@ -24,7 +24,7 @@ import { db } from '../../db/index.js';
 import { siteJobHeartbeats } from '../../db/schema.js';
 import { and, eq, sql, or, lt, lte, ne, isNull } from 'drizzle-orm';
 import { SCHEDULED_JOBS, finishValues, jobsEnabled, siteKey } from '../../src/utils/jobHealth.js';
-import { faultOf } from './_faults.mjs';
+import { faultOf, reportFault, reportsOn } from './_faults.mjs';
 
 const cronOf = (job) => SCHEDULED_JOBS.find(j => j.job === job)?.cron || null;
 
@@ -104,6 +104,21 @@ async function stampFinish(site, job, at, { ok, error, summary }) {
         .where(and(eq(siteJobHeartbeats.site, site), eq(siteJobHeartbeats.job, job)));
 }
 
+// The run before this one, read only where reports are on (state §0.450): `died`, it never said it finished — its time limit,
+// or a finish that could not be stamped (runs of one job never overlap); `say`, a fault now is to be reported: the first
+// after a good run, then one an hour, so a job that fails each minute leaves the month's reports for the rest. A tick that
+// started nothing moves only the finish (_jobDispatch.mjs, which asks this too), so the hour is the later of the two.
+const HOUR_MS = 3_600_000;
+export async function runBefore(site, job, at) {
+    try {
+        const [was] = await db.select({ status: siteJobHeartbeats.lastStatus, started: siteJobHeartbeats.lastStartedAt, finished: siteJobHeartbeats.lastFinishedAt })
+            .from(siteJobHeartbeats).where(and(eq(siteJobHeartbeats.site, site), eq(siteJobHeartbeats.job, job))).limit(1);
+        const started = was?.started?.getTime() ?? 0, finished = was?.finished?.getTime() ?? 0, died = was?.status === 'running';
+        const first = died ? started - finished < 1.5 * SCHEDULED_JOBS.find((j) => j.job === job)?.cadenceMs : was?.status !== 'error';
+        return { died, say: first || Math.floor(Math.max(started, finished) / HOUR_MS) !== Math.floor(at.getTime() / HOUR_MS) };
+    } catch { return { died: false, say: true }; }
+}
+
 export function withHeartbeat(job, run) {
     if (typeof job !== 'string' || !job) throw new Error('withHeartbeat: a job name is required');
     if (typeof run !== 'function') throw new Error('withHeartbeat: a handler is required');
@@ -117,12 +132,15 @@ export function withHeartbeat(job, run) {
             return { statusCode: 200, body: JSON.stringify({ skipped: true, reason: 'JOBS_ENABLED is not "true" on this site' }) };
         }
         const startedAt = new Date();
+        const before = reportsOn() ? await runBefore(site, job, startedAt) : null;
+        if (before?.died && before.say) await reportFault(job, null, { title: 'Job never finished' });   // before the run: one that ends the same way reports nothing after
         try { await stampStart(site, job, startedAt); } catch (e) { console.error(`heartbeat(${job}@${site}): start stamp failed:`, faultOf(e)); }
         let res, thrown = null;
         try { res = await run(event, context, { startedAt }); }   // a job may count its time from here (backup-runs)
         catch (err) { thrown = new Error(faultOf(err)); }   // stamped on the row and logged by the platform as it leaves: never a record's values (state §0.449)
         const fin = finishValues(res, thrown);
         try { await stampFinish(site, job, new Date(), fin); } catch (e) { console.error(`heartbeat(${job}@${site}): finish stamp failed:`, faultOf(e)); }
+        if (before?.say && !fin.ok) await reportFault(job, null, { title: 'Job failed', said: thrown ? fin.error : `answered ${res?.statusCode}` });   // a throw's words are faultOf's; a 500's body is not sent
         if (thrown) throw thrown;
         return res;
     };

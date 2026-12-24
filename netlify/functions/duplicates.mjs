@@ -322,6 +322,6 @@ export const handler = async (event) => {
             }),
         };
     } catch (err) {
-        return { statusCode: 500, headers, body: serverErrorBody(err, 'duplicates') };
+        return { statusCode: 500, headers, body: await serverErrorBody(err, 'duplicates') };
     }
 };

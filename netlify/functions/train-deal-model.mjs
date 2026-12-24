@@ -48,6 +48,6 @@ export const handler = async (event) => {
             }),
         };
     } catch (err) {
-        return { statusCode: 500, headers: HEADERS, body: serverErrorBody(err, 'train-deal-model') };
+        return { statusCode: 500, headers: HEADERS, body: await serverErrorBody(err, 'train-deal-model') };
     }
 };

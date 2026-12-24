@@ -18,6 +18,7 @@
 // notice stands, what it holds waits for Dismiss — never a loop.
 import React from 'react';
 import { T } from '../tokens.js';
+import { reportCrash } from '../utils/errorReport.js';
 
 export default class LayerBoundary extends React.Component {
     constructor(props) {
@@ -31,6 +32,7 @@ export default class LayerBoundary extends React.Component {
 
     componentDidCatch(error, info) {
         console.error('[LayerBoundary] a rail or modal crashed', error, info && info.componentStack);
+        reportCrash(error, 'a panel or window');
         if (this.props.onCrash) this.props.onCrash();
         if (!this.state.said) this.setState({ error: null, said: error });   // with onCrash's closes, in one render
     }

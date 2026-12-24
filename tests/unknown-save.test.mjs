@@ -274,6 +274,7 @@ const SWEPT = ['src/App.jsx', 'src/components/KanbanView.jsx', 'src/components/l
 // Part 5 swept in §0.264: no file is pending.
 const PENDING = {};
 const EXEMPT = {
+    'src/utils/errorReport.js': 'a report to the error tracker (§0.450): no record of the app\'s, and nobody is told whether it went',
     'src/utils/calendarConnect.js': 'starts the OAuth hand-off: calendar-oauth-start stores no connection (census-A row 66), so "not connected" holds whatever its answer',
 };
 

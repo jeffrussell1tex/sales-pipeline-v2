@@ -95,7 +95,7 @@ export const handler = async (event) => {
         return {
             statusCode: 500,
             headers: { ...headers, 'Content-Type': 'application/json' },
-            body: serverErrorBody(err, 'quote-pdf'),
+            body: await serverErrorBody(err, 'quote-pdf'),
         };
     }
 };

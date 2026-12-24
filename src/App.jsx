@@ -4,7 +4,7 @@ import { useListLoads } from './hooks/useListLoads.js';
 import ListsGate from './components/ui/ListsGate.jsx';
 import { useUser, useClerk, useAuth, useOrganization, useOrganizationList, OrganizationSwitcher, SignIn } from '@clerk/clerk-react';
 import { dbFetch, waitForToken, setRequestOrg, requestOrg, stillOrg } from './utils/storage';
-import { dbWrite } from './utils/storage';   // a lead marked Converted once its deal lands (state §0.253)
+import { dbWrite, watchPage } from './utils/storage';   // a lead marked Converted once its deal lands (state §0.253)
 import { readRefusal, failureWords, maybeSaid } from './utils/refusalWords.js';
 import { readMyProfile } from './utils/myProfileLoad.js';
 import { pipelinesOf, defaultPipelineOf, pipelineReader } from './utils/pipelines.js';
@@ -64,7 +64,7 @@ import { T } from './tokens.js';
 import { csvFile } from './utils/csvCells.js';   // the one CSV rule (state §0.332), the file's mark (§0.337)
 import { recordExport } from './utils/exportRecord.js';   // an export recorded before its file is saved (state §0.337)
 import { failedCalendarsSaid } from './utils/calendarReads.js';   // the calendars that could not be read (state §0.421)
-import { pressNoticeOf, elsewhereNoticeOf, withElsewhere, elsewhereGoneOf } from './utils/pressNotice.js';
+import { pressNoticeOf, elsewhereNoticeOf, withElsewhere, elsewhereGoneOf, withReload } from './utils/pressNotice.js';
 import { mayOfferClaim, claimableSpiffsOf } from './utils/spiffClaims.js';   // who is offered a won deal's SPIFF claim, and which (state §0.367)
 import { parentStackOf } from './utils/pickLink.js';   // Back's parent: one the list holds, a merged-away one as its survivor (state §0.382)
 
@@ -317,6 +317,8 @@ function App() {
         window.addEventListener('resize', onResize);
         return () => window.removeEventListener('resize', onResize);
     }, []);
+    // A page of another version is offered a reload (state §0.450, guide §18b263).
+    useEffect(() => (activeOrgId ? watchPage(() => setPressNotices(withReload)) : undefined), [activeOrgId, setPressNotices]);
 
     // ── Phase 1: Custom Hooks ─────────────────────────────────────────
     // The settings hook loads; it never writes (state §0.170) — each screen saves

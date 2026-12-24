@@ -4,6 +4,7 @@ import {
 } from '../../src/utils/roles.js';
 import { requireWrite, requireRole } from './_roleGate.mjs';
 import { unsavableRequest } from './_inputs.mjs';
+import { oldPageRefusal } from '../../src/utils/pageVersion.js';
 import { faultOf } from './_faults.mjs';
 
 // ── THE ROLE VOCABULARY ──────────────────────────────────────────────────────
@@ -75,7 +76,7 @@ const CACHE_TTL_MS = 30_000; // 30 seconds — short enough to limit org-switch 
 
 export async function verifyAuth(event) {
     const auth = await signedInAs(event);
-    return auth.error ? auth : unsavableRequest(event) || auth;   // a request no column could hold is refused at the door (state §0.419)
+    return auth.error ? auth : oldPageRefusal(event) || unsavableRequest(event) || auth;   // a page of another version saves nothing (state §0.450); a request no column could hold is refused at the door (§0.419)
 }
 
 async function signedInAs(event) {

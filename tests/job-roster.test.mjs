@@ -244,10 +244,10 @@ test('each of the three runs at an instant a test can hand it; the schedule\'s r
     assert.ok(code(read('netlify/functions/pipeline-alerts-background.mjs')).includes('        const run = async () => runPipelineAlerts({ now: tick.atDate, started: tick.atMs, budgetMs: BACKGROUND_BUDGET_MS });'), 'pipeline-alerts: the scheduled run is the tick\'s instant');
     assert.ok(!/^const (today|todayStr) = /m.test(pa), 'pipeline-alerts: no module-level clock — a warm container kept the first run\'s');
     // The digest takes its time too (state §0.424): none starts that could not end by the function's 30 seconds.
-    for (const [file, fn, more, left, before] of [['digest', 'runDigest', ', clock = Date.now, until = Infinity', '{ until: Date.now() + RUN_MS }', 'const RUN_MS = 28_000;\n'], ['task-reminders', 'runTaskReminders', '', '', '']]) {
+    for (const [file, fn, more, left, before, given] of [['digest', 'runDigest', ', clock = Date.now, until = Infinity', '{ until: startedAt.getTime() + RUN_MS }', 'const RUN_MS = 28_000;\n', 'event, context, { startedAt }'], ['task-reminders', 'runTaskReminders', '', '', '', '']]) {
         const s = code(read(`netlify/functions/${file}.mjs`));
         assert.ok(s.includes(`export const ${fn} = async ({ now = new Date()${more} } = {}) => {`), `${file}: the run takes its instant`);
-        assert.ok(s.includes(`${before}const run = async () => {\n    return ${fn}(${left});\n};`), `${file}: the scheduled run is the instant now`);
+        assert.ok(s.includes(`${before}const run = async (${given}) => {\n    return ${fn}(${left});\n};`), `${file}: the scheduled run is the instant now`);
         assert.ok(!/^const (today|todayStr) = /m.test(s), `${file}: no module-level clock — a warm container kept the first run's`);
     }
     const itest = read('tests/integration/scheduled-job-orgs.itest.mjs');

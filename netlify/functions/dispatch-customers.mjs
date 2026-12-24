@@ -255,7 +255,7 @@ export const handler = async (event) => {
     // A read that fails is this handler's 500, in our words (state §0.439): it threw past it, before the try.
     let techScope = null;
     try { if (gate.access === 'tech') techScope = await techScopeOf(orgId, auth.userId); } catch (err) {
-        return { statusCode: 500, headers, body: serverErrorBody(err, 'dispatch-customers') };
+        return { statusCode: 500, headers, body: await serverErrorBody(err, 'dispatch-customers') };
     }
     if (gate.access === 'tech' && !techScope) {
         return { statusCode: 403, headers, body: JSON.stringify({ error: 'No technician record is linked to your account.' }) };
@@ -487,6 +487,6 @@ export const handler = async (event) => {
         return { statusCode: 405, headers, body: JSON.stringify({ error: 'Method not allowed' }) };
 
     } catch (err) {
-        return { statusCode: 500, headers, body: serverErrorBody(err, 'dispatch-customers') };
+        return { statusCode: 500, headers, body: await serverErrorBody(err, 'dispatch-customers') };
     }
 };

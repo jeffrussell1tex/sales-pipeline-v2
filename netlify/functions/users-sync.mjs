@@ -269,6 +269,6 @@ export const handler = async (event) => {
             }),
         };
     } catch (err) {
-        return { statusCode: 500, headers: CORS, body: serverErrorBody(err, 'users-sync') };
+        return { statusCode: 500, headers: CORS, body: await serverErrorBody(err, 'users-sync') };
     }
 };

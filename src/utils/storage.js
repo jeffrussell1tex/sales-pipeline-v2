@@ -1,5 +1,7 @@
 import { heardRefusal, landedBefore } from './refusalWords.js';
 import { SCREEN_DAY_HEADER, todayLocal } from './dateLocal.js';
+import { reportNoAnswer } from './errorReport.js';
+import { PAGE_VERSION, PAGE_VERSION_HEADER, OLD_PAGE, isOtherVersion } from './pageVersion.js';
 
 // Safe localStorage wrapper
 export const safeStorage = {
@@ -49,10 +51,29 @@ export const stillOrg = (askedOrgId) => !!askedOrgId && askedOrgId === requestOr
 // longer on screen, and whoever asked was remounted by the switch.
 export const stopped = () => new Promise(() => {});
 
-// Authenticated fetch — injects Clerk JWT, and the day it is here: what the server dates by "today" is this day, not UTC's
+// A page of another version (state §0.450): App hands in what offers the reload — said at each save refused for it, and once as
+// the page is brought back to the front, before anything is typed (the static file; one not read says nothing).
+let sayOldPage = null;
+const pageIsOld = async () => {
+    try { const res = await fetch('/page-version.json', { cache: 'no-store' }); return res.ok && isOtherVersion(await res.json()); } catch { return false; }
+};
+export const watchPage = (say) => {
+    let done = false;
+    const shown = async () => {
+        if (done || document.visibilityState !== 'visible' || !(await pageIsOld()) || done) return;
+        done = true;
+        say();
+    };
+    sayOldPage = say;
+    document.addEventListener('visibilitychange', shown);
+    return () => { done = true; if (sayOldPage === say) sayOldPage = null; document.removeEventListener('visibilitychange', shown); };
+};
+
+// Authenticated fetch — injects Clerk JWT, the page's version (guide §18b263), and the day it is here: what the server dates by "today" is this day, not UTC's
 // (state §0.425).
 // window.__getClerkToken is set by App.jsx after useAuth() initializes
 export const dbFetch = async (url, options) => {
+    const askedOrg = requestOrg();   // a report names the org asked in, not the one switched to since
     let token = '';
     try {
         if (typeof window.__getClerkToken === 'function') {
@@ -65,11 +86,13 @@ export const dbFetch = async (url, options) => {
     const authHeaders = token ? { 'Authorization': 'Bearer ' + token } : {};
     const mergedOptions = {
         ...options,
-        headers: { 'Content-Type': 'application/json', ...(options?.headers || {}), [SCREEN_DAY_HEADER]: todayLocal(), ...authHeaders }
+        headers: { 'Content-Type': 'application/json', ...(options?.headers || {}), [SCREEN_DAY_HEADER]: todayLocal(), [PAGE_VERSION_HEADER]: String(PAGE_VERSION), ...authHeaders }
     };
     return fetch(url, mergedOptions)
         .then(r => {
             if (!r.ok) console.error(`DB error ${r.status} ${r.statusText} [${options?.method || 'GET'} ${url}]`);
+            if (r.status === OLD_PAGE) sayOldPage?.();
+            reportNoAnswer(url, options?.method, r, askedOrg);   // a 5xx no function of ours answered (state §0.450); left to run
             return r;
         })
         .catch(err => { console.error(`Network error [${options?.method || 'GET'} ${url}]:`, err); throw err; });

@@ -35,7 +35,7 @@ import { dispatchAutomations } from './dispatch-automations.mjs';
 import { leadEventData } from '../../src/utils/automationEvents.js';
 import { sendSlackToOrg, slackTemplates } from './send-slack.mjs';
 import { writeAudit } from './_lib.mjs';
-import { faultOf } from './_faults.mjs';
+import { faultOf, reportFault } from './_faults.mjs';
 import { esc } from '../../src/utils/customerNotifications.js';
 import { TOKEN_RE, INTAKE_FIELDS, HONEYPOT_FIELD, WEB_LEAD_ID, FORM_KEY, formKeyOf, cleanWebToLead, cleanIntake } from '../../src/utils/webToLead.js';
 import { orgIdentityOf, profileOfRow } from '../../src/utils/orgIdentity.js';
@@ -188,6 +188,7 @@ export const handler = async (event) => {
         try { org = await orgForToken(token); company = org && await companyOf(org); }
         catch (err) {
             console.error('lead-intake error:', faultOf(err));
+            await reportFault('lead-intake', err);
             return wentWrong();
         }
         if (!org) return notFound();
@@ -269,6 +270,7 @@ export const handler = async (event) => {
         return await thanks();
     } catch (err) {
         console.error('lead-intake error:', faultOf(err));
+        await reportFault('lead-intake', err);
         return wantsJson
             ? { statusCode: 500, headers: jsonHeaders, body: JSON.stringify({ ok: false, error: 'Something went wrong — please try again.' }) }
             : wentWrong();

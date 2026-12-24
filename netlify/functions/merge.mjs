@@ -432,7 +432,7 @@ export const handler = async (event) => {
 
         return { statusCode: 200, headers, body: JSON.stringify({ account: updatedSurvivor, archivedId, mergeLogId: logId, rewriteSummary: summary, invoicesLeft, customerMoved }) };
     } catch (err) {
-        return { statusCode: 500, headers, body: serverErrorBody(err, 'merge') };
+        return { statusCode: 500, headers, body: await serverErrorBody(err, 'merge') };
     }
 };
 

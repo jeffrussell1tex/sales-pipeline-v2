@@ -796,7 +796,7 @@ const handle = async (event, retry) => {
     } catch (err) {
         // serverErrorBody logs what failed (faultOf, never a value) with a
         // correlation id and returns only a generic message to the client.
-        return { statusCode: 500, headers, body: serverErrorBody(err, 'settings') };
+        return { statusCode: 500, headers, body: await serverErrorBody(err, 'settings') };
     }
 };
 

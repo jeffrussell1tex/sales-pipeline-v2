@@ -524,6 +524,6 @@ export const handler = async (event) => {
 
         return { statusCode: 200, headers: HEADERS, body: JSON.stringify({ success: true }) };
     } catch (err) {
-        return { statusCode: 500, headers: HEADERS, body: serverErrorBody(err, 'send-slack') };
+        return { statusCode: 500, headers: HEADERS, body: await serverErrorBody(err, 'send-slack') };
     }
 };

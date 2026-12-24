@@ -437,6 +437,12 @@ export default function ModalLayer() {
                                     Show {showTo.name}
                                   </button>
                                 : <div style={{ marginTop: '0.5rem', fontSize: '0.8125rem', color: T.inkMuted }}>That pipeline is no longer here.</div>)}
+                            {n.reload && (
+                                <button onClick={() => window.location.reload()}
+                                    style={{ marginTop: '0.5rem', padding: '0.3rem 0.875rem', background: T.surface, color: T.ink, border: 'none', borderRadius: '6px', fontWeight: '700', cursor: 'pointer', fontSize: '0.8125rem', fontFamily: 'inherit' }}>
+                                    Reload
+                                </button>
+                            )}
                             {n.refused?.notes && (
                                 <>
                                     <div style={{ marginTop: '0.5rem', background: 'rgba(255,255,255,0.08)', borderRadius: '6px', overflow: 'hidden' }}>

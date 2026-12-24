@@ -13,7 +13,7 @@ import { decideOwner, ownerReads, rowsRefusal, ambiguousWords, importBlankOf } f
 import { streamAudit } from './_auditStream.mjs';
 // One name per member of an org (state §0.196) — the pure rule the screens share.
 import { firstFreeName, numbered } from '../../src/utils/memberName.js';
-import { faultOf } from './_faults.mjs';
+import { faultOf, reportFault } from './_faults.mjs';
 
 // Browser origins allowed to call the API. Kept in sync with the Clerk
 // authorizedParties list in auth.mjs. Exported for the CORS follow-up; any
@@ -46,9 +46,10 @@ export async function ownIdTaken(table, id, orgId) {
 // Standardized 500 body: logs what failed (faultOf — never a record's values, state §0.449) with a correlation id
 // and returns ONLY a generic message + that id to the client, so DB driver text
 // and stack traces never leak. Returns the JSON string for use as a 500 body.
-export function serverErrorBody(err, label = 'function') {
+export async function serverErrorBody(err, label = 'function') {
     const requestId = randomUUID();
     console.error(`[${label}] error ${requestId}:`, faultOf(err));
+    await reportFault(label, err, { request: requestId });   // the error tracker (state §0.450): off without its key
     return JSON.stringify({ error: 'Internal server error', requestId });
 }
 

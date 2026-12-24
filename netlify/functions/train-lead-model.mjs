@@ -61,6 +61,6 @@ export const handler = async (event) => {
             }),
         };
     } catch (err) {
-        return { statusCode: 500, headers: HEADERS, body: serverErrorBody(err, 'train-lead-model') };
+        return { statusCode: 500, headers: HEADERS, body: await serverErrorBody(err, 'train-lead-model') };
     }
 };

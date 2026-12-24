@@ -185,7 +185,7 @@ test('every scheduled function runs through withHeartbeat, exported as `handler`
         }
         const s = code(read(`netlify/functions/${j.job}.mjs`));
         assert.ok(s.includes("import { withHeartbeat } from './_heartbeat.mjs';") || s.includes("import { withHeartbeat }                              from './_heartbeat.mjs';"), `${j.job} imports the wrapper`);
-        assert.ok(s.includes('const run = async () => {'), `${j.job}: the run is a plain function`);
+        assert.ok(s.includes(j.job === 'digest' ? 'const run = async (event, context, { startedAt }) => {' : 'const run = async () => {'), `${j.job}: the run is a plain function`);
         assert.ok(s.includes(`export const handler = withHeartbeat('${j.job}', run);`), `${j.job}: handler is the wrapped run`);
         assert.ok(!s.includes('export const handler = async'), `${j.job}: no unwrapped handler export`);
     }

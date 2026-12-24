@@ -1,6 +1,6 @@
 # Accelerep — Claude Coding Guide
 
-**Updated:** December 21, 2026 · rules current through **§18b261** (§18b153 rules 5, 8-12 added by §0.443) (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
+**Updated:** December 21, 2026 · rules current through **§18b263** (§18b153 rules 5, 8-12 added by §0.443) (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
 A missing date line here is why a reader once judged this file stale from its
 header while the body was current — check the highest §18b number, not the date.
 
@@ -278,7 +278,7 @@ export const handler = async (event) => {
         // serverErrorBody (from _lib.mjs) logs what failed (faultOf: its kind, code and
         // place, never a value) with a correlation id and returns ONLY a generic message —
         // never leak err.message / err.stack in a response.
-        return { statusCode: 500, headers, body: serverErrorBody(err, 'entity') };
+        return { statusCode: 500, headers, body: await serverErrorBody(err, 'entity') };
     }
 };
 ```
@@ -289,7 +289,7 @@ Key rules:
 - PUT uses `onConflictDoUpdate` for upsert, and **must** be org-scoped: `onConflictDoUpdate({ target: table.id, setWhere: eq(table.orgId, orgId), set: {...} })`. Without `setWhere`, a request carrying another org's id can overwrite that row (cross-tenant write). Conflict on `id` alone is unsafe.
 - All queries include `.where(eq(table.orgId, orgId))` for multi-tenant scoping
 - The `sanitize()` helper strips unknown fields before DB insert
-- **Never return `err.message` / `err.stack` in a response.** Use `serverErrorBody(err, label)`; intentional 4xx messages (validation, conflicts) are fine. Nor log one: `faultOf(err)`, and nothing beside `serverErrorBody` (§18b261).
+- **Never return `err.message` / `err.stack` in a response.** Use `await serverErrorBody(err, label)`; intentional 4xx messages (validation, conflicts) are fine. Nor log one: `faultOf(err)`, and nothing beside `serverErrorBody` (§18b261).
 - CORS: `allowOrigin(event)` (in `_lib.mjs`) echoes an allow-listed origin; currently most functions still send `'*'` (safe with bearer-token auth — tighten if moving to cookie auth or a new platform).
 - **Role enforcement (core entity endpoints — see §17):** a ReadOnly mutation gate sits immediately after the auth destructure; `clear=true` branches are Admin-only via `requireRole()` + `writeAudit()`; rep-role PUT/DELETE-by-id run a name-based ownership check via `getCallerName()` (Admin/Manager skip it).
 - **PUT is strictly an update:** unknown ids return **404** — never create via PUT. Creation is POST-only. Order inside PUT: existence check → ownership check → write. The upsert *write* form (`onConflictDoUpdate` + `setWhere`) is still used, but only after existence is proven.
@@ -1288,6 +1288,8 @@ functions, which nothing else in the gates job does — vite bundles `src/`,
 esbuild bundles the functions at deploy time, and `check:fnscope` sees an
 imported name as bound without resolving its import. A broken function import
 graph passes the other seven and fails the Netlify build.
+
+Does this batch make a save an older page still sends unsafe? Raise `PAGE_VERSION`, or say in the state section why not (§18b263).
 
 Then, outside the gates (`npm run test:int` also runs in CI's `integration` job; the harness never runs in CI):
 
@@ -4942,6 +4944,35 @@ THE GUARD: tests/gate-matrix.test.mjs.
 6. **A dedupe is the one read whose failure is an answer, by Jeff's choice** (§0.293, 23 Nov: "Send alert again"): an alert or a reminder not known to have gone goes again, the org's rules with it (pipeline-alerts.mjs `wasRecentlyAlerted`, task-reminders.mjs `wasReminderSent`; held by tests/own-key.test.mjs) — never skipped on a failed read, and no other read takes this shape without his word.
 
 THE GUARD: tests/failed-reads.test.mjs (every function as every role, the caller's read rejected; each other read rejected alone); tests/integration/failed-reads.itest.mjs.
+
+## 18b263. A Page Of Another Version Saves Nothing (hard rule)
+
+**Origin (§0.450, Dec 2026; the batch plan's step 111; the pre-ship audit of 12 Oct; Jeff, 15 Dec, Q104 A).** A tab loaded before a deploy kept sending the old screens' saves to the new functions.
+
+**Raise it, or say why not.** `PAGE_VERSION` (src/utils/pageVersion.js) goes up by one, by hand, in the batch that makes a save an older page still sends unsafe: taken, and stored wrong or in part. Never for looks, words, or what the server refuses or still understands. public/page-version.json holds the same number, and a number is never used again. Each batch's state section says which.
+
+1. **`dbFetch` alone sends it** (`X-Page-Version`), over whatever the caller names.
+2. **`verifyAuth` alone asks it**, once the sign-in is known good: a write whose version is not this server's is a 412 in words, before the endpoint reads or writes. Different, not only older: after a rollback the taken-back page is refused too.
+3. **A read is never refused, nor a request that names no version.** A proxy that strips the header would otherwise stop every save, and no reload would cure it.
+4. **One road says it.** Each screen says the refusal as any other; `dbFetch` has App show the one notice with Reload. No screen reads 412 itself, and no function answers it for anything else.
+5. **Nothing reloads by itself, and nothing typed is dropped.** The notice says to copy first.
+6. **A page brought back to the front asks before anything is typed**: the static file, never a function; a failure says nothing.
+
+THE GUARD: tests/page-version.test.mjs.
+
+## 18b262. A Failure Is Told To Sentry From Named Facts (hard rule)
+
+**Origin (§0.450, Dec 2026; the batch plan's step 111; Jeff, 15 Dec, Q101 A).** A crash or a failed function was a line in a log nobody reads.
+
+1. **Off without its key.** No `VITE_SENTRY_DSN`, or one that is not Sentry's own https address, posts nothing and listens to nothing. A test run posts nothing.
+2. **A report is built from named facts** (`reportOf`, src/utils/errorReport.js), never from an error or a request copied whole: never a message, a body, a header, an address past its function's name, an email, or who the member is.
+3. **Sentry is told not to read the member's address**; the post sends no cookie and no page address.
+4. **A function's failure leaves by one door**, `reportFault` (_faults.mjs): waited for (§18b182), ended at 2 s, never throwing; one fault once in five minutes a running copy, and nothing for five minutes after Sentry says to wait or cannot be reached.
+5. **`serverErrorBody` is awaited everywhere.** A new 500 in words of its own calls `reportFault` first, or is named in the guard with who reports it.
+6. **A job's fault is said the first time after a good run**, then at most once in each clock hour (`runBefore`, _heartbeat.mjs).
+7. **Not reported:** a refusal in words, an outside service down that we said in words (502-504), an offline phone, a request given up, an extension's error.
+
+THE GUARD: tests/error-report.test.mjs.
 
 ## 18b261. The Function Log Holds No Record's Values (hard rule)
 

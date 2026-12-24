@@ -326,6 +326,6 @@ Provide 3-5 signals, each tied to a factor above. Be specific — reference actu
         return { statusCode: 200, headers, body: JSON.stringify({ ...stored, winChance: win }) };
 
     } catch (err) {
-        return { statusCode: 500, headers, body: serverErrorBody(err, 'ai-score') };
+        return { statusCode: 500, headers, body: await serverErrorBody(err, 'ai-score') };
     }
 };

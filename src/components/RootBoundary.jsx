@@ -9,6 +9,7 @@
 // app's.
 import React from 'react';
 import { T } from '../tokens.js';
+import { reportCrash } from '../utils/errorReport.js';
 
 export default class RootBoundary extends React.Component {
     constructor(props) {
@@ -22,6 +23,7 @@ export default class RootBoundary extends React.Component {
 
     componentDidCatch(error, info) {
         console.error('[RootBoundary] the app crashed', error, info && info.componentStack);
+        reportCrash(error, 'the whole app');
     }
 
     render() {

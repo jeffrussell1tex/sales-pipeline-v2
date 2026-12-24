@@ -484,10 +484,10 @@ export const runDigest = async ({ now = new Date(), clock = Date.now, until = In
 };
 
 // The schedule's run, wrapped in a heartbeat stamp (state §0.98). A scheduled function has 30 seconds: this one starts nothing
-// it could not finish by 28.
+// it could not finish by 28, counted from the function's start: a report may go before the run (state §0.450).
 const RUN_MS = 28_000;
-const run = async () => {
-    return runDigest({ until: Date.now() + RUN_MS });
+const run = async (event, context, { startedAt }) => {
+    return runDigest({ until: startedAt.getTime() + RUN_MS });
 };
 
 export const handler = withHeartbeat('digest', run);

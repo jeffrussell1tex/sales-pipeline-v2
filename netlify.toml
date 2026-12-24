@@ -1,5 +1,6 @@
+# VITE_RELEASE: the commit, which an error report names (state §0.450).
 [build]
-  command = "npm run build"
+  command = "VITE_RELEASE=$COMMIT_REF npm run build"
   publish = "dist"
 
 # Run the live Vite dev server under `netlify dev` (with HMR) and proxy to it,

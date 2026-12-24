@@ -240,6 +240,6 @@ export const handler = async (event) => {
         return { statusCode: 405, headers: HEADERS, body: JSON.stringify({ error: 'Method not allowed' }) };
 
     } catch (err) {
-        return { statusCode: 500, headers: HEADERS, body: serverErrorBody(err, 'export-dsr') };
+        return { statusCode: 500, headers: HEADERS, body: await serverErrorBody(err, 'export-dsr') };
     }
 };

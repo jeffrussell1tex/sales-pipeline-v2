@@ -6,10 +6,10 @@
 // or no key: nothing started — stamped "was not started" and a 500 (Netlify retries with a new tick). No answer (the
 // timeout, a throw): stamped "may not have started" and a 200 `{ dispatched: 'unknown' }` — a 500 would buy a retry that
 // signs a new tick and may start a second run (D-d). A stamp that fails is logged.
-import { stampTriggerError } from './_heartbeat.mjs';
+import { stampTriggerError, runBefore } from './_heartbeat.mjs';
 import { signTrigger, JOB_TRIGGERS, backgroundPathOf } from './_jobTrigger.mjs';
 import { jobsEnabled, siteKey } from '../../src/utils/jobHealth.js';
-import { faultOf } from './_faults.mjs';
+import { faultOf, reportFault, reportsOn } from './_faults.mjs';
 
 /**
  * @param {string} job  a key of JOB_TRIGGERS ('backup-runs', 'export-schedule-runs', 'pipeline-alerts' — state §0.348)
@@ -24,8 +24,10 @@ export async function dispatchJob(job, { env = process.env, fetchFn = fetch, now
     }
     const site = siteKey(env);
     const stamp = async (words) => {
+        const before = reportsOn() ? await runBefore(site, job, now) : null;   // read before the stamp writes over it
         try { await stampTriggerError(site, job, now, words); }
         catch (e) { console.error(`${job}@${site}: the trigger's error stamp failed —`, faultOf(e)); }
+        if (before?.say) await reportFault(job, null, { title: 'Job may not have started' });
     };
     const notStarted = async (why) => {
         const error = `The background run was not started: ${why}`;

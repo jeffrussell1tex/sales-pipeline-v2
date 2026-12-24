@@ -148,6 +148,6 @@ export const handler = async (event) => {
         };
 
     } catch (err) {
-        return { statusCode: 500, headers: HEADERS, body: serverErrorBody(err, 'clerk-mfa-status') };
+        return { statusCode: 500, headers: HEADERS, body: await serverErrorBody(err, 'clerk-mfa-status') };
     }
 };

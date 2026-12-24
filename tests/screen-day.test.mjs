@@ -50,6 +50,7 @@ test('SD1 the day of a request: its screen\'s, held to within a day of the serve
 test('SD2 every request a screen sends carries its own day, whatever headers the caller names', async () => {
     const { dbFetch } = await import(new URL('src/utils/storage.js', ROOT).href);
     const { todayLocal } = await import(new URL('src/utils/dateLocal.js', ROOT).href);
+    const { PAGE_VERSION } = await import(new URL('src/utils/pageVersion.js', ROOT).href);
     const was = { fetch: globalThis.fetch, window: globalThis.window }, seen = [];
     globalThis.window = { __getClerkToken: async () => 'tok' };
     globalThis.fetch = async (url, init) => { seen.push(init.headers); return new Response('{}'); };
@@ -58,8 +59,8 @@ test('SD2 every request a screen sends carries its own day, whatever headers the
         await dbFetch('/x', { method: 'POST', headers: { [HEADER]: '1999-01-01', 'X-Other': '1' } });
     } finally { globalThis.fetch = was.fetch; if (was.window === undefined) delete globalThis.window; else globalThis.window = was.window; }
     assert.deepEqual(seen, [
-        { 'Content-Type': 'application/json', [HEADER]: todayLocal(), Authorization: 'Bearer tok' },
-        { 'Content-Type': 'application/json', [HEADER]: todayLocal(), 'X-Other': '1', Authorization: 'Bearer tok' }]);
+        { 'Content-Type': 'application/json', [HEADER]: todayLocal(), 'X-Page-Version': String(PAGE_VERSION), Authorization: 'Bearer tok' },
+        { 'Content-Type': 'application/json', [HEADER]: todayLocal(), 'X-Page-Version': String(PAGE_VERSION), 'X-Other': '1', Authorization: 'Bearer tok' }]);
 });
 
 test('SD3 a deal: the day it is created, imported or moved', async () => {

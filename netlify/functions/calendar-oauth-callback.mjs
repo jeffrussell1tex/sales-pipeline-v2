@@ -22,7 +22,7 @@ import { neon } from '@netlify/neon';
 import { encrypt } from './crypto.mjs';
 import { calendarReturnUrl } from '../../src/utils/calendarReturn.js';
 import { verifyState, peekState, stateSecret, cookieFrom, clearNonceCookie } from './_oauthState.mjs';
-import { faultOf, codeIn } from './_faults.mjs';
+import { faultOf, codeIn, reportFault } from './_faults.mjs';
 
 // Use raw SQL to avoid Drizzle ORM cold-start issues in redirect callbacks
 function getDb() {
@@ -224,6 +224,7 @@ export const handler = async (event) => {
 
     } catch (err) {
         console.error('calendar-oauth-callback error:', faultOf(err));
+        await reportFault('calendar-oauth-callback', err);
         return back('error', 'server_error');
     }
 };

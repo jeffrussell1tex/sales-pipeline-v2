@@ -162,6 +162,6 @@ export const handler = async (event) => {
         return json(200, { request: { appId: app.id, ...record }, already: false, notified });
     } catch (err) {
         // serverErrorBody is already a JSON string (it logs the requestId too).
-        return { statusCode: 500, headers: HEADERS, body: serverErrorBody(err, 'integration-requests') };
+        return { statusCode: 500, headers: HEADERS, body: await serverErrorBody(err, 'integration-requests') };
     }
 };

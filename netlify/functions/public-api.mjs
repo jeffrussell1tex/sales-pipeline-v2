@@ -27,7 +27,7 @@ import { defaultPipelineOf, pipelineReader } from '../../src/utils/pipelines.js'
 import { categoryGiven, countedCategoryReader } from '../../src/utils/stages.js';
 import { countedProbability } from '../../src/utils/dealProbability.js';
 import { logContactIds } from '../../src/utils/accountRecords.js';
-import { faultOf } from './_faults.mjs';
+import { faultOf, reportFault } from './_faults.mjs';
 
 // ── In-memory rate limiter (resets on cold start — good enough for now) ───────
 const rateLimitMap = new Map(); // keyId → { count, windowStart }
@@ -113,6 +113,7 @@ export const handler = async (event) => {
             .where(eq(apiKeys.keyHash, keyHash));
     } catch (err) {
         console.error('public-api: the key could not be looked up:', faultOf(err));
+        await reportFault('public-api', err);
         return { statusCode: 500, headers, body: JSON.stringify({ error: 'Internal server error.' }) };
     }
 
@@ -505,6 +506,7 @@ export const handler = async (event) => {
 
     } catch (err) {
         console.error('public-api error:', faultOf(err));
+        await reportFault('public-api', err);
         return { statusCode: 500, headers: rlHeaders, body: JSON.stringify({ error: 'Internal server error.' }) };
     }
 };

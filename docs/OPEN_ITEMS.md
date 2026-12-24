@@ -461,6 +461,15 @@ fixed · 5. Design questions · 6. Tooling and housekeeping
   yet tried), and add error tracking and alerts.
   **Decided 15 Dec** (Jeff: "A"; batch-plan ANSWERS-2.md Q61): yes, before the first paying customer — prod keeps `main`; Jeff creates a Neon branch for dev and points the dev site's database setting in Netlify (and the local .env) at it, and from then on every schema change is applied twice, dev first. Waits on: the batch plan's step 114. The point-in-time restore check and the error tracking above are still to do.
   **Decided 15 Dec** for the error tracking and alerts (Jeff: "A"; batch-plan ANSWERS-2.md Q101): Sentry, on its free tier to start, for the screens and the functions alike, upgraded as the volume grows; its current plan and prices are to be checked before signing up, and error reports can carry customer data, so it must be set to strip it. Waits on: the batch plan's step 111 (Error tracking and alerts).
+  **BUILT in §0.450 (24 Dec 2026), and off.** It sends nothing until a site has `VITE_SENTRY_DSN`. Jeff's steps, in this order, none of them holding a push:
+  1. sentry.io, the free **Developer** plan, storage in the **US** (it cannot be changed later), two-step sign-in on.
+  2. **Projects → Create Project → React**, high-priority alerts, named `accelerep`; copy the DSN (**Project Settings → SDK Setup → Client Keys**).
+  3. **Settings → Legal & Compliance**: accept the Data Processing Addendum. **Project Settings → Processing → Security & Privacy**: Prevent Storing of IP Addresses on. **Inbound Filters**: browser extensions, web crawlers, localhost.
+  4. Netlify's **dev** site → Environment variables: `VITE_SENTRY_DSN`; do NOT tick "Contains secret values" (it is meant to be in the page, and Netlify stops a build that finds a marked value there). Deploy again.
+  5. Tell Claude: one test error on a page and one in a function; two emails should arrive.
+  6. The privacy policy's words (below) with Q109's legal review; then the same key on the **production** site, and an alert for the environment `salespipelinetracker.com`.
+  **The policy words, proposed, nothing changed yet** (public/privacy-policy.html). §5.1: "**Sentry** — receives a technical report when a page or a server function fails: what failed, where in our software, the website, and your organization's internal ID. It holds no records, names, email addresses or message contents." §2.4: "When a page fails, your browser sends the error report to Sentry directly, so Sentry's servers see the connection's IP address and browser type. We instruct Sentry not to store the IP address." §6: "Error reports are kept by Sentry for 30 days on our current plan." (check it on the account first). They go live before the production key.
+- **Netlify stops taking deploys in this app's function style on 1 July 2027** (`export const handler`, "Lambda compatibility"; read on its docs, 24 Dec 2026). It names a package, `@netlify/aws-lambda-compat`, that keeps the handlers as they are. A batch of its own, well before then.
 - **New customer onboarding flow; billing integration.** §9, as recorded.
 
 ### 2.4 Decisions
@@ -3620,6 +3629,7 @@ to add meetings. Nothing in the app adds a meeting to Google:
   a function refuses, or answers "reload", to a version older than its own,
   and the page offers the reload. Before paying customers, at the latest.
   **Decided 15 Dec** (Jeff: "A"; batch-plan ANSWERS-2.md Q104): refuse old versions and offer the reload — each request names its page version, and an outdated one is refused with "A new version is out — reload", nothing written; what was typed in the old tab is redone after the reload. To build before the first paying customer (the batch plan's step 114).
+  **DONE in §0.450.** Left out: keeping typed work across the reload (Q104 A accepts typing it again); a test that forces the version up (nothing lists what each screen sends, so each batch is asked).
 - **Quote versions:** Build compares only current against previous.
   **Decided 15 Dec** (Jeff: "B"; batch-plan ANSWERS-2.md Q110 — not the recommended keep-all-parked): design some of the six parked questions now. Jeff has still to name which; until this one is named it stays open here, and nothing is moved.
 - **CRM entity numbering:** accounts are the best candidate. It pays only if
@@ -3898,6 +3908,12 @@ to add meetings. Nothing in the app adds a meeting to Google:
   (c) "Connect another corporate calendar" replaces the Google one already connected; the recommended words are "Change the corporate Google calendar": a question for Jeff;
   (d) Connected apps open behind the profile panel keeps its own "Mine" row after the panel's Disconnect, until it is opened again (a second Disconnect there is answered "Connection not found"). Low;
   (e) a Connect refused after its Settings panel was left is said when that panel is next opened. Low.
+- **Left by §0.450** (24 Dec 2026; the error tracker and the page's version; read in code unless said):
+  (a) a screen's line in a report is the bundle's (`/assets/index-….js:40:1234`): Claude builds that commit with maps to read it. Uploading maps needs a package and a token at each build. Low.
+  (b) a function that runs out of time for a caller outside the app (the public API, inbound email, the web form) reaches no screen, so no report. Netlify's log alone. Low.
+  (c) a job Netlify stops calling, or a background run that fails before its lease: the Settings tile says so, no email does. Medium before customers.
+  (d) Sentry's Allowed Domains filter would stop others posting with the public key; whether it drops the functions' reports is not known. To try once both test emails have come. Low.
+  (e) each site's variables together have a 4 KB limit in this function style; how near they are was not read. The key adds about 110 bytes. To look at when it is added.
 - **Left by §0.449** (24 Dec 2026; the function log; read in code unless said):
   (a) the guard reads names, not values: a variable called `id`, or one named in its list, later filled with a name is not seen. The sites named were read by hand. Low.
   (b) **what the deployed log looks like is not seen**: the functions are bundled, so a line's file and number may be the bundle's; its function names, code and ids do not depend on it. To look at after the push that ships it. Low.

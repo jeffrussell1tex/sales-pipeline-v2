@@ -352,6 +352,6 @@ export const handler = async (event) => {
         };
 
     } catch (err) {
-        return { statusCode: 500, headers: responseHeaders, body: serverErrorBody(err, 'quote-email') };
+        return { statusCode: 500, headers: responseHeaders, body: await serverErrorBody(err, 'quote-email') };
     }
 };
