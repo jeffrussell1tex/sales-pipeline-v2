@@ -3823,7 +3823,7 @@ to add meetings. Nothing in the app adds a meeting to Google:
   `fba41c1`, every entry, likewise: 6,104/6,104 caught (state §0.251).
   Recommended: mutate-scope.mjs runs each edited test
   once with the tracer and adds what it traced to the scope (Jeff's call).
-  **Decided 15 Dec** (Jeff: "A"; batch-plan ANSWERS-2.md Q117): yes, trace the edited tests. At the start of each scoped run, each edited test runs once with the tracer and the files it reads are added to the scope: one script change, and a few extra minutes a run. Needed before the batch plan's step 14 (Scoped run and dev push 2).
+  **Decided 15 Dec** (Jeff: "A"; batch-plan ANSWERS-2.md Q117): yes, trace the edited tests. At the start of each scoped run, each edited test runs once with the tracer and the files it reads are added to the scope: one script change, and a few extra minutes a run. Needed before the batch plan's step 14 (Scoped run and dev push 2). **Changed 24 Dec** (Jeff took the recommendation): not built; "Left by §0.448" (b). Closed.
 - **DONE in §0.406** (57): **The self-pin scan's floor is behind its pins: 33 with 55 pins, read 15 Dec** (as filed, seventeen with twenty: §0.212
   added tests/mutate-scope.test.mjs's and tests/resize-targets.test.mjs's,
   §0.213 tests/rounded-scrollers.test.mjs's; tests/sales-links.test.mjs:783
@@ -3899,8 +3899,8 @@ to add meetings. Nothing in the app adds a meeting to Google:
   (d) Connected apps open behind the profile panel keeps its own "Mine" row after the panel's Disconnect, until it is opened again (a second Disconnect there is answered "Connection not found"). Low;
   (e) a Connect refused after its Settings panel was left is said when that panel is next opened. Low.
 - **Left by §0.448** (24 Dec 2026; unread code, the harness scripts and the guards; read in code unless said):
-  (a) **For Jeff**: eleven explaining sentences on five Dispatch settings pages (Job templates, Property types, Service plans, Skills, Vehicles) were written and never drawn; deleted, so the pages stay as they are. The other choice is to show them. Recommended: leave them out.
-  (b) **For Jeff, Q117**: the answer was A (trace the edited tests at the start of a scoped run), and no step of the plan lists it. Not built: guards that read the whole tree are edited in most batches, so nearly every entry would be in every scope, a full run each time. Recommended: do not build it; the full run before a ship covers what the static read misses.
+  (a) **Decided 24 Dec** (Jeff: "I take your recomendations for 1 and 2"): eleven explaining sentences on five Dispatch settings pages (Job templates, Property types, Service plans, Skills, Vehicles), written and never drawn, stay deleted. Closed.
+  (b) **Decided 24 Dec** (Jeff: "I take your recomendations for 1 and 2"), in place of Q117's A of 15 Dec: a scoped run does not trace the edited tests. Guards that read the whole tree are edited in most batches, so nearly every entry would be in every scope; the full run before a ship covers what the static read misses. Closed.
   (c) `settings.kpiConfig` is stored and seeded, and read by nothing. Low.
   (d) the unused guard matches a context key or a hook's answer by name over src/, so one whose name another object also uses is let pass; `w = w + 1` and a useCallback read only by itself pass too. Low.
   (e) an org check kept in a const (`const bail = a || !stillOrg(o); if (bail) return;`) is refused by the late-answer scan; none stands. Low.

@@ -230,7 +230,7 @@ From the harness copy: node scripts/mutate-scope.mjs --base 8992b24 (last pushed
 
 Yes/no: the scoped harness traces edited tests (recommended); amend the bash-heredoc memory note; correct CLAUDE.md's persistent-data line to 'the save, then the app's copy'; close the 'accept it' guard-shape entries. Decided 15 Dec: ANSWERS-2.md Q115 A (CLAUDE.md's persistent-data line: correct it); ANSWERS-2.md Q116 A (the guard-shape entries: close all four as accepted, one standing rule in the guide); ANSWERS-2.md Q117 A (the scoped harness traces edited tests).
 
-- `6/scoped-harness-traced-reads` — Scoped harness reads tests' files statically; 48+ suites build paths at run time and are read short *(§6 line 5617)* Decided 15 Dec: ANSWERS-2.md Q117 A (build it before step 14's scoped run). No build step lists it yet.
+- `6/scoped-harness-traced-reads` — Scoped harness reads tests' files statically; 48+ suites build paths at run time and are read short *(§6 line 5617)* Decided 15 Dec: ANSWERS-2.md Q117 A (build it before step 14's scoped run). Changed 24 Dec: not built (OPEN_ITEMS "Left by §0.448" (b)).
 - `6/memory-note-amendment` — Approve the bash-heredoc-backslashes memory-note amendment (Write tool and \uXXXX) *(§6 line 5712)*
 - `4.6/claudemd-persistent-data-order` — CLAUDE.md's persistent-data line has the order wrong (save first, then the app's copy) *(§4.6 line 4309)* Decided 15 Dec: ANSWERS-2.md Q115 A (update the line).
 - `4.4/guard-shape-limits-accept` — Guard scan shape limits marked 'Recommended: accept it': close as accepted (or keep as notes) *(§4.4 lines 3319, 3332, 3347, 3367 (Left by §0.335 (f), §0.334 (n), §0.331 (b), §0.329 (m)))* Decided 15 Dec: ANSWERS-2.md Q116 A (close as accepted).

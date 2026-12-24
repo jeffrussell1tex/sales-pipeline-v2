@@ -1428,6 +1428,8 @@ Chosen: **A. Trace edited tests** — At the start of each scoped run, each edit
 
 Not chosen: "B. Leave as is"; "C. Full run when one is edited".
 
+**Changed 24 Dec 2026** (Jeff: "I take your recomendations for 1 and 2"): B, leave as is. Tracing would put nearly every entry in every scope; the full run before a ship covers it.
+
 Decides: `6/scoped-harness-traced-reads`.
 
 ## Q118 — Internal test-tooling calls: take Claude's recommendation
