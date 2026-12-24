@@ -278,6 +278,9 @@ test("SLACK: every post as sent fits Slack's limits — every template with ever
             assertFits(`${name} ${ch}`, { text: msg.text, blocks: fitSlackBlocks(msg.blocks) });
         }
     }
+    // A stranger's message fits as it is built, before the sender's own cut.
+    const quoted = slackTemplates.webLead({ name: 'Ann', message: '&'.repeat(600) }).blocks.find((b) => b.text?.text.startsWith?.('> ')).text.text;
+    assert.ok(quoted.length > 2900 && quoted.length <= 3000, `webLead's message as built: ${quoted.length}`);
     // The sender is where the fit happens: what reaches Slack is fitted, whatever the builder handed it.
     const sent = [];
     const fetchWas = globalThis.fetch;

@@ -67,7 +67,7 @@ test("WS1 a rule's conditions: a field its trigger lacks, or an operator the eng
         { error: 'Condition 2: Stage is not a field of this trigger — pick another field or remove the condition.', field: 'conditions' }, 'the first refused, by its place');
     const stored = { triggerEvent: lead, conditions: [{ field: 'stage', operator: 'eq', value: 'x' }] };
     assert.equal(refused([{ field: 'stage', operator: 'eq', value: 'y' }], lead, stored), null, 'held under the same trigger: stands, its value edited');
-    assert.deepEqual(refused([{ field: 'stage', operator: 'eq' }], 'lead.converted', stored)?.field, 'conditions', 'a trigger changed asks every one');
+    assert.equal(refused([{ field: 'stage', operator: 'eq', value: 'x' }], 'lead.converted', stored)?.error, 'Condition 1: Stage is not a field of this trigger — pick another field or remove the condition.', 'a trigger changed asks every one');
     assert.deepEqual(refused([{ field: 'stage', operator: 'eq' }], lead, { triggerEvent: lead, conditions: 'x' })?.field, 'conditions', 'a stored list that is no list holds nothing');
     // The field's label, whichever trigger carries it.
     const label = fn(E, 'src/utils/automationEvents.js', 'fieldLabelOf');
