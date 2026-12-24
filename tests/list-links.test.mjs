@@ -110,6 +110,10 @@ test('LL3 a list the org has not filled asks nothing: a technician and a job are
         assert.deepEqual([dflt.trade, dflt.jobType], ['hvac', 'repair']);
         landed(await call('dispatch-jobs', 'PUT', { trade: 'plumbing' }, { lists, rows: { ...C1, ...job({ trade: 'hvac' }) } }), J);
     }
+    // A skill is its id, never a record, and an unfilled list asks nothing: the shape is refused on its own.
+    const rec = [{ id: 'hvac_install' }], at = { lists: EMPTY, rows: { ...C1, ...job({}), ...tech({}) } };
+    for (const [r, table, field] of [[await call('dispatch-technicians', 'POST', { ...NEW_TECH, skills: rec }, { lists: EMPTY }), T, 'skills'], [await call('dispatch-technicians', 'PUT', { skills: rec }, at), T, 'skills'],
+        [await call('dispatch-jobs', 'POST', { ...NEW_JOB, needSkills: rec }, { lists: EMPTY, rows: C1 }), J, 'needSkills'], [await call('dispatch-jobs', 'PUT', { needSkills: rec }, at), J, 'needSkills']]) assert.deepEqual([r.status, r.body.field, r.written(table)], [400, field, []], 'REGRESSION (§0.410): a skill stored as a record');
     // Each list by itself: the skills filled, the categories not.
     const lists = { ...EMPTY, dispatchSkills: LISTS.dispatchSkills };
     landed(await call('dispatch-jobs', 'POST', { ...NEW_JOB, trade: 'hvac', needSkills: ['sk_gas'] }, { lists, rows: C1 }), J);
