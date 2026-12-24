@@ -20,6 +20,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { parse } from '@babel/parser';
 import { heldCreate, overStored, keptSaid } from '../src/utils/createResend.js';
 import { writeRefusalOf, refusalError, alreadySaid, unknownOf, thrownSaid, maybeSaid } from '../src/utils/refusalWords.js';
+import { coveredBy } from '../src/utils/planVisits.js';
 import { techChanges } from '../src/utils/techChanges.js';   // a customer's edit sends what was changed (state §0.392)
 import { defaultWorkWeek } from '../src/utils/workWeek.js';
 import { loginAsked, loginDecided } from '../src/utils/techLogin.js';
@@ -316,7 +317,7 @@ const mountView = ({ customers = [], confirms = true } = {}) => {
         draftIsDirty, UNSAVED_MSG: UNSAVED,
         dbFetch: (url, init) => { did.sent.push([init.method, url, JSON.parse(init.body)]); return new Promise((res, rej) => { waiting = { res, rej }; }); },
         requestOrg: () => org.now, stillOrg: (asked) => asked === org.now,
-        techChanges, useRecordGuard: () => () => {},   // the leave guard: run in tests/dispatch-forms.test.mjs
+        techChanges, coveredBy, useRecordGuard: () => () => {},   // the leave guard: run in tests/dispatch-forms.test.mjs
         writeRefusalOf, refusalError, alreadySaid, unknownOf, thrownSaid, heldCreate, overStored, keptSaid,   // Moved in §0.291: the form's words are keptSaid's
     };
     const component = new Function(...Object.keys(env), VIEW_FN)(...Object.values(env));
@@ -946,6 +947,8 @@ const runPost = async (c, { body, heldReads = [], madeRows, linksAnswer = { set:
         isRecordId, fitRefusal: () => null,   // likewise (state §0.419): what a row may hold is tests/create-inputs.test.mjs's, over the real tables
         checkLinks: async (l, d, stored, org) => { log.push(['links', l, stored, org]); return linksAnswer; },
         accountTaken: async (org, acc) => { log.push(['account', acc]); return null; }, takenReply: () => ({ statusCode: 409, taken: true }),
+        heldWrite: async (opening, write) => await write, linksStill: () => [], standsOn: () => [], vehiclesFollow: () => [], techniciansFollow: () => [],   // what a write stands on, and its mirror: tests/dispatch-holds.test.mjs (state §0.446)
+        batchLost: () => false, judgedAgain: async (err) => { throw err; },
         customersLock: async () => [],   // the lock every customer is made behind (state §0.444)
         accountLinkOf, accountTakenAfter: async (err) => { throw err; },   // since §0.318: a blank account is none; the index's refusal (not met here)
         withNumberRetry: async (attempt) => { for (;;) try { return await attempt(); } catch (e) { if (e.code !== '23505') throw e; } },

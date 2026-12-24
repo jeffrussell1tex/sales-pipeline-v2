@@ -1,13 +1,14 @@
 import { db } from '../../db/index.js';
 import {
     dispatchCustomers,
+    dispatchEquipment,
     dispatchJobs,
     dispatchJobLineItems,
     dispatchJobStatusHistory,
     dispatchServiceLocations,
     invoices,
 } from '../../db/schema.js';
-import { eq, and, desc, ne, sql, notExists, getTableColumns } from 'drizzle-orm';
+import { eq, and, or, desc, ne, sql, isNull, notExists, getTableColumns } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { verifyAuth, isTechnician } from './auth.mjs';
 import { isRecordId, fitRefusal, shapeRefusal, blankRefusal } from './_inputs.mjs';   // an id that is an id, values their columns hold (state §0.419), lists that are lists (§0.439)
@@ -26,7 +27,8 @@ import { techOnJob, techPatchHolds } from './_techJobs.mjs';
 import { techMoveRefusal } from '../../src/utils/techMoves.js';   // a technician's move, from where the job stands (state §0.281)
 import { JOB_STATUSES, pressLanded, seenIn, movedWords, jobNumbersRefused } from '../../src/utils/jobChanges.js';   // an office save's fromStatus and 'already' (state §0.286), what its screen saw (§0.289)
 import { ADDRESS, addressOf, placeIn, sameAddress, sameText } from '../../src/utils/jobAddress.js';   // a job's address (state §0.445)
-import { checkLinks } from './_links.mjs';
+import { checkLinks, levelStill, linksStill } from './_links.mjs';
+import { idsIn, judgedAgain, notDeleted, DELETE_LOST } from './_dispatchHolds.mjs';
 import { licenseLevelsOf, levelRefused } from '../../src/utils/licenseRank.js';   // a minimum named anew is one of the org's levels (state §0.325)
 import { listLinksDecided } from '../../src/utils/listLinks.js';   // a category, type or skill named anew is one of the org's (state §0.410)
 import { wordsRefused, JOB_WORDS } from '../../src/utils/dispatchWords.js';   // a priority or a time window named anew is one of its list (state §0.443)
@@ -61,6 +63,10 @@ const JOB_LINKS = [
 const JOB_SHAPES = { needSkills: 'words', coTechIds: 'words', equipmentIds: 'words', assignedEquipmentIds: 'words', tags: 'words', customFields: 'record' };
 // Its category, type and required skills: entries of the org's lists when a write names them anew (state §0.410).
 const JOB_LISTS = [{ key: 'trade', kind: 'category' }, { key: 'jobType', kind: 'jobType' }, { key: 'needSkills', kind: 'skill', shape: 'many' }];
+const JOB_HOLDS = ['vehicle', 'technician', 'equipment', 'plan'];   // the links a save's batch holds (_links.mjs linksStill)
+// What an office save stands on besides its customer and address, first in its batch (state §0.446): the licence levels as read,
+// where it names a minimum anew, and each technician, vehicle, unit and plan it names anew, still there.
+const holdsOf = (orgId, extra, data, stored) => [...levelStill(orgId, extra, data.minLicense, stored?.minLicense), ...linksStill(orgId, JOB_LINKS, data, stored, JOB_HOLDS)];
 
 const headers = {
     'Content-Type': 'application/json',
@@ -259,15 +265,6 @@ const keptReply = (inv) => ({ statusCode: 409, headers, body: JSON.stringify({ c
 // job only while it stands there — a save behind another member's move writes nothing (missedOfficeJob says what). And
 // the appointment, the crew and the reserved units its screen saw, when it names them (state §0.289, §0.445): `saw` is seenIn's.
 const textIs = (col, none, v) => sql`coalesce(nullif(${col}, ''), ${none}) = ${v}`;
-// A co-technician list as stored — a list, JSON text of one, or one id — compared as the ids the screen reads of it
-// (jobChanges.js crewOf over the read's own parse): JSON text of nothing is none.
-const coList = (co) => sql`case when jsonb_typeof(${co}) = 'array' then ${co}
-    when jsonb_typeof(${co}) <> 'string' then '[]'::jsonb
-    when not ((${co} #>> '{}') is json) then jsonb_build_array(${co} #>> '{}')
-    when jsonb_typeof((${co} #>> '{}')::jsonb) = 'array' then (${co} #>> '{}')::jsonb
-    when jsonb_typeof((${co} #>> '{}')::jsonb) = 'string' then jsonb_build_array((${co} #>> '{}')::jsonb)
-    else '[]'::jsonb end`;
-const idsIn = (co) => sql`coalesce((select jsonb_agg(t.e order by t.n) from jsonb_array_elements(${coList(co)}) with ordinality as t(e, n) where jsonb_typeof(t.e) = 'string' and t.e <> '""'::jsonb), '[]'::jsonb)`;
 // What the server sets beside an office save, from the job it replaces (state §0.439): when a visit finished — the public
 // link's two weeks are counted from it, and were counted from the last write, so marking an invoice paid opened a closed
 // link again; back to work, none. A job moved to another customer drops its link: the first one's showed the second's address.
@@ -755,6 +752,7 @@ export const handler = async (event) => {
             // One batch, all stored or none (state §0.444). It opens by holding what the answer above stood on: the org's customers,
             // where it makes one (two creates of one new name each made it); else the customer the job names, and the address.
             const held = () => [
+                ...holdsOf(orgId, gate.extra, data, null),
                 ...(made ? customersAsRead(orgId, lists.mark, made.accountId) : stillThere(dispatchCustomers, data.customerId, orgId)),
                 ...(onFile ? placeAsRead(orgId, onFile) : data.locationId && !place ? stillThere(dispatchServiceLocations, data.locationId, orgId, data.customerId) : []),
             ];
@@ -798,7 +796,7 @@ export const handler = async (event) => {
                 const accountLost = violatesIndex(lost, CUSTOMER_ACCOUNT_INDEX);
                 if ((accountLost || batchLost(lost)) && !event.askedAgain) return await handler({ ...event, askedAgain: true });
                 if (accountLost) return await accountTakenAfter(lost, orgId, made?.accountId, made?.id);
-                if (batchLost(lost)) return { statusCode: 409, headers, body: JSON.stringify({ error: 'Dispatch’s customers changed while this job was being saved. Nothing was saved — press Save again.', code: 'stale' }) };
+                if (batchLost(lost)) return { statusCode: 409, headers, body: JSON.stringify({ error: 'Dispatch’s customers, technicians or lists changed while this job was being saved. Nothing was saved — press Save again.', code: 'stale' }) };
                 throw lost;
             }
             const { written, customer, location } = stored;
@@ -999,15 +997,17 @@ export const handler = async (event) => {
             // Its address stands already, and so does the rest: a press sent again (state §0.445).
             if (place && !place.held && (!sets || pressLanded(current, updates, named.seen))) return { statusCode: 200, headers, body: JSON.stringify({ job: normaliseJob(current), ...said() }) };
             let rows;
-            if (!place?.held && !customerAnew && !locationAnew) rows = await officeWrite(orgId, id, updates, still);
+            const standing = holdsOf(orgId, gate.extra, data, current);
+            if (!place?.held && !customerAnew && !locationAnew && !standing.length) rows = await officeWrite(orgId, id, updates, still);
             else {
                 // The job and its address land together or not at all (state §0.445), and stand on what was judged above, each held
                 // to the end: the customer, the addresses in one order, the job. One lost aborts the rest, nothing written. The customer
                 // only where the job, or a new address, is given to them: one deleted long since refused every correction for good.
                 const opening = [
+                    ...standing,
                     ...(customerAnew || place?.row ? stillThere(dispatchCustomers, customerId, orgId) : []),
                     ...(place?.held || []).sort((a, b) => (a.id < b.id ? -1 : 1)).flatMap((row) => placeAsRead(orgId, row)),
-                    ...(!place && location ? stillThere(dispatchServiceLocations, location.id, orgId, customerId) : []),
+                    ...(!place && location && (locationAnew || customerAnew) ? stillThere(dispatchServiceLocations, location.id, orgId, customerId) : []),   // the one it holds is never asked
                     ...(place?.sole ? [soleAddress(orgId, location.id, id)] : []),
                     rowLock(dispatchJobs, id, orgId), jobAsSeen(orgId, id, still),
                     ...(customerAnew ? [jobUnbilled(orgId, id)] : []),
@@ -1031,9 +1031,9 @@ export const handler = async (event) => {
                 rows = answers && sets ? answers.at(-1) : [];
             }
             const { before: replaced, written } = replacedIn(rows);
-            // What it was judged on moved — a link of the job, its address, a record it names (state §0.444, §0.445): judged once
-            // more on the job as it stands.
-            if (!written && linksNamed && !event.askedAgain) return await handler({ ...event, askedAgain: true });
+            // What it was judged on moved — a link of the job, its address, a record it names, the licence levels (state §0.444-6):
+            // judged once more on the job as it stands.
+            if (!written && (linksNamed || standing.length) && !event.askedAgain) return await handler({ ...event, askedAgain: true });
             if (!written) return await missedOfficeJob(orgId, id, updates, named.seen, data.newLocation);   // gone, already, or moved since (state §0.286, §0.289)
 
             // Write status history if status changed — from the job the write replaced, never the PUT's read (state §0.285)
@@ -1068,18 +1068,27 @@ export const handler = async (event) => {
             // One batch, all or none (state §0.268): the job locked first, as an invoice's create locks it, then deleted while
             // nothing keeps it, then its line items and history, only once it is gone.
             const jobGone = notExists(db.select({ id: dispatchJobs.id }).from(dispatchJobs).where(and(eq(dispatchJobs.id, id), eq(dispatchJobs.orgId, orgId))));
-            const [, gone] = await db.batch([
-                rowLock(dispatchJobs, id, orgId),
-                db.delete(dispatchJobs)
-                    .where(and(eq(dispatchJobs.id, id), eq(dispatchJobs.orgId, orgId), freed)).returning({ id: dispatchJobs.id }),
-                db.delete(dispatchJobLineItems)
-                    .where(and(eq(dispatchJobLineItems.jobId, id), eq(dispatchJobLineItems.orgId, orgId), jobGone)),
-                db.delete(dispatchJobStatusHistory)
-                    .where(and(eq(dispatchJobStatusHistory.jobId, id), eq(dispatchJobStatusHistory.orgId, orgId), jobGone)),
-            ]);
+            // Its units go back too (state §0.446): one out on this job alone is available again; one a technician has stays theirs.
+            let gone;
+            try {
+                [, gone] = await db.batch([
+                    rowLock(dispatchJobs, id, orgId),
+                    db.delete(dispatchJobs)
+                        .where(and(eq(dispatchJobs.id, id), eq(dispatchJobs.orgId, orgId), freed)).returning({ id: dispatchJobs.id }),
+                    db.delete(dispatchJobLineItems)
+                        .where(and(eq(dispatchJobLineItems.jobId, id), eq(dispatchJobLineItems.orgId, orgId), jobGone)),
+                    db.delete(dispatchJobStatusHistory)
+                        .where(and(eq(dispatchJobStatusHistory.jobId, id), eq(dispatchJobStatusHistory.orgId, orgId), jobGone)),
+                    db.update(dispatchEquipment).set({ status: 'available', checkedOutAt: null })
+                        .where(and(eq(dispatchEquipment.checkedOutJobId, id), eq(dispatchEquipment.orgId, orgId), jobGone, eq(dispatchEquipment.status, 'checked_out'), or(isNull(dispatchEquipment.checkedOutToId), eq(dispatchEquipment.checkedOutToId, '')))),
+                    db.update(dispatchEquipment).set({ checkedOutJobId: null })
+                        .where(and(eq(dispatchEquipment.checkedOutJobId, id), eq(dispatchEquipment.orgId, orgId), jobGone)),
+                ]);
+            } catch (lost) { return await judgedAgain(lost, event, handler, headers, DELETE_LOST); }
             if (doomed && !gone.length) {
                 const since = await invoiceKeeping(orgId, id);
-                if (since) return keptReply(since);
+                const kept = await notDeleted(event, handler, headers, orgId, dispatchJobs, id, since && keptReply(since));
+                if (kept) return kept;
             }
             if (gone.length && doomed) await auditAs(orgId, userId, { action: 'dispatch_job.deleted', entityType: 'dispatch_job', entityId: id, entityName: `${doomed.jobNumber} · ${doomed.title || 'Untitled'}`, detail: `was ${doomed.status}` });
             return { statusCode: 200, headers, body: JSON.stringify({ ok: true }) };

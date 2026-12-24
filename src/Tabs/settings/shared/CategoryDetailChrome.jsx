@@ -6,7 +6,7 @@ import { Held } from './Held.jsx';
 
 // `saving`: the page and its buttons are held while the panel's save is out; the crumbs and the error are not (state §0.411).
 export const CategoryDetailChrome = ({ crumb, category = 'Sales process', title, subtitle, statusDetail, updatedBy, updatedAt,
-    onBack, dirty, onCancel, primaryAction, primaryLabel, disablePrimary, rightActions, extraActions, error, saving, children }) => (
+    onBack, dirty, onCancel, primaryAction, primaryLabel, disablePrimary, primaryTitle, rightActions, extraActions, error, saving, children }) => (
     <div style={{ fontFamily: T.sans }}>
         {/* Breadcrumb */}
         <div style={{ display:'flex', alignItems:'center', gap:6, fontSize:12, color:T.inkMuted, marginBottom:10 }}>
@@ -38,7 +38,7 @@ export const CategoryDetailChrome = ({ crumb, category = 'Sales process', title,
                 {rightActions || (
                     <>
                         <button onClick={onCancel} style={{ padding:'8px 16px', background:T.surface, color:T.ink, border:`1px solid ${T.borderStrong}`, borderRadius:T.r, fontSize:12.5, fontWeight:600, cursor:'pointer', fontFamily:T.sans }}>Cancel</button>
-                        <button onClick={primaryAction} disabled={disablePrimary !== undefined ? disablePrimary : !dirty}
+                        <button onClick={primaryAction} disabled={disablePrimary !== undefined ? disablePrimary : !dirty} title={primaryTitle}
                             style={{ padding:'8px 16px', background:(disablePrimary !== undefined ? !disablePrimary : dirty) ? T.ink : T.borderStrong, color:'#fbf8f3', border:'none', borderRadius:T.r, fontSize:12.5, fontWeight:600, cursor:(disablePrimary !== undefined ? !disablePrimary : dirty) ? 'pointer':'default', fontFamily:T.sans, transition:'background 120ms' }}>
                             {primaryLabel}
                         </button>

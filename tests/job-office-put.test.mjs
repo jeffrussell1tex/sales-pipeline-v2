@@ -317,3 +317,18 @@ test('JO19 — a job whose customer is gone: its address corrected, cleared, or 
     const since = await put({ newLocation: OAK, fromAddress: AT_DOCK }, { tables: T({ dispatch_jobs: two, dispatch_customers: customers }), execute: (op) => { if (/exists \(select 1 from "dispatch_customers"/.test(op.sql().text)) { customers.length = 0; lost('22012'); } } });
     assert.deepEqual([since.status, since.body.error, since.batches.length, since.stood('dispatch_service_locations')], [404, words, 1, []], 'REGRESSION: an address of a customer deleted that moment');
 });
+
+test('JO20 — an address of another customer’s an old job still holds, sent again as held, is asked of no one: beside a technician, a vehicle, a unit, a plan or a level named anew the save lands; named anew, or its customer, it is asked — RUN', async () => {
+    const own = (id) => ({ id, ...A, name: id, status: 'available' });
+    const old = (job = {}) => T({ settings: settings({ dispatchLicenses: ['Apprentice', 'Lead'], revs: { dispatchLicenses: 'r1' } }), dispatch_jobs: [JOB({ locationId: 'l2', assignedTechId: null, assignedEquipmentIds: [], ...job })],
+        dispatch_technicians: [own('t1')], dispatch_vehicles: [own('v1')], dispatch_equipment: [own('e1')], dispatch_service_plans: [own('p1')] });
+    for (const anew of [{ assignedTechId: 't1' }, { coTechIds: ['t1'], assignedTechId: 't1' }, { assignedVehicleId: 'v1' }, { assignedEquipmentIds: ['e1'] }, { servicePlanId: 'p1' }, { minLicense: 'Lead' }]) {
+        const r = await put({ locationId: 'l2', ...anew }, { tables: old() });
+        assert.deepEqual([r.status, r.batches.length, updated(r)], [200, 1, [{ locationId: 'l2', ...anew }]], `REGRESSION: refused for good — ${JSON.stringify([anew, r.body.error])}`);
+        assert.ok(!inBatch(r).some((x) => /service_locations/.test(x)), 'the address it holds is not asked');
+    }
+    for (const [body, job] of [[{ locationId: 'l1', assignedTechId: 't1' }, {}], [{ customerId: 'c2', locationId: 'l2', assignedTechId: 't1' }, {}]]) {
+        const r = await put(body, { tables: old(job) });
+        assert.deepEqual([r.status, inBatch(r).filter((x) => /service_locations/.test(x))], [200, ['lock dispatch_service_locations', 'holds dispatch_service_locations']], JSON.stringify([body, r.body.error]));
+    }
+});

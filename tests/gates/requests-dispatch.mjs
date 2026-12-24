@@ -86,7 +86,8 @@ export const REQUESTS = {
         off,
         ...gate('equipment', EQUIP, { post: { id: 'x1', name: 'Recovery unit' }, put: { name: 'Recovery unit 2' }, del: true, own: 'dispatch_equipment' }),
         unlinked('equipment', EQUIP),
-        { what: 'equipment: a delete of a unit still out (409, §0.439)', method: 'DELETE', qs: { id: 'x1' }, rows: beaten(['delete'], { ...ON, ...EQUIP }) },
+        { what: 'equipment: a delete of a unit still out (409, §0.439)', method: 'DELETE', qs: { id: 'x1' }, rows: beaten(['delete'], { ...ON, dispatch_equipment: [{ ...EQUIP.dispatch_equipment[0], status: 'checked_out', checkedOutToId: 'tech_me' }] }) },
+        { what: 'equipment: a delete of a unit an open job reserved (409, §0.446)', method: 'DELETE', qs: { id: 'x1' }, rows: beaten(['delete'], { ...ON, ...EQUIP, dispatch_jobs: [{ n: 1 }] }) },
         ...heldId('equipment', { id: 'x1', name: 'Recovery unit', checkedOutToId: 'tech_gone' }, EQUIP),
     ],
     'dispatch-jobs': [
@@ -143,17 +144,20 @@ export const REQUESTS = {
         off,
         ...gate('service plans', PLAN, { post: { id: 'x1', name: 'Gold' }, put: { name: 'Gold 2' }, del: true, own: 'dispatch_service_plans' }),
         unlinked('service plans', PLAN),
+        { what: 'service plans: a delete of one a customer is on (409, §0.446)', method: 'DELETE', qs: { id: 'x1' }, rows: beaten(['delete'], { ...ON, ...PLAN, dispatch_customers: [{ n: 1 }] }) },
         ...heldId('service plans', { id: 'x1', name: 'Gold', visitTemplateId: 'tpl_gone', discountPercent: 150 }, PLAN),
     ],
     'dispatch-technicians': [
         off,
         ...gate('technicians', {}, { post: { id: 'tech_me', firstName: 'Ana', lastName: 'Field' }, put: { phone: '555-0100' }, del: true, own: 'dispatch_technicians' }),
+        { what: 'technicians: a delete of one a job names (409, §0.446)', method: 'DELETE', qs: { id: 'tech_me' }, rows: beaten(['delete'], { ...ON, ...TECH, dispatch_jobs: [{ n: 1 }] }) },
         ...heldId('technicians', { id: 'tech_me', firstName: 'Ana', lastName: 'Field', assignedVehicleId: 'veh_gone', userId: 'usr_gone' }, {}),
     ],
     'dispatch-vehicles': [
         off,
         ...gate('vehicles', VEHICLE, { post: { id: 'x1', name: 'Van 1' }, put: { name: 'Van 2' }, del: true, own: 'dispatch_vehicles' }),
         unlinked('vehicles', VEHICLE),
+        { what: 'vehicles: a delete of one a technician has (409, §0.446)', method: 'DELETE', qs: { id: 'x1' }, rows: beaten(['delete'], { ...ON, ...VEHICLE, dispatch_technicians: [{ n: 1 }] }) },
         ...heldId('vehicles', { id: 'x1', name: 'Van 1', assignedTechId: 'tech_gone' }, VEHICLE),
     ],
     invoices: [

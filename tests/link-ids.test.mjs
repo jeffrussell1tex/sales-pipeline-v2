@@ -289,7 +289,7 @@ test('THE GUARD: every single write asks checkLinks — a create with nothing he
     // Reversed in §0.290: the create was an upsert, what the row held not asked again; it is a create only — an id this org
     // holds is answered with its customer before any link is asked, so each link is asked with nothing held, before the insert.
     assert.ok(inOrder(dc, "return { statusCode: 400, headers, body: JSON.stringify({ error: 'id and name required' }) };", 'const landed = await heldCustomer(orgId, data.id);\n            if (landed) return landed;',
-        'const linked = await checkLinks(CUSTOMER_LINKS, data, null, orgId);', 'db.insert(dispatchCustomers).values(row).onConflictDoNothing({ target: dispatchCustomers.id }).returning(),'),
+        'const linked = await checkLinks(CUSTOMER_LINKS, data, null, orgId);', 'await heldWrite([...standsOn(orgId, data, null), customersLock(orgId)],', 'db.insert(dispatchCustomers).values(row).onConflictDoNothing({ target: dispatchCustomers.id }).returning());'),
         'the held look, then the links with nothing held, then the insert — never an upsert');
     assert.ok(dc.includes('    const [held] = await db.select().from(dispatchCustomers).where(and(eq(dispatchCustomers.id, id), eq(dispatchCustomers.orgId, orgId)));'), 'the held look in this org');
     assert.ok(!dc.includes('priorCust'), 'REGRESSION: the create reads a row to write over');

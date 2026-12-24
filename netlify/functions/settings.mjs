@@ -15,7 +15,7 @@ import { cleanProductTypes } from '../../src/utils/invoices.js';
 import { cleanApprovalRouting, cleanApprovalTiers, canApproveQuotes, approverRefusal, approvalDropRefusal } from '../../src/utils/quoteRules.js';
 import { randomBytes } from 'crypto';
 import { encrypt, decrypt } from './crypto.mjs';
-import { serverErrorBody, writeAudit, getCallerName, getCallerId } from './_lib.mjs';
+import { serverErrorBody, writeAudit, getCallerName, getCallerId, batchLost } from './_lib.mjs';
 import { DEFAULT_LEAD_SCORING } from './score-lead.mjs';
 // A key a workspace has never saved is the shared default (state §0.170) — the
 // app's own copy, so a read, a save and the app's first paint agree.
@@ -716,9 +716,15 @@ const handle = async (event, retry) => {
             // A save that renames a stage takes the org's stages lock first (state §0.376): a deal's write on an org that had no
             // settings row, under way, finishes before this rename carries the deals — or reads this row and is decided again.
             const locked = carrying.length ? [stagesLock(orgId)] : [];
+            // A level this save drops is asked again once the row is this save's (state §0.446): a technician or an open job may have
+            // taken it since its holders were read above — a write naming a level holds this row, so none can after. Before the
+            // renames, which may bring holders to the very name. One found, nothing lands, and the save is judged again.
+            const ungiven = goneLicenses.length ? [db.execute(sql`select 1 / (case when exists (select 1 from ${dispatchTechnicians} where ${dispatchTechnicians.orgId} = ${orgId} and ${inArray(dispatchTechnicians.licenseLevel, goneLicenses)})
+                or exists (select 1 from ${dispatchJobs} where ${dispatchJobs.orgId} = ${orgId} and ${inArray(dispatchJobs.minLicense, goneLicenses)} and ${notInArray(dispatchJobs.status, CLOSED_JOB_STATUSES)}) then 0 else 1 end)`)] : [];
             let landed = [], renamedRows = [];
-            try { [landed, ...renamedRows] = (await db.batch([...locked, upsert, ...renaming, ...carrying, ...levelCarrying])).slice(locked.length); }
-            catch (err) { if (!lostFirstInsert(err)) throw err; }
+            try { [landed, ...renamedRows] = (await db.batch([...locked, upsert, ...ungiven, ...renaming, ...carrying, ...levelCarrying])).slice(locked.length); }
+            catch (err) { if (!lostFirstInsert(err) && !batchLost(err)) throw err; }
+            renamedRows.splice(0, ungiven.length);
             // Nothing landed: another save changed a key this one writes since this read. Nothing of it was written — no
             // member renamed, no audit. A save that named none of its tokens (Q6 — accepted unchecked), or whose own keys
             // did not move (it lost only to a key the server derives, or to the row's first insert), is tried again on a

@@ -315,7 +315,7 @@ test("a Dispatch create whose id the org holds answers 409 idInUse with the reco
             const i = src.indexOf(asks, start), end = src.indexOf('};', i) + 2;
             assert.ok(i > start && end > i && !src.slice(i, end).includes('\n'), `${at}: its refusal, after the held look`);
             const unasked = await run(await loadCut(f, [i, end]), () => false, { lands: true, linked: false, sent: { ...body, ...bad } });
-            assert.deepEqual([unasked.status, unasked.wrote[0]], [201, `insert ${table}`], `shown red: ${at}: its refusal left out, it is made`);
+            assert.deepEqual([unasked.status, unasked.wrote.includes(`insert ${table}`)], [201, true], `shown red: ${at}: its refusal left out, it is made`);
         }
         // Two at once: none held when asked, the insert wrote nothing, held now — no history, notice or audit after it.
         // A job's history and its audit row go in its batch, refused with it (state §0.444, §0.445).

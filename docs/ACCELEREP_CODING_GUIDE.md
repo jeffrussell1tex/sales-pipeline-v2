@@ -1,6 +1,6 @@
 # Accelerep — Claude Coding Guide
 
-**Updated:** December 21, 2026 · rules current through **§18b257** (§18b153 rules 5, 8-12 added by §0.443) (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
+**Updated:** December 21, 2026 · rules current through **§18b258** (§18b153 rules 5, 8-12 added by §0.443) (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
 A missing date line here is why a reader once judged this file stale from its
 header while the body was current — check the highest §18b number, not the date.
 
@@ -4942,6 +4942,22 @@ THE GUARD: tests/gate-matrix.test.mjs.
 6. **A dedupe is the one read whose failure is an answer, by Jeff's choice** (§0.293, 23 Nov: "Send alert again"): an alert or a reminder not known to have gone goes again, the org's rules with it (pipeline-alerts.mjs `wasRecentlyAlerted`, task-reminders.mjs `wasReminderSent`; held by tests/own-key.test.mjs) — never skipped on a failed read, and no other read takes this shape without his word.
 
 THE GUARD: tests/failed-reads.test.mjs (every function as every role, the caller's read rejected; each other read rejected alone); tests/integration/failed-reads.itest.mjs.
+
+## 18b258. A Record Another Record Names Is Not Deleted, And A Write Holds What It Names (hard rule)
+
+**Origin (§0.446, Dec 2026; the batch plan's steps 104 and 105; Jeff, 15 Dec, Q42 A and Q99 A).** Dispatch's deletes, their links, a technician's vehicle kept twice, and settings pages with controls that did nothing.
+
+1. **Both sides or neither.** A delete that refuses while a record is named is worth nothing while a write that names it only read it. The write holds each record it names anew to the end of its batch (`linksStill`, shared; `stillThere` where the same batch writes that row too: two that share a row and then both write it deadlock); the delete locks the row, then asks in its own statement.
+2. **One lock order for every Dispatch write**: the settings row, vehicle, technician, unit, plan, customer, address, job. A delete that cannot keep it may lose a deadlock: read by `batchLost`, judged again from the top once (`judgedAgain`), then said.
+3. **What the row already holds is never asked again**, though its record is gone; but a held link sent again lands only while the row still holds it (`linksAsHeld`), else a delete's clearing is written over.
+4. **The refusal names every holder and how many, and what to do instead.** It is counted only once the delete was refused; a holder that is itself gone holds nothing. None counted and the record still there: judged again, never "deleted" (`notDeleted`).
+5. **A preference is cleared with its record; work is not.**
+6. **A list's entry a write names anew is held by the list's revision token** (`listsStill`, `levelStill`): the list as it was judged, or the write is judged again.
+7. **A fact kept on two rows is read by one rule and written on both by every write of either** (src/utils/vehiclePair.js), the second only while the first holds what was sent: a create that wrote nothing moves nobody. What the reading rule passes over is taken off before a save or a delete moves anything (`pairsSettled`), and every answer of either is taken by one function on the screen (`adoptTech`).
+8. **A batch's answers are read by place**: a statement put in front is counted (`heldWrite`).
+9. **A control that does nothing is not drawn, nor a figure nothing counts**; a page says what the app does, never what it might. What is stored of them is left alone.
+
+THE GUARD: tests/dispatch-holds.test.mjs, tests/vehicle-pair.test.mjs, tests/dispatch-vehicle.test.mjs, tests/dispatch-panel-controls.test.mjs, tests/integration/dispatch-holds.itest.mjs.
 
 ## 18b257. A Job's Address Is Its Own; A Press Knows Its Own Earlier Press; A Form With Typed Work Is Asked About (hard rule)
 

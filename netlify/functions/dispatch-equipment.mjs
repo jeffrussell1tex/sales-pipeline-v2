@@ -1,18 +1,29 @@
 import { db } from '../../db/index.js';
-import { dispatchEquipment } from '../../db/schema.js';
-import { eq, and, or, isNull } from 'drizzle-orm';
+import { dispatchEquipment, dispatchJobs } from '../../db/schema.js';
+import { eq, and, or, isNull, notExists, notInArray, sql } from 'drizzle-orm';
 import { verifyAuth } from './auth.mjs';
 import { isRecordId, fitRefusal, blankRefusal } from './_inputs.mjs';   // an id that is an id, values their columns hold (state §0.419)
 import { dispatchGate } from './_dispatchGate.mjs';
-import { serverErrorBody, auditAs } from './_lib.mjs';
+import { serverErrorBody, auditAs, rowLock } from './_lib.mjs';
 import { techScopeOf } from './_techScope.mjs';
 import { techUnit } from './_techView.mjs';   // what a Technician is told of a unit (state §0.439)
-import { checkLinks } from './_links.mjs';
+import { checkLinks, linksStill, linksAsHeld, namedAnew } from './_links.mjs';
+import { stillThere } from './_jobDeal.mjs';
+import { naming, countOf, listed, heldWrite, judgedAgain, onceMore, DELETE_LOST } from './_dispatchHolds.mjs';   // what a write stands on, what keeps a record (state §0.446)
+import { CLOSED_JOB_STATUSES } from '../../src/utils/licenseRank.js';
 import { wordsRefused, EQUIP_WORDS } from '../../src/utils/dispatchWords.js';   // a fixed word named anew is one of its list (state §0.443)
 
 // A unit's holder — the technician it is checked out to, and the job: live rows of this org when a write
 // names them anew (state §0.201).
 const EQUIPMENT_LINKS = [{ key: 'checkedOutToId', kind: 'technician' }, { key: 'checkedOutJobId', kind: 'job' }];
+// …and still there when it lands, held to the end of its batch (state §0.446): the technician, the unit itself, the job — the order
+// every Dispatch batch locks in.
+const standsOn = (orgId, id, data, stored) => {
+    const jobs = namedAnew(EQUIPMENT_LINKS, data, stored, 'job').flatMap((job) => stillThere(dispatchJobs, job, orgId));
+    return [...linksStill(orgId, EQUIPMENT_LINKS, data, stored, ['technician']), ...linksAsHeld(orgId, dispatchEquipment, id, data, stored, EQUIPMENT_LINKS.map((l) => l.key)), ...(jobs.length ? [rowLock(dispatchEquipment, id, orgId), ...jobs] : [])];
+};
+// A unit back on the shelf.
+const RETURNED = { checkedOutToId: null, checkedOutJobId: null, checkedOutAt: null };
 
 const headers = {
     'Content-Type': 'application/json',
@@ -55,8 +66,12 @@ async function heldEquipment(orgId, id) {
     return held ? { statusCode: 409, headers, body: JSON.stringify({ error: 'That equipment id is already in use.', code: 'idInUse', item: normalise(held) }) } : null;
 }
 
-// A delete of a unit still out (state §0.439), as the screen says it: held in the delete's own WHERE.
+// What keeps a unit from a delete, asked in the delete's own WHERE: it is checked out — its status says so and it names a holder; one
+// left under another status holds nothing (state §0.446) — or an open job has it reserved.
 const none = (col) => or(isNull(col), eq(col, ''));
+const isOut = (unit) => unit.status === 'checked_out' && !!(unit.checkedOutToId || unit.checkedOutJobId);
+const notOut = or(sql`${dispatchEquipment.status} is distinct from 'checked_out'`, and(none(dispatchEquipment.checkedOutToId), none(dispatchEquipment.checkedOutJobId)));
+const reservedBy = (id) => ({ table: dispatchJobs, where: and(listed(dispatchJobs.assignedEquipmentIds, id), notInArray(dispatchJobs.status, CLOSED_JOB_STATUSES)) });
 
 export const handler = async (event) => {
     if (event.httpMethod === 'OPTIONS') return { statusCode: 204, headers, body: '' };
@@ -125,7 +140,11 @@ export const handler = async (event) => {
             // took (census-D §2C).
             const misfit = fitRefusal(dispatchEquipment, row, headers);
             if (misfit) return misfit;
-            const [inserted] = await db.insert(dispatchEquipment).values(row).onConflictDoNothing({ target: dispatchEquipment.id }).returning();
+            let inserted;
+            try {
+                [inserted] = await heldWrite(standsOn(orgId, row.id, data, null),
+                    db.insert(dispatchEquipment).values(row).onConflictDoNothing({ target: dispatchEquipment.id }).returning());
+            } catch (lost) { return await judgedAgain(lost, event, handler, headers); }
             // Nothing written: the same create landed beside this one, or another org holds the id — the words alone (state §0.166).
             if (!inserted) {
                 const beside = await heldEquipment(orgId, data.id);
@@ -153,8 +172,9 @@ export const handler = async (event) => {
             // A holder named anew — by a check-out, or an edit — is this org's; one the unit has is held
             // (state §0.201). A check-in names none: it clears both. An edit's status is asked too (state §0.443).
             const named = action === 'checkin' ? null : data;
+            let held = null;
             if (named && (EQUIPMENT_LINKS.some((l) => l.key in named) || (!action && 'status' in named))) {
-                const [held] = await db.select({ id: dispatchEquipment.id, checkedOutToId: dispatchEquipment.checkedOutToId, checkedOutJobId: dispatchEquipment.checkedOutJobId, status: dispatchEquipment.status })
+                [held] = await db.select({ id: dispatchEquipment.id, checkedOutToId: dispatchEquipment.checkedOutToId, checkedOutJobId: dispatchEquipment.checkedOutJobId, status: dispatchEquipment.status })
                     .from(dispatchEquipment).where(and(eq(dispatchEquipment.id, id), eq(dispatchEquipment.orgId, orgId)));
                 if (!held) return { statusCode: 404, headers, body: JSON.stringify({ error: 'Not found' }) };
                 const word = wordsRefused(EQUIP_WORDS, action ? {} : named, held);
@@ -174,10 +194,7 @@ export const handler = async (event) => {
                 updates.checkedOutAt    = new Date();
             } else if (action === 'checkin') {
                 // Return equipment
-                updates.status          = 'available';
-                updates.checkedOutToId  = null;
-                updates.checkedOutJobId = null;
-                updates.checkedOutAt    = null;
+                Object.assign(updates, { status: 'available' }, RETURNED);
             } else {
                 // General field update
                 const fields = [
@@ -187,14 +204,20 @@ export const handler = async (event) => {
                 ];
                 fields.forEach(f => { if (f in data) updates[f] = data[f]; });
                 if ('checkedOutAt' in data) updates.checkedOutAt = data.checkedOutAt ? new Date(data.checkedOutAt) : null;
+                // A status moved off Checked out is its check-in (state §0.446): the form has no other, and the holder it left kept
+                // the unit from every delete.
+                if ('status' in data && data.status !== 'checked_out' && !EQUIPMENT_LINKS.some((l) => l.key in data)) Object.assign(updates, RETURNED);
             }
 
             // Answered from its own write (state §0.268): a read after it could fail with the write landed, a 500 over a save that
             // took (census-D §2C).
             const misfit = fitRefusal(dispatchEquipment, updates, headers);
             if (misfit) return misfit;
-            const [updated] = await db.update(dispatchEquipment).set(updates)
-                .where(and(eq(dispatchEquipment.id, id), eq(dispatchEquipment.orgId, orgId))).returning();
+            let updated;
+            try {
+                [updated] = await heldWrite(standsOn(orgId, id, named, held), db.update(dispatchEquipment).set(updates)
+                    .where(and(eq(dispatchEquipment.id, id), eq(dispatchEquipment.orgId, orgId))).returning());
+            } catch (lost) { return await judgedAgain(lost, event, handler, headers); }
 
             if (!updated) return { statusCode: 404, headers, body: JSON.stringify({ error: 'Not found' }) };
             // A check-out / check-in is its own event; a field edit is an update (§0.143).
@@ -210,11 +233,23 @@ export const handler = async (event) => {
         if (event.httpMethod === 'DELETE') {
             const id = (event.queryStringParameters || {}).id;
             if (!id) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id required' }) };
-            const [gone] = await db.delete(dispatchEquipment)
-                .where(and(eq(dispatchEquipment.id, id), eq(dispatchEquipment.orgId, orgId), none(dispatchEquipment.checkedOutToId), none(dispatchEquipment.checkedOutJobId)))
-                .returning({ id: dispatchEquipment.id, name: dispatchEquipment.name });
-            const [held] = gone ? [] : await db.select({ id: dispatchEquipment.id }).from(dispatchEquipment).where(and(eq(dispatchEquipment.id, id), eq(dispatchEquipment.orgId, orgId)));
-            if (held) return { statusCode: 409, headers, body: JSON.stringify({ error: 'Check this item in before deleting it.', code: 'inUse' }) };
+            const reserved = reservedBy(id);
+            let gone;
+            try {
+                [, [gone]] = await db.batch([
+                    rowLock(dispatchEquipment, id, orgId),
+                    db.delete(dispatchEquipment)
+                        .where(and(eq(dispatchEquipment.id, id), eq(dispatchEquipment.orgId, orgId), notOut, notExists(naming(orgId, reserved))))
+                        .returning({ id: dispatchEquipment.id, name: dispatchEquipment.name }),
+                ]);
+            } catch (lost) { return await judgedAgain(lost, event, handler, headers, DELETE_LOST); }
+            const kept = (error) => ({ statusCode: 409, headers, body: JSON.stringify({ error, code: 'inUse' }) });
+            const [held] = gone ? [] : await db.select({ status: dispatchEquipment.status, checkedOutToId: dispatchEquipment.checkedOutToId, checkedOutJobId: dispatchEquipment.checkedOutJobId })
+                .from(dispatchEquipment).where(and(eq(dispatchEquipment.id, id), eq(dispatchEquipment.orgId, orgId)));
+            if (held && isOut(held)) return kept('This item is checked out. Set its status to Available, save, then delete it. Nothing was deleted.');
+            const jobs = held ? await countOf(orgId, reserved) : 0;
+            if (jobs) return kept(`${jobs} open job${jobs === 1 ? ' has' : 's have'} this item reserved, so it stays on record. Take it off ${jobs === 1 ? 'that job' : 'them'} first. Nothing was deleted.`);
+            if (held) return await onceMore(event, handler, headers, DELETE_LOST);   // it stands, and what kept it has let go
             if (gone) await auditAs(orgId, auth.userId, { action: 'dispatch_equipment.deleted', entityType: 'dispatch_equipment', entityId: gone.id, entityName: gone.name, detail: null });
             return { statusCode: 200, headers, body: JSON.stringify({ ok: true }) };
         }

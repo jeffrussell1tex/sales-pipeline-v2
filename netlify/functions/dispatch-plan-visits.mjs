@@ -8,7 +8,9 @@ import { serverErrorBody, resolveCaller, auditAs } from './_lib.mjs';
 import { techScopeOf } from './_techScope.mjs';
 import { randomUUID } from 'crypto';
 import { isYmd } from '../../src/utils/planVisits.js';
-import { checkLinks } from './_links.mjs';
+import { checkLinks, linksStill } from './_links.mjs';
+import { stillThere } from './_jobDeal.mjs';
+import { heldWrite, judgedAgain } from './_dispatchHolds.mjs';
 
 // The occurrence's customer and plan: live rows of this org (state §0.201 — the customer was checked since
 // §0.110, in words of its own; a plan, never). Every record names both anew: they are its identity.
@@ -116,13 +118,18 @@ export const handler = async (event) => {
             // replaces the first (the id and created_at move with it).
             // Answered from its own write (state §0.268): a read after it could fail with the write landed, a 500 over a save that
             // took (census-D §2C).
-            const [saved] = await db.insert(dispatchPlanVisits).values(row)
-                .onConflictDoUpdate({
-                    target: [dispatchPlanVisits.orgId, dispatchPlanVisits.customerId, dispatchPlanVisits.planId, dispatchPlanVisits.dueDate],
-                    setWhere: eq(dispatchPlanVisits.orgId, orgId),   // the index carries org_id; the scanner's rule is stated anyway
-                    set: { ...row },
-                })
-                .returning();
+            // Under a hold of its plan and its customer (state §0.446): neither is deleted between its check and this.
+            let saved;
+            try {
+                [saved] = await heldWrite([...linksStill(orgId, PLAN_VISIT_LINKS, data, null, ['plan']), ...stillThere(dispatchCustomers, data.customerId, orgId)],
+                    db.insert(dispatchPlanVisits).values(row)
+                        .onConflictDoUpdate({
+                            target: [dispatchPlanVisits.orgId, dispatchPlanVisits.customerId, dispatchPlanVisits.planId, dispatchPlanVisits.dueDate],
+                            setWhere: eq(dispatchPlanVisits.orgId, orgId),   // the index carries org_id; the scanner's rule is stated anyway
+                            set: { ...row },
+                        })
+                        .returning());
+            } catch (lost) { return await judgedAgain(lost, event, handler, headers); }
             await auditAs(orgId, userId, { action: 'dispatch_visit.logged', entityType: 'dispatch_customer', entityId: saved.customerId, entityName: cust ? cust.name : null, detail: `${saved.action} · due ${saved.dueDate}${saved.deferredTo ? ' → ' + saved.deferredTo : ''}${saved.reason ? ' · ' + saved.reason : ''}`.slice(0, 300) });
             return { statusCode: 201, headers, body: JSON.stringify({ visit: normalise(saved) }) };
         }

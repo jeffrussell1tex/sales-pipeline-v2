@@ -39,8 +39,8 @@ import { blockTypesOf } from '../../src/utils/blockTypes.js';
 import { coveredJobTypesOf } from '../../src/utils/planLinks.js';
 import { dayInZone } from '../../src/utils/dateLocal.js';
 // The settings row's writes carry revision tokens (state §0.224 — batch 4b-3, step B).
-import { revsMinted } from '../../src/utils/settingsRevs.js';
-import { mintRev, extraPatched } from './_settingsRevs.mjs';
+import { revsMinted, revsOf } from '../../src/utils/settingsRevs.js';
+import { mintRev, extraPatched, revUnchanged } from './_settingsRevs.mjs';
 import { profileWith, memberNamesOf } from './_lib.mjs';
 import { numberedHere } from '../../src/utils/memberName.js';
 import { OWNER_NAME_KEYS } from '../../src/utils/recordOwner.js';
@@ -130,6 +130,14 @@ export const stagesStill = (orgId, asRead) => (asRead === undefined ? [] : asRea
     ? [stagesLock(orgId), db.execute(sql`select 1 / (case when exists (select 1 from ${settings} where ${settings.orgId} = ${orgId}) then 0 else 1 end)`)]
     : [db.execute(sql`with s as (select ${settings.id} from ${settings} where ${settings.orgId} = ${orgId} and ${STAGES_TEXT} = ${asRead} for share) select 1 / count(*) from s`)]);
 
+// The same of any list of the settings row, by its revision token (state §0.446): each of `keys` is as `extra` — the row as the
+// write's gate read it — held it, and a save of it waits. A technician was stored on a licence level dropped since the check. With no
+// settings row there is nothing to hold: Dispatch is off, and its gate refused the write.
+export const listsStill = (orgId, extra, keys) => (!keys.length ? []
+    : [db.execute(sql`with s as (select ${settings.id} from ${settings} where ${settings.orgId} = ${orgId} and ${sql.join(keys.map((k) => revUnchanged(k, revsOf(extra)[k] ?? null)), sql` and `)} for share) select 1 / count(*) from s`)]);
+// …for a licence level a write names anew, by levelRefused's own rule: none, or the one the row holds, asks nothing.
+export const levelStill = (orgId, extra, value, held = null) => listsStill(orgId, extra, value == null || value === '' || value === held ? [] : ['dispatchLicenses']);
+
 // Where the org's accounts stand (state §0.395; the batch plan's step 50). A merge, its Undo, a delete, a move and a create
 // under a parent each decide on the org's accounts as read, then write: two at once could each be right and together leave an
 // account under a site, or a loop. Their batches open with one lock of the org's — before a name's lock and any claim, so two
@@ -203,6 +211,25 @@ export async function checkLinks(spec, data, stored, orgId) {
     if (!asked.asks.length) return { set: {} };
     return linksDecided(asked.asks, data, await liveOfAsks(asked.asks, orgId));
 }
+
+// What a Dispatch write names is there when it lands (state §0.446): checkLinks only reads, and a technician, a vehicle, a unit or a
+// plan deleted between it and the write was stored dangling. Every id of `kinds` the write names anew is held to the end of its
+// batch — shared, so two writes may name one technician at once while its delete waits for both — and all are there, else the batch
+// aborts (1 / 0: 22012, batchLost) and nothing lands. One statement a kind, in one order, as every Dispatch batch locks: the
+// settings row, vehicle, technician, unit, plan, customer, address, job. A row its own batch then writes is held by stillThere.
+const HOLD_ORDER = ['vehicle', 'technician', 'equipment', 'plan'];
+export const namedAnew = (spec, data, stored, kind) => [...new Set((linksAsked(spec, data, stored).asks || []).filter((a) => a.kind === kind).flatMap((a) => a.fresh))];
+export const linksStill = (orgId, spec, data, stored, kinds) => HOLD_ORDER.filter((kind) => kinds.includes(kind)).flatMap((kind) => {
+    const ids = namedAnew(spec, data, stored, kind), table = TABLES[kind];
+    return ids.length ? [db.execute(sql`with s as (select ${table.id} from ${table} where ${table.orgId} = ${orgId} and ${inArray(table.id, ids)} order by ${table.id} for share) select 1 / (case when (select count(*) from s) = ${ids.length} then 1 else 0 end)`)] : [];
+});
+// …and one of `keys` sent again as the row was read holding it, which nothing above asks, lands only while the row holds it still: a
+// technician's delete clears the links to them, and the save beside it put the link back, naming no one. The row's lock, in its own
+// place in that order; else the batch aborts, and judged again the link is one named anew.
+export const linksAsHeld = (orgId, table, id, data, stored, keys) => {
+    const again = keys.filter((k) => data?.[k] && data[k] === stored?.[k]);
+    return again.length ? [db.execute(sql`with s as (select ${table.id} from ${table} where ${table.id} = ${id} and ${table.orgId} = ${orgId} and ${sql.join(again.map((k) => sql`${table[k]} = ${data[k]}`), sql` and `)} for update) select 1 / count(*) from s`)] : [];
+};
 
 // A bulk write's links, checked for the whole batch: { rows } — the rows to store — or { status: 400,
 // error, field, ids }, and nothing is written. held: Map(row id → the stored row) for an overwrite;

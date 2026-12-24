@@ -221,7 +221,7 @@ test("the job endpoint refuses a fromStatus or a status outside the job statuses
     // Each line once in the file, by its position against the write (the line items' own PUT comes first in the file).
     const at = (n) => { const i = f.indexOf(n); assert.ok(i >= 0, `REGRESSION: missing — ${n}`); assert.equal(f.indexOf(n, i + 1), -1, `once: ${n}`); return i; };
     // Moved in §0.289: seenIn reads all three (its own refusals: J8).
-    const write = at('if (!place?.held && !customerAnew && !locationAnew) rows = await officeWrite(orgId, id, updates, still);');   // moved in §0.445
+    const write = at('if (!place?.held && !customerAnew && !locationAnew && !standing.length) rows = await officeWrite(orgId, id, updates, still);');   // moved in §0.445; alone only where nothing it names is held, since §0.446
     const from = at("const named = seenIn(data);\n            if (named.error) return { statusCode: 400, headers, body: JSON.stringify({ error: named.error, field: named.field }) };");
     const st = at("if ('status' in data && !JOB_STATUSES.includes(data.status)) {\n                return { statusCode: 400, headers, body: JSON.stringify({ error: `status is one of: ${JOB_STATUSES.join(', ')}.`, field: 'status' }) };");
     const officeLinks = f.lastIndexOf('const linked = await checkLinks(JOB_LINKS, data, current, orgId);');
@@ -415,14 +415,15 @@ test('THE GUARD — the office write finds the job only where the save saw it: i
     assert.ok(d.includes("if (seenOf(job._raw).fromCrew) payload = { ...payload, ...(KNOWN_STATUSES.includes(at) ? { fromStatus: at } : {}), ...seenOf(job._raw) };"), 'REGRESSION: the week drag names nothing it saw');
     assert.ok(f.includes('const landed = typed ? sameText(typed, at) && (!setsAny(rest) || pressLanded(now, rest, saw)) : pressLanded(now, updates, saw);'));
     // The crew list as stored, read as the screen reads it: a list, JSON text of one, one id, JSON text of nothing.
+    const h = readFileSync(new URL('../netlify/functions/_dispatchHolds.mjs', import.meta.url), 'utf8').split('\r\n').join('\n');   // since §0.446
     for (const line of ["const coList = (co) => sql`case when jsonb_typeof(${co}) = 'array' then ${co}",
         "when jsonb_typeof(${co}) <> 'string' then '[]'::jsonb",
         "when not ((${co} #>> '{}') is json) then jsonb_build_array(${co} #>> '{}')",
         "when jsonb_typeof((${co} #>> '{}')::jsonb) = 'array' then (${co} #>> '{}')::jsonb",
         "when jsonb_typeof((${co} #>> '{}')::jsonb) = 'string' then jsonb_build_array((${co} #>> '{}')::jsonb)",
         "else '[]'::jsonb end`;",
-        "const idsIn = (co) => sql`coalesce((select jsonb_agg(t.e order by t.n) from jsonb_array_elements(${coList(co)}) with ordinality as t(e, n) where jsonb_typeof(t.e) = 'string' and t.e <> '\"\"'::jsonb), '[]'::jsonb)`;",
-        "for (const f of ['coTechIds', 'needSkills', 'equipmentIds', 'tags']) if (f in data) updates[f] = data[f] || [];"]) assert.ok(f.includes(line), `REGRESSION: missing — ${line}`);
+        "export const idsIn = (co) => sql`coalesce((select jsonb_agg(t.e order by t.n) from jsonb_array_elements(${coList(co)}) with ordinality as t(e, n) where jsonb_typeof(t.e) = 'string' and t.e <> '\"\"'::jsonb), '[]'::jsonb)`;"]) assert.ok(h.includes(line), `REGRESSION: missing — ${line}`);
+    assert.ok(f.includes("for (const f of ['coTechIds', 'needSkills', 'equipmentIds', 'tags']) if (f in data) updates[f] = data[f] || [];"));
     for (const line of ['onAdopt(sent.job, sent.location); setReseed(n => n + 1);', '}, [selectedJob?.id, reseed]);',
         "(dropped ? ' Its time is shown as it is now — choose yours again.' : '')", '.includes(blk.techId)) notFreed.push({ id: jobId,', 'else noLonger.push(jobId);']) assert.ok(d.includes(line), `REGRESSION: missing — ${line}`);
 });

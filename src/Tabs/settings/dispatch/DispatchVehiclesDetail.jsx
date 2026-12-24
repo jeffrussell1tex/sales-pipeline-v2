@@ -20,10 +20,12 @@
 // The old blob keys are left in place, untouched. Nothing reads them for
 // decisions any more, but deleting live data to tidy up is not worth the risk.
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { useApp } from '../../../AppContext';
 import { dbFetch, requestOrg, stillOrg } from '../../../utils/storage';
 import { readRefusal, failureWords, maybeSaid, writeRefusalOf, refusalError, thrownSaid, unknownOf, alreadySaid } from '../../../utils/refusalWords.js';
 import { heldCreate, overStored, keptSaid } from '../../../utils/createResend.js';
 import { techChanges } from '../../../utils/techChanges.js';
+import { techIdsOf } from '../../../utils/vehiclePair.js';
 import { COLUMN_MAX } from '../../../utils/columnFit.js';
 import { planImport, importCardShows, IMPORT_UNREAD } from '../../../utils/legacyDispatchImport.js';
 import { T } from '../shared/tokens.js';
@@ -49,6 +51,10 @@ const holderWords = (id, techs, techsRead) => {
     const t = (techs || []).find(x => x.id === id);
     return t ? techWords(t) : heldTechWords(techsRead);
 };
+
+const TECHS_UNREAD = 'The technicians are still being read.';
+// A unit is out while its status says so and it names a holder: one left under any other status holds nothing (state §0.446).
+const isOut = (e) => e?.status === 'checked_out' && !!(e.checkedOutToId || e.checkedOutJobId);
 
 const statusColor = (s) => ({
     available:      T.ok,
@@ -96,7 +102,8 @@ const RowMenuButton = ({ onOpen }) => (
         color: T.inkMuted, fontSize: 16, fontWeight: 700, padding: '0 2px', lineHeight: 1 }}>⋯</button>
 );
 
-const VehicleForm = ({ draft, set, techs, techsRead, onSave, onDelete, onCancel, busy, error }) => (
+// `also`: who else has the vehicle than the one the form opened on, while they still have it (state §0.446).
+const VehicleForm = ({ draft, set, techs, techsRead, techsError, also, onSave, onDelete, onCancel, busy, error }) => (
     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
         <FieldRow label="Name *">
             <input maxLength={COLUMN_MAX['dispatch_vehicles.name']} value={draft.name || ''} onChange={e => set('name', e.target.value)}
@@ -125,13 +132,19 @@ const VehicleForm = ({ draft, set, techs, techsRead, onSave, onDelete, onCancel,
             <input maxLength={COLUMN_MAX['dispatch_vehicles.model']} value={draft.model || ''} onChange={e => set('model', e.target.value)} style={inputSt}/>
         </FieldRow>
         <FieldRow label="Assigned technician">
-            <select value={draft.assignedTechId || ''} onChange={e => set('assignedTechId', e.target.value || null)} style={inputSt}>
+            <select value={draft.assignedTechId || ''} disabled={!techsRead} title={techsRead ? undefined : techsError || TECHS_UNREAD}
+                onChange={e => set('assignedTechId', e.target.value || null)} style={inputSt}>
                 <option value="">— Unassigned —</option>
                 {draft.assignedTechId && !(techs || []).some(t => t.id === draft.assignedTechId) && (
                     <option value={draft.assignedTechId} disabled>{heldTechWords(techsRead)}</option>
                 )}
                 {(techs || []).map(t => <option key={t.id} value={t.id}>{techWords(t)}</option>)}
             </select>
+            {techsRead && also.length > 0 && (
+                <div style={{ marginTop: 5, fontSize: 11.5, color: T.inkMid, lineHeight: 1.4, fontFamily: T.sans }}>
+                    {`Also ${also.length > 1 ? 'have' : 'has'} it: ${also.join(', ')}. Picking anyone else here moves the vehicle to them alone; Unassigned takes it off everyone.`}
+                </div>
+            )}
         </FieldRow>
         <FieldRow label="Odometer (miles)">
             <input type="number" min="0" value={draft.odometer ?? ''}
@@ -243,6 +256,7 @@ const readHeld = async () => {
 };
 
 export const DispatchVehiclesDetail = ({ settings, onBack, setSettingsDirty }) => {
+    const { showConfirm } = useApp();
     const [vehicles,  setVehicles]  = useState([]);
     const [equipment, setEquipment] = useState([]);
     const [techs,     setTechs]     = useState([]);
@@ -263,7 +277,9 @@ export const DispatchVehiclesDetail = ({ settings, onBack, setSettingsDirty }) =
     const [eFrom, setEFrom] = useState(null);
     // Taken from the list: a field an earlier press sent, its answer proving nothing, is measured against the row again, as
     // Dispatch's own forms do — sent once more, it put an old value over what is stored.
-    const openVehicle = (rec) => { delete unsure.current[rec.id]; setVDraft(rec); setVFrom(rec); setVError(''); };
+    // A vehicle's technician is who has it (src/utils/vehiclePair.js, state §0.446), whichever screen gave it to them: in the draft
+    // and in what it is measured against alike, so a form nobody touched sends none.
+    const openVehicle = (raw) => { const rec = { ...raw, assignedTechId: techIdsOf(raw, vehicles, techs)[0] ?? null }; delete unsure.current[rec.id]; setVDraft(rec); setVFrom(rec); setVError(''); };
     const openEquipment = (rec) => { delete unsure.current[rec.id]; setEDraft(rec); setEFrom(rec); setEError(''); };
     const [vBusy,  setVBusy]  = useState(false);   // each card its own: one's press out never frees, or holds, the other's form
     const [eBusy,  setEBusy]  = useState(false);
@@ -350,6 +366,9 @@ export const DispatchVehiclesDetail = ({ settings, onBack, setSettingsDirty }) =
 
     const categories = [...new Set(equipment.map(e => (e.category || '').trim()).filter(Boolean))].sort();
     const techName = (id) => (id ? holderWords(id, techs, techsRead) : '—');
+    const heldBy = (v) => techIdsOf(v, vehicles, techs);
+    const loaded = (list, draft) => list.find(x => x.id === draft.id);
+    const alsoHas = (ids) => (ids.includes(vFrom.assignedTechId) ? ids.filter(id => id !== vFrom.assignedTechId).map(techName) : []);
 
     // ── Vehicle writes ───────────────────────────────────────────────────────
     const saveVehicle = async () => {
@@ -400,9 +419,13 @@ export const DispatchVehiclesDetail = ({ settings, onBack, setSettingsDirty }) =
         setVBusy(false);
     };
 
-    const deleteVehicle = async () => {
+    // Asked first, once its guards have passed — they read the record as loaded, never the draft (state §0.446).
+    const deleteVehicle = () => {
         if (!vDraft || vDraft._isNew || vBusy) return;
-        if (vDraft.assignedTechId) { setVError('Unassign the technician before deleting this vehicle.'); return; }
+        if (heldBy(loaded(vehicles, vDraft)).length) { setVError('Unassign the technician before deleting this vehicle.'); return; }
+        showConfirm(`Delete the vehicle "${vFrom.name}"? This cannot be undone.`, sendVehicleDelete);
+    };
+    const sendVehicleDelete = async () => {
         setVBusy(true); setVError('');
         try {
             const res = await dbFetch('/.netlify/functions/dispatch-vehicles?id=' + encodeURIComponent(vDraft.id), { method: 'DELETE' });
@@ -467,9 +490,12 @@ export const DispatchVehiclesDetail = ({ settings, onBack, setSettingsDirty }) =
         setEBusy(false);
     };
 
-    const deleteEquipment = async () => {
+    const deleteEquipment = () => {
         if (!eDraft || eDraft._isNew || eBusy) return;
-        if (eDraft.checkedOutJobId || eDraft.checkedOutToId) { setEError('Check this item in before deleting it.'); return; }
+        if (isOut(loaded(equipment, eDraft))) { setEError('This item is checked out. Set its status to Available, save, then delete it.'); return; }
+        showConfirm(`Delete the equipment item "${eFrom.name}"? This cannot be undone.`, sendEquipmentDelete);
+    };
+    const sendEquipmentDelete = async () => {
         setEBusy(true); setEError('');
         try {
             const res = await dbFetch('/.netlify/functions/dispatch-equipment?id=' + encodeURIComponent(eDraft.id), { method: 'DELETE' });
@@ -551,8 +577,10 @@ export const DispatchVehiclesDetail = ({ settings, onBack, setSettingsDirty }) =
         { importing, said: !!(importResult || importError), loadFailed: !!loadError });
     const closeImportWords = () => { setImportResult(''); setImportError(''); };
 
+    // Rows under a Refresh that failed are an earlier read's (state §0.446).
+    const oldRows = loadError && (vehicles.length || equipment.length) ? 'What is below is from the last time it was read.' : '';
     return (
-        <CategoryDetailChrome error={[loadError, techsError].filter(Boolean).join(' ')} crumb="Vehicles & equipment" category="Dispatch" title="Vehicles & equipment"
+        <CategoryDetailChrome error={[loadError, techsError, oldRows].filter(Boolean).join(' ')} crumb="Vehicles & equipment" category="Dispatch" title="Vehicles & equipment"
             subtitle="Your fleet and tool inventory. Each equipment row is one physical unit; jobs require a category, and scheduling counts the units actually available."
             onBack={onBack}
             rightActions={
@@ -610,11 +638,11 @@ export const DispatchVehiclesDetail = ({ settings, onBack, setSettingsDirty }) =
                                 onClick={() => { if (vBusy) return; openVehicle({ ...v }); }}>{v.name}</span>,
                     type:   <span style={{ fontSize: 12, color: T.inkMid }}>{labelise(v.type)}</span>,
                     plate:  <span style={{ fontSize: 12, color: T.inkMuted, fontFamily: 'ui-monospace,Menlo,monospace' }}>{v.licensePlate || '—'}</span>,
-                    tech:   <span style={{ fontSize: 12, color: T.inkMid }}>{techName(v.assignedTechId)}</span>,
+                    tech:   <span style={{ fontSize: 12, color: T.inkMid }}>{heldBy(v).map(techName).join(', ') || '—'}</span>,
                     status: <StatusPill status={v.status || 'available'}/>,
                     more:   <RowMenuButton onOpen={() => { if (vBusy) return; openVehicle({ ...v }); }}/>,
                 }))}/>
-                {vehicles.length === 0 && !loading && (
+                {vehicles.length === 0 && !loading && !loadError && (
                     <div style={{ padding: '14px 2px', fontSize: 12.5, color: T.inkMuted, fontStyle: 'italic', fontFamily: T.sans }}>
                         No vehicles yet.
                     </div>
@@ -634,7 +662,8 @@ export const DispatchVehiclesDetail = ({ settings, onBack, setSettingsDirty }) =
                         <div style={{ fontSize: 13, fontWeight: 700, color: T.ink, marginBottom: 12, fontFamily: T.sans }}>
                             {vDraft._isNew ? 'New vehicle' : vDraft.name}
                         </div>
-                        <Held saving={vBusy}><VehicleForm draft={vDraft} techs={techs} techsRead={techsRead} busy={vBusy} error={vError}
+                        <Held saving={vBusy}><VehicleForm draft={vDraft} techs={techs} techsRead={techsRead} techsError={techsError} busy={vBusy} error={vError}
+                            also={alsoHas(heldBy(loaded(vehicles, vDraft)))}
                             set={(k, val) => setVDraft(d => ({ ...d, [k]: val }))}
                             onSave={saveVehicle} onDelete={deleteVehicle}
                             onCancel={() => { if (vBusy) return; setVDraft(null); setVError(''); }}/></Held>
@@ -680,7 +709,7 @@ export const DispatchVehiclesDetail = ({ settings, onBack, setSettingsDirty }) =
                     status: <StatusPill status={e.status || 'available'}/>,
                     more:   <RowMenuButton onOpen={() => { if (eBusy) return; openEquipment({ ...e }); }}/>,
                 }))}/>
-                {equipment.length === 0 && !loading && (
+                {equipment.length === 0 && !loading && !loadError && (
                     <div style={{ padding: '14px 2px', fontSize: 12.5, color: T.inkMuted, fontStyle: 'italic', fontFamily: T.sans }}>
                         No equipment yet.
                     </div>

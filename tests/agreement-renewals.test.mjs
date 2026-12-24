@@ -12,6 +12,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { SLACK_HOURLY_KEYS, slackAlertEnabled } from '../src/utils/slackAlerts.js';
+import { ROOT } from './gates/engine.mjs';
+
+const { planRenewals } = await import(new URL('netlify/functions/pipeline-alerts.mjs', ROOT).href);
 
 const read = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
 const code = (src) => src.split(/\r?\n/).filter(l => !l.trim().startsWith('//')).join('\n');
@@ -38,6 +41,17 @@ test('pipeline-alerts: a renewal pass per org — recipients are that org\'s Adm
         '            ranOut && outOfTimeWords({ orgs: ranOut, ...notExamined }),'];
     assert.ok(words.every((w) => s.includes(w)) && words.every((w, i) => i === 0 || s.indexOf(words[i - 1]) < s.indexOf(w)), 'the run says each — the momentum words first, as they were, then the overdue scan\'s, then the renewals\', the time last (§0.348)');
     assert.ok(s.includes("        ].filter(Boolean);\n        const body = {") && s.includes("        if (unsaid.length) return { statusCode: 500,"), 'only what failed, a 500');
+});
+
+test('the hourly job plans no notice for a customer whose plan is gone, nor by another org\'s plan of that id (RUN; state §0.446)', () => {
+    const cust = { id: 'c1', orgId: 'org_a', name: 'Cust', servicePlanId: 'plan_1', serviceAgreement: 'none', agreementExpiry: '2026-11-25' };
+    const boss = { id: 'usr_m', orgId: 'org_a', role: 'Manager', name: 'Mia', email: 'mia@x.test', active: true, profile: {} };
+    const planned = (plans, over = {}) => planRenewals('org_a', { customers: [{ ...cust, ...over }], plans, users: [boss] }, { now: new Date('2026-11-24T12:00:00Z'), dueDay: () => '2026-11-24' }).map((i) => i.kind);
+    const both = ['renewal', 'renewal-slack'];
+    assert.deepEqual(planned([{ id: 'plan_1', orgId: 'org_a', name: 'Gold' }]), both);
+    assert.deepEqual(planned([]), [], 'REGRESSION: the email and the post went out by the id of a plan that is gone');
+    assert.deepEqual(planned([{ id: 'plan_1', orgId: 'org_z', name: 'Gold' }]), []);
+    assert.deepEqual(planned([], { serviceAgreement: 'Gold' }), both, 'the old label still renews');
 });
 
 test('slackAlerts: agreementRenewal is an hourly type the company can switch off', () => {
@@ -75,7 +89,9 @@ test('AppHeader: the recipient\'s toggle exists, is labelled, and shows only to 
 
 test('DispatchTab: the queue reads the recorded exceptions, a deferred visit stamps its grid date, the renewals and actions are wired', () => {
     const s = code(read('src/Tabs/DispatchTab.jsx'));
-    assert.ok(s.includes("import { planVisitState, buildVisitQueue, buildRenewalQueue, renewedExpiry } from '../utils/planVisits.js';"));
+    // The names, not the line: §0.446 takes the contract's rule (coveredBy) from there too.
+    const taken = s.match(/^import \{([^}]*)\} from '\.\.\/utils\/planVisits\.js';$/m)?.[1].split(',').map((n) => n.trim()) ?? [];
+    assert.deepEqual(['planVisitState', 'buildVisitQueue', 'buildRenewalQueue', 'renewedExpiry'].filter((n) => !taken.includes(n)), []);
     assert.ok(!/^const planVisitState = /m.test(s) && !/^const buildVisitQueue = /m.test(s), 'the local copies are gone — one arithmetic');
     assert.ok(s.includes("isTech ? null : dbFetch('/.netlify/functions/dispatch-plan-visits'),"), 'the exceptions load with the rest of dispatch');
     assert.ok(s.includes("['service plans', plansRes], ['plan visits', visitsRes],"), 'a failed load is reported, not an empty list');

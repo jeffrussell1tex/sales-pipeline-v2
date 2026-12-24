@@ -20,6 +20,7 @@ import { heldCreate, overStored, keptSaid } from '../src/utils/createResend.js';
 import { readRefusal, failureWords, maybeSaid, writeRefusalOf, refusalError, thrownSaid, unknownOf, alreadySaid } from '../src/utils/refusalWords.js';
 import { planImport, importCardShows, IMPORT_UNREAD } from '../src/utils/legacyDispatchImport.js';
 import { techChanges } from '../src/utils/techChanges.js';
+import { techIdsOf } from '../src/utils/vehiclePair.js';
 import { COLUMN_MAX } from '../src/utils/columnFit.js';
 import { heldWords } from '../src/utils/heldWords.js';
 import { VEHICLE_TYPES, VEHICLE_STATUSES, EQUIP_STATUSES } from '../src/utils/dispatchWords.js';
@@ -97,8 +98,8 @@ const E = {
     add: '+ Add item', create: 'Create item', save: 'Save item', title: 'New equipment item', cannot: 'Your role cannot change equipment.', cannotDelete: 'Your role cannot delete equipment.',
     server: serverOf('netlify/functions/dispatch-equipment.mjs'), fill: { Name: 'Tester #1', Category: 'Tester' }, changed: ['Serial number', 'serialNumber'],
     theirs: { status: 'checked_out', checkedOutToId: 'tech_9', checkedOutJobId: 'job_4' },
-    held: [[{ checkedOutToId: 'tech_1' }, 'Check this item in before deleting it.'], [{ checkedOutJobId: 'job_1' }, 'Check this item in before deleting it.'],
-        [{ checkedOutToId: 'tech_1', checkedOutJobId: 'job_1' }, 'Check this item in before deleting it.']],
+    held: [{ checkedOutToId: 'tech_1' }, { checkedOutJobId: 'job_1' }, { checkedOutToId: 'tech_1', checkedOutJobId: 'job_1' }]
+        .map((who) => [{ status: 'checked_out', ...who }, 'This item is checked out. Set its status to Available, save, then delete it.']),
 };
 const KINDS = [V, E];
 const READS = ['/.netlify/functions/dispatch-vehicles', '/.netlify/functions/dispatch-equipment', '/.netlify/functions/dispatch-technicians'];
@@ -130,7 +131,7 @@ const expand = (n) => {
 
 const mount = async ({ vehicles = [], equipment = [], technicians = [], settings, reads } = {}) => {
     const tables = { vehicles: clone(vehicles), equipment: clone(equipment), technicians: clone(technicians) };
-    const did = { sent: [], reads: 0, dirty: [] };
+    const did = { sent: [], reads: 0, dirty: [], asked: [] };
     const org = { now: 'org_a' };
     const slots = [], refs = [], out = [], heldReads = [];
     let at = 0, dirty = false, drawn = null, effects = [], holding = false, chain = 0;
@@ -146,7 +147,8 @@ const mount = async ({ vehicles = [], equipment = [], technicians = [], settings
     const useCallback = (fn, deps) => { const i = at++; if (!slots[i] || changed(slots[i].deps, deps)) slots[i] = { fn, deps }; return slots[i].fn; };
     const useEffect = (run, deps) => { const i = at++; if (!slots[i] || changed(slots[i].deps, deps)) { slots[i] = { deps }; effects.push(run); } };
     const env = {
-        React: null, useState, useEffect, useCallback, useRef,
+        React: null, useState, useEffect, useCallback, useRef, techIdsOf,
+        useApp: () => ({ showConfirm: (words, run) => did.asked.push([words, run]) }),
         dbFetch: (url, init) => {
             const method = init?.method || 'GET';
             if (method === 'GET') { did.reads++; if (!holding) { const a = readAnswer(url); return a instanceof Error ? Promise.reject(a) : Promise.resolve(a); } return new Promise((res, rej) => heldReads.push({ url, res, rej })); }
@@ -182,6 +184,8 @@ const mount = async ({ vehicles = [], equipment = [], technicians = [], settings
         hold: (on) => { holding = on; }, heldReads,
         chrome: () => all(tree(), (n) => n.type === 'CategoryDetailChrome')[0],
         press: (title, words) => click(button(card(title), words)),
+        // Delete pressed, and its question answered yes (state §0.446).
+        del: async (k) => { await m.press(k.card, 'Delete'); const [words, run] = did.asked.pop(); run(); await turns(4); return words; },
         // A field by its label: its input, select or textarea.
         field: (k, label) => { const f = all(card(k.card), (n) => n.type === 'FieldRow' && n.props.label.replace(/ \*$/, '') === label); assert.equal(f.length, 1, label); return all(f, (n) => ['input', 'select', 'textarea'].includes(n.type))[0]; },
         type: async (k, label, value) => { m.field(k, label).props.onChange({ target: { value } }); await turns(2); },
@@ -524,7 +528,7 @@ test('B1 — while a press is out: its Save, Cancel and Delete disabled and dead
     for (const k of KINDS) for (const how of ['save', 'delete']) {
         const m = await mount({ [k.list]: [{ ...k.server.stored({ id: 'r1', name: 'One', category: 'C' }) }, { ...k.server.stored({ id: 'r2', name: 'Two', category: 'C' }) }] });
         await m.open(k, 'One');
-        await m.press(k.card, how === 'save' ? k.save : 'Delete');
+        await (how === 'save' ? m.press(k.card, k.save) : m.del(k));
         assert.equal(m.did.sent.length, 1);
         const form = m.form(k);
         assert.deepEqual(all(form, (n) => n.type === 'button').map((b) => [text(b), b.props.disabled]), [['Saving…', true], ['Cancel', true], ['Delete', true]], `REGRESSION (${k.kind}, ${how}) — a button live while its press is out`);
@@ -534,7 +538,7 @@ test('B1 — while a press is out: its Save, Cancel and Delete disabled and dead
         for (const o of m.openers(k, 'Two')) o.props.onClick({});
         await m.settle();
         assert.equal(m.openers(k, 'Two').length, 2, 'the name and the menu');
-        assert.deepEqual([m.draft(k)?.id, m.did.sent.length], ['r1', 1], `REGRESSION (${k.kind}, ${how}) — the form under the press was closed, swapped or pressed again`);
+        assert.deepEqual([m.draft(k)?.id, m.did.sent.length, m.did.asked], ['r1', 1, []], `REGRESSION (${k.kind}, ${how}) — the form under the press was closed, swapped or pressed again`);
         // Answered: all three live, and the rows open.
         await m.answer(FAILED());
         assert.deepEqual(all(m.form(k), (n) => n.type === 'button').map((b) => [text(b), b.props.disabled]), [[k.save, false], ['Cancel', false], ['Delete', false]]);
@@ -592,18 +596,32 @@ test('C1 — a Delete\'s guards: a vehicle with a technician, a unit checked out
             const m = await mount({ [k.list]: [{ ...k.server.stored({ id: 'r1', name: 'One', category: 'C' }), ...held }] });
             await m.open(k, 'One');
             await m.press(k.card, 'Delete');
-            assert.deepEqual([m.error(k), m.did.sent, m.form(k).props.busy], [words, [], false], JSON.stringify(held));
+            assert.deepEqual([m.error(k), m.did.sent, m.did.asked, m.form(k).props.busy], [words, [], [], false], JSON.stringify(held));
+            // Taken off in the form, not saved: the record as loaded still holds it (state §0.446).
+            await m.type(k, k === V ? 'Assigned technician' : 'Status', k === V ? '' : 'available');
+            await m.press(k.card, 'Delete');
+            assert.deepEqual([m.error(k), m.did.asked], [words, []], 'REGRESSION — the guard read the draft');
         }
         const m = await mount();
         await m.startNew(k);
         assert.equal(m.button(m.card(k.card), 'Delete'), null);
         m.form(k).props.onDelete();
         await m.settle();
-        assert.deepEqual([m.did.sent, m.error(k), m.form(k).props.busy], [[], '', false]);
+        assert.deepEqual([m.did.sent, m.did.asked, m.error(k), m.form(k).props.busy], [[], [], '', false]);
     }
+    // A unit whose status is not Checked out holds nothing, whoever its row still names.
+    const lost = await mount({ equipment: [{ ...E.server.stored({ id: 'r1', name: 'One', category: 'C', status: 'maintenance' }), checkedOutToId: 'tech_1', checkedOutJobId: 'job_1' }] });
+    await lost.open(E, 'One');
+    assert.equal(await lost.del(E), 'Delete the equipment item "One"? This cannot be undone.');
+    assert.equal(lost.did.sent.length, 1);
+    // A vehicle a technician's own row has, its own naming no one (src/utils/vehiclePair.js).
+    const theirs = await mount({ vehicles: [V.server.stored({ id: 'r1', name: 'One' })], technicians: [{ id: 'tech_1', firstName: 'Ann', assignedVehicleId: 'r1' }] });
+    await theirs.open(V, 'One');
+    await theirs.press(V.card, 'Delete');
+    assert.deepEqual([theirs.error(V), theirs.did.asked], ['Unassign the technician before deleting this vehicle.', []]);
 });
 
-test('C2 — a Delete\'s answers: landed closes the form and reads again; a refusal its words (a 403 the role\'s), an answer that proves nothing as maybe, the form kept — RUN', async () => {
+test('C2 — a Delete asks first and sends nothing until answered; its answers: landed closes the form and reads again; a refusal its words (a 403 the role\'s), an answer that proves nothing as maybe, the form kept — RUN', async () => {
     for (const k of KINDS) {
         for (const [answer, words] of [
             [answerOf(403, { error: 'Forbidden' }), k.cannotDelete], [answerOf(409, { error: 'Still on a job' }), 'Still on a job'],
@@ -613,6 +631,9 @@ test('C2 — a Delete\'s answers: landed closes the form and reads again; a refu
             await m.open(k, 'One');
             const before = m.did.reads;
             await m.press(k.card, 'Delete');
+            assert.deepEqual([m.did.sent, m.did.asked.map(([w]) => w)], [[], [`Delete the ${k === V ? 'vehicle' : 'equipment item'} "One"? This cannot be undone.`]], 'REGRESSION — sent unasked');
+            m.did.asked = [];
+            await m.del(k);
             assert.deepEqual(m.did.sent, [['DELETE', `${k.url}?id=a%20b`, undefined]]);
             await m.answer(answer);
             assert.deepEqual([m.error(k), m.draft(k).id, m.form(k).props.busy, m.did.reads, m.listed(k), unproven(m)], [words, 'a b', false, before, ['One'], {}], words);
@@ -620,7 +641,7 @@ test('C2 — a Delete\'s answers: landed closes the form and reads again; a refu
         const m = await mount({ [k.list]: [k.server.stored({ id: 'r1', name: 'One', category: 'C' })] });
         await m.open(k, 'One');
         const before = m.did.reads;
-        await m.press(k.card, 'Delete');
+        await m.del(k);
         m.tables[k.list] = [];
         await m.answer(answerOf(200, { ok: true }));
         assert.deepEqual([m.form(k), m.listed(k), m.did.reads - before], [null, [], 3]);
@@ -673,7 +694,7 @@ test('D2 — the older answering first: not shown, its failure not said, the new
     const { m, first, second } = await twoLoads();
     await give(first, list('old'));
     await give(second, [answerOf(500, { error: 'Database error' }), answerOf(200, { equipment: [] }), answerOf(200, { technicians: [] })]);
-    assert.deepEqual(shown(m), [['Van 0'], ['Unit 0'], "The vehicles couldn't be read (Database error).", false]);
+    assert.deepEqual(shown(m), [['Van 0'], ['Unit 0'], "The vehicles couldn't be read (Database error). What is below is from the last time it was read.", false]);
 });
 
 test('D3 — a read answered but its body still coming when the newer one is asked and lands: the older body is not shown — RUN', async () => {

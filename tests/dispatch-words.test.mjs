@@ -213,8 +213,7 @@ test("DW9 a plan's cadence, billing, template and job types off their lists are 
     assert.ok(s.text().includes('A job type (not in your job types)') && !/tmpl_9|jt_9|Deleted/.test(s.text()), s.text());
     valued(s);
     await st.save('Save plan');
-    const { cadence, intervalDays, visitsPerYear, billingPeriod, visitTemplateId, coveredJobTypes } = st.sent[0];
-    assert.deepEqual({ cadence, intervalDays, visitsPerYear, billingPeriod, visitTemplateId, coveredJobTypes }, { cadence: 'biannual', intervalDays: 180, visitsPerYear: 2, billingPeriod: 'weekly', visitTemplateId: 'tmpl_9', coveredJobTypes: ['jt_9'] });
+    assert.deepEqual(st.sent, [{ id: 'plan_1' }], 'an untouched Save names none of them: it sends its changes alone (state §0.446)');
     await st.press('Gold');
     s.type(st.sel('Visit cadence'), 'custom');
     assert.ok(s.text().includes('Set the interval below'));
@@ -283,7 +282,7 @@ test('DW13 a crew of nobody but such members is not empty, and nothing is said o
     none.press(none.button('+ Add member'));
     assert.ok(none.text().includes('Ana Field') && !none.text().includes('Ian Gone'), 'an inactive technician is never offered anew');
     const out = await at(OUT);
-    out.s.press(out.s.button('+ Add member'));
+    assert.deepEqual([out.s.button('+ Add member').props.disabled, out.s.button('+ Add member').props.title], [true, 'The technicians are still being read.']);
     assert.ok(out.s.text().includes('The technicians are still being read.') && !/No members yet|not in your|All dispatch-enabled/.test(out.s.text()), out.s.text());
     assert.deepEqual(out.shown(out.sel('Default vehicle')), ['Saved vehicle', true]);
     const failed = await at(REFUSED);

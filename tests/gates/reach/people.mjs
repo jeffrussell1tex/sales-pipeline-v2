@@ -35,6 +35,7 @@ export const REACH = {
             rows: { users: [member('usr_other', 'user_other')] } },
     ],
     settings: [
+        { what: 'a licence level nobody holds dropped: asked again in the save (state §0.446)', method: 'PUT', body: { dispatchLicenses: ['Apprentice'] }, rows: { settings: org({ dispatchLicenses: ['Apprentice', 'Lead'] }) } },
         { what: 'approval tiers that name a person', method: 'PUT', body: { approvalRouting: 'person', approvalTiers: [{ id: 't1', label: 'Any', maxDiscount: 1, approverUserId: 'usr_boss' }] }, rows: { settings: org({}), users: [member('usr_boss', 'user_boss', { role: 'Manager' })] } },
         { what: 'a team renamed, its members with it, another save of the teams landing first', method: 'PUT', body: { teams: [{ id: 't1', name: 'West' }], ifRevs: { teams: 'r1' } },
             rows: inTurn('settings', ['r1', 'r2'].map((teams) => org({ teams: [{ id: 't1', name: 'East' }], revs: { teams } }))) },

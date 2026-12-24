@@ -9,7 +9,8 @@ import { updateAudit } from './_audit.mjs';
 import { isDay } from '../../src/utils/dateLocal.js';
 import { hoursRefusal } from '../../src/utils/dayHours.js';
 import { resolveTechnicianId } from './_techScope.mjs';
-import { checkLinks } from './_links.mjs';
+import { checkLinks, linksStill } from './_links.mjs';
+import { heldWrite, judgedAgain } from './_dispatchHolds.mjs';
 import { blockTypeTooLong, blockTypeUnstorable } from '../../src/utils/blockTypes.js';
 
 // A block's technician: a live technician of this org when a write names one anew (state §0.201). Its type (state §0.322;
@@ -164,7 +165,11 @@ export const handler = async (event) => {
             // took (census-D §2C).
             const misfit = fitRefusal(dispatchScheduleBlocks, row, headers) || hoursBackwards(row, null);
             if (misfit) return misfit;
-            const [inserted] = await db.insert(dispatchScheduleBlocks).values(row).onConflictDoNothing({ target: dispatchScheduleBlocks.id }).returning();
+            let inserted;
+            try {   // under a hold of its technician (state §0.446): not one deleted since the check
+                [inserted] = await heldWrite(linksStill(orgId, BLOCK_LINKS, data, null, ['technician']),
+                    db.insert(dispatchScheduleBlocks).values(row).onConflictDoNothing({ target: dispatchScheduleBlocks.id }).returning());
+            } catch (lost) { return await judgedAgain(lost, event, handler, headers); }
             // Nothing written: the same create landed beside this one, or another org holds the id — the words alone (state §0.166).
             if (!inserted) {
                 const beside = await heldBlock(orgId, data.id);

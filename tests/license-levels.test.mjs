@@ -149,7 +149,11 @@ test("LL4 the save: refused before any read or write, the holders read in the or
         'const held = licensesInUseWords(goneLicenses, holdersByLevel(techs.map((t) => t.level)), holdersByLevel(jobs.map((j) => j.level)), templateHolds);',
         "if (held) return { statusCode: 409, headers, body: JSON.stringify({ error: held, code: 'inUse', field: 'dispatchLicenses' }) };",
         'const levelCarrying = renamedLicenses.length ? licenseRenameStatements({ orgId, renames: renamedLicenses, rev: newRevs.dispatchLicenses, templatesRev: mintRev() }) : [];',
-        '(await db.batch([...locked, upsert, ...renaming, ...carrying, ...levelCarrying])).slice(locked.length); }',   // the stages lock first (repointed §0.376)
+        // A dropped level asked again under the row's lock, before the renames, its answer set aside (state §0.446;
+        // tests/dispatch-holds.test.mjs runs it).
+        'const ungiven = goneLicenses.length ? [db.execute(sql`select 1 / (case when exists (select 1 from ${dispatchTechnicians} where ${dispatchTechnicians.orgId} = ${orgId} and ${inArray(dispatchTechnicians.licenseLevel, goneLicenses)})',
+        '(await db.batch([...locked, upsert, ...ungiven, ...renaming, ...carrying, ...levelCarrying])).slice(locked.length); }',   // the stages lock first (repointed §0.376)
+        'renamedRows.splice(0, ungiven.length);',
         'const [techsCarried, jobsCarried, templatesCarried] = renamedRows.splice(renaming.length + carrying.length).map((rows) => rows.length);',
         'const [dealsCarried, historiesCarried, rulesCarried, reportsCarried] = renamedRows.splice(renaming.length).map((rows) => rows.length);',
         "...(renamedLicenses.length ? { levelsRenamed: { technicians: techsCarried, jobs: jobsCarried, templates: templatesCarried > 0 } } : {}) }) };",

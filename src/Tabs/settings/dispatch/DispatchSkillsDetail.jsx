@@ -92,20 +92,17 @@ export const DispatchSkillsDetail = ({ settings, setSettings, onBack, setSetting
                 // Empty forms, and the saved values' tokens (state §0.411).
                 setAddingSkill(false); setNewSkill({ name:'', category:'Field', color:'#7a5a3c' }); setAddingCert(false); setNewCert({ name:'', renewalDays:365 }); setEditingSkill(null); setEditingCert(null); reopen();
             }}
-            primaryAction={handleSave} primaryLabel={saving ? 'Saving…' : 'Save changes'} saving={saving}
-            extraActions={<button style={{ padding:'7px 14px', background:T.surface, border:`1px solid ${T.borderStrong}`, borderRadius:T.r, fontSize:12.5, fontWeight:500, color:T.inkMid, cursor:'pointer', fontFamily:T.sans }}>Import preset</button>}>
+            primaryAction={handleSave} primaryLabel={saving ? 'Saving…' : 'Save changes'} saving={saving}>
 
             <CSectionCard title="Skills" desc="Skill names your crews are dispatched around (e.g. Refrigeration, Solar install, Panel upgrade).">
                 <SPTable columns={[
                     { key:'name',  label:'Skill',         w:'1fr' },
                     { key:'cat',   label:'Category',      w:'110px' },
-                    { key:'cert',  label:'Requires cert', w:'130px' },
                     { key:'color', label:'Color',         w:'50px' },
                     { key:'more',  label:'',              w:'28px' },
                 ]} rows={skills.map((s,i) => ({
                     name:  editingSkill===s.id ? <input autoFocus value={s.name} onChange={e=>{ const n=[...skills]; n[i]={...n[i],name:e.target.value}; setSkills(n); setDirty(true); }} onBlur={()=>setEditingSkill(null)} onKeyDown={e=>e.key==='Enter'&&setEditingSkill(null)} style={{ padding:'3px 7px', border:`1px solid ${T.borderStrong}`, borderRadius:T.r, fontSize:13, fontFamily:T.sans, outline:'none', width:'100%' }}/> : <span style={{ fontWeight:600, color:T.ink, fontFamily:T.sans }}>{s.name}</span>,
                     cat:   <span style={{ fontSize:12, color:T.inkMid, fontFamily:T.sans }}>{s.category}</span>,
-                    cert:  s.cert ? <span style={{ fontSize:11, padding:'1px 7px', borderRadius:8, background:`${T.info}14`, color:T.info, fontWeight:600 }}>{s.cert}</span> : <span style={{ fontSize:11, color:T.inkMuted, fontStyle:'italic' }}>—</span>,
                     color: <span style={{ display:'inline-block', width:18, height:18, borderRadius:3, background:s.color, border:`1px solid ${T.border}` }}/>,
                     more:  <button onClick={e=>{e.stopPropagation();const at=e.currentTarget;setSkillMenu(skillMenu?.id===s.id?null:{id:s.id,idx:i,at});}} style={{background:'none',border:'none',cursor:'pointer',color:T.inkMuted,fontSize:16,fontWeight:700,padding:'0 2px',lineHeight:1}}>⋯</button>,
                 }))}/>
@@ -139,12 +136,10 @@ export const DispatchSkillsDetail = ({ settings, setSettings, onBack, setSetting
             <CSectionCard title="Certifications" desc="Certs with expiry tracking. Expired certs block auto-scheduling.">
                 <SPTable columns={[
                     { key:'name',    label:'Cert',         w:'1fr' },
-                    { key:'gates',   label:'Gates skill',  w:'1fr' },
                     { key:'renewal', label:'Renewal',      w:'100px' },
                     { key:'more',    label:'',             w:'28px' },
                 ]} rows={certs.map((c,i) => ({
                     name:    editingCert===c.id ? <input autoFocus value={c.name} onChange={e=>{ const n=[...certs]; n[i]={...n[i],name:e.target.value}; setCerts(n); setDirty(true); }} onBlur={()=>setEditingCert(null)} onKeyDown={e=>e.key==='Enter'&&setEditingCert(null)} style={{ padding:'3px 7px', border:`1px solid ${T.borderStrong}`, borderRadius:T.r, fontSize:13, fontFamily:T.sans, outline:'none', width:'100%' }}/> : <span style={{ fontWeight:600, color:T.ink, fontFamily:T.sans }}>{c.name}</span>,
-                    gates:   c.gatesSkill ? <span style={{ fontSize:12, color:T.inkMid, fontFamily:T.sans }}>{c.gatesSkill}</span> : <span style={{ fontSize:11, color:T.inkMuted, fontStyle:'italic' }}>none — informational</span>,
                     renewal: <span style={{ fontSize:12, fontFamily:'ui-monospace,Menlo,monospace', color:T.inkMid }}>{Math.round((c.renewalDays||365)/30)} months</span>,
                     more:    <button onClick={e=>{e.stopPropagation();const at=e.currentTarget;setCertMenu(certMenu?.id===c.id?null:{id:c.id,idx:i,at});}} style={{background:'none',border:'none',cursor:'pointer',color:T.inkMuted,fontSize:16,fontWeight:700,padding:'0 2px',lineHeight:1}}>⋯</button>,
                 }))}/>
@@ -170,16 +165,14 @@ export const DispatchSkillsDetail = ({ settings, setSettings, onBack, setSetting
 
             <CSectionCard title="License levels" desc="Ordered hierarchy. Jobs specify a minimum level required.">
                 <div style={{ border:`1px solid ${T.border}`, borderRadius:T.r, overflow:'visible' }}>
-                    <div style={{ display:'grid', gridTemplateColumns:'40px 1fr 70px 100px 28px', gap:12, padding:'8px 14px', background:T.surface2, fontSize:10, fontWeight:700, color:T.inkMuted, textTransform:'uppercase', letterSpacing:0.5, fontFamily:T.sans, borderBottom:`1px solid ${T.border}` }}>
-                        <div>Rank</div><div>Name</div><div>Techs</div><div>Jobs requiring</div><div/>
+                    <div style={{ display:'grid', gridTemplateColumns:'40px 1fr 28px', gap:12, padding:'8px 14px', background:T.surface2, fontSize:10, fontWeight:700, color:T.inkMuted, textTransform:'uppercase', letterSpacing:0.5, fontFamily:T.sans, borderBottom:`1px solid ${T.border}` }}>
+                        <div>Rank</div><div>Name</div><div/>
                     </div>
                     {licenses.map((l,i)=>(
-                        <div key={i} style={{ display:'grid', gridTemplateColumns:'40px 1fr 70px 100px 28px', gap:12, padding:'10px 14px', alignItems:'center', borderBottom:i<licenses.length-1?`1px solid ${T.border}`:'none', fontSize:13, fontFamily:T.sans }}>
+                        <div key={i} style={{ display:'grid', gridTemplateColumns:'40px 1fr 28px', gap:12, padding:'10px 14px', alignItems:'center', borderBottom:i<licenses.length-1?`1px solid ${T.border}`:'none', fontSize:13, fontFamily:T.sans }}>
                             <span style={{ fontSize:11, fontWeight:700, color:T.inkMuted, fontFamily:'ui-monospace,Menlo,monospace' }}>{i+1}</span>
                             <input value={l.name} onChange={e=>{ const n=[...licenses]; n[i]={ ...n[i], name: e.target.value }; setLicenses(n); setDirty(true); }}
                                 style={{ border:'none', outline:'none', background:'transparent', fontSize:13, fontWeight:600, color:T.ink, fontFamily:T.sans, width:'100%' }}/>
-                            <span style={{ fontSize:12, color:T.inkMuted, fontFamily:'ui-monospace,Menlo,monospace' }}>—</span>
-                            <span style={{ fontSize:12, color:T.inkMuted, fontFamily:T.sans }}>—</span>
                             <button onClick={e=>{e.stopPropagation();const at=e.currentTarget;setLicMenu(licMenu?.id===`lic_${i}`?null:{id:`lic_${i}`,idx:i,at});}} style={{background:'none',border:'none',cursor:'pointer',color:T.inkMuted,fontSize:16,fontWeight:700,padding:'0 2px',lineHeight:1}}>⋯</button>
                         </div>
                     ))}
@@ -215,13 +208,12 @@ export const DispatchSkillsDetail = ({ settings, setSettings, onBack, setSetting
                 );
             })()}
 
-            {/* ── License row kebab dropdown ── */}
+            {/* ── License row kebab dropdown ── Renamed in its own field. */}
             {licMenu && (() => {
                 const i = licMenu.idx;
                 return (
                         <AnchoredMenu anchor={licMenu.at} align="right" onClose={()=>setLicMenu(null)} style={{minWidth:140}}>
-                            <button onClick={()=>setLicMenu(null)} style={{display:'block',width:'100%',padding:'9px 14px',background:'none',border:'none',textAlign:'left',fontSize:13,color:T.ink,cursor:'pointer',fontFamily:T.sans}} onMouseEnter={e=>e.currentTarget.style.background=T.surface2} onMouseLeave={e=>e.currentTarget.style.background='none'}>Rename</button>
-                            <button onClick={()=>{if(licenses.length<=1)return;setLicenses(p=>p.filter((_,ri)=>ri!==i));setDirty(true);setLicMenu(null);}} disabled={licenses.length<=1} style={{display:'block',width:'100%',padding:'9px 14px',background:'none',border:'none',borderTop:`1px solid ${T.border}`,textAlign:'left',fontSize:13,color:licenses.length<=1?T.inkMuted:T.danger,cursor:licenses.length<=1?'default':'pointer',fontFamily:T.sans,opacity:licenses.length<=1?0.5:1}} onMouseEnter={e=>e.currentTarget.style.background='rgba(156,58,46,0.06)'} onMouseLeave={e=>e.currentTarget.style.background='none'}>
+                            <button onClick={()=>{if(licenses.length<=1)return;setLicenses(p=>p.filter((_,ri)=>ri!==i));setDirty(true);setLicMenu(null);}} disabled={licenses.length<=1} style={{display:'block',width:'100%',padding:'9px 14px',background:'none',border:'none',textAlign:'left',fontSize:13,color:licenses.length<=1?T.inkMuted:T.danger,cursor:licenses.length<=1?'default':'pointer',fontFamily:T.sans,opacity:licenses.length<=1?0.5:1}} onMouseEnter={e=>e.currentTarget.style.background='rgba(156,58,46,0.06)'} onMouseLeave={e=>e.currentTarget.style.background='none'}>
                                 Delete{licenses.length<=1 && <div style={{fontSize:10.5,color:T.inkMuted,marginTop:2}}>Need at least one level</div>}
                             </button>
                         </AnchoredMenu>

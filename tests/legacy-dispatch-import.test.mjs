@@ -272,7 +272,7 @@ test('WIRING: the screen plans with the lifted helper, from the tables as read n
         'setEquipment(eJson.equipment  || []);', 'setFleetLoaded(true);', '} catch (err) {', 'if (seq !== loadSeq.current) return;', 'setLoadError(', 'setFleetLoaded(false);');
     assert.equal(count(load, 'if (seq !== loadSeq.current) return;'), 5, 'after each await that sets');
     // The technicians' words are drawn beside the fleet's.
-    assert.ok(s.includes("<CategoryDetailChrome error={[loadError, techsError].filter(Boolean).join(' ')} crumb="));
+    assert.ok(s.includes("<CategoryDetailChrome error={[loadError, techsError, oldRows].filter(Boolean).join(' ')} crumb="));
 
     const run = between(s, 'const runImport = async () => {', 'const importPlan = ');
     // Refused first — before anything is set running or sent — while the load failed or never answered.

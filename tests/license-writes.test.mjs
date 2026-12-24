@@ -198,9 +198,10 @@ test('LW5 the screens: the technician form sends its changes; the three licence 
         '                body: JSON.stringify(sent),',
         '                opened.current = held;',
         '                setDraft(shown.draft); setSelectedId(held.id);',
-        '            if (saved) opened.current = saved;',
+        "            const has = saved ? onSaved(saved, 'assignedVehicleId' in sent) : null;",
+        '            if (saved) opened.current = taken;',   // the answer, with the vehicle the vehicle's own side names (state §0.446)
         '            if (saved) delete unsure.current[saved.id];',
-        '            if (saved) { onSaved(saved); setDraft({ ...saved }); setSelectedId(saved.id); }',
+        '            if (saved) { setDraft({ ...taken }); setSelectedId(saved.id); }',
     ];
     for (const x of lines) assert.equal(count(view, x), 1, x);
     for (let i = 1; i < lines.length; i++) before(view, lines[i - 1], lines[i]);

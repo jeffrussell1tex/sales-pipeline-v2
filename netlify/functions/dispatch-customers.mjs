@@ -6,11 +6,12 @@ import { verifyAuth } from './auth.mjs';
 import { addressesRefused } from '../../src/utils/orgIdentity.js';   // an address named anew reads as one (state §0.430)
 import { isRecordId, fitRefusal, shapeRefusal, blankRefusal } from './_inputs.mjs';   // an id that is an id, values their columns hold (state §0.419)
 import { dispatchGate } from './_dispatchGate.mjs';
-import { serverErrorBody, withNumberRetry, auditAs, CUSTOMER_ACCOUNT_INDEX, violatesIndex, rowLock } from './_lib.mjs';
+import { serverErrorBody, withNumberRetry, auditAs, CUSTOMER_ACCOUNT_INDEX, violatesIndex, rowLock, batchLost } from './_lib.mjs';
 import { techScopeOf } from './_techScope.mjs';
 import { techCustomer } from './_techView.mjs';   // what a Technician is told of a customer (state §0.439)
-import { checkLinks } from './_links.mjs';
+import { checkLinks, linksStill, linksAsHeld } from './_links.mjs';
 import { customersLock } from './_jobDeal.mjs';   // one batch of an org making a customer at a time (state §0.444)
+import { naming, keptReply, notDeleted, heldWrite, judgedAgain } from './_dispatchHolds.mjs';
 import { accountInDispatch, accountLinkOf } from '../../src/utils/dispatchCustomer.js';
 import { listLinksDecided } from '../../src/utils/listLinks.js';
 import { defaultPropertyTypeOf } from '../../src/utils/propertyTypes.js';
@@ -223,18 +224,14 @@ export const locationRowOf = (orgId, data, now = new Date()) => ({
 const ADDRESSES = [['contactEmail', 'Email']];
 
 // What keeps a customer, or a location, from a delete (state §0.439): a job or an invoice naming it. The delete asks it in its
-// own WHERE; what it left is counted for the words. They went, and the jobs named no one.
-const naming = (table, col, orgId, id) => db.select({ id: table.id }).from(table).where(and(eq(table.orgId, orgId), eq(col, id)));
-async function keptReply(what, orgId, id, asked) {
-    const held = [];
-    for (const [table, col, one] of asked) {
-        const [{ n } = {}] = await db.select({ n: sql`count(*)::int` }).from(table).where(and(eq(table.orgId, orgId), eq(col, id)));
-        if (n) held.push(`${n} ${one}${n === 1 ? '' : 's'}`);
-    }
-    return held.length ? { statusCode: 409, headers, body: JSON.stringify({ error: `${held.join(' and ')} ${held.length === 1 && /^1 /.test(held[0]) ? 'names' : 'name'} this ${what}, so it stays on record. Nothing was deleted.`, code: 'inUse' }) } : null;
-}
-const CUSTOMER_HELD = [[dispatchJobs, dispatchJobs.customerId, 'job'], [invoices, invoices.customerId, 'invoice']];
-const LOCATION_HELD = [[dispatchJobs, dispatchJobs.locationId, 'job']];
+// own WHERE; what it left is counted for the words (_dispatchHolds.mjs). They went, and the jobs named no one.
+const customerHeldBy = (id) => [
+    { table: dispatchJobs, where: eq(dispatchJobs.customerId, id), words: ['job', 'jobs'] },
+    { table: invoices, where: eq(invoices.customerId, id), words: ['invoice', 'invoices'] },
+];
+const locationHeldBy = (id) => [{ table: dispatchJobs, where: eq(dispatchJobs.locationId, id), words: ['job', 'jobs'] }];
+// What a customer's save names anew, still there and held to the end of its batch (state §0.446): their preferred technician and plan.
+const standsOn = (orgId, data, stored) => linksStill(orgId, CUSTOMER_LINKS, data, stored, ['technician', 'plan']);
 
 const PARTS = ['locations'];
 
@@ -346,10 +343,10 @@ export const handler = async (event) => {
                 const [, [gone]] = await db.batch([
                     rowLock(dispatchServiceLocations, id, orgId),
                     db.delete(dispatchServiceLocations)
-                        .where(and(eq(dispatchServiceLocations.id, id), eq(dispatchServiceLocations.orgId, orgId), ...LOCATION_HELD.map(([t, col]) => notExists(naming(t, col, orgId, id)))))
+                        .where(and(eq(dispatchServiceLocations.id, id), eq(dispatchServiceLocations.orgId, orgId), ...locationHeldBy(id).map((h) => notExists(naming(orgId, h)))))
                         .returning({ customerId: dispatchServiceLocations.customerId, name: dispatchServiceLocations.name }),
                 ]);
-                const kept = gone ? null : await keptReply('location', orgId, id, LOCATION_HELD);
+                const kept = gone ? null : await notDeleted(event, handler, headers, orgId, dispatchServiceLocations, id, await keptReply(headers, 'location', orgId, locationHeldBy(id)));
                 if (kept) return kept;
                 if (gone) await auditAs(orgId, auth.userId, { action: 'dispatch_location.deleted', entityType: 'dispatch_customer', entityId: gone.customerId, entityName: gone.name, detail: null });
                 return { statusCode: 200, headers, body: JSON.stringify({ ok: true }) };
@@ -406,13 +403,11 @@ export const handler = async (event) => {
                     // On its id alone: a number taken meanwhile is the retry's, never a create that wrote nothing. Behind the
                     // lock every customer is made behind (state §0.444), so a job being made with one waits, then sees this.
                     const row = buildRow(await nextCustomerNumber(orgId));
-                    const [, [made]] = await db.batch([
-                        customersLock(orgId),
-                        db.insert(dispatchCustomers).values(row).onConflictDoNothing({ target: dispatchCustomers.id }).returning(),
-                    ]);
+                    const [made] = await heldWrite([...standsOn(orgId, data, null), customersLock(orgId)],
+                        db.insert(dispatchCustomers).values(row).onConflictDoNothing({ target: dispatchCustomers.id }).returning());
                     return made;
                 }, { label: 'customer number' });
-            } catch (raced) { return await accountTakenAfter(raced, orgId, data.accountId, data.id); }   // the index: the account taken since its check (§0.318)
+            } catch (raced) { return batchLost(raced) ? await judgedAgain(raced, event, handler, headers) : await accountTakenAfter(raced, orgId, data.accountId, data.id); }   // the index: the account taken since its check (§0.318)
             // Nothing written: the same create landed beside this one, or another org holds the id — the words alone (state
             // §0.166; this crashed, a 500 that said the id was taken elsewhere).
             if (!inserted) {
@@ -433,8 +428,9 @@ export const handler = async (event) => {
             if ('accountId' in data) data.accountId = accountLinkOf(data.accountId);   // a blank account is no link (§0.318)
             // Its account, plan and preferred technician, named anew, are this org's; one the customer already
             // holds is not asked again (state §0.199, §0.201).
+            let held = null;
             if ([...CUSTOMER_LINKS, ...CUSTOMER_LISTS].some((l) => l.key in data) || 'contactEmail' in data) {
-                const [held] = await db.select({ accountId: dispatchCustomers.accountId, servicePlanId: dispatchCustomers.servicePlanId,
+                [held] = await db.select({ accountId: dispatchCustomers.accountId, servicePlanId: dispatchCustomers.servicePlanId,
                     preferredTechId: dispatchCustomers.preferredTechId, customerType: dispatchCustomers.customerType, contactEmail: dispatchCustomers.contactEmail }).from(dispatchCustomers)
                     .where(and(eq(dispatchCustomers.id, id), eq(dispatchCustomers.orgId, orgId)));
                 if (!held) return { statusCode: 404, headers, body: JSON.stringify({ error: 'Not found' }) };
@@ -465,9 +461,9 @@ export const handler = async (event) => {
             if (misfit) return misfit;
             let updated;
             try {
-                [updated] = await db.update(dispatchCustomers).set(updates)
-                    .where(and(eq(dispatchCustomers.id, id), eq(dispatchCustomers.orgId, orgId))).returning();
-            } catch (raced) { return await accountTakenAfter(raced, orgId, updates.accountId, id); }   // the index: the account taken since its check (§0.318)
+                [updated] = await heldWrite([...standsOn(orgId, data, held), ...linksAsHeld(orgId, dispatchCustomers, id, data, held, ['preferredTechId'])], db.update(dispatchCustomers).set(updates)
+                    .where(and(eq(dispatchCustomers.id, id), eq(dispatchCustomers.orgId, orgId))).returning());
+            } catch (raced) { return batchLost(raced) ? await judgedAgain(raced, event, handler, headers) : await accountTakenAfter(raced, orgId, updates.accountId, id); }   // the index: the account taken since its check (§0.318)
             if (!updated) return { statusCode: 404, headers, body: JSON.stringify({ error: 'Not found' }) };
             await auditAs(orgId, auth.userId, { action: 'dispatch_customer.updated', entityType: 'dispatch_customer', entityId: updated.id, entityName: updated.name, detail: Object.keys(updates).filter(k => k !== 'updatedAt').join(', ').slice(0, 300) || null });
             return { statusCode: 200, headers, body: JSON.stringify({ customer: normaliseCust(updated) }) };
@@ -480,10 +476,10 @@ export const handler = async (event) => {
             const [, [gone]] = await db.batch([
                 rowLock(dispatchCustomers, id, orgId),
                 db.delete(dispatchCustomers)
-                    .where(and(eq(dispatchCustomers.id, id), eq(dispatchCustomers.orgId, orgId), ...CUSTOMER_HELD.map(([t, col]) => notExists(naming(t, col, orgId, id)))))
+                    .where(and(eq(dispatchCustomers.id, id), eq(dispatchCustomers.orgId, orgId), ...customerHeldBy(id).map((h) => notExists(naming(orgId, h)))))
                     .returning({ id: dispatchCustomers.id, name: dispatchCustomers.name, customerNumber: dispatchCustomers.customerNumber }),
             ]);
-            const kept = gone ? null : await keptReply('customer', orgId, id, CUSTOMER_HELD);
+            const kept = gone ? null : await notDeleted(event, handler, headers, orgId, dispatchCustomers, id, await keptReply(headers, 'customer', orgId, customerHeldBy(id)));
             if (kept) return kept;
             if (gone) await auditAs(orgId, auth.userId, { action: 'dispatch_customer.deleted', entityType: 'dispatch_customer', entityId: gone.id, entityName: gone.name, detail: gone.customerNumber });
             return { statusCode: 200, headers, body: JSON.stringify({ ok: true }) };

@@ -67,7 +67,7 @@ const open = async (at, { panel = null, settings: more = {}, on = () => undefine
         const [org, setOrg] = B.useState('org_a');
         Object.assign(did, { settings, setSettings, org, toOrg: (o) => { B.setRequestOrg(o); setOrg(o); } });
         const ctx = { settings, setSettings, settingsOrgId: org, activeOrgId: org, userRole: 'Admin', currentUser: 'Ann Admin', currentUserId: 'usr_a', myIdHere: 'usr_a', isMobile: false,
-            loads: Object.fromEntries(['users', 'opportunities', 'accounts', 'contacts', 'leads', 'settings', 'profile', 'tasks', 'activities'].map((k) => [k, READ])), showConfirm: noop, escapeBlocked: () => false,
+            loads: Object.fromEntries(['users', 'opportunities', 'accounts', 'contacts', 'leads', 'settings', 'profile', 'tasks', 'activities'].map((k) => [k, READ])), showConfirm: (words, run) => run(), escapeBlocked: () => false,
             opportunities: [], visibleAllPipelines: [], visibleOpportunities: [], activities: [], tasks: [], visibleTasks: [], accounts: [], contacts: [], leads: [], quotes: [], coachingNotes: [], spiffClaims: [], calendarEvents: [], stages: [],
             allPipelines: [{ id: 'default', name: 'New Business' }], activePipeline: { id: 'default', name: 'New Business' }, setMyProfile: noop, setSpiffClaims: noop, setCsvImportType: noop, setShowCsvImportModal: noop };
         return createElement(B.Shell, { at, ctx, out: did }, at === 'dispatch' ? null : createElement(at === 'settings' ? Settings : B.SalesManagerTab, { key: org }), createElement(B.Typing, { out: did }));

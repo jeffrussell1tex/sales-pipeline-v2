@@ -1,17 +1,48 @@
 import { db } from '../../db/index.js';
-import { dispatchVehicles } from '../../db/schema.js';
-import { eq, and } from 'drizzle-orm';
+import { dispatchVehicles, dispatchTechnicians, dispatchJobs } from '../../db/schema.js';
+import { eq, and, or, ne, isNull, exists, notExists, sql } from 'drizzle-orm';
 import { verifyAuth } from './auth.mjs';
 import { isRecordId, fitRefusal, blankRefusal } from './_inputs.mjs';   // an id that is an id, values their columns hold (state §0.419)
 import { dispatchGate } from './_dispatchGate.mjs';
-import { serverErrorBody, auditAs } from './_lib.mjs';
+import { serverErrorBody, auditAs, rowLock } from './_lib.mjs';
 import { techScopeOf } from './_techScope.mjs';
-import { checkLinks } from './_links.mjs';
+import { checkLinks, linksAsHeld, namedAnew } from './_links.mjs';
+import { stillThere } from './_jobDeal.mjs';
+import { naming, keptReply, notDeleted, heldWrite, judgedAgain, pairsSettled, DELETE_LOST } from './_dispatchHolds.mjs';   // what a write stands on, what keeps a record (state §0.446)
 import { wordsRefused, VEHICLE_WORDS } from '../../src/utils/dispatchWords.js';   // a fixed word named anew is one of its list (state §0.443)
 import { plannedVehicleImports } from '../../src/utils/legacyDispatchImport.js';
 
 // A vehicle's technician: a live technician of this org when a write names one anew (state §0.201).
 const VEHICLE_LINKS = [{ key: 'assignedTechId', kind: 'technician' }];
+// The technician a save names anew, still there and held to the end of its batch (state §0.446); then, where it names one or none,
+// the older pairs settled.
+const standsOn = (orgId, data, stored) => [
+    ...namedAnew(VEHICLE_LINKS, data, stored, 'technician').flatMap((id) => stillThere(dispatchTechnicians, id, orgId)),
+    ...('assignedTechId' in data ? [pairsSettled(orgId)] : []),
+];
+// The technician's own row, which the crew builder reads, follows a save that names the vehicle's (state §0.446; the other side is
+// dispatch-technicians.mjs's): the one named has this vehicle, and no one else has it, nor they another; none named, no one has it.
+// Only while the vehicle's row holds what the save named, so a create that wrote nothing moves no one; and only for one who is there.
+// Older rows could disagree: what they name that counts for nothing is taken off first (pairsSettled).
+const techniciansFollow = (orgId, vehicleId, data) => {
+    if (!('assignedTechId' in data)) return [];
+    const to = data.assignedTechId, hasIt = eq(dispatchTechnicians.assignedVehicleId, vehicleId);
+    const holds = exists(db.select({ id: dispatchVehicles.id }).from(dispatchVehicles).where(and(eq(dispatchVehicles.id, vehicleId), eq(dispatchVehicles.orgId, orgId),
+        to ? eq(dispatchVehicles.assignedTechId, to) : isNull(dispatchVehicles.assignedTechId))));
+    if (!to) return [db.update(dispatchTechnicians).set({ assignedVehicleId: null }).where(and(eq(dispatchTechnicians.orgId, orgId), hasIt, holds))];
+    const there = exists(db.select({ id: dispatchTechnicians.id }).from(dispatchTechnicians).where(and(eq(dispatchTechnicians.id, to), eq(dispatchTechnicians.orgId, orgId))));
+    return [
+        db.update(dispatchTechnicians).set({ assignedVehicleId: sql`case when ${dispatchTechnicians.id} = ${to} then ${vehicleId}::text end` })
+            .where(and(eq(dispatchTechnicians.orgId, orgId), or(eq(dispatchTechnicians.id, to), hasIt), holds, there)),
+        db.update(dispatchVehicles).set({ assignedTechId: null })
+            .where(and(eq(dispatchVehicles.orgId, orgId), eq(dispatchVehicles.assignedTechId, to), ne(dispatchVehicles.id, vehicleId), holds, there)),
+    ];
+};
+// What keeps a vehicle (state §0.446): a technician who has it, any job that names it.
+const heldBy = (id) => [
+    { table: dispatchTechnicians, where: eq(dispatchTechnicians.assignedVehicleId, id), words: ['technician', 'technicians'] },
+    { table: dispatchJobs, where: eq(dispatchJobs.assignedVehicleId, id), words: ['job', 'jobs'] },
+];
 
 const headers = {
     'Content-Type': 'application/json',
@@ -93,6 +124,7 @@ export const handler = async (event) => {
             // A create only (state §0.291): an id this org holds is answered with its row before any link is asked.
             const landed = await heldVehicle(orgId, data.id);
             if (landed) return landed;
+            if (data.assignedTechId === '') data.assignedTechId = null;   // none, as it is stored
             // A vehicle of the org's old settings list lands with the type it has there, any word (the import card, §0.243): job
             // templates require a vehicle by its class, and "bucket truck" sent as Other would crew an "other" job with it.
             const legacy = String(data.id).startsWith('imp_') ? plannedVehicleImports(gate.extra.dispatchVehicles).find((v) => v.id === data.id) : null;
@@ -130,7 +162,11 @@ export const handler = async (event) => {
             // took (census-D §2C).
             const misfit = fitRefusal(dispatchVehicles, row, headers);
             if (misfit) return misfit;
-            const [inserted] = await db.insert(dispatchVehicles).values(row).onConflictDoNothing({ target: dispatchVehicles.id }).returning();
+            let inserted;
+            try {
+                [inserted] = await heldWrite(standsOn(orgId, data, null),
+                    db.insert(dispatchVehicles).values(row).onConflictDoNothing({ target: dispatchVehicles.id }).returning(), techniciansFollow(orgId, row.id, data));
+            } catch (lost) { return await judgedAgain(lost, event, handler, headers); }
             // Nothing written: the same create landed beside this one, or another org holds the id — the words alone (state §0.166).
             if (!inserted) {
                 const beside = await heldVehicle(orgId, data.id);
@@ -151,9 +187,11 @@ export const handler = async (event) => {
             const data = JSON.parse(event.body || '{}');
             const blank = blankRefusal(data, ['name'], headers);   // what a create requires (state §0.439)
             if (blank) return blank;
+            if (data.assignedTechId === '') data.assignedTechId = null;
             // Its technician, type and status, named anew, are asked; what it holds is held (state §0.201, §0.443).
+            let held = null;
             if (['assignedTechId', 'type', 'status'].some((k) => k in data)) {
-                const [held] = await db.select({ id: dispatchVehicles.id, assignedTechId: dispatchVehicles.assignedTechId, type: dispatchVehicles.type, status: dispatchVehicles.status })
+                [held] = await db.select({ id: dispatchVehicles.id, assignedTechId: dispatchVehicles.assignedTechId, type: dispatchVehicles.type, status: dispatchVehicles.status })
                     .from(dispatchVehicles).where(and(eq(dispatchVehicles.id, id), eq(dispatchVehicles.orgId, orgId)));
                 if (!held) return { statusCode: 404, headers, body: JSON.stringify({ error: 'Not found' }) };
                 const word = wordsRefused(VEHICLE_WORDS, data, held);
@@ -173,8 +211,11 @@ export const handler = async (event) => {
             // took (census-D §2C).
             const misfit = fitRefusal(dispatchVehicles, updates, headers);
             if (misfit) return misfit;
-            const [updated] = await db.update(dispatchVehicles).set(updates)
-                .where(and(eq(dispatchVehicles.id, id), eq(dispatchVehicles.orgId, orgId))).returning();
+            let updated;
+            try {
+                [updated] = await heldWrite('assignedTechId' in data ? [rowLock(dispatchVehicles, id, orgId), ...linksAsHeld(orgId, dispatchVehicles, id, data, held, ['assignedTechId']), ...standsOn(orgId, data, held)] : [], db.update(dispatchVehicles).set(updates)
+                    .where(and(eq(dispatchVehicles.id, id), eq(dispatchVehicles.orgId, orgId))).returning(), techniciansFollow(orgId, id, data));
+            } catch (lost) { return await judgedAgain(lost, event, handler, headers); }
 
             if (!updated) return { statusCode: 404, headers, body: JSON.stringify({ error: 'Not found' }) };
             await auditAs(orgId, auth.userId, { action: 'dispatch_vehicle.updated', entityType: 'dispatch_vehicle', entityId: updated.id, entityName: updated.name, detail: `${updated.status || 'active'}${updated.assignedTechId ? ' · assigned' : ''}` });
@@ -185,9 +226,21 @@ export const handler = async (event) => {
         if (event.httpMethod === 'DELETE') {
             const id = (event.queryStringParameters || {}).id;
             if (!id) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id required' }) };
-            const [gone] = await db.delete(dispatchVehicles)
-                .where(and(eq(dispatchVehicles.id, id), eq(dispatchVehicles.orgId, orgId)))
-                .returning({ id: dispatchVehicles.id, name: dispatchVehicles.name });
+            // Locked first, then deleted while nothing names it (state §0.446); its technician is left with none, not with another
+            // vehicle an older row names them on.
+            const holders = heldBy(id);
+            let gone;
+            try {
+                [,, [gone]] = await db.batch([
+                    rowLock(dispatchVehicles, id, orgId),
+                    pairsSettled(orgId),
+                    db.delete(dispatchVehicles)
+                        .where(and(eq(dispatchVehicles.id, id), eq(dispatchVehicles.orgId, orgId), ...holders.map((h) => notExists(naming(orgId, h)))))
+                        .returning({ id: dispatchVehicles.id, name: dispatchVehicles.name }),
+                ]);
+            } catch (lost) { return await judgedAgain(lost, event, handler, headers, DELETE_LOST); }
+            const kept = gone ? null : await notDeleted(event, handler, headers, orgId, dispatchVehicles, id, await keptReply(headers, 'vehicle', orgId, holders, 'it stays on record. Set its status to Out of service instead.'));
+            if (kept) return kept;
             if (gone) await auditAs(orgId, auth.userId, { action: 'dispatch_vehicle.deleted', entityType: 'dispatch_vehicle', entityId: gone.id, entityName: gone.name, detail: null });
             return { statusCode: 200, headers, body: JSON.stringify({ ok: true }) };
         }

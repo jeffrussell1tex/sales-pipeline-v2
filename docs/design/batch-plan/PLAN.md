@@ -1996,7 +1996,7 @@ From Jeff: Time-off lock. Decided 15 Dec: ANSWERS-2.md Q97 A.
 
 ### 104. Dispatch service plans, technicians and licence levels
 
-*dispatch · L · low*
+*dispatch · L · low* · **BUILT 24 Dec 2026 (§0.446; harness deferred; not pushed), but plan billing (Q98 B), a batch of its own**
 
 Plans and technicians; the two 4b-4 waits moved to 4b-4. Decided 15 Dec: ANSWERS-2.md Q98 B (plan billing, `4.4/plan-coverage-billing`, is built at this step's place as a batch of its own; the build reading Claude's, for Jeff to correct before the build).
 
@@ -2017,7 +2017,7 @@ From Jeff: Plan template column; dangling deletes. Decided 15 Dec: ANSWERS-2.md 
 
 ### 105. Dispatch settings panels
 
-*dispatch settings · L · low*
+*dispatch settings · L · low* · **BUILT 24 Dec 2026 (§0.446, with step 104; harness deferred; not pushed)**
 
 Dispatch settings panels (after 4b-4).
 

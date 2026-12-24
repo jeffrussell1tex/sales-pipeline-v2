@@ -11,7 +11,7 @@
 // Ids are load-bearing: `dispatch_customers.customer_type` stores the id, so the
 // four seeded ids MUST stay 'commercial' | 'residential' | 'industrial' |
 // 'government' or every existing row stops resolving. Labels are free to change.
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useRegisterSave } from '../shared/useRegisterSave.js';
 import { useTyped } from '../shared/useTyped.js';
 import { usePanelRevs } from '../shared/usePanelRevs.js';
@@ -60,20 +60,23 @@ const btnGhost = {
 // was offered — a type still on customer records could be removed. Now no count is claimed and no Remove is offered.
 const usageUnreadWords = (why) => `Usage couldn't be read (${String(why).replace(/[.\s]+$/, '')}) — reload before removing a type.`;
 // A type's Remove (§0.247 review fix): one only in this draft — not among the stored types the settings prop seeded — is
-// on no customer record by this list, so it stays removable whatever the usage read did; a stored type needs usage read
-// and none in use. The last type is never removable.
+// off the list as stored, so it stays removable whatever the usage read did, the customers that use it keeping it; a stored
+// type needs usage read and none in use. The last type is never removable.
 const typeRemovable = (id, storedIds, customersRead, countOf, total) =>
     total > 1 && (!storedIds.has(id) || (customersRead && countOf(id) === 0));
-// Why a Remove is not offered: usage still loading, usage that could not be read (the reload words, only once the read
-// failed), or the type in use. `unread` is null for a draft row, which never shows the usage words.
-const removeTitleOf = (canRemove, unread) => (canRemove ? 'Remove'
+// Why a Remove is not offered: the last type, usage still loading, usage that could not be read (the reload words, only once the
+// read failed), or the type in use. `unread` is null for a draft row, which never shows the usage words. `inUse`: a type only in
+// this draft that customers use — off the list as stored, so it may be taken off again, and its Remove says so (state §0.446).
+const removeTitleOf = (canRemove, unread, last, inUse) => (last ? 'Keep at least one property type'
+    : inUse ? 'Take it off the list again — the customers that use it keep it'
+    : canRemove ? 'Remove'
     : unread === 'failed' ? 'Usage not read — reload before removing a type'
     : unread === 'loading' ? 'Usage is still loading'
     : 'In use by customers — reassign them first');
 
 // Module scope: a row component declared inside the panel would remount on every
 // keystroke and lose focus. `count` is null while usage is unread: "— in use", never 0.
-const TypeRow = ({ type, count, onChange, onRemove, canRemove, unread }) => (
+const TypeRow = ({ type, count, onChange, onRemove, canRemove, unread, last, inUse }) => (
     <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '9px 11px',
         border: `1px solid ${T.border}`, borderRadius: T.r, marginBottom: 6, background: T.surface }}>
         <PIcon name={type.icon || 'building'} size={16} color={T.inkMid}/>
@@ -92,7 +95,7 @@ const TypeRow = ({ type, count, onChange, onRemove, canRemove, unread }) => (
             {type.id}
         </span>
         <button onClick={onRemove} disabled={!canRemove}
-            title={removeTitleOf(canRemove, unread)}
+            title={removeTitleOf(canRemove, unread, last, inUse)}
             style={{ background: 'none', border: 'none', cursor: canRemove ? 'pointer' : 'default',
                 color: canRemove ? T.danger : T.borderStrong, fontSize: 15, fontWeight: 700, padding: '0 2px' }}>×</button>
     </div>
@@ -161,7 +164,7 @@ export const DispatchPropertyTypesDetail = ({ settings, setSettings, onBack, set
         setDirty(true);
     };
 
-    const handleSave = useCallback(once(async () => {
+    const handleSave = once(async () => {
         const clean = types
             .map(t => ({ id: t.id, label: (t.label || '').trim() || t.id, icon: t.icon || 'building' }))
             .filter(t => t.id);
@@ -186,7 +189,7 @@ export const DispatchPropertyTypesDetail = ({ settings, setSettings, onBack, set
         } finally {
             setSaving(false);
         }
-    }), [types, setSettings, opened, landed, panelStale]);
+    });
     useRegisterSave(settingsSaveRef, dirty, handleSave);
 
     return (
@@ -206,7 +209,8 @@ export const DispatchPropertyTypesDetail = ({ settings, setSettings, onBack, set
                     <TypeRow key={t.id} type={t} count={customersRead ? countOf(t.id) : null}
                         unread={storedIds.has(t.id) && !customersRead ? (usageError ? 'failed' : 'loading') : null}
                         onChange={next => update(i, next)}
-                        onRemove={() => remove(i)}
+                        onRemove={() => remove(i)} last={types.length === 1}
+                        inUse={!storedIds.has(t.id) && customersRead && countOf(t.id) > 0}
                         canRemove={typeRemovable(t.id, storedIds, customersRead, countOf, types.length)}/>
                 ))}
 

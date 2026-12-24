@@ -166,6 +166,11 @@ export const buildVisitQueue = (customers, plans, jobs, todayStr, visits = []) =
 // no plan row still renews, on the default lead.
 export const DEFAULT_RENEWAL_LEAD_DAYS = 60;
 
+// Under contract by a plan that is there, or by the old label (state §0.446).
+// `plan` is the record found, never its id: one deleted covers nobody.
+export const coveredBy = (customer, plan) =>
+    !!plan || (!!customer?.serviceAgreement && customer.serviceAgreement !== 'none');
+
 export const renewalLeadDaysOf = (plan) => {
     const n = parseInt(plan?.renewalLeadDays, 10);
     return Number.isFinite(n) && n >= 0 ? n : DEFAULT_RENEWAL_LEAD_DAYS;
@@ -177,8 +182,7 @@ export const renewalLeadDaysOf = (plan) => {
  *          upcoming (outside the lead window) | expiring | expired
  */
 export const renewalState = (customer, plan, todayStr) => {
-    const covered = !!customer?.servicePlanId || (customer?.serviceAgreement && customer.serviceAgreement !== 'none');
-    if (!covered || !isYmd(customer.agreementExpiry) || customer.doNotService) return { state: 'none' };
+    if (!coveredBy(customer, plan) || !isYmd(customer?.agreementExpiry) || customer.doNotService) return { state: 'none' };
     const leadDays = renewalLeadDaysOf(plan);
     const daysLeft = daysBetween(todayStr, customer.agreementExpiry);
     const state = daysLeft < 0 ? 'expired' : daysLeft <= leadDays ? 'expiring' : 'upcoming';

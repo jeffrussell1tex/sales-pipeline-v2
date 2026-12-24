@@ -186,7 +186,7 @@ test('a delete leaves what other records name: a customer, a location, a unit st
     refused(await del('dispatch-customers', 'dispatch_customers', { dispatch_jobs: [{ n: 2 }], invoices: [{ n: 1 }] }), 409, '2 jobs and 1 invoice name this customer, so it stays on record. Nothing was deleted.', undefined);
     refused(await del('dispatch-customers', 'dispatch_customers', { dispatch_jobs: [{ n: 1 }], invoices: [{ n: 0 }] }), 409, '1 job names this customer, so it stays on record. Nothing was deleted.', undefined);
     refused(await del('dispatch-customers', 'dispatch_service_locations', { dispatch_jobs: [{ n: 3 }] }, { resource: 'locations' }), 409, '3 jobs name this location, so it stays on record. Nothing was deleted.', undefined);
-    refused(await del('dispatch-equipment', 'dispatch_equipment', { dispatch_equipment: [{ id: 'x1' }] }), 409, 'Check this item in before deleting it.', undefined);
+    refused(await del('dispatch-equipment', 'dispatch_equipment', { dispatch_equipment: [{ id: 'x1', status: 'checked_out', checkedOutToId: 't1' }] }), 409, 'This item is checked out. Set its status to Available, save, then delete it. Nothing was deleted.', undefined);   // its status since §0.446
     for (const f of ['dispatch-customers', 'dispatch-equipment', 'dispatch-service-plans']) {
         const r = await del(f, '', null);
         assert.deepEqual([r.status, r.audit.length], [200, 1], f);
@@ -229,7 +229,8 @@ test('a job with an invoice not void is not deleted, the words by how it stands;
     assert.deepEqual([late.status, late.said.code, late.audit.length], [409, 'inUse', 0]);
     const gone = await del(null);
     assert.deepEqual([gone.status, gone.audit[0].action], [200, 'dispatch_job.deleted']);
-    const already = await run('dispatch-jobs', 'DELETE', { qs: { id: 'j1' }, rows: ({ kind, table }) => (table === 'dispatch_jobs' ? (kind === 'delete' ? [] : [JOB]) : table === 'invoices' ? [] : undefined) });
+    // Read, then deleted by another request before this one's delete: not there to delete, nor after it (state §0.446).
+    const already = await run('dispatch-jobs', 'DELETE', { qs: { id: 'j1' }, rows: ({ kind, table }) => (table === 'dispatch_jobs' ? (kind === 'delete' || G.ops.some((x) => x.kind === 'delete') ? [] : [JOB]) : table === 'invoices' ? [] : undefined) });
     assert.deepEqual([already.status, already.audit.length], [200, 0], 'one another request deleted is not said to be deleted by this one');
 });
 
@@ -300,7 +301,8 @@ test('each held write carries its condition in its own SQL', async () => {
         has(texts((x) => x.kind === 'update' && x.table === 'dispatch_jobs')[0], 'coalesce("dispatch_jobs"."public_token"', '"dispatch_jobs"."customer_id" = $');
         // A job's delete: locked first; deleted while no invoice keeps it; its lines and history only once it is gone.
         await run('dispatch-jobs', 'DELETE', { qs: { id: 'j1' }, rows: { dispatch_jobs: [JOB] } });
-        assert.deepEqual(G.ops.find((x) => x.kind === 'batch').list.map((x) => [x.kind, x.table]), [['execute', ''], ['delete', 'dispatch_jobs'], ['delete', 'dispatch_job_line_items'], ['delete', 'dispatch_job_status_history']]);
+        assert.deepEqual(G.ops.find((x) => x.kind === 'batch').list.map((x) => [x.kind, x.table]), [['execute', ''], ['delete', 'dispatch_jobs'], ['delete', 'dispatch_job_line_items'], ['delete', 'dispatch_job_status_history'],
+            ['update', 'dispatch_equipment'], ['update', 'dispatch_equipment']]);   // its units go back (state §0.446; tests/dispatch-holds.test.mjs)
         has(one('delete', 'dispatch_jobs'), 'not exists (select "id" from "invoices" where', '"void"');
         has(texts((x) => x.kind === 'select' && x.table === 'invoices')[0], '"invoices"."status" <> $', '"void"');   // a void one keeps nothing
         for (const t of ['dispatch_job_line_items', 'dispatch_job_status_history']) has(one('delete', t), 'not exists (select "id" from "dispatch_jobs" where');
@@ -308,7 +310,7 @@ test('each held write carries its condition in its own SQL', async () => {
         const del = async (f, table, qs = {}) => { await run(f, 'DELETE', { qs: { id: 'x1', ...qs }, rows: { [table]: [{ id: 'x1', ...o, name: 'X' }] } }); return one('delete', table); };
         has(await del('dispatch-customers', 'dispatch_customers'), 'not exists (select "id" from "dispatch_jobs" where ("dispatch_jobs"."org_id" =', '"dispatch_jobs"."customer_id" =', 'not exists (select "id" from "invoices" where ("invoices"."org_id" =', '"invoices"."customer_id" =');
         has(await del('dispatch-customers', 'dispatch_service_locations', { resource: 'locations' }), 'not exists (select "id" from "dispatch_jobs" where', '"dispatch_jobs"."location_id" =');
-        has(await del('dispatch-equipment', 'dispatch_equipment'), '("dispatch_equipment"."checked_out_to_id" is null or "dispatch_equipment"."checked_out_to_id" = ', '("dispatch_equipment"."checked_out_job_id" is null or');
+        has(await del('dispatch-equipment', 'dispatch_equipment'), '"dispatch_equipment"."status" is distinct from \'checked_out\' or ', '("dispatch_equipment"."checked_out_to_id" is null or "dispatch_equipment"."checked_out_to_id" = ', '("dispatch_equipment"."checked_out_job_id" is null or');
         has(await del('dispatch-service-plans', 'dispatch_service_plans'), 'not exists (select "id" from "dispatch_customers" where');
         // Time off: held to the block as read when the days or hours are named.
         const block = async (body) => { await run('dispatch-schedule-blocks', 'PUT', { rows: { dispatch_schedule_blocks: [{ ...BLOCK, stamp: '2026-12-01 09:00:00' }] }, qs: { id: 'b1' }, body }); return one('update', 'dispatch_schedule_blocks'); };

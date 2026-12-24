@@ -255,7 +255,7 @@ test('JC11 — two at once: the same create is answered with the job that landed
     // Refused twice: the words, never a third time.
     r = await post({ newCustomer: NEW }, { execute: (op) => isMark(op) && lost('22012') });
     assert.deepEqual([r.status, r.body.code, r.batches.length, r.stood('audit_log')], [409, 'stale', 2, []]);
-    assert.equal(r.body.error, 'Dispatch’s customers changed while this job was being saved. Nothing was saved — press Save again.');
+    assert.equal(r.body.error, 'Dispatch’s customers, technicians or lists changed while this job was being saved. Nothing was saved — press Save again.');
     r = await post({ newCustomer: { name: 'Gamma', accountId: 'a1' } }, { tables: { accounts: [ACC('a1', 'Gamma')] }, insert: (op) => op.table === 'dispatch_customers' && lost('23505', 'dispatch_customers_org_account_uq') });
     assert.deepEqual([r.status, r.body.field, r.batches.length], [409, 'accountId', 2], 'the index twice: said, naming the account');
     // Anything else is the handler's 500, never a refusal in words.

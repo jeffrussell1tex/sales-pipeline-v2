@@ -11,9 +11,11 @@
 // Per-record saves, no "Save changes" button: a whole-object PUT would clobber a
 // concurrent edit, and these rows are referenced live by customers.
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { useApp } from '../../../AppContext';
 import { dbFetch, requestOrg, stillOrg } from '../../../utils/storage';
 import { readRefusal, failureWords, maybeSaid, writeRefusalOf, refusalError, unknownOf, thrownSaid, alreadySaid } from '../../../utils/refusalWords.js';
 import { heldCreate, overStored, keptSaid } from '../../../utils/createResend.js';
+import { techChanges } from '../../../utils/techChanges.js';
 import { T } from '../shared/tokens.js';
 import { useRecordGuard } from '../shared/useRecordGuard.js';
 import { Held } from '../shared/Held.jsx';
@@ -252,13 +254,15 @@ const PlanForm = ({ draft, set, templates, jobTypes, holders, busy, error, onSav
 };
 
 export const DispatchServicePlansDetail = ({ settings, onBack, setSettingsDirty }) => {
+    const { showConfirm } = useApp();
     const [plans,     setPlans]     = useState([]);
     const [customers, setCustomers] = useState([]);
     const [loading,   setLoading]   = useState(true);
     const [loadError, setLoadError] = useState('');
     const [draft,     setDraft]     = useState(null);
     const [from,      setFrom]      = useState(null);   // what the form was last filled from: its edits are measured against that (useEdited.js, state §0.411)
-    const openPlan = (rec) => { setDraft(rec); setFrom(rec); setError(''); };
+    // A plan with no reminder of its own is drawn as 60: opened as that, so the box passed through is no change (state §0.446).
+    const openPlan = (raw) => { const rec = { ...raw, renewalLeadDays: raw.renewalLeadDays ?? 60 }; delete unsure.current[rec.id]; setDraft(rec); setFrom(rec); setError(''); };
     const [busy,      setBusy]      = useState(false);
     const [error,     setError]     = useState('');
     // Text typed and not saved: the leave guards ask about it (state §0.411).
@@ -268,6 +272,10 @@ export const DispatchServicePlansDetail = ({ settings, onBack, setSettingsDirty 
     // A new record's bodies whose answer proved nothing, by its id (state §0.291): any may be the one stored.
     const unproven = useRef({});
     const keepSentNew = (body) => { if (body) (unproven.current[body.id] = unproven.current[body.id] || []).push(body); };
+    // An edit sends only what was changed in its form, and again the fields of one whose answer proved nothing (state §0.446; guide
+    // §18b157), as Vehicles & equipment does: a form opened before another member's change put the old price or terms back.
+    const unsure = useRef({});
+    const keepSentEdit = (id, sent) => { unsure.current[id] = [...new Set([...(unsure.current[id] || []), ...Object.keys(sent)])]; };
 
     const [seeding, setSeeding] = useState(false);
     const [seedMsg, setSeedMsg] = useState('');
@@ -324,18 +332,21 @@ export const DispatchServicePlansDetail = ({ settings, onBack, setSettingsDirty 
         if (!(draft.name || '').trim()) { setError('Plan name is required.'); return; }
         if (draft.cadence === 'custom' && !draft.intervalDays) { setError('A custom cadence needs an interval in days.'); return; }
         setBusy(true); setError(''); setSaidPlan('');
-        let sentNew = null;
+        let sentNew = null, sentEdit = null;
         try {
             const body = { ...draft, name: draft.name.trim() };
             delete body._isNew;
             if (draft._isNew) sentNew = body;
+            else sentEdit = techChanges(body, from, unsure.current[draft.id]);
+            // A cadence and its days are one choice: either changed, both go.
+            if (sentEdit && ('cadence' in sentEdit || 'intervalDays' in sentEdit)) Object.assign(sentEdit, { cadence: body.cadence, intervalDays: body.intervalDays });
             const url = draft._isNew
                 ? '/.netlify/functions/dispatch-service-plans'
                 : '/.netlify/functions/dispatch-service-plans?id=' + encodeURIComponent(draft.id);
             const res = await dbFetch(url, {
                 method: draft._isNew ? 'POST' : 'PUT',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(body),
+                body: JSON.stringify(sentEdit || body),
             });
             // The ok check first, the house words; a 403 the role's sentence (state §0.248, Q13) — it said "HTTP N".
             // The role's sentence only for the server's own 403 (state §0.264, the unknown-save rule, Part 5).
@@ -360,16 +371,19 @@ export const DispatchServicePlansDetail = ({ settings, onBack, setSettingsDirty 
             setDraft(null);
         // An answer that proves nothing may have saved it: said so, the draft kept with its id — a press again is answered
         // with the plan it made (state §0.264, the unknown-save rule, Part 5; §0.291).
-        } catch (err) { if (unknownOf(err)) keepSentNew(sentNew); noteToGuard(unknownOf(err) ? 'unknown' : true, from); setError(thrownSaid(err, 'The plan', 'saved')); }
+        } catch (err) { if (unknownOf(err)) { keepSentNew(sentNew); if (sentEdit) keepSentEdit(draft.id, sentEdit); } noteToGuard(unknownOf(err) ? 'unknown' : true, from); setError(thrownSaid(err, 'The plan', 'saved')); }
         setBusy(false);
     };
 
-    const remove = async () => {
+    const remove = () => {
         if (!draft || draft._isNew || busy) return;
+        showConfirm(`Delete the plan "${from.name}"? This cannot be undone.`, sendDelete);
+    };
+    const sendDelete = async () => {
         setBusy(true); setError('');
         try {
             const res = await dbFetch('/.netlify/functions/dispatch-service-plans?id=' + encodeURIComponent(draft.id), { method: 'DELETE' });
-            // 409 carries the real reason (customers still on the plan) — surfacing
+            // 409 carries the real reason (what still names the plan) — surfacing
             // "HTTP 409" instead would hide the one thing the admin needs to know. The ok check first, the server's
             // words with their ref (state §0.248, Part 11); a 403 the role's sentence (Q13).
             if (!res.ok) { const r = await writeRefusalOf(res, 'Your role cannot delete service plans.'); throw refusalError(r.words, r.heard); }
@@ -439,7 +453,7 @@ export const DispatchServicePlansDetail = ({ settings, onBack, setSettingsDirty 
     const legacyToCreate = legacyPlansToCreate(legacyTiers, plans).create.length;
 
     return (
-        <CategoryDetailChrome error={loadError} crumb="Service plans" category="Dispatch" title="Service plans"
+        <CategoryDetailChrome error={loadError && plans.length ? `${loadError} What is below is from the last time it was read.` : loadError} crumb="Service plans" category="Dispatch" title="Service plans"
             subtitle="Maintenance and service agreements — what is covered, how often visits fall due, and on what terms. Customers are assigned a plan from Dispatch → Customers."
             onBack={onBack}
             rightActions={<button onClick={load} disabled={loading} style={btnGhost}>{loading ? 'Loading…' : 'Refresh'}</button>}>

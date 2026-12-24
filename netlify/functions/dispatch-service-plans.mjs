@@ -1,10 +1,11 @@
 import { db } from '../../db/index.js';
-import { dispatchServicePlans, dispatchCustomers } from '../../db/schema.js';
-import { eq, and, notExists } from 'drizzle-orm';
+import { dispatchServicePlans, dispatchCustomers, dispatchJobs, dispatchPlanVisits } from '../../db/schema.js';
+import { eq, and, exists, notExists } from 'drizzle-orm';
 import { verifyAuth } from './auth.mjs';
 import { isRecordId, fitRefusal, blankRefusal } from './_inputs.mjs';   // an id that is an id, values their columns hold (state §0.419)
 import { dispatchGate } from './_dispatchGate.mjs';
-import { serverErrorBody, auditAs } from './_lib.mjs';
+import { serverErrorBody, auditAs, rowLock } from './_lib.mjs';
+import { naming, keptReply, notDeleted, judgedAgain, DELETE_LOST } from './_dispatchHolds.mjs';   // what keeps a record (state §0.446)
 import { techScopeOf } from './_techScope.mjs';
 import { techPlan } from './_techView.mjs';   // what a Technician is told of a plan (state §0.439)
 import { checkLinks } from './_links.mjs';
@@ -20,6 +21,14 @@ const DISCOUNT_REFUSED = 'discountPercent must be a number from 0 to 100, or bla
 // types name entries of THIS org's job templates and job types lists ("Any of this org's, refuse"), asked when a write
 // names them anew — a value the plan holds is never asked again.
 const PLAN_LINKS = [{ key: 'visitTemplateId', kind: 'jobTemplate' }, { key: 'coveredJobTypes', kind: 'jobType', shape: 'many' }];
+// What keeps a plan (state §0.446): a customer on it, a job that names it, a decision recorded for one of its visits — while its
+// customer is there: a customer's delete leaves their visits' records, which nothing draws.
+const heldBy = (orgId, id) => [
+    { table: dispatchCustomers, where: eq(dispatchCustomers.servicePlanId, id), words: ['customer', 'customers'] },
+    { table: dispatchJobs, where: eq(dispatchJobs.servicePlanId, id), words: ['job', 'jobs'] },
+    { table: dispatchPlanVisits, words: ['recorded visit', 'recorded visits'], where: and(eq(dispatchPlanVisits.planId, id), exists(db.select({ id: dispatchCustomers.id }).from(dispatchCustomers)
+        .where(and(eq(dispatchCustomers.id, dispatchPlanVisits.customerId), eq(dispatchCustomers.orgId, orgId))))) },
+];
 
 const headers = {
     'Content-Type': 'application/json',
@@ -260,24 +269,20 @@ export const handler = async (event) => {
             const id = params.id;
             if (!id) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id required' }) };
 
-            const holding = db.select({ id: dispatchCustomers.id }).from(dispatchCustomers)
-                .where(and(eq(dispatchCustomers.servicePlanId, id), eq(dispatchCustomers.orgId, orgId)));
-            // Asked in the delete's own WHERE (state §0.439): a customer put on the plan after the count was left on none.
-            const [gone] = await db.delete(dispatchServicePlans)
-                .where(and(eq(dispatchServicePlans.id, id), eq(dispatchServicePlans.orgId, orgId), notExists(holding)))
-                .returning({ id: dispatchServicePlans.id, name: dispatchServicePlans.name });
-            const holders = gone ? [] : await holding;
-
-            if (holders.length) {
-                return {
-                    statusCode: 409, headers,
-                    body: JSON.stringify({
-                        error: `${holders.length} customer${holders.length === 1 ? ' is' : 's are'} on this plan. ` +
-                               'Move them to another plan first, or mark this plan inactive instead of deleting it.',
-                        inUse: holders.length,
-                    }),
-                };
-            }
+            // Locked first, then deleted while nothing names it, asked in its own WHERE (state §0.439, §0.446): a customer put on the
+            // plan after the count was left on none.
+            const holders = heldBy(orgId, id);
+            let gone;
+            try {
+                [, [gone]] = await db.batch([
+                    rowLock(dispatchServicePlans, id, orgId),
+                    db.delete(dispatchServicePlans)
+                        .where(and(eq(dispatchServicePlans.id, id), eq(dispatchServicePlans.orgId, orgId), ...holders.map((h) => notExists(naming(orgId, h)))))
+                        .returning({ id: dispatchServicePlans.id, name: dispatchServicePlans.name }),
+                ]);
+            } catch (lost) { return await judgedAgain(lost, event, handler, headers, DELETE_LOST); }
+            const kept = gone ? null : await notDeleted(event, handler, headers, orgId, dispatchServicePlans, id, await keptReply(headers, 'plan', orgId, holders, 'it stays on record. Mark it inactive instead.'));
+            if (kept) return kept;
 
             if (gone) await auditAs(orgId, auth.userId, { action: 'dispatch_plan.deleted', entityType: 'dispatch_plan', entityId: gone.id, entityName: gone.name, detail: null });
             return { statusCode: 200, headers, body: JSON.stringify({ ok: true }) };

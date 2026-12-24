@@ -9,6 +9,9 @@ const JOB = { id: 'x1', ...o, jobNumber: 'JOB-2026-0001', customerId: 'c1', titl
 const DOCK = { dispatch_service_locations: [{ id: 'l1', ...o, customerId: 'c1', name: '1 Main St', address: '1 Main St', city: 'Dallas', state: null, zip: null, createdAt: '2026-11-01' }] };
 const AT_DOCK = { address: '1 Main St', city: 'Dallas', state: '', zip: '' };
 const aloneThere = (rows) => (op) => (op.kind === 'select' && op.table === 'dispatch_jobs' && Object.keys(op.fields || {}).join() === 'id' ? [] : rows[op.table] || []);
+// The fleet a save names, and an org with licence levels of its own.
+const FLEET = { dispatch_technicians: [...TECH.dispatch_technicians, { id: 'tech_two', ...o, firstName: 'Bo', lastName: 'Two', status: 'active' }], dispatch_vehicles: [{ id: 'veh1', ...o, name: 'Van 1' }], dispatch_equipment: [{ id: 'eq1', ...o, name: 'Meter' }], dispatch_service_plans: [{ id: 'plan_1', ...o, name: 'Gold' }] };
+const LEVELS = { settings: [{ ...o, extra: { dispatchEnabled: true, dispatchLicenses: ['Apprentice', 'Lead'], revs: { dispatchLicenses: 'r1' } } }] };
 const ANA = { id: 'usr_ana', ...o, clerkUserId: 'user_ana', name: 'Ana Field', email: 'ana@a.example', role: 'User', active: true };
 
 // A table's reads find none — a create's id not held, a job with no invoice — and its insert answers the row it made, which a
@@ -32,8 +35,18 @@ export const REACH = {
     'dispatch-customers': [
         { what: 'a customer made for a CRM account: whether another customer stands for it', method: 'POST', qs: {}, body: { id: 'c1', name: 'Acme Plant', accountId: 'acc1' },
             rows: creating('dispatch_customers', { ...ON, ...CUST, accounts: [{ id: 'acc1', ...o, name: 'Acme Plant' }] }) },
+        { what: 'a customer put on a plan, with a technician they prefer: each held, still there (state §0.446)', method: 'PUT', qs: { id: 'c1' }, body: { servicePlanId: 'plan_1', preferredTechId: 'tech_me' }, rows: { ...ON, ...CUST, ...FLEET } },
+        { what: 'a customer sent the technician they prefer again: their row held, naming them still (state §0.446)', method: 'PUT', qs: { id: 'c1' }, body: { notes: 'Dock 4', preferredTechId: 'tech_me' }, rows: { ...ON, dispatch_customers: [{ ...CUST.dispatch_customers[0], preferredTechId: 'tech_me' }] } },
+    ],
+    'dispatch-equipment': [
+        { what: 'a unit checked out to a technician, on a job: both held, still there (state §0.446)', method: 'PUT', qs: { id: 'eq1', action: 'checkout' }, body: { checkedOutToId: 'tech_me', checkedOutJobId: 'x1' }, rows: { ...ON, ...FLEET, dispatch_jobs: [JOB] } },
+        { what: 'a unit sent its holder and its job again: its row held, naming both still', method: 'PUT', qs: { id: 'eq1' }, body: { notes: 'Case cracked', checkedOutToId: 'tech_me', checkedOutJobId: 'x1' }, rows: { ...ON, dispatch_equipment: [{ ...FLEET.dispatch_equipment[0], status: 'checked_out', checkedOutToId: 'tech_me', checkedOutJobId: 'x1' }] } },
     ],
     'dispatch-jobs': [
+        // What a save names is held to the end of its batch, and the level it asks for still one of the org's (state §0.446).
+        { what: 'a job naming a level, a crew, a vehicle, a unit and a plan: each held, still there', method: 'POST', qs: {}, body: { id: 'x1', customerId: 'c1', title: 'Tune-up', minLicense: 'Lead', assignedTechId: 'tech_me', coTechIds: ['tech_two'], assignedVehicleId: 'veh1', assignedEquipmentIds: ['eq1'], servicePlanId: 'plan_1' },
+            rows: creating('dispatch_jobs', { ...LEVELS, ...FLEET, ...CUST, dispatch_jobs: [JOB] }) },
+        { what: 'an edit naming a level and a crew: likewise', method: 'PUT', qs: { id: 'x1' }, body: { minLicense: 'Lead', assignedTechId: 'tech_two' }, rows: { ...LEVELS, ...FLEET, dispatch_jobs: [JOB] } },
         { what: 'a job made on a day, its customer told: the notice, the status link and the trail', method: 'POST', qs: {}, body: { id: 'x1', customerId: 'c1', title: 'Tune-up', status: 'scheduled', scheduledDate: '2026-12-28', assignedTechId: 'tech_me' },
             rows: creating('dispatch_jobs', { settings: [{ ...o, extra: { dispatchEnabled: true, customerNotifications: { enabled: true, confirmationEmail: true, confirmationSms: true, statusLink: true } } }], ...TECH, ...CUST, dispatch_jobs: [JOB] }) },
         // New Job as one request (state §0.444), and what its batch opens with.
@@ -66,7 +79,14 @@ export const REACH = {
         { what: 'an Undo of a visit decided again since, under a new id (409)', method: 'DELETE', qs: { id: 'pv_old', customerId: 'c1', planId: 'plan_1', dueDate: '2026-11-20' },
             rows: beaten({ ...ON, dispatch_plan_visits: [{ id: 'pv_new', ...o, customerId: 'c1', planId: 'plan_1', dueDate: '2026-11-20', action: 'skipped' }] }) },
     ],
+    'dispatch-vehicles': [
+        { what: "a vehicle given to a technician: both rows, and the technician's last vehicle (state §0.446)", method: 'PUT', qs: { id: 'veh1' }, body: { assignedTechId: 'tech_two' }, rows: { ...ON, ...FLEET } },
+        { what: 'a vehicle given to no one: its row, and whoever had it', method: 'PUT', qs: { id: 'veh1' }, body: { assignedTechId: null }, rows: { ...ON, ...FLEET } },
+        { what: 'a vehicle sent its technician again: its row held, naming them still', method: 'PUT', qs: { id: 'veh1' }, body: { assignedTechId: 'tech_two' }, rows: { ...ON, ...FLEET, dispatch_vehicles: [{ ...FLEET.dispatch_vehicles[0], assignedTechId: 'tech_two' }] } },
+    ],
     'dispatch-technicians': [
+        { what: 'a technician given a level and a vehicle: the level held, both rows of the vehicle (state §0.446)', method: 'PUT', qs: { id: 'tech_me' }, body: { licenseLevel: 'Lead', assignedVehicleId: 'veh1' }, rows: { ...LEVELS, ...FLEET } },
+        { what: 'a technician given no vehicle: their row, and the vehicle they had', method: 'PUT', qs: { id: 'tech_me' }, body: { assignedVehicleId: null }, rows: { ...ON, ...FLEET } },
         { what: 'a technician made with a login: the member it names, and who holds it', method: 'POST', qs: {}, body: { id: 'tech_ana', firstName: 'Ana', lastName: 'Field', userId: 'usr_ana' },
             rows: creating('dispatch_technicians', { ...ON, users: [ANA], dispatch_technicians: [{ id: 'tech_ana', ...o, userId: 'user_ana', firstName: 'Ana', lastName: 'Field', status: 'active' }] }) },
     ],

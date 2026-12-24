@@ -125,6 +125,7 @@ import { legacyPlansToCreate } from '../src/utils/planLinks.js';
 import { PLAN_CADENCES } from '../src/utils/dispatchWords.js';
 import { heldWords as listHeldWords } from '../src/utils/heldWords.js';
 import { checkDestination } from '../src/utils/outboundUrl.js';
+import { vehicleIdOf, settledPairs } from '../src/utils/vehiclePair.js';
 import { answerOf as settledBody, liveCountsOf, healthChecksOf, cardStateOf, healthSummaryOf, unreadChecksOf, unreadSentenceOf, allClearOf, mfaAnswerRead } from '../src/utils/settingsCards.js';
 
 const ROOT = new URL('../', import.meta.url);
@@ -3252,18 +3253,21 @@ test('Part 8 review fix: Webhooks — WIRING: the toggle drawn busy, titled "Sav
 const VEHICLES = 'src/Tabs/settings/dispatch/DispatchVehiclesDetail.jsx';
 const fleetDelete = async (kind, answer, busy = false) => {
     const v = kind === 'vehicle';
-    const name = v ? 'deleteVehicle' : 'deleteEquipment';
-    const fn = between(code(read(VEHICLES)), `    const ${name} = async () => {`, '\n    };') + '\n    };';
+    // Moved in §0.446: the Delete asks first (its guards and its question RUN in tests/dispatch-panels.test.mjs C1, C2); the request
+    // is a function of its own, sent at the answer.
+    const name = v ? 'deleteVehicle' : 'deleteEquipment', send = v ? 'sendVehicleDelete' : 'sendEquipmentDelete';
+    const fn = [`    const ${name} = () => {`, `    const ${send} = async () => {`].map((at) => between(code(read(VEHICLES)), at, '\n    };') + '\n    };').join('\n');
     const draft = v ? { id: 'veh_1', name: 'Van 1' } : { id: 'eq 1', name: 'Tester', category: 'Testers' };
     const did = { sent: [], said: [], loads: 0, drafts: [], busy: [] };
     // Moved in §0.264 (the unknown-save rule, Part 5): the Delete reads the unknown-save helpers — the real ones.
     // Moved in §0.291: each card has a busy of its own; a Delete while its card's press is out sends nothing (`busy`).
     const del = new Function(v ? 'vDraft' : 'eDraft', v ? 'setVError' : 'setEError', v ? 'setVDraft' : 'setEDraft', v ? 'setVBusy' : 'setEBusy', 'dbFetch',
-        'readRefusal', 'failureWords', 'load', ...U4_NAMES, v ? 'vBusy' : 'eBusy', 'noteToGuard', `${fn}\nreturn ${name};`)(
+        'readRefusal', 'failureWords', 'load', ...U4_NAMES, v ? 'vBusy' : 'eBusy', 'noteToGuard', 'showConfirm', 'heldBy', 'isOut', 'loaded', v ? 'vFrom' : 'eFrom', v ? 'vehicles' : 'equipment', `${fn}\nreturn ${name};`)(
         draft, (x) => did.said.push(x), (x) => did.drafts.push(x), (x) => did.busy.push(x),
         async (url, opts) => { did.sent.push([url, opts.method]); if (answer instanceof Error) throw answer; return answer; },
-        readRefusal, failureWords, async () => { did.loads++; }, ...U4, busy, () => {});
-    await del();
+        readRefusal, failureWords, async () => { did.loads++; }, ...U4, busy, () => {}, (words, run) => { did.run = run; }, () => [], () => false, () => draft, draft, [draft]);
+    del();
+    await did.run?.();
     return did;
 };
 
@@ -3982,7 +3986,7 @@ test('Part 9d: WIRING — Property types\' Remove names customersRead; no count 
     assert.ok(s.includes('count={customersRead ? countOf(t.id) : null}'));
     assert.ok(s.includes("unread={storedIds.has(t.id) && !customersRead ? (usageError ? 'failed' : 'loading') : null}"));
     assert.ok(s.includes('const storedIds = new Set(seeded.map(t => t.id));'), 'the stored types are the ones the settings prop seeded');
-    assert.ok(s.includes('title={removeTitleOf(canRemove, unread)}'));
+    assert.ok(s.includes('title={removeTitleOf(canRemove, unread, last, inUse)}'));   // the last type and one its customers use since §0.446 — RUN in tests/dispatch-panel-controls.test.mjs
     assert.ok(s.includes("{count == null ? '—' : count} in use"), 'never "0 in use" over an unread read');
     order(s, '{usageError && (', '<div role="alert"', '{usageError}</div>', '{types.map((t, i) => (');
     assert.ok(s.includes("const [customersRead, setCustomersRead] = useState(false);"), 'no Remove until usage is read');
@@ -6345,8 +6349,11 @@ test('Part 11: the shift pattern\'s save and the job card\'s update throw the ho
         const did = { sent: [] };
         const start = [{ id: 'dtech_1', workingHours: null }, { id: 'dtech_2' }];
         const raw = stateOf(start), board = stateOf([{ id: 'dtech_1', name: 'Ann', workingHours: {} }, { id: 'dtech_2' }]);   // §0.444: the board's copy too
-        const fn = p10Fn(DISPATCH, '    const saveWorkingHours = async (techId, workingHours) => {', '\n    };', ['dbFetch', 'readRefusal', 'setTechsRaw', ...U4_NAMES, 'setTechs', 'normaliseTech'], 'saveWorkingHours')(
-            p11Fetch(did, answer, { now: 'org_a' }), readRefusal, raw.set, ...U4, board.set, (t) => ({ id: t.id, workingHours: t.workingHours || {} }));
+        // §0.446: the answer put in both lists as the technician form's is (what it does to the vehicles: tests/dispatch-vehicle.test.mjs DV8).
+        const adoptTech = p10Fn(DISPATCH, '    const adoptTech = (saved, sentVehicle) => {', '\n    };', ['techsRaw', 'vehicles', 'setVehicles', 'setTechsRaw', 'setTechs', 'normaliseTech', 'vehicleIdOf', 'settledPairs'], 'adoptTech')(
+            raw.value, [], () => {}, raw.set, board.set, (t) => ({ id: t.id, workingHours: t.workingHours || {} }), vehicleIdOf, settledPairs);
+        const fn = p10Fn(DISPATCH, '    const saveWorkingHours = async (techId, workingHours) => {', '\n    };', ['dbFetch', 'readRefusal', 'adoptTech', ...U4_NAMES], 'saveWorkingHours')(
+            p11Fetch(did, answer, { now: 'org_a' }), readRefusal, adoptTech, ...U4);
         let thrown = null;
         try { await fn('dtech_1', { mon: null }); } catch (e) { thrown = e; }
         return { ...did, said: thrown ? failureWords(thrown) : null, unknown: thrown ? unknownOf(thrown) : null, raw: raw.value, same: raw.value === start, board: board.value };
@@ -6620,12 +6627,16 @@ const spPress = async (name, answer, draft = { id: 'plan_1', name: ' Gold ', cad
     const CADENCES = PLAN_CADENCES;   // the one list since §0.443
     const keepSentNew = new Function('unproven', `${between(spSrc(), '    const keepSentNew = (body) => {', '\n')}\nreturn keepSentNew;`)(unproven);
     // Moved in §0.264 (the unknown-save rule, Part 5): the save and delete read the unknown-save helpers — the real ones.
-    const fn = p10Edited(SP, `    const ${name} = async () => {`, '\n    };', edit, ['draft', 'setError', 'setBusy', 'dbFetch', 'readRefusal', 'failureWords', 'load', 'setDraft', ...U4_NAMES,
-        'busy', 'setSaidPlan', 'unproven', 'keepSentNew', 'heldCreate', 'overStored', 'keptSaid', 'alreadySaid', 'CADENCES', 'setPlans', 'noteToGuard', 'from', 'setFrom'], name)(
+    // Moved in §0.446: the Delete asks first, and an edit sends its changes — with no plan it was opened from (`from` null) the body
+    // whole, as here (its changes RUN in tests/dispatch-panel-controls.test.mjs).
+    const del = name === 'remove', unsure = { current: {} };
+    const fn = p10Edited(SP, del ? '    const remove = () => {' : `    const ${name} = async () => {`, del ? '\n        setBusy(false);\n    };' : '\n    };', edit, ['draft', 'setError', 'setBusy', 'dbFetch', 'readRefusal', 'failureWords', 'load', 'setDraft', ...U4_NAMES,
+        'busy', 'setSaidPlan', 'unproven', 'keepSentNew', 'heldCreate', 'overStored', 'keptSaid', 'alreadySaid', 'CADENCES', 'setPlans', 'noteToGuard', 'from', 'setFrom', 'techChanges', 'unsure', 'keepSentEdit', 'showConfirm'], name)(
         draft, (v) => did.errors.push(v), (v) => did.busy.push(v), p11Fetch(did, () => { if (whileOut) draftNow.set((d) => ({ ...d, ...whileOut })); return answer; }, { now: 'org_a' }), readRefusal, failureWords,
         async () => { did.loads++; if (load) await load(did); }, (u) => { draftNow.set(u); did.drafts.push(draftNow.value); }, ...U4,
-        busy, (v) => did.said.push(v), unproven, keepSentNew, heldCreate, overStored, keptSaid, alreadySaid, CADENCES, did.plans.set, () => {}, null, () => {});   // what the form was filled from: tests/leave-guard.test.mjs LG21, LG22 mount it
-    await fn();
+        busy, (v) => did.said.push(v), unproven, keepSentNew, heldCreate, overStored, keptSaid, alreadySaid, CADENCES, did.plans.set, () => {}, del ? draft : null, () => {},   // what the form was filled from: tests/leave-guard.test.mjs LG21, LG22 mount it
+        techChanges, unsure, (id, sent) => { unsure.current[id] = Object.keys(sent); }, (words, run) => { did.run = run; });
+    await (del ? (fn(), did.run?.()) : fn());
     return did;
 };
 
@@ -6743,8 +6754,8 @@ test('§0.291 Part 11: the service plan\'s Save — a create an earlier press ma
         [["if (shown.differs) setSaidPlan(alreadySaid('The plan', 'created'));", ''], {}, THEIRS, {}],
         [['setDraft(null); setBusy(false); return;', 'setDraft(null); return;'], {}, STORED, {}],
         [['setDraft(null); setBusy(false); return;', 'setBusy(false); return;'], {}, STORED, {}],
-        [['if (unknownOf(err)) keepSentNew(sentNew); ', ''], { description: 'x' }, STORED, {}],
-        [['if (draft._isNew) sentNew = body;', ''], {}, STORED, {}],
+        [['keepSentNew(sentNew); ', ''], { description: 'x' }, STORED, {}],
+        [['if (draft._isNew) sentNew = body;', 'if (draft._isNew) {}'], {}, STORED, {}],
         [["setBusy(true); setError(''); setSaidPlan('');", "setBusy(true); setError('');"], {}, STORED, {}],
         [["bodies = unproven.current[draft.id] || [];", 'bodies = [];'], { description: 'x' }, STORED, {}],
     ]) {
@@ -6818,7 +6829,7 @@ test('Part 11: WIRING — the service plans panel: no "HTTP N" or raw .message; 
     order(between(s, '    const save = async () => {', '\n    };'), '            if (!res.ok) {', "const r = await writeRefusalOf(res, 'Your role cannot change service plans.');",
         "const held = sentNew ? heldCreate(res.status, r.body, 'plan', draft.id) : null;", 'if (!held) throw refusalError(r.words, r.heard);');
     assert.ok(s.includes("if (!res.ok) { const r = await writeRefusalOf(res, 'Your role cannot delete service plans.'); throw refusalError(r.words, r.heard); }"));
-    assert.ok(s.includes("} catch (err) { if (unknownOf(err)) keepSentNew(sentNew); noteToGuard(unknownOf(err) ? 'unknown' : true, from); setError(thrownSaid(err, 'The plan', 'saved')); }") && s.includes("} catch (err) { noteToGuard(unknownOf(err) ? 'delete-unknown' : 'delete-refused'); setError(thrownSaid(err, 'The plan', 'deleted')); }"));
+    assert.ok(s.includes("} catch (err) { if (unknownOf(err)) { keepSentNew(sentNew); if (sentEdit) keepSentEdit(draft.id, sentEdit); } noteToGuard(unknownOf(err) ? 'unknown' : true, from); setError(thrownSaid(err, 'The plan', 'saved')); }") && s.includes("} catch (err) { noteToGuard(unknownOf(err) ? 'delete-unknown' : 'delete-refused'); setError(thrownSaid(err, 'The plan', 'deleted')); }"));
     assert.equal(count(s, 'failureWords(err)'), 3, 'the load, the seed read and each create say failureWords');
 });
 
@@ -13222,7 +13233,7 @@ test('§0.266 / §0.290 / §0.291 Dispatch: a create sent again writes nothing, 
     // The customer.
     order(custPost, "return { statusCode: 400, headers, body: JSON.stringify({ error: 'id and name required' }) };", '\n            const landed = await heldCustomer(orgId, data.id);\n            if (landed) return landed;',
         'const linked = await checkLinks(CUSTOMER_LINKS, data, null, orgId);', 'if (linked.error) return', 'if (data.accountId) {', 'const other = await accountTaken(orgId, data.accountId, data.id);', 'if (other) return takenReply(other);',
-        'await withNumberRetry(async () => {', 'const row = buildRow(await nextCustomerNumber(orgId));', 'const [, [made]] = await db.batch([', 'customersLock(orgId),', 'db.insert(dispatchCustomers).values(row).onConflictDoNothing({ target: dispatchCustomers.id }).returning(),',   // behind the customers' lock since §0.444
+        'await withNumberRetry(async () => {', 'const row = buildRow(await nextCustomerNumber(orgId));', 'const [made] = await heldWrite([...standsOn(orgId, data, null), customersLock(orgId)],', 'db.insert(dispatchCustomers).values(row).onConflictDoNothing({ target: dispatchCustomers.id }).returning());',   // behind the customers' lock since §0.444, and what it names held since §0.446
         '\n            if (!inserted) {\n                const beside = await heldCustomer(orgId, data.id);\n                if (beside) return beside;\n            }', `if (!inserted) ${inUse('customer')}`, "await auditAs(orgId, auth.userId, { action: 'dispatch_customer.created'");
     // The location: its row looked for before its customer is asked (one deleted since is no refusal of a create that landed).
     order(locPost, "return { statusCode: 400, headers, body: JSON.stringify({ error: 'id, customerId, name, address, city required' }) };", '\n                const landed = await heldLocation(orgId, data.id);\n                if (landed) return landed;',
@@ -13249,7 +13260,9 @@ test('§0.266 / §0.290 / §0.291 Dispatch: a create sent again writes nothing, 
     for (const [name, src, fn, table, entity, words, , , refused, asked, who, answered] of FIVE) {
         const post = postOf(src);
         order(post, req(refused), `\n            const landed = await ${fn}(orgId, data.id);\n            if (landed) return landed;`, ...asked,
-            `\n            const [inserted] = await db.insert(${table}).values(row).onConflictDoNothing({ target: ${table}.id }).returning();`,
+            // Moved in §0.446: under a hold of what it names (heldWrite answers the write's own rows) — a plan names nothing that is held.
+            ...(table === 'dispatchServicePlans' ? [`\n            const [inserted] = await db.insert(${table}).values(row).onConflictDoNothing({ target: ${table}.id }).returning();`]
+                : ['\n                [inserted] = await heldWrite(', `db.insert(${table}).values(row).onConflictDoNothing({ target: ${table}.id }).returning()`, 'catch (lost) { return await judgedAgain(lost, event, handler, headers); }']),
             `\n            if (!inserted) {\n                const beside = await ${fn}(orgId, data.id);\n                if (beside) return beside;\n            }`, `\n            if (!inserted) ${inUse(words)}`,
             `\n            await auditAs(orgId, ${who}, { action: '${entity}.created'`, `return { statusCode: 201, headers, body: JSON.stringify({ ${answered} }) };`);
     }
@@ -13308,9 +13321,9 @@ test('§0.268 THE CLASS — no Dispatch POST or PUT reads its row again after it
     // Each write that answers is answered by its own statement: it ends in .returning().
     let answered = 0;
     for (const name of FILES) {
-        for (const m of code(read(`netlify/functions/${name}.mjs`)).matchAll(/const \[\w+\] = await db\.(?:insert|update)\(dispatch\w+\)((?:(?!;\n)[\s\S])*?);\n/g)) {
+        for (const m of code(read(`netlify/functions/${name}.mjs`)).matchAll(/\[\w+\] = await (?:heldWrite\((?:(?!;\n)[\s\S])*?)?db\.(?:insert|update)\(dispatch\w+\)((?:(?!;\n)[\s\S])*?);\n/g)) {
             answered++;
-            assert.ok(m[1].trimEnd().endsWith('.returning()'), `REGRESSION: ${name}: a write answered from nothing — ${m[0].slice(0, 80)}`);
+            assert.match(m[1].trimEnd(), /\.returning\(\)(?:|\)|, \w+Follow\([\w., ]*\)\))$/, `REGRESSION: ${name}: a write answered from nothing — ${m[0].slice(0, 80)}`);
         }
     }
     // Moved in §0.285 (19 → 18): the office's job update answers from its own write through officeWrite — one statement, the
@@ -13319,8 +13332,9 @@ test('§0.268 THE CLASS — no Dispatch POST or PUT reads its row again after it
     // `const [updated] = …` reads `[updated] = …` after a `let`; it still answers from its own write, pinned here by its lines.
     // Moved in §0.444 (17 → 15): the job's create and the customer's each answer from their insert inside a batch — RUN in
     // tests/job-create.test.mjs (JC1, JC14).
-    assert.ok(answered >= 15, `the answered writes scanned (${answered}) — one the scan stops reaching fails here (the §0.268 review)`);
-    assert.ok(code(read('netlify/functions/dispatch-customers.mjs')).includes("                [updated] = await db.update(dispatchCustomers).set(updates)\n                    .where(and(eq(dispatchCustomers.id, id), eq(dispatchCustomers.orgId, orgId))).returning();\n"),
+    // Moved in §0.446 (15 → 17): a write under a hold is heldWrite's, which answers the write's own rows — counted by its shape too.
+    assert.ok(answered >= 17, `the answered writes scanned (${answered}) — one the scan stops reaching fails here (the §0.268 review)`);
+    assert.ok(code(read('netlify/functions/dispatch-customers.mjs')).includes("                [updated] = await heldWrite([...standsOn(orgId, data, held), ...linksAsHeld(orgId, dispatchCustomers, id, data, held, ['preferredTechId'])], db.update(dispatchCustomers).set(updates)\n                    .where(and(eq(dispatchCustomers.id, id), eq(dispatchCustomers.orgId, orgId))).returning());\n"),
         'the customer edit answered from its own write (§0.318: in a try)');
     {
         // Moved in §0.286: officeWrite takes the status the save's screen saw the job in (`fromStatus`); its locked read finds
@@ -13346,12 +13360,12 @@ test('§0.268 THE CLASS — no Dispatch POST or PUT reads its row again after it
     }
     // Moved in §0.289's review: the list read first (coList — a list; a text that is no JSON, one id; JSON text of a list, or of
     // one id; anything else none), then its ids alone compared (idsIn, the units by it too since §0.445 — text and not empty, in order), as jobChanges.js crewOf reads them.
-    order(code(read('netlify/functions/dispatch-jobs.mjs')), "const textIs = (col, none, v) => sql`coalesce(nullif(${col}, ''), ${none}) = ${v}`;",
+    order(code(read('netlify/functions/dispatch-jobs.mjs')), "const textIs = (col, none, v) => sql`coalesce(nullif(${col}, ''), ${none}) = ${v}`;", 'const officeWrite = (');
+    order(code(read('netlify/functions/_dispatchHolds.mjs')),   // moved in §0.446, with what keeps a technician and a unit
         "const coList = (co) => sql`case when jsonb_typeof(${co}) = 'array' then ${co}", "when jsonb_typeof(${co}) <> 'string' then '[]'::jsonb",
         "when not ((${co} #>> '{}') is json) then jsonb_build_array(${co} #>> '{}')", "when jsonb_typeof((${co} #>> '{}')::jsonb) = 'array' then (${co} #>> '{}')::jsonb",
         "when jsonb_typeof((${co} #>> '{}')::jsonb) = 'string' then jsonb_build_array((${co} #>> '{}')::jsonb)", "else '[]'::jsonb end`;",
-        "const idsIn = (co) => sql`coalesce((select jsonb_agg(t.e order by t.n) from jsonb_array_elements(${coList(co)}) with ordinality as t(e, n) where jsonb_typeof(t.e) = 'string' and t.e <> '\"\"'::jsonb), '[]'::jsonb)`;",
-        'const officeWrite = (');
+        "const idsIn = (co) => sql`coalesce((select jsonb_agg(t.e order by t.n) from jsonb_array_elements(${coList(co)}) with ordinality as t(e, n) where jsonb_typeof(t.e) = 'string' and t.e <> '\"\"'::jsonb), '[]'::jsonb)`;");
     // Moved in §0.278: the field update's miss is read again (missedTechJob — the job gone is a 404 there, before its history
     // and notice, THE GUARD tests/owner-writes.test.mjs). Moved in §0.286: the office's too (missedOfficeJob) — the job gone
     // a 404 there, before anything else it says; the bare 404 line it replaced is gone (count 1 -> 0, the office's alone held it).

@@ -78,7 +78,6 @@ export const DispatchCrewsDetail = ({ settings, setSettings, onBack, setSettings
                         held:           t.status === 'inactive',
                         dispatchSkills: t.skills || [],
                         dispatchLicense: t.licenseLevel || null,
-                        hoursCap:       40,
                     })));
                 setTechsRead(true);
             } catch (e) {
@@ -141,7 +140,7 @@ export const DispatchCrewsDetail = ({ settings, setSettings, onBack, setSettings
     const addCrew = () => {
         if (!newCrew.name.trim()) return;
         const id = 'crew_' + crypto.randomUUID();
-        setCrews(prev => [...prev, { id, ...newCrew, members: [], lead: null, activeJobs: 0, hoursWeek: 0 }]);
+        setCrews(prev => [...prev, { id, ...newCrew, members: [], lead: null }]);
         setSelectedId(id);
         setNewCrew(BLANK_CREW);
         setShowAdd(false); setDirty(true);
@@ -156,8 +155,9 @@ export const DispatchCrewsDetail = ({ settings, setSettings, onBack, setSettings
         setCrews(prev => prev.map(c => {
             if (c.id !== selectedId) return c;
             const members = c.members || [];
-            const next = members.includes(userId) ? members.filter(m => m !== userId) : [...members, userId];
-            return { ...c, members: next };
+            if (!members.includes(userId)) return { ...c, members: [...members, userId] };
+            // Its lead, taken off its members, is its lead no more (state §0.446).
+            return { ...c, members: members.filter(m => m !== userId), lead: c.lead === userId ? null : c.lead };
         }));
         setDirty(true);
     };
@@ -169,10 +169,7 @@ export const DispatchCrewsDetail = ({ settings, setSettings, onBack, setSettings
             onCancel={() => { setCrews(JSON.parse(JSON.stringify(saved))); setDirty(false); setSaveError(keptAfterCancel); setShowAdd(false); setNewCrew(BLANK_CREW); reopen(); }}
             primaryAction={handleSave} primaryLabel={saving ? 'Saving…' : 'Save changes'} saving={saving}
             extraActions={
-                <>
-                    <button style={{ padding:'7px 14px', background:T.surface, border:`1px solid ${T.borderStrong}`, borderRadius:T.r, fontSize:12.5, fontWeight:500, color:T.inkMid, cursor:'pointer', fontFamily:T.sans }}>Import preset</button>
                     <button onClick={()=>setShowAdd(true)} style={{ padding:'7px 14px', background:T.ink, color:'#fbf8f3', border:'none', borderRadius:T.r, fontSize:12.5, fontWeight:600, cursor:'pointer', fontFamily:T.sans }}>+ New crew</button>
-                </>
             }>
 
             {/* Disambiguation banner */}
@@ -202,9 +199,6 @@ export const DispatchCrewsDetail = ({ settings, setSettings, onBack, setSettings
                                         ) : null;
                                     })}
                                     {(crew.members || []).length > 4 && <span style={{ fontSize: 10, color: T.inkMuted }}>+{crew.members.length - 4}</span>}
-                                </div>
-                                <div style={{ fontSize: 10.5, color: T.inkMuted, marginTop: 6 }}>
-                                    {crew.activeJobs || 0} jobs · {crew.hoursWeek || 0}h
                                 </div>
                             </div>
                         ))}
@@ -239,7 +233,7 @@ export const DispatchCrewsDetail = ({ settings, setSettings, onBack, setSettings
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 14 }}>
                                 <div style={{ fontSize: 16, fontWeight: 700, color: T.ink, fontFamily: T.sans }}>{selectedCrew.name}</div>
                                 <div style={{ display: 'flex', gap: 6 }}>
-                                    <button onClick={() => { const clone = {...selectedCrew, id:'crew_'+Date.now(), name:selectedCrew.name+' (copy)', members:[]}; setCrews(p=>[...p,clone]); setSelectedId(clone.id); setDirty(true); }}
+                                    <button onClick={() => { const clone = {...selectedCrew, id:'crew_'+Date.now(), name:selectedCrew.name+' (copy)', members:[], lead:null}; setCrews(p=>[...p,clone]); setSelectedId(clone.id); setDirty(true); }}
                                         style={{ padding: '5px 12px', background: T.surface2, border: `1px solid ${T.border}`, borderRadius: T.r, fontSize: 12, cursor: 'pointer', fontFamily: T.sans, color: T.ink }}>Duplicate</button>
                                     <button onClick={() => { setCrews(p=>p.filter(c=>c.id!==selectedId)); setSelectedId(crews.find(c=>c.id!==selectedId)?.id||null); setDirty(true); }}
                                         style={{ padding: '5px 12px', background: T.surface2, border: `1px solid ${T.border}`, borderRadius: T.r, fontSize: 12, cursor: 'pointer', fontFamily: T.sans, color: T.danger }}>Archive</button>
@@ -292,8 +286,8 @@ export const DispatchCrewsDetail = ({ settings, setSettings, onBack, setSettings
                                             <div style={{ fontSize: 13, fontWeight: 700, color: T.ink, fontFamily: T.sans }}>Members</div>
                                             <div style={{ fontSize: 11.5, color: T.inkMuted, fontFamily: T.sans }}>Techs assigned to this crew. Crew lead is starred.</div>
                                         </div>
-                                        <button onClick={() => setShowAddMember(p => !p)}
-                                            style={{ padding: '5px 12px', background: T.surface2, border: `1px solid ${T.borderStrong}`, borderRadius: T.r, fontSize: 12.5, fontWeight: 600, color: T.ink, cursor: 'pointer', fontFamily: T.sans }}>
+                                        <button onClick={() => setShowAddMember(p => !p)} disabled={!techsRead} title={techsRead ? undefined : techsError || 'The technicians are still being read.'}
+                                            style={{ padding: '5px 12px', background: T.surface2, border: `1px solid ${T.borderStrong}`, borderRadius: T.r, fontSize: 12.5, fontWeight: 600, color: T.ink, cursor: techsRead ? 'pointer' : 'default', opacity: techsRead ? 1 : 0.5, fontFamily: T.sans }}>
                                             + Add member
                                         </button>
                                     </div>
@@ -311,19 +305,16 @@ export const DispatchCrewsDetail = ({ settings, setSettings, onBack, setSettings
                                     ) : (
                                         <div style={{ border: `1px solid ${T.border}`, borderRadius: T.r, overflow: 'hidden' }}>
                                             {/* Header */}
-                                            <div style={{ display: 'grid', gridTemplateColumns: '1.4fr 110px 100px 1.2fr 80px 28px', gap: 10, padding: '8px 12px', background: T.surface2, fontSize: 10, fontWeight: 700, color: T.inkMuted, textTransform: 'uppercase', letterSpacing: 0.5, fontFamily: T.sans }}>
-                                                <div>Tech</div><div>Role</div><div>License</div><div>Top skills</div><div>Hours</div><div/>
+                                            <div style={{ display: 'grid', gridTemplateColumns: '1.4fr 110px 100px 1.2fr 28px', gap: 10, padding: '8px 12px', background: T.surface2, fontSize: 10, fontWeight: 700, color: T.inkMuted, textTransform: 'uppercase', letterSpacing: 0.5, fontFamily: T.sans }}>
+                                                <div>Tech</div><div>Role</div><div>License</div><div>Top skills</div><div/>
                                             </div>
                                             {/* Member rows */}
                                             {memberUsers.map((u, i) => {
                                                 const uid = u.id || u.name;
                                                 const isLead = selectedCrew.lead === uid;
                                                 const userSkills = skillsOf(u, skills, 3);
-                                                const hoursUsed = u.hoursThisWeek || 0;
-                                                const hoursCap  = u.hoursCap || 40;
-                                                const over = hoursUsed > hoursCap;
                                                 return (
-                                                    <div key={uid} style={{ display: 'grid', gridTemplateColumns: '1.4fr 110px 100px 1.2fr 80px 28px', gap: 10, padding: '11px 12px', alignItems: 'center', fontSize: 12.5, fontFamily: T.sans, borderTop: i > 0 ? `1px solid ${T.border}` : 'none', background: T.surface }}>
+                                                    <div key={uid} style={{ display: 'grid', gridTemplateColumns: '1.4fr 110px 100px 1.2fr 28px', gap: 10, padding: '11px 12px', alignItems: 'center', fontSize: 12.5, fontFamily: T.sans, borderTop: i > 0 ? `1px solid ${T.border}` : 'none', background: T.surface }}>
                                                         {/* Tech name + avatar */}
                                                         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                                                             <div style={{ width: 30, height: 30, borderRadius: '50%', background: u.held ? T.inkMuted : T.ink, color: '#fbf8f3', fontSize: 10, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
@@ -357,15 +348,6 @@ export const DispatchCrewsDetail = ({ settings, setSettings, onBack, setSettings
                                                                 <span key={s.id} style={{ fontSize: 10, padding: '1px 6px', borderRadius: 8, background: `${s.color}14`, color: s.color, fontWeight: 600, border: `1px solid ${s.color}30` }}>{s.name}</span>
                                                             ))}
                                                             {(u.dispatchSkills||[]).length > 3 && <span style={{ fontSize: 10, color: T.inkMuted }}>+{(u.dispatchSkills||[]).length - 3}</span>}
-                                                        </div>
-                                                        {/* Hours bar */}
-                                                        <div>
-                                                            <div style={{ fontSize: 10.5, fontFamily: 'ui-monospace,Menlo,monospace', color: over ? T.danger : T.inkMid, marginBottom: 2 }}>
-                                                                {hoursUsed}/{hoursCap}h
-                                                            </div>
-                                                            <div style={{ height: 3, background: T.surface2, borderRadius: 2, overflow: 'hidden' }}>
-                                                                <div style={{ height: '100%', width: `${Math.min(hoursUsed/hoursCap,1)*100}%`, background: over ? T.danger : hoursUsed >= hoursCap*0.9 ? T.warn : T.ok }}/>
-                                                            </div>
                                                         </div>
                                                         {/* Kebab — remove from crew */}
                                                         <button onClick={() => toggleMember(uid)}

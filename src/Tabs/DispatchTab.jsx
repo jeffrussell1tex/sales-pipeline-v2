@@ -19,7 +19,8 @@ import { heldCreate, overStored, keptSaid } from '../utils/createResend.js';
 import { notFreedWords, maybeFreedWords } from '../utils/dispatchUnassign.js';
 // Plan recurrence and agreement renewals — pure, shared with the hourly
 // pipeline-alerts job (state §0.110).
-import { planVisitState, buildVisitQueue, buildRenewalQueue, renewedExpiry } from '../utils/planVisits.js';
+import { planVisitState, buildVisitQueue, buildRenewalQueue, renewedExpiry, coveredBy } from '../utils/planVisits.js';
+import { vehicleIdOf, settledPairs } from '../utils/vehiclePair.js';   // whose vehicle is whose, one rule (state §0.446)
 import { defaultWorkWeek, DEFAULT_SHIFT_HOURS } from '../utils/workWeek.js';
 import { hoursRefusal, weekRefusal } from '../utils/dayHours.js';
 import { to12h } from '../utils/customerNotifications.js';
@@ -162,14 +163,16 @@ const prioColor = (p) => ({ emergency: T.danger, high: T.warn, normal: T.inkMid,
 //
 // Three fields are deliberately NOT written to the form:
 //   • equip   — free text ("Recovery cart, spares"); the only job-side
-//               counterpart is equipmentIds, an array of equipment FK ids.
+//               counterpart is equipmentIds, which holds equipment CATEGORIES,
+//               an older name (a job's units are assignedEquipmentIds).
 //               It is shown to the dispatcher instead of being written.
 //   • ctype   — populated from settings.customerTypes, which is the CRM account
 //               vocabulary, not dispatch_customers.customerType (a fixed enum of
 //               commercial/residential/industrial/government). The two never
 //               match, so matching a template to a customer by type is not
 //               possible until that vocabulary is reconciled.
-//   • autojob — no auto-create-on-Closed-Won exists anywhere in the codebase.
+//   • autojob — an older template's: no auto-create-on-Closed-Won exists anywhere
+//               in the codebase, and since §0.446 no screen sets it.
 //
 // Values that no longer exist in the org's current vocabulary are reported as
 // skipped rather than written. A minLicense the org has since renamed would
@@ -750,7 +753,8 @@ const scoreTech = (tech, job, allJobs, skills, avail = {}) => {
     // Vehicle class (3pts).
     //
     // Unlike equipment, a vehicle requirement is NOT a job-level shortage — a
-    // vehicle attaches to a technician (dispatch_vehicles.assignedTechId), so
+    // vehicle attaches to a technician (their own assignedVehicleId, else the
+    // vehicle's assignedTechId: src/utils/vehiclePair.js), so
     // "needs a bucket truck" filters WHO can serve the job. That makes it a
     // per-technician blocker, which is why it lives here and equipment does not.
     //
@@ -769,7 +773,7 @@ const scoreTech = (tech, job, allJobs, skills, avail = {}) => {
             score += 3;
             why.push(`${labelise(myVehicle.type)} · ${myVehicle.name}`);
         }
-    } else if (tech.vehicle) {
+    } else if (myVehicle) {   // one that was deleted earns nothing (state §0.446)
         score += 3;
     }
 
@@ -3138,9 +3142,9 @@ const CustomersView = ({ customers, accounts, techs, jobs, plans, planVisits, pr
     const presentation = React.useMemo(() => planPresentation(plans, customers), [plans, customers]);
     const presOf = (c) => presentationFor(c, presentation);
 
+    const planOf = (c) => (plans || []).find(p => p.id === c.servicePlanId);
     const renewalDays = (c) => {
-        const covered = !!c.servicePlanId || (c.serviceAgreement && c.serviceAgreement !== 'none');
-        if (!covered || !c.agreementExpiry) return null;
+        if (!coveredBy(c, planOf(c)) || !c.agreementExpiry) return null;
         return daysBetween(todayStr, c.agreementExpiry);
     };
 
@@ -3197,9 +3201,9 @@ const CustomersView = ({ customers, accounts, techs, jobs, plans, planVisits, pr
     const clearAll = () => { setFPlans(new Set()); setFTypes(new Set()); setFHistory(new Set()); setFAttention(new Set()); };
 
     // Header ledger.
-    const underContract = (customers || []).filter(c => c.servicePlanId);
+    const underContract = (customers || []).filter(c => coveredBy(c, planOf(c)));
     const contractARR = underContract.reduce((s, c) => {
-        const p = (plans || []).find(x => x.id === c.servicePlanId);
+        const p = planOf(c);
         return s + (p ? annualPlanValue(p) : 0);
     }, 0);
 
@@ -3838,9 +3842,12 @@ const TechniciansView = ({ techsRaw, users, vehicles, skills, certs, licenseLeve
             // (the pick sent their app id), the row's updatedAt moved, a create is new no more — the form read as
             // unsaved after every save. Nothing changed it while the save was out (set, the picker and guarded
             // hold still), so the answer is this form's.
-            if (saved) opened.current = saved;
+            // Their vehicle is the tab's to say: the vehicle's own side may name them, which this row does not say (state §0.446).
+            const has = saved ? onSaved(saved, 'assignedVehicleId' in sent) : null;
+            const taken = saved && { ...saved, assignedVehicleId: has || null };
+            if (saved) opened.current = taken;
             if (saved) delete unsure.current[saved.id];   // proved: the row it answered is what the next save reads against
-            if (saved) { onSaved(saved); setDraft({ ...saved }); setSelectedId(saved.id); }
+            if (saved) { setDraft({ ...taken }); setSelectedId(saved.id); }
             ended('landed', draft.id);
             const msg = draft._isNew ? 'Technician created' : 'Saved';
             if (shownRef.current) setStatus({ kind: 'ok', msg }); else sayLeft(`${msg}.`);
@@ -6255,10 +6262,14 @@ export default function DispatchTab() {
 
     // ── DB-backed state ───────────────────────────────────────────────────────
     const [jobs,       setJobs]       = useState([]);
-    const [techs,      setTechs]      = useState([]);
+    const [techsLoaded, setTechs]     = useState([]);
     const [vehicles,   setVehicles]   = useState([]);
     // Raw technician rows (userId, rates, notes) for the Technicians editor.
     const [techsRaw,   setTechsRaw]   = useState([]);
+    // Each with the vehicle the pair's rule gives them (vehiclePair.js, state §0.446) — the editor's rows, and the board's.
+    // One given in Settings alone left its technician blocked: "No vehicle assigned".
+    const techsPaired = useMemo(() => techsRaw.map(t => ({ ...t, assignedVehicleId: vehicleIdOf(t, vehicles, techsRaw) })), [techsRaw, vehicles]);
+    const techs = useMemo(() => techsLoaded.map(t => ({ ...t, vehicle: techsPaired.find(p => p.id === t.id)?.assignedVehicleId ?? null })), [techsLoaded, techsPaired]);
     const [jobsRaw,    setJobsRaw]    = useState([]);
     const [techBusyIds, setTechBusyIds] = useState([]);   // a technician's jobs with a press out: one's answer frees its own alone
     const [blocks,     setBlocks]     = useState([]);
@@ -7071,6 +7082,29 @@ export default function DispatchTab() {
         if (keptBlock.current === id) { keptBlock.current = null; setUnassignError(''); }
     };
 
+    // A technician as the server answered a save of them (state §0.446) — the form's, or the shift pattern's — into both copies.
+    // One that says which vehicle they have, by the save or by a row that names another than it did here (moved elsewhere): their
+    // row alone says it from then on, and no loaded vehicle names them. A save that did not touch it, and a row that reads as it
+    // did, moved none: one the vehicle's side alone names stands. Answers the vehicle they have, for the form.
+    const adoptTech = (saved, sentVehicle) => {
+        const was = techsRaw.find(t => t.id === saved.id);
+        const moved = sentVehicle || (was?.assignedVehicleId || null) !== (saved.assignedVehicleId || null);
+        const left = (list) => (!moved ? list : settledPairs(list, techsRaw).map(v => (v.assignedTechId === saved.id ? { ...v, assignedTechId: null } : v)));
+        setVehicles(left);
+        setTechsRaw(prev => {
+            const i = prev.findIndex(t => t.id === saved.id);
+            if (i === -1) return [...prev, saved];
+            const next = [...prev]; next[i] = saved; return next;
+        });
+        setTechs(prev => {
+            const norm = normaliseTech(saved);
+            const i = prev.findIndex(t => t.id === saved.id);
+            if (i === -1) return [...prev, norm];
+            const next = [...prev]; next[i] = { ...prev[i], ...norm }; return next;
+        });
+        return vehicleIdOf(saved, left(vehicles), techsRaw);
+    };
+
     const saveWorkingHours = async (techId, workingHours) => {
         const res = await dbFetch('/.netlify/functions/dispatch-technicians?id=' + encodeURIComponent(techId), {
             method: 'PUT', headers: { 'Content-Type': 'application/json' },
@@ -7080,8 +7114,7 @@ export default function DispatchTab() {
         if (!res.ok) { const r = await writeRefusalOf(res); throw refusalError(r.words, r.heard); }
         const data = await res.json().catch(() => null);
         if (!data?.technician) throw saidError('The hours were saved, but the answer couldn’t be read. Refresh to see them.');
-        setTechsRaw(prev => prev.map(t => t.id === techId ? data.technician : t));
-        setTechs(prev => prev.map(t => t.id === techId ? { ...t, ...normaliseTech(data.technician) } : t));   // and the board's copy (state §0.444)
+        adoptTech(data.technician, false);   // the board's copy too (state §0.444)
     };
 
     // Field update. The server enforces the whitelist; this only sends fields it
@@ -7574,23 +7607,11 @@ export default function DispatchTab() {
                         onSaveHours={oneSchedule(saveWorkingHours)} locked={scheduleLocked}
                         onSaid={sayAbove} showConfirm={showConfirm}/>
                 ) : view === 'techs' ? (
-                    <TechniciansView techsRaw={techsRaw} users={settings?.users || []}
+                    <TechniciansView techsRaw={techsPaired} users={settings?.users || []}
                         vehicles={vehicles} skills={skills} certs={settings?.dispatchCerts || []} licenseLevels={licLevels}
                         confirmDiscard={confirmDiscard}
                         onSaid={text => sayAbove({ text })}
-                        onSaved={saved => {
-                            setTechsRaw(prev => {
-                                const i = prev.findIndex(t => t.id === saved.id);
-                                if (i === -1) return [...prev, saved];
-                                const next = [...prev]; next[i] = saved; return next;
-                            });
-                            setTechs(prev => {
-                                const norm = normaliseTech(saved);
-                                const i = prev.findIndex(t => t.id === saved.id);
-                                if (i === -1) return [...prev, norm];
-                                const next = [...prev]; next[i] = { ...prev[i], ...norm }; return next;
-                            });
-                        }}/>
+                        onSaved={adoptTech}/>
                 ) : view === 'due' ? (
                     <ServiceDueView rows={visitQueue} renewals={renewalQueue} exceptions={exceptionVisits} today={todayYmd}
                         onStart={startPlanVisit}

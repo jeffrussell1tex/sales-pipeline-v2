@@ -3295,7 +3295,7 @@ test('S12 — the pins: the dialog\'s words (J-B11, JB3-2), still saving (JB3-8)
     }
 
     // One save at a time, on every converted file that registers with the leave guard (JB3-10): a draft panel's guard
-    // save is `const <handler> = once(async …)` — under useCallback for Property types. The Sales Manager's guard runs
+    // save is `const <handler> = once(async …)`. The Sales Manager's guard runs
     // saveAdminDrafts, and each save it awaits is one flight of its own (flightFault) — the quotas' (state §0.203), the
     // commission plan's and the SPIFF board's (state §0.228): pressed while a card's own Save was out, the guard's sent
     // the same draft with the same draft-start token and was refused by it.
@@ -3329,11 +3329,10 @@ test('S12 — the pins: the dialog\'s words (J-B11, JB3-2), still saving (JB3-8)
         });
     }
     assert.equal(guarded, B3A_FILES.length + 2, "every guarded file read — B-3a's panels, the member's page and the Sales Manager");
-    let deps = null;
-    walk(astOf(read(PROPERTY_TYPES)).program, (n) => {
-        if (n.type === 'VariableDeclarator' && n.id.name === 'handleSave' && isCall(n.init) && calleeName(n.init) === 'useCallback') deps = n.init.arguments[1];
-    });
-    assert.deepEqual(deps?.elements?.map((e) => e.name), ['types', 'setSettings', 'opened', 'landed', 'panelStale'], 'REGRESSION: a memo over an old opened — the save names the tokens of a mount before its last landing');
+    // Property types' was a memo; made anew each render since §0.446, as every other panel's.
+    let own = null;
+    walk(astOf(read(PROPERTY_TYPES)).program, (n) => { if (n.type === 'VariableDeclarator' && n.id.name === 'handleSave' && isCall(n.init)) own = calleeName(n.init); });
+    assert.equal(own, 'once', 'REGRESSION: a memo over an old opened — the save names the tokens of a mount before its last landing');
 
     // JB3-6: a Save waits for an edit, and for the save out. JB3-7a: Cancel clears App's unsaved flag too.
     const elements = (f) => {

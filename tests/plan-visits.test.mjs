@@ -8,7 +8,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-    planVisitState, buildVisitQueue, renewalState, buildRenewalQueue, renewedExpiry,
+    planVisitState, buildVisitQueue, renewalState, buildRenewalQueue, renewedExpiry, coveredBy,
     addDaysStr, addMonthsStr, daysBetween, isYmd, DEFAULT_RENEWAL_LEAD_DAYS,
 } from '../src/utils/planVisits.js';
 
@@ -130,6 +130,22 @@ test('renewalState: no agreement end, not covered, a malformed date, or do-not-s
     assert.equal(renewalState(cust({ agreementExpiry: '2026-09-20', doNotService: true }), plan(), TODAY).state, 'none');
     // A legacy free-text agreement with no plan row still renews, on the default lead.
     assert.equal(renewalState(cust({ servicePlanId: null, serviceAgreement: 'gold', agreementExpiry: '2026-10-15' }), null, TODAY).state, 'expiring');
+});
+
+test('coveredBy: a plan that is there, or the old label — a plan gone is no contract (§0.446)', () => {
+    assert.equal(coveredBy(cust(), plan()), true);
+    assert.equal(coveredBy(cust(), plan({ active: false })), true, 'retired, still there');
+    assert.deepEqual([undefined, null].map((gone) => coveredBy(cust(), gone)), [false, false], 'the id alone covers nobody');
+    assert.equal(coveredBy(cust({ servicePlanId: null, serviceAgreement: 'gold' }), null), true, 'the old label alone');
+    assert.deepEqual(['none', '', null].map((label) => coveredBy(cust({ servicePlanId: null, serviceAgreement: label }), null)), [false, false, false]);
+    assert.equal(coveredBy(null, null), false);
+});
+
+test('a customer whose plan was deleted has no renewal: neither its state nor its row in the queue (§0.446)', () => {
+    const c = cust({ agreementExpiry: '2026-10-15', serviceAgreement: 'none' });
+    assert.deepEqual(renewalState(c, null, TODAY), { state: 'none' }, 'REGRESSION: chased for ever by the id of a plan that is gone');
+    const rows = buildRenewalQueue([c, cust({ id: 'old', agreementExpiry: '2026-10-15', serviceAgreement: 'gold' })], [plan({ id: 'plan_other' })], TODAY);
+    assert.deepEqual(rows.map(r => [r.customer.id, r.plan, r.leadDays]), [['old', null, 60]], 'the old label still renews, on the default lead');
 });
 
 test('buildRenewalQueue: expiring and expired only, earliest end date first', () => {

@@ -149,7 +149,7 @@ test("THE GUARD: every Dispatch write path asks the links it names anew — afte
         '            const login = await loginOf(orgId, data.id, data, null);',
         "            if (login.status) return { statusCode: login.status, headers, body: JSON.stringify({ error: login.error, field: login.field }) };",
         '                userId:           login.keep ? null : login.userId,',
-        'await db.insert(dispatchTechnicians).values(row).onConflictDoNothing({ target: dispatchTechnicians.id }).returning();'), 'the create asks its vehicle and login with nothing held');
+        '[inserted] = await heldWrite(standsOn(orgId, gate.extra, data, null),', 'db.insert(dispatchTechnicians).values(row).onConflictDoNothing({ target: dispatchTechnicians.id }).returning(), vehiclesFollow('), 'the create asks its vehicle and login with nothing held');
     // §0.291: the technician answered for a taken id names its login's member too, read in this org — the screen reads the login
     // as one value (the member's app id picked, their Clerk identity stored), and an answer without it reads as another login than the one sent.
     assert.ok(inOrder(t, 'async function heldTechnician(orgId, id) {', '    const memberId = held ? await memberIdOf(orgId, held.userId) : null;', 'technician: normalise({ ...held, memberId })', '\n}'), "the held technician's member");
@@ -172,8 +172,8 @@ test("THE GUARD: every Dispatch write path asks the links it names anew — afte
         && t.includes('JSON.stringify({ technician: normalise({ ...inserted, memberId }) })') && t.includes('JSON.stringify({ technician: normalise({ ...updated, memberId: memberNow }) })')
         // Read BEFORE the write, by order (the §0.268 review: includes() alone let it move after); a kept login another save
         // moved in between is read again for the login the row holds.
-        && t.indexOf('const memberId = await memberIdOf(orgId, row.userId);') < t.indexOf('const [inserted] = await db.insert(dispatchTechnicians)')
-        && t.indexOf("const memberId = await memberIdOf(orgId, 'userId' in updates ? updates.userId : current.userId);") < t.indexOf('const [updated] = await db.update(dispatchTechnicians)')
+        && t.indexOf('const memberId = await memberIdOf(orgId, row.userId);') < t.indexOf('[inserted] = await heldWrite(standsOn(orgId, gate.extra, data, null),')
+        && t.indexOf("const memberId = await memberIdOf(orgId, 'userId' in updates ? updates.userId : current.userId);") < t.indexOf('[updated] = await heldWrite(standsOn(orgId, gate.extra, data, current), db.update(dispatchTechnicians)')
         && t.includes("const memberNow = updated.userId === ('userId' in updates ? updates.userId : current.userId) ? memberId")
         && t.includes(': await memberIdOf(orgId, updated.userId).catch(() => null);'),
         "a create's and an update's answer name the member, as the list does — the screen puts the answer in its list and its draft (a login just linked showed as no member's)");
@@ -183,8 +183,8 @@ test("THE GUARD: every Dispatch write path asks the links it names anew — afte
     // Reversed in §0.291: an upsert, its technician held from the row it wrote over; a create only now, nothing held.
     assert.ok(inOrder(v, '            const landed = await heldVehicle(orgId, data.id);', '            if (landed) return landed;',
         '            const linked = await checkLinks(VEHICLE_LINKS, data, null, orgId);', REFUSE, '            const row = {',
-        'await db.insert(dispatchVehicles).values(row).onConflictDoNothing({ target: dispatchVehicles.id }).returning();'), 'the create asks its technician with nothing held');
-    assert.ok(inOrder(v, "            if (['assignedTechId', 'type', 'status'].some((k) => k in data)) {", "                const [held] = await db.select({ id: dispatchVehicles.id, assignedTechId: dispatchVehicles.assignedTechId, type: dispatchVehicles.type, status: dispatchVehicles.status })",   // its words too (state §0.443)
+        '[inserted] = await heldWrite(standsOn(orgId, data, null),', 'db.insert(dispatchVehicles).values(row).onConflictDoNothing({ target: dispatchVehicles.id }).returning(), techniciansFollow('), 'the create asks its technician with nothing held');
+    assert.ok(inOrder(v, "            if (['assignedTechId', 'type', 'status'].some((k) => k in data)) {", "                [held] = await db.select({ id: dispatchVehicles.id, assignedTechId: dispatchVehicles.assignedTechId, type: dispatchVehicles.type, status: dispatchVehicles.status })",   // its words too (state §0.443)
         '                const linked = await checkLinks(VEHICLE_LINKS, data, held, orgId);', REFUSE, '            const updates = { updatedAt: new Date() };'), 'the update');
 
     const e = fn('dispatch-equipment');
@@ -192,10 +192,10 @@ test("THE GUARD: every Dispatch write path asks the links it names anew — afte
     // Reversed in §0.291: an upsert, its holder held from the row it wrote over; a create only now, nothing held.
     assert.ok(inOrder(e, '            const landed = await heldEquipment(orgId, data.id);', '            if (landed) return landed;',
         '            const linked = await checkLinks(EQUIPMENT_LINKS, data, null, orgId);', REFUSE, '            const row = {',
-        'await db.insert(dispatchEquipment).values(row).onConflictDoNothing({ target: dispatchEquipment.id }).returning();'), 'the create asks its holder with nothing held');
+        '[inserted] = await heldWrite(standsOn(orgId, row.id, data, null),', 'db.insert(dispatchEquipment).values(row).onConflictDoNothing({ target: dispatchEquipment.id }).returning());'), 'the create asks its holder with nothing held');
     assert.ok(inOrder(e, "            const named = action === 'checkin' ? null : data;",
         "            if (named && (EQUIPMENT_LINKS.some((l) => l.key in named) || (!action && 'status' in named))) {",   // an edit's status too (state §0.443)
-        '                const [held] = await db.select({ id: dispatchEquipment.id, checkedOutToId: dispatchEquipment.checkedOutToId, checkedOutJobId: dispatchEquipment.checkedOutJobId, status: dispatchEquipment.status })',
+        '                [held] = await db.select({ id: dispatchEquipment.id, checkedOutToId: dispatchEquipment.checkedOutToId, checkedOutJobId: dispatchEquipment.checkedOutJobId, status: dispatchEquipment.status })',
         '                const linked = await checkLinks(EQUIPMENT_LINKS, named, held, orgId);', REFUSE,
         "            if (action === 'checkout') {"), 'a check-out and an edit name what they send (a holder a check-out leaves out is cleared, not asked); a check-in nothing — before the write');
 
@@ -204,13 +204,13 @@ test("THE GUARD: every Dispatch write path asks the links it names anew — afte
     // Reversed in §0.290: the create read the plan and technician the customer it would write over held; it is a create only —
     // the held look (this org's), then its account, plan and technician asked with nothing held, refused before the insert.
     assert.ok(inOrder(c, '            const landed = await heldCustomer(orgId, data.id);', '            if (landed) return landed;', '            const linked = await checkLinks(CUSTOMER_LINKS, data, null, orgId);', REFUSE,
-        '            Object.assign(data, linked.set);', 'db.insert(dispatchCustomers).values(row).onConflictDoNothing({ target: dispatchCustomers.id }).returning(),'), 'the create asks its plan and technician with nothing held');
+        '            Object.assign(data, linked.set);', 'await heldWrite([...standsOn(orgId, data, null), customersLock(orgId)],', 'db.insert(dispatchCustomers).values(row).onConflictDoNothing({ target: dispatchCustomers.id }).returning());'), 'the create asks its plan and technician with nothing held');
     // A location's customer is asked after its held look and before its insert, as it was before its upsert.
     assert.ok(inOrder(c, '                const landed = await heldLocation(orgId, data.id);', '                if (landed) return landed;', '                const [ownCust] = await db.select({ id: dispatchCustomers.id }).from(dispatchCustomers)',
         '.where(and(eq(dispatchCustomers.id, data.customerId), eq(dispatchCustomers.orgId, orgId)));', "if (!ownCust) return { statusCode: 404, headers, body: JSON.stringify({ error: 'Customer not found' }) };",
         'await db.insert(dispatchServiceLocations).values(row)', '.onConflictDoNothing({ target: dispatchServiceLocations.id }).returning();'), "a location's create, in order");
     assert.ok(inOrder(c, '            if ([...CUSTOMER_LINKS, ...CUSTOMER_LISTS].some((l) => l.key in data) || \'contactEmail\' in data) {',
-        '                const [held] = await db.select({ accountId: dispatchCustomers.accountId, servicePlanId: dispatchCustomers.servicePlanId,',
+        '                [held] = await db.select({ accountId: dispatchCustomers.accountId, servicePlanId: dispatchCustomers.servicePlanId,',
         '                    preferredTechId: dispatchCustomers.preferredTechId, customerType: dispatchCustomers.customerType, contactEmail: dispatchCustomers.contactEmail }).from(dispatchCustomers)'),
         "an update naming any of its links, or its type (§0.410), or its email (§0.430), reads all five it holds");
 
@@ -235,7 +235,7 @@ test("THE GUARD: every Dispatch write path asks the links it names anew — afte
     // with it, nothing written — so nothing re-points one; and the PUT's own field list still holds neither.
     assert.ok(inOrder(b, '            const landed = await heldBlock(orgId, data.id);', '            if (landed) return landed;',
         '            const linked = await checkLinks(BLOCK_LINKS, data, null, orgId);', REFUSE, '            const row = {',
-        'await db.insert(dispatchScheduleBlocks).values(row).onConflictDoNothing({ target: dispatchScheduleBlocks.id }).returning();'),
+        "[inserted] = await heldWrite(linksStill(orgId, BLOCK_LINKS, data, null, ['technician']),", 'db.insert(dispatchScheduleBlocks).values(row).onConflictDoNothing({ target: dispatchScheduleBlocks.id }).returning());'),
         'the create asks its technician with nothing held');
     assert.ok(b.includes("            ['blockType', 'title', 'startDate', 'endDate', 'startTime', 'endTime', 'allDay', 'notes']\n                .forEach(f => { if (f in data) updates[f] = data[f]; });"),
         "a block stays with its technician, and its author is the create's: the PUT writes neither");
@@ -270,7 +270,7 @@ test("THE GUARD: every Dispatch write path asks the links it names anew — afte
 
     for (const [name, n] of [['dispatch-jobs', 2], ['dispatch-technicians', 2], ['dispatch-vehicles', 2], ['dispatch-equipment', 2], ['dispatch-customers', 2], ['dispatch-plan-visits', 1], ['dispatch-schedule-blocks', 2], ['dispatch-service-plans', 2]]) {   // a block's: its create, and since §0.322 its edit's type
         assert.equal(count(fn(name), REFUSE), n, `${name}: each check's refusal answered`);
-        assert.ok(fn(name).includes("import { checkLinks } from './_links.mjs';"), name);
+        assert.match(fn(name), /import \{ checkLinks\b[^}]*\} from '\.\/_links\.mjs';/, name);
     }
     // Since §0.291 no Dispatch create reads a row it would write over: nothing is held from one, so every link it names is asked.
     for (const name of ['dispatch-jobs', 'dispatch-technicians', 'dispatch-vehicles', 'dispatch-equipment', 'dispatch-customers', 'dispatch-plan-visits', 'dispatch-schedule-blocks', 'dispatch-service-plans']) {
@@ -345,7 +345,7 @@ test("THE GUARD: the Technicians screen picks a member by their app id and shows
     assert.ok(inOrder(d, '        if (draft && ((draft._isNew && selectedId == null) || draft.id === selectedId)) return;',
         '    const set = (k, v) => { if (saving) return; setDraft(d => ({ ...d, [k]: v })); };',
         '    const edited = draftIsDirty(draft, (techsRaw || []).find(t => t.id === draft?.id));', '    const guarded = (action) => {', '        if (saving) return;', '        if (edited) {',
-        '            if (saved) { onSaved(saved); setDraft({ ...saved }); setSelectedId(saved.id); }',
+        '            if (saved) { setDraft({ ...taken }); setSelectedId(saved.id); }',
         '                                onChange={e => { if (saving) return; const v = e.target.value; setDraft(d => { const row = (techsRaw || []).find(t => t.id === d.id);'),
         "while a save is out the form holds still and stays on its technician — no field, chip or pick changes it, no list pick or '+ New' leaves it — so the answer is the form's own, taken whole: the login stored and the row's updatedAt, its words with it; a new form gives way to a technician picked (the form read as unsaved after every save; the re-checks: a change typed during the save was overwritten, a technician re-opened got its old values back, 'Saved' landed under another form)");
     assert.ok(!d.includes('draftRef'), 'no answer-time merge: nothing to merge');

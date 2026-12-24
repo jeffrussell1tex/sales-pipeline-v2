@@ -128,8 +128,8 @@ test('R3 — the settings PUT: what the save loaded read off the body, the read,
         'const upsert = db.insert(settings)',
         'const renaming = renames.map(',
         'if (putSeam.beforeWrite) await putSeam.beforeWrite();',
-        'try { [landed, ...renamedRows] = (await db.batch([...locked, upsert, ...renaming, ...carrying, ...levelCarrying])).slice(locked.length); }',   // a licence level's rename too (§0.324)
-        'catch (err) { if (!lostFirstInsert(err)) throw err; }',
+        'try { [landed, ...renamedRows] = (await db.batch([...locked, upsert, ...ungiven, ...renaming, ...carrying, ...levelCarrying])).slice(locked.length); }',   // a licence level's rename too (§0.324)
+        'catch (err) { if (!lostFirstInsert(err) && !batchLost(err)) throw err; }',   // a level taken as it was dropped, or a deadlock with the write that took it (§0.446)
         'if (!landed.length) {',
         'const moved = compared.filter((k) => (revsOf(now?.extra)[k] ?? null) !== (readRevs[k] ?? null));',
         'if ((!sent.checked || !moved.some((k) => sentKeys.includes(k))) && retry < 2) return handle(event, retry + 1);',
@@ -203,7 +203,7 @@ test('R5 — _settingsRevs.mjs: the row as an object; tokens merged nested and l
 
 test('R6 — every other writer merges only its keys: the removal and the restore\'s clean-up with tokens, the restore minting every token, Train now and integration requests guarded on what they read', () => {
     const l = code(read('netlify/functions/_links.mjs'));
-    assert.ok(l.includes("import { revsMinted } from '../../src/utils/settingsRevs.js';") && l.includes("import { mintRev, extraPatched } from './_settingsRevs.mjs';"));
+    assert.ok(l.includes("import { revsMinted, revsOf } from '../../src/utils/settingsRevs.js';") && l.includes("import { mintRev, extraPatched, revUnchanged } from './_settingsRevs.mjs';"));
     assert.equal(count(l, 'extraPatched('), 2, 'the removal and the restore\'s clean-up');
     assert.doesNotMatch(l, /coalesce\(\$\{settings\.extra\}, '\{\}'::jsonb\) \|\|/, 'REGRESSION: a settings write with no token');
     const b = code(read('netlify/functions/backup.mjs'));
