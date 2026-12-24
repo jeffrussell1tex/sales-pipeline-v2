@@ -62,21 +62,21 @@ const mineSrc = between(read('src/Tabs/DispatchTab.jsx'), '    const updateMyJob
 const runMine = async (status, body) => {
     let jobs = [{ id: 'j1', status: 'on_site' }, { id: 'j2', status: 'scheduled' }];
     const busy = [];
-    const fn = new Function('setTechBusyId', 'dbFetch', 'writeRefusalOf', 'landedBefore', 'setJobsRaw', 'refusalError', `${mineSrc}\n    };\nreturn updateMyJob;`)(
-        (v) => busy.push(v), async () => ({ ok: status < 300, status, json: async () => body, headers: { get: () => 'application/json' } }),
+    let out = ['j2'];   // another job's press, still out
+    const fn = new Function('presses', 'setTechBusyIds', 'dbFetch', 'writeRefusalOf', 'landedBefore', 'setJobsRaw', 'refusalError', `${mineSrc}\n    };\nreturn updateMyJob;`)(
+        { current: 0 }, (f) => { out = f(out); busy.push(out); }, async () => ({ ok: status < 300, status, json: async () => body, headers: { get: () => 'application/json' } }),
         writeRefusalOf, landedBefore, (f) => { jobs = typeof f === 'function' ? f(jobs) : f; }, refusalError);
     let thrown = null;
     try { await fn('j1', { status: 'completed' }); } catch (e) { thrown = e; }
     return { jobs, thrown, busy };
 };
 
-test('THE GUARD (the review): the technician\'s job cards are listed by a component at module scope — never one made inside TechnicianView, which remounted every card on each press, losing its words and typed notes; a Complete\'s typed words stay drawn when refused', () => {
+test('THE GUARD (the review): the technician\'s job cards are listed by a component at module scope — never one made inside TechnicianView, which remounted every card on each press, losing its words and typed notes; a Complete\'s typed words stay drawn when refused (run since §0.445: tests/tech-page.test.mjs)', () => {
     const tab = read('src/Tabs/DispatchTab.jsx');
     const view = between(tab, 'const TechnicianView = (', '\n};\n');
     assert.ok(!/\bconst\s+[A-Z]\w*\s*=\s*\(/.test(view.slice('const TechnicianView = ('.length)), 'REGRESSION: a component defined inside TechnicianView');
-    assert.ok(tab.includes('const TechJobSection = ({ title, list, empty, custName, blocks, onUpdate, busyId }) => (') && tab.indexOf('const TechJobSection = ({ title, list, empty, custName, blocks, onUpdate, busyId }) => (') < tab.indexOf('const TechnicianView = ('));
+    assert.ok(tab.includes('const TechJobSection = ({ title, list, empty, custName, cards, onCard, onUpdate, busyIds }) => (') && tab.indexOf('const TechJobSection = ({ title, list, empty, custName, cards, onCard, onUpdate, busyIds }) => (') < tab.indexOf('const TechnicianView = ('));
     assert.equal((view.match(/<TechJobSection /g) || []).length, 4);
-    assert.ok(tab.includes("{(job.status === 'on_site' || done || completion !== (job.completionNotes || '')) && ("));
 });
 
 test('RUN: the job card — a move refused as stale puts the job as stored on the card (its buttons what it now offers) and says the server\'s words; another job\'s in the answer, or none, leaves the card', async () => {
@@ -84,7 +84,7 @@ test('RUN: the job card — a move refused as stale puts the job as stored on th
     assert.deepEqual(stale.jobs, [{ id: 'j1', status: 'cancelled' }, { id: 'j2', status: 'scheduled' }]);
     assert.equal(stale.thrown?.message, 'This job changed since you opened it — it is cancelled now. Nothing was saved.');
     assert.equal(stale.thrown.unknown, false, "the server's own refusal");
-    assert.deepEqual(stale.busy, ['j1', null]);
+    assert.deepEqual(stale.busy, [['j2', 'j1'], ['j2']], 'REGRESSION: one job\'s answer frees another\'s buttons (§0.445)');
     for (const body of [{ error: 'x', code: 'stale', job: { id: 'j2', status: 'cancelled' } }, { error: 'This job changed.' }, { error: 'x', job: { id: 'j1', status: 'cancelled' } }]) {
         const r = await runMine(409, body);
         assert.deepEqual(r.jobs, [{ id: 'j1', status: 'on_site' }, { id: 'j2', status: 'scheduled' }], JSON.stringify(body));

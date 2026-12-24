@@ -84,6 +84,24 @@ test('RUN the plan: some already in — only the missing are sent, a held row ne
     assert.equal(planImport(LEGACY, { vehicles: [{ id: 'imp_e2_u1' }], equipment: [] }).equipment.some((r) => r.id === 'imp_e2_u1'), true);
 });
 
+test('RUN the plan: an entry whose id an earlier one of its list has makes no row — named whether the first is in the tables or not, never counted (state §0.445)', () => {
+    const twice = {
+        vehicles: [{ id: 'v1', name: ' ' }, { id: 'v1', name: 'Van 1' }, { id: 'v1', name: ' Van 1 again ' }, { id: 'v2', name: 'Van 2' }],
+        equipment: [{ id: 'v1', name: 'Tester' }, { id: 7, name: 'Saw' }, { id: '7', name: 'Ladder', qty: 3 }],
+    };
+    const fresh = planImport(twice, { vehicles: [], equipment: [] });
+    assert.deepEqual([ids(fresh.vehicles), ids(fresh.equipment), fresh.count, fresh.total], [['imp_v1', 'imp_v2'], ['imp_v1_u1', 'imp_7_u1'], 4, 4]);
+    assert.equal(fresh.vehicles[0].name, 'Van 1', 'an entry with no name is no first');
+    assert.deepEqual(fresh.repeated, ['Van 1 again', 'Ladder'], 'one name an entry, however many units');
+    const held = planImport(twice, { vehicles: [{ id: 'imp_v1' }], equipment: [{ id: 'imp_7_u1' }] });
+    assert.deepEqual([ids(held.vehicles), ids(held.equipment), held.count], [['imp_v2'], ['imp_v1_u1'], 2]);
+    assert.deepEqual(held.repeated, ['Van 1 again', 'Ladder'], 'REGRESSION: once the first is in the tables, the second is dropped and nothing says so');
+    // Repeats alone draw no card.
+    const allIn = planImport(twice, { vehicles: [{ id: 'imp_v1' }, { id: 'imp_v2' }], equipment: [{ id: 'imp_v1_u1' }, { id: 'imp_7_u1' }] });
+    assert.deepEqual([allIn.count, allIn.repeated.length, importCardShows(allIn)], [0, 2, false]);
+    assert.deepEqual(planImport(LEGACY, { vehicles: [], equipment: [] }).repeated, []);
+});
+
 test('RUN the plan: all in — nothing to send, and the card goes', () => {
     const held = {
         vehicles: [{ id: 'imp_v1' }, { id: 'imp_v2' }],
@@ -276,8 +294,8 @@ test('WIRING: the screen plans with the lifted helper, from the tables as read n
     order(run, 'const answered = async (res, key, row) => {', 'if (res.ok) { ok++; return; }', 'const r = await writeRefusalOf(res);',
         'if (heldCreate(res.status, r.body, key, row.id)) { already++; return; }',
         '(r.heard ? failed : maybe).push(`${row.name}: ${unstopped(r.words)}`);',
-        'for (const row of plan.vehicles) {', "if (twice(row, 'vehicle ')) continue;", "await answered(await dbFetch('/.netlify/functions/dispatch-vehicles', {", "}), 'vehicle', row);",
-        'for (const row of plan.equipment) {', "if (twice(row, 'unit ')) continue;", "await answered(await dbFetch('/.netlify/functions/dispatch-equipment', {", "}), 'item', row);");
+        'for (const row of plan.vehicles) {', "await answered(await dbFetch('/.netlify/functions/dispatch-vehicles', {", "}), 'vehicle', row);",
+        'for (const row of plan.equipment) {', "await answered(await dbFetch('/.netlify/functions/dispatch-equipment', {", "}), 'item', row);");
     assert.equal(count(run, 'await answered(await dbFetch('), 2);
     assert.equal(count(run, 'dbFetch('), 2, 'no POST answered any other way');
     assert.equal(count(run, '} catch { maybe.push(`${row.name}: the server could not be reached`); }'), 2);
@@ -287,7 +305,7 @@ test('WIRING: the screen plans with the lifted helper, from the tables as read n
     // Moved in §0.264 (the unknown-save rule, Part 5): a row that may have been imported is an error too, in the rule's words.
     assert.ok(run.includes('if (failed.length || maybe.length) {\n            const listed = (rows) => '));
     // Moved in §0.291: the rows the tables held already are counted between.
-    assert.ok(run.includes('            setImportError(`Imported ${ok} of ${plan.count}.`\n                + (already ? ` ${already} already in the tables.` : \'\')\n                + (failed.length ? ` ${failed.length} not imported — ${listed(failed)}.` : \'\')'));
+    assert.ok(run.includes('            setImportError((plan.count ? `Imported ${ok} of ${plan.count}.` : \'Nothing else was missing.\')\n                + (already ? ` ${already} already in the tables.` : \'\')\n                + (failed.length ? ` ${failed.length} not imported — ${listed(failed)}.` : \'\')'));
     assert.ok(run.includes("+ (maybe.length ? ` ${maybeSaid(`${maybe.length} record${maybe.length === 1 ? '' : 's'}`, 'imported', listed(maybe), maybe.length > 1)}.` : ''));"));
     assert.equal(count(s, 'Re-running is safe'), 0);
     assert.equal(count(s, 're-running the import cannot create duplicates'), 0);

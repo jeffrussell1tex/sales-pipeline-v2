@@ -1943,7 +1943,7 @@ From Jeff: Twice-created; merged customer name. Decided 15 Dec: ANSWERS-2.md Q94
 
 ### 102. Office job writes and the Jobs editor
 
-*dispatch · L · medium*
+*dispatch · L · medium* · **BUILT 23 Dec 2026 (§0.445; harness deferred; not pushed)**
 
 Office job writes and the editor sending them.
 
@@ -1970,7 +1970,7 @@ After: New Job in one transaction and dispatch customers.
 
 ### 103. Dispatch forms, guards and the Technician view
 
-*dispatch · L · medium*
+*dispatch · L · medium* · **BUILT 23 Dec 2026 (§0.445, with step 102; harness deferred; not pushed)**
 
 Dispatch forms and the Technician view; the four DispatchTab native time inputs (critic 7).
 

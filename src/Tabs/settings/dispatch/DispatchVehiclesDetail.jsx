@@ -486,7 +486,7 @@ export const DispatchVehiclesDetail = ({ settings, onBack, setSettingsDirty }) =
 
     // ── One-time import from the retired settings blobs ──────────────────────
     // Only what the tables do not hold yet is sent (Q7). A row made meanwhile is answered with itself and left as it is (§0.291);
-    // two entries of the old list with one id are said — the second never is the first.
+    // two entries of the old list with one id are said — the second never is the first, in the tables or not (§0.445).
     // With no answered load, every row would look missing — it refuses and says so.
     const runImport = async () => {
         if (loadError || !fleetLoaded) { setImportError(IMPORT_UNREAD); return; }
@@ -505,17 +505,15 @@ export const DispatchVehiclesDetail = ({ settings, onBack, setSettingsDirty }) =
         if (!plan.known) { setImportError(IMPORT_UNREAD); setImporting(false); return; }
         // A row the server refused was not imported; a row whose answer proved nothing may have been, said apart (state
         // §0.264, the unknown-save rule, Part 5; guide §18b134 rule 11) — a press again re-reads the tables first.
-        let ok = 0, already = 0; const failed = []; const maybe = []; const ids = new Set();
+        let ok = 0, already = 0; const failed = []; const maybe = [];
         const answered = async (res, key, row) => {
             if (res.ok) { ok++; return; }
             const r = await writeRefusalOf(res);
             if (heldCreate(res.status, r.body, key, row.id)) { already++; return; }
             (r.heard ? failed : maybe).push(`${row.name}: ${unstopped(r.words)}`);
         };
-        const twice = (row, table) => { if (!ids.has(table + row.id)) { ids.add(table + row.id); return false; } failed.push(`${row.name}: another entry of the old list has the same id`); return true; };
         for (const row of plan.vehicles) {
             if (!stillOrg(askedOrg)) return;   // the next POST would carry the new org's token
-            if (twice(row, 'vehicle ')) continue;
             try {
                 await answered(await dbFetch('/.netlify/functions/dispatch-vehicles', {
                     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(row) }), 'vehicle', row);
@@ -523,17 +521,17 @@ export const DispatchVehiclesDetail = ({ settings, onBack, setSettingsDirty }) =
         }
         for (const row of plan.equipment) {
             if (!stillOrg(askedOrg)) return;
-            if (twice(row, 'unit ')) continue;
             try {
                 await answered(await dbFetch('/.netlify/functions/dispatch-equipment', {
                     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(row) }), 'item', row);
             } catch { maybe.push(`${row.name}: the server could not be reached`); }
         }
+        for (const name of plan.repeated) failed.push(`${name}: another entry of the old list has the same id`);
         await load();
         if (!stillOrg(askedOrg)) return;
         if (failed.length || maybe.length) {
             const listed = (rows) => `${rows.slice(0, 3).join('; ')}${rows.length > 3 ? '…' : ''}`;
-            setImportError(`Imported ${ok} of ${plan.count}.`
+            setImportError((plan.count ? `Imported ${ok} of ${plan.count}.` : 'Nothing else was missing.')
                 + (already ? ` ${already} already in the tables.` : '')
                 + (failed.length ? ` ${failed.length} not imported — ${listed(failed)}.` : '')
                 + (maybe.length ? ` ${maybeSaid(`${maybe.length} record${maybe.length === 1 ? '' : 's'}`, 'imported', listed(maybe), maybe.length > 1)}.` : ''));

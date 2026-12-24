@@ -138,7 +138,7 @@ test('IF5b a merge of two contacts takes either one\'s own address as it is, and
     const { notifyCustomer } = await import(new URL('netlify/functions/_customerNotify.mjs', ROOT).href);
     const cfg = { enabled: true, confirmationEmail: true, confirmationSms: false, statusLink: false };
     const job = { id: 'j1', ...o, customerId: 'dc1', status: 'scheduled', title: 'Fix', scheduledDate: '2027-01-05', scheduledTime: '09:00' };
-    G.rows = (op) => ({ settings: [{ ...o, companyName: 'Acme', extra: { customerNotifications: cfg } }], dispatch_customers: [{ id: 'dc1', ...o, name: 'Lee Co', contactEmail: 'a@b.co, c@d.co' }] })[op.table] || [];
+    G.rows = (op) => ({ settings: [{ ...o, companyName: 'Acme', extra: { customerNotifications: cfg } }], dispatch_jobs: [job], dispatch_customers: [{ id: 'dc1', ...o, name: 'Lee Co', contactEmail: 'a@b.co, c@d.co' }] })[op.table] || [];
     const real = globalThis.fetch, calls = [], key = process.env.RESEND_API_KEY;
     process.env.RESEND_API_KEY = 're_test'; globalThis.fetch = async (u) => { calls.push(u); return { ok: true, status: 200, json: async () => ({ id: 'm' }), text: async () => '{}' }; };
     try {

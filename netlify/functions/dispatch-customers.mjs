@@ -194,7 +194,7 @@ export const customerRowOf = (orgId, data, customerNumber, extra, now = new Date
     paymentMethod:      data.paymentMethod      ?? null,
     creditLimit:        data.creditLimit        ?? null,
     notes:              data.notes              ?? null,
-    tags:               JSON.stringify(data.tags ?? []),
+    tags:               data.tags ?? [],
     createdAt:          now,
     updatedAt:          now,
 });
@@ -236,6 +236,8 @@ async function keptReply(what, orgId, id, asked) {
 const CUSTOMER_HELD = [[dispatchJobs, dispatchJobs.customerId, 'job'], [invoices, invoices.customerId, 'invoice']];
 const LOCATION_HELD = [[dispatchJobs, dispatchJobs.locationId, 'job']];
 
+const PARTS = ['locations'];
+
 export const handler = async (event) => {
     if (event.httpMethod === 'OPTIONS') return { statusCode: 204, headers, body: '' };
 
@@ -268,6 +270,8 @@ export const handler = async (event) => {
     const resource = params.resource; // 'locations' | undefined
 
     try {
+        // Any other part is none (state §0.445): a PUT or a DELETE to one edited, or deleted, the customer itself.
+        if (resource && !PARTS.includes(resource)) return { statusCode: 405, headers, body: JSON.stringify({ error: 'Not a part of customers.' }) };
         // ════════════════════════════════════════════════════
         // SERVICE LOCATIONS sub-resource
         // ════════════════════════════════════════════════════
@@ -454,7 +458,7 @@ export const handler = async (event) => {
              'doNotService','doNotServiceReason','taxExempt','taxExemptId',
              'paymentMethod','creditLimit','notes',
             ].forEach(f => { if (f in data) updates[f] = data[f]; });
-            if ('tags' in data) updates.tags = JSON.stringify(data.tags);
+            if ('tags' in data) updates.tags = data.tags ?? [];
             // Answered from its own write (state §0.268): a read after it could fail with the write landed, a 500 over a save that
             // took (census-D §2C).
             const misfit = fitRefusal(dispatchCustomers, updates, headers);

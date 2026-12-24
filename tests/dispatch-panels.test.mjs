@@ -764,11 +764,22 @@ test('E4 — two entries of the old list with one id: the first sent, the second
     const m = await imported({ dispatchVehicles: [{ id: 'v1', name: 'Van 1' }, { id: 'v1', name: 'Van 1 again' }], dispatchEquipment: [{ id: 'e1', name: 'Tester' }, { id: 'e1', name: 'Ladder' }] },
         [answerOf(201, {}), answerOf(201, {})]);
     assert.deepEqual(sentIds(m), ['imp_v1', 'imp_e1_u1'], 'REGRESSION — the second entry sent: answered as the first, "already in the tables"');
-    assert.deepEqual(m.importSays(), ['Imported 2 of 4. 2 not imported — Van 1 again: another entry of the old list has the same id; Ladder: another entry of the old list has the same id.']);
+    assert.deepEqual(m.importSays(), ['Imported 2 of 2. 2 not imported — Van 1 again: another entry of the old list has the same id; Ladder: another entry of the old list has the same id.']);
     // The first refused: the second is still never sent under its id.
     const r = await imported({ dispatchVehicles: [{ id: 'v1', name: 'Van 1' }, { id: 'v1', name: 'Van 1 again' }] }, [UNSENT()]);
     assert.deepEqual(sentIds(r), ['imp_v1']);
-    assert.match(r.importSays()[0], /^Imported 0 of 2\. 1 not imported — Van 1 again: another entry of the old list has the same id\. 1 record may have been imported/);
+    assert.match(r.importSays()[0], /^Imported 0 of 1\. 1 not imported — Van 1 again: another entry of the old list has the same id\. 1 record may have been imported/);
+    // The first in the tables already (state §0.445): said all the same, beside what was still missing.
+    const heldFirst = await mount({ settings: { dispatchVehicles: [{ id: 'v1', name: 'Van 1' }, { id: 'v1', name: 'Van 1 again' }, { id: 'v2', name: 'Van 2' }] } });
+    heldFirst.tables.vehicles = [{ id: 'imp_v1', name: 'Van 1' }];
+    await heldFirst.press(CARD, 'Import now');
+    await heldFirst.answer(answerOf(201, {}));
+    assert.deepEqual([sentIds(heldFirst), heldFirst.importSays()], [['imp_v2'], ['Imported 1 of 1. 1 not imported — Van 1 again: another entry of the old list has the same id.']], 'REGRESSION — dropped unsaid');
+    // Nothing else missing, by another tab since: the entry that never lands is still said.
+    const alone = await mount({ settings: { dispatchVehicles: [{ id: 'v1', name: 'Van 1' }, { id: 'v1', name: 'Van 1 again' }] } });
+    alone.tables.vehicles = [{ id: 'imp_v1', name: 'Van 1' }];
+    await alone.press(CARD, 'Import now');
+    assert.deepEqual([alone.did.sent, alone.importSays()], [[], ['Nothing else was missing. 1 not imported — Van 1 again: another entry of the old list has the same id.']]);
     const two = await imported({ dispatchVehicles: [{ id: 'e1_u1', name: 'Van' }], dispatchEquipment: [{ id: 'e1', name: 'Tester' }] }, [answerOf(201, {}), answerOf(201, {})]);
     assert.deepEqual([sentIds(two), two.importSays()], [['imp_e1_u1', 'imp_e1_u1'], ['Imported 2 records.']]);
 });

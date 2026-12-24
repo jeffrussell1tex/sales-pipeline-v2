@@ -2,7 +2,8 @@
 // address, then the job — a job refused after the first two left a customer and an address no job uses. Now the form is one
 // body, stored whole or not at all, and the server decides who a new customer is, over the org's whole lists. Pure.
 import { customerForText, typedCustomerRefusal } from './dispatchCustomer.js';
-import { sameJobValue } from './jobChanges.js';
+import { sameJobValue, DURATION_WORDS, CREW_WORDS } from './jobChanges.js';
+import { placeIn } from './jobAddress.js';
 import { alreadySaid } from './refusalWords.js';
 
 const textOf = (v) => String(v ?? '').trim();
@@ -24,6 +25,9 @@ export function newJobBody(form, { customers, accounts, jobId } = {}) {
     if (!name) return { error: 'Customer is required.' };
     if (!title) return { error: 'Job title is required.' };
     if (address && !city) return { error: 'City is required when a job address is entered.' };
+    if (!address && (city || textOf(form.state) || textOf(form.zip))) return { error: 'Street address is required when a city, state or ZIP is entered.' };   // it was dropped unsaid
+    if (Math.round(parseFloat(form.durationHrs) * 60) < 1) return { error: DURATION_WORDS };   // blank: the two hours it always was
+    if (parseFloat(form.crewSize) < 1) return { error: CREW_WORDS };
 
     let who;
     if (form.customerId) who = { customerId: form.customerId, accountId: form.accountId || null };
@@ -77,7 +81,7 @@ const otherCustomer = (body, job, customer) => {
 };
 const otherAddress = (body, job, location) => {
     if (!body.newLocation || !job.locationId) return !!body.newLocation !== !!job.locationId;
-    return !!location && ['address', 'city', 'state', 'zip'].some((k) => textOf(body.newLocation[k]) !== textOf(location[k]));
+    return !!location && !placeIn(body.newLocation, [location]);   // the customer's own address, the same place, holds it (state §0.445)
 };
 
 /**

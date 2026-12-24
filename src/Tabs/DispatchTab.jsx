@@ -1,6 +1,11 @@
 import React, { useState, useMemo, useRef, useEffect, useLayoutEffect, useCallback } from 'react';
 import { useApp } from '../AppContext';
 import { useLocalLayer } from '../hooks/useLocalLayer';
+// The leave guard (guide §18b225): what a view holds typed, told once a view; its form held while its save is out.
+import { useRecordGuard } from './settings/shared/useRecordGuard.js';
+import { useTyped } from './settings/shared/useTyped.js';
+import { Held } from './settings/shared/Held.jsx';
+import { leavesWork, stillSending, stillUnproven, LEAVE_SAVING, LEAVE_UNKNOWN } from './settings/shared/leaveGuard.js';
 import AnchoredMenu from '../components/ui/AnchoredMenu.jsx';
 import { useListKeys } from '../hooks/useListKeys';
 import { DISCARD_LABELS } from '../utils/tabLayers';
@@ -16,6 +21,7 @@ import { notFreedWords, maybeFreedWords } from '../utils/dispatchUnassign.js';
 // pipeline-alerts job (state §0.110).
 import { planVisitState, buildVisitQueue, buildRenewalQueue, renewedExpiry } from '../utils/planVisits.js';
 import { defaultWorkWeek, DEFAULT_SHIFT_HOURS } from '../utils/workWeek.js';
+import { hoursRefusal, weekRefusal } from '../utils/dayHours.js';
 import { to12h } from '../utils/customerNotifications.js';
 // The week board's drop planner — the crew after a drop, the gates, the partial PUT (state §0.134).
 import { planWeekDrop, dropTargetOf } from '../utils/weekDrop.js';
@@ -30,7 +36,9 @@ import HeldSelect from '../components/ui/HeldSelect.jsx';
 import { COLUMN_MAX } from '../utils/columnFit.js';   // the typed fields' lengths (state §0.420)
 import { techChanges } from '../utils/techChanges.js';   // a technician's edit sends only what was changed (state §0.325), a customer's too (§0.392)
 // An office save names only what it changed, a status move where it moved from (state §0.286).
-import { jobChanges, scheduleFields, heldCrewFields, unassignFields, editorFields, rebaseDraft, appointmentDropped, jobAnswerOf, sentOf, seenOf, listOf, jobStatusLabel, JOB_STATUSES as KNOWN_STATUSES } from '../utils/jobChanges.js';
+import { jobChanges, scheduleFields, heldCrewFields, unassignFields, editorFields, rebaseDraft, appointmentDropped, jobAnswerOf, sentOf, seenOf, listOf, jobStatusLabel, jobHolds, jobNumbersRefused, JOB_STATUSES as KNOWN_STATUSES } from '../utils/jobChanges.js';
+import { pressJob } from '../utils/jobSend.js';   // an office press on a job, its own earlier press never "someone else" (state §0.445)
+import { ADDRESS, addressOf, sameAddress, sameText, shownAddress } from '../utils/jobAddress.js';
 // Quote → job → invoice (state §0.149): the vocabulary, the arithmetic and the transitions.
 import { INVOICE_STATUSES, invoiceStatusLabel, invoiceTotals, cleanInvoiceLines, isInvoiceEditable, isLiveInvoice,
     JOB_LINE_TYPES, todayYmd as invoiceToday, fmtMoney, sortInvoicesForList, dueDateFollowing } from '../utils/invoices.js';
@@ -311,11 +319,11 @@ const committedOfKind = (rival, kind, units = []) => {
 };
 
 // Reserve one unit per required kind for a job being scheduled: in service, not
-// reserved by an overlapping job (nor earlier in this same pass), first by name.
+// reserved by an overlapping job, first by name.
 // → { picked: [unitId], short: [kind] } — a short kind is what the equipment
-// gate already refused, so callers only read the picked list.
-const pickEquipmentFor = (kinds, units = [], rivals = [], alsoTaken = []) => {
-    const taken = new Set([...rivals.flatMap(j => j.assignedEquipment || []), ...alsoTaken]);
+// gate already refused, so only Mass-schedule, which picks after its plan, reads it.
+const pickEquipmentFor = (kinds, units = [], rivals = []) => {
+    const taken = new Set(rivals.flatMap(j => j.assignedEquipment || []));
     const picked = [], short = [];
     for (const kind of kinds || []) {
         const u = (units || [])
@@ -327,6 +335,16 @@ const pickEquipmentFor = (kinds, units = [], rivals = [], alsoTaken = []) => {
     }
     return { picked, short };
 };
+
+// The PUT every office press on a job is, as pressJob sends it.
+const putJob = (id) => (body) => dbFetch('/.netlify/functions/dispatch-jobs?id=' + encodeURIComponent(id), {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+});
+
+// An address filled in for the member goes in whole, one that has a street, and only where the form holds none of one
+// (state §0.445): field by field, one address's street stood with another's city.
+const withAddress = (form, at) => (!at.address || ADDRESS.some(k => (form[k] || '').trim()) ? form : { ...form, ...at });
+const serviceOf = (c) => addressOf({ address: c?.serviceAddress, city: c?.serviceCity, state: c?.serviceState, zip: c?.serviceZip });
 
 const describeConflict = (c) => {
     if (c.missing) return `${c.cat} — not a kind in Vehicles & equipment (remove it under Jobs, or set a unit's Category to it)`;
@@ -846,8 +864,13 @@ function assignLanes(jobs) {
 }
 
 // ── DISPATCH BOARD VIEW ───────────────────────────────────────────────────────
+// A board with no technician to draw a row for: none yet, or none the filters leave (state §0.445).
+const NoRows = ({ words }) => (
+    <div style={{ padding: 24, fontSize: 13, color: T.inkMuted, fontFamily: T.sans, fontStyle: 'italic' }}>{words}</div>
+);
+
 // allJobs: every loaded job, for the hours — `jobs` is what the filters left of the day (state §0.444).
-const BoardView = ({ jobs, allJobs = jobs, techs, skills, blocks, blockTypes, dateStr, onJobClick }) => {
+const BoardView = ({ jobs, allJobs = jobs, techs, noRows, skills, blocks, blockTypes, dateStr, onJobClick }) => {
     const COL_W  = 80;
     const RAIL_W = 220;
     const LANE_H = 56; // must match TimelineBlock
@@ -941,6 +964,8 @@ const BoardView = ({ jobs, allJobs = jobs, techs, skills, blocks, blockTypes, da
                             </div>
                         ))}
                     </div>
+
+                    {techs.length === 0 && <NoRows words={noRows}/>}
 
                     {/* Tech rows — height expands to fit lane count */}
                     {techs.map(tech => {
@@ -1084,7 +1109,7 @@ const CrewNextStep = ({ crewNames, addedCount, crewSlots, held, dateStr, onDate,
 
 // allJobs and allTechs: every loaded one, for who is busy and what is reserved — the filters decide only what is offered
 // (state §0.444: a job the filters hid was booked over). filterWords: the filters in force, said above the queue.
-const CrewBuilderView = ({ jobs, allJobs = jobs, techs, allTechs, filterWords = '', onClearFilters, skills, equipUnits = [], vehicles = [], blocks, blockTypes, licenses, selectedJobId, onSelectJob, onBack, onScheduled, onHeld, onAdopt, onCreateBridgeJob, onOpenJob }) => {
+const CrewBuilderView = ({ jobs, allJobs = jobs, techs, allTechs, filterWords = '', onClearFilters, skills, equipUnits = [], vehicles = [], blocks, blockTypes, licenses, selectedJobId, onSelectJob, onBack, onScheduled, onHeld, onAdopt, kept, onCreateBridgeJob, onOpenJob }) => {
     const [queueSort, setQueueSort] = useState('Priority');
     // The list is what its heading says (Jeff, 11 Sep: "Doesn't it make more
     // sense to only show unscheduled jobs under that list"): jobs still to
@@ -1211,9 +1236,10 @@ const CrewBuilderView = ({ jobs, allJobs = jobs, techs, allTechs, filterWords = 
     const handleSchedule = async () => {
         const addedIds = Object.entries(addedTechs).filter(([, v]) => v).map(([k]) => k);
         if (!selectedJob || addedIds.length === 0) return;
+        const refuse = (why) => setScheduleError(`Not scheduled — ${why}`);   // here, not on the banner: it is the hold's too (state §0.445)
         const dateStr = scheduleDate || selectedJob.scheduledDate || '';
-        if (!dateStr)      { setScheduleError('Set a date before scheduling.'); return; }
-        if (!scheduleTime) { setScheduleError('Set a start time before scheduling.'); return; }
+        if (!dateStr)      { refuse('Set a date before scheduling.'); return; }
+        if (!scheduleTime) { refuse('Set a start time before scheduling.'); return; }
 
         // Partial-day time off and shift bounds can only be checked once a start
         // time exists, so this is the last gate before the write.
@@ -1224,17 +1250,17 @@ const CrewBuilderView = ({ jobs, allJobs = jobs, techs, allTechs, filterWords = 
         // did not hold was passed over).
         for (const id of addedIds) {
             const t = roster.find(x => x.id === id);
-            if (!t) { setScheduleError(`${crewNameOf(id)} is on this job’s crew. Take the crew off and choose again.`); return; }
+            if (!t) { refuse(`${crewNameOf(id)} is on this job’s crew. Take the crew off and choose again.`); return; }
             const shift = shiftForDate(t, dateStr);
             if (shift && (startNum < hhToNum(shift.start) || endNum > hhToNum(shift.end))) {
-                setScheduleError(`${t.name} works ${shift.start}–${shift.end} that day — the job runs outside their shift.`);
+                refuse(`${t.name} works ${shift.start}–${shift.end} that day — the job runs outside their shift.`);
                 return;
             }
             const clash = blocksOnDate(blocks, id, dateStr)
                 .filter(b => b.allDay === false && b.startTime && b.endTime)
                 .find(b => startNum < hhToNum(b.endTime) && endNum > hhToNum(b.startTime));
             if (clash) {
-                setScheduleError(`${t.name} is out (${blockTypeInWords(blockTypes, clash.blockType)}) ${clash.startTime}–${clash.endTime} that day.`);
+                refuse(`${t.name} is out (${blockTypeInWords(blockTypes, clash.blockType)}) ${clash.startTime}–${clash.endTime} that day.`);
                 return;
             }
         }
@@ -1246,14 +1272,14 @@ const CrewBuilderView = ({ jobs, allJobs = jobs, techs, allTechs, filterWords = 
         // Previously it reached the endpoint and failed with a bare HTTP error;
         // now it says what to do instead.
         if (selectedJob.isBridge) {
-            setScheduleError('This is a won opportunity, not a job yet. Use "Create job" on it first.');
+            refuse('This is a won opportunity, not a job yet. Use "Create job" on it first.');
             return;
         }
 
         const eqConf = equipmentConflicts(selectedJob, allJobs, equipUnits, dateStr,
             { start: startNum, durationHrs: selectedJob.durationHrs });
         if (eqConf.length) {
-            setScheduleError(`Equipment unavailable — ${eqConf.map(describeConflict).join('; ')}.`);
+            refuse(`Equipment unavailable — ${eqConf.map(describeConflict).join('; ')}.`);
             return;
         }
 
@@ -1287,32 +1313,14 @@ const CrewBuilderView = ({ jobs, allJobs = jobs, techs, allTechs, filterWords = 
             const askedOrg = requestOrg();   // after an org switch its answer changes nothing (state §0.175)
             // Only what the schedule changes from the job as this screen holds it, the status it moves from named (state
             // §0.286): a screen behind another member's move is refused, never writing its copy back.
-            const body = jobChanges(selectedJob._raw, scheduleFields({ leadId, coIds, date: dateStr, start: scheduleTime, end: endStr, units: reservedUnits }), selectedJob.id, { checkStatus: true });
-            let data = {};
-            if (body) {
-                const res = await dbFetch('/.netlify/functions/dispatch-jobs?id=' + encodeURIComponent(selectedJob.id), {
-                    method: 'PUT',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(body),
-                });
-                // The ok check first, the house words (state §0.248, docs/design/refusal-sweep Part 11): the server's words with
-                // their ref, else "The server returned N." — a 403 the role's sentence (Q13); it said "HTTP N", the ref dropped.
-                if (!res.ok) {
-                    const r = await writeRefusalOf(res, 'Your role cannot schedule jobs.');
-                    if (!stillOrg(askedOrg)) return;
-                    const answer = jobAnswerOf(res.status, r.body, selectedJob.id);
-                    // An earlier press that landed (state §0.286, 'already'): scheduled, the job as stored.
-                    if (answer === 'already') data = { job: r.body.job };
-                    else {
-                        // The job moved since this screen read it ('stale'): the job as stored takes its place, the words said,
-                        // naming it — the queue may move on from it while the words stay.
-                        if (answer === 'stale' && onAdopt) { onAdopt(r.body.job); setReseed(n => n + 1); }
-                        throw refusalError(answer === 'stale' ? `${selectedJob.title || selectedJob.customer}: ${r.words}` : r.words, r.heard);
-                    }
-                } else {
-                    data = await res.json().catch(() => ({}));   // landed: an answer that cannot be read keeps the job as sent
-                }
-                if (!stillOrg(askedOrg)) return;
+            const sent = await pressJob({ id: selectedJob.id, base: selectedJob._raw, kept, put: putJob(selectedJob.id), forbidden: 'Your role cannot schedule jobs.', still: () => stillOrg(askedOrg),
+                bodyOf: (base) => jobChanges(base, scheduleFields({ leadId, coIds, date: dateStr, start: scheduleTime, end: endStr, units: reservedUnits }), selectedJob.id, { checkStatus: true }) });
+            if (!stillOrg(askedOrg)) return;
+            if (sent.kind === 'stale') {
+                // The job moved since this screen read it: the job as stored takes its place, the words said, naming it — the
+                // queue may move on from it while the words stay.
+                onAdopt(sent.job, sent.location); setReseed(n => n + 1);
+                throw refusalError(`${selectedJob.title || selectedJob.customer}: ${sent.words}`, true);
             }
 
             // Blockers ignored by an explicit override, named for the audit trail: every one accepted above, by member —
@@ -1323,8 +1331,9 @@ const CrewBuilderView = ({ jobs, allJobs = jobs, techs, allTechs, filterWords = 
             // The parent owns jobs state and the audit logger.
             onScheduled({
                 jobId:     selectedJob.id,
-                serverJob: data.job || null,
-                sent:      body ? sentOf(body) : null,   // kept as sent when the answer cannot be read (state §0.286)
+                serverJob: sent.job || null,
+                location:  sent.location,
+                sent:      sent.body ? sentOf(sent.body) : null,   // kept as sent when the answer cannot be read (state §0.286)
                 jobName:   selectedJob.title || selectedJob.customer,
                 techIds:   addedIds,
                 crewNames,
@@ -1343,7 +1352,8 @@ const CrewBuilderView = ({ jobs, allJobs = jobs, techs, allTechs, filterWords = 
             setScheduleDate('');
         } catch (e) {
             // An answer that proves nothing may have scheduled it (state §0.263, the unknown-save rule): said so, the picks kept.
-            setScheduleError(thrownSaid(e, 'The job', 'scheduled'));
+            const said = thrownSaid(e, 'The job', 'scheduled');
+            if (unknownOf(e)) setScheduleError(said); else refuse(said);
         } finally {
             setSaving(false);
         }
@@ -1354,8 +1364,9 @@ const CrewBuilderView = ({ jobs, allJobs = jobs, techs, allTechs, filterWords = 
     // Mass-schedule next week places exactly these people. Release undoes it.
     const writeHeldCrew = async (ids) => {
         if (!selectedJob) return;
+        const refuse = (why) => setScheduleError(`${ids.length ? 'Not held' : 'Not released'} — ${why}`);
         if (selectedJob.isBridge) {
-            setScheduleError('This is a won opportunity, not a job yet. Use "Create job" on it first.');
+            refuse('This is a won opportunity, not a job yet. Use "Create job" on it first.');
             return;
         }
         setScheduleError('');
@@ -1364,36 +1375,22 @@ const CrewBuilderView = ({ jobs, allJobs = jobs, techs, allTechs, filterWords = 
         try {
             const askedOrg = requestOrg();   // after an org switch its answer changes nothing (state §0.175)
             // Only what the hold changes, the status it moves from named (state §0.286); its units released by name.
-            const body = jobChanges(selectedJob._raw, heldCrewFields(ids), selectedJob.id, { checkStatus: true });
-            let serverJob = null;
-            if (body) {
-                const res = await dbFetch('/.netlify/functions/dispatch-jobs?id=' + encodeURIComponent(selectedJob.id), {
-                    method: 'PUT',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(body),
-                });
-                if (!res.ok) {   // as the schedule's (§0.248): the ok check first, the house words, a 403 the role's sentence
-                    const r = await writeRefusalOf(res, 'Your role cannot schedule jobs.');
-                    if (!stillOrg(askedOrg)) return;
-                    const answer = jobAnswerOf(res.status, r.body, selectedJob.id);
-                    if (answer === 'already') serverJob = r.body.job;   // an earlier press landed (state §0.286)
-                    else {
-                        if (answer === 'stale' && onAdopt) { onAdopt(r.body.job); setReseed(n => n + 1); }   // the job as stored, the words said
-                        throw refusalError(answer === 'stale' ? `${selectedJob.title || selectedJob.customer}: ${r.words}` : r.words, r.heard);
-                    }
-                } else {
-                    serverJob = (await res.json().catch(() => ({}))).job || null;   // as sent when it cannot be read
-                }
-                if (!stillOrg(askedOrg)) return;
+            const sent = await pressJob({ id: selectedJob.id, base: selectedJob._raw, kept, put: putJob(selectedJob.id), forbidden: 'Your role cannot schedule jobs.', still: () => stillOrg(askedOrg),
+                bodyOf: (base) => jobChanges(base, heldCrewFields(ids), selectedJob.id, { checkStatus: true }) });
+            if (!stillOrg(askedOrg)) return;
+            if (sent.kind === 'stale') {   // as the schedule's
+                onAdopt(sent.job, sent.location); setReseed(n => n + 1);
+                throw refusalError(`${selectedJob.title || selectedJob.customer}: ${sent.words}`, true);
             }
             const crewNames = ids.map(crewNameOf);
-            if (onHeld) onHeld({ jobId: selectedJob.id, jobName: selectedJob.title || selectedJob.customer, techIds: ids, crewNames, serverJob, sent: body ? sentOf(body) : null });
+            if (onHeld) onHeld({ jobId: selectedJob.id, jobName: selectedJob.title || selectedJob.customer, techIds: ids, crewNames, serverJob: sent.job || null, location: sent.location, sent: sent.body ? sentOf(sent.body) : null });
             setAddedTechs(Object.fromEntries(ids.map(id => [id, true])));
             showNotice(ids.length
                 ? `Crew held — ${crewNames.join(', ')}. The job stays in Jobs to schedule; Mass-schedule next week will place them, or come back and Schedule now.`
                 : 'Held crew released. The job is back to needing a crew.');
         } catch (e) {
-            setScheduleError(thrownSaid(e, ids.length ? 'The held crew' : 'The release', 'saved'));   // maybe (state §0.263)
+            const said = thrownSaid(e, ids.length ? 'The held crew' : 'The release', 'saved');   // maybe (state §0.263)
+            if (unknownOf(e)) setScheduleError(said); else refuse(said);
         } finally {
             setSaving(false);
         }
@@ -1581,7 +1578,7 @@ const CrewBuilderView = ({ jobs, allJobs = jobs, techs, allTechs, filterWords = 
                             {scheduleError && (
                                 <div role="alert" style={{ margin: '0 0 10px', padding: '10px 14px', background: 'rgba(156,58,46,0.08)',
                                     border: `1px solid ${T.danger}`, borderRadius: T.r, color: T.danger, fontSize: 12.5, fontWeight: 600, fontFamily: T.sans }}>
-                                    Not scheduled — {scheduleError}
+                                    {scheduleError}
                                 </div>
                             )}
                             {scheduleNotice && !scheduleError && (
@@ -1917,7 +1914,7 @@ const normaliseTech = (t) => ({
 // drop beside the cells (state §0.444; weekDrop.js dropTargetOf says what each
 // means): a technician's name, a day's header, the empty space under the last
 // technician and the "Needs a crew" label.
-const WeekBoardView = ({ jobs, allJobs = jobs, techs, skills, blocks, blockTypes, anchor, onJobClick, onMove, moveState, onDismiss }) => {
+const WeekBoardView = ({ jobs, allJobs = jobs, techs, noRows, skills, blocks, blockTypes, anchor, onJobClick, onMove, moveState, onDismiss }) => {
     const weekStart = startOfWeek(anchor);
     const days = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
     const todayStr = ymd(new Date());
@@ -2000,11 +1997,7 @@ const WeekBoardView = ({ jobs, allJobs = jobs, techs, skills, blocks, blockTypes
                 })}
             </div>
 
-            {techs.length === 0 && (
-                <div style={{ padding: 24, fontSize: 13, color: T.inkMuted, fontFamily: T.sans, fontStyle: 'italic' }}>
-                    No technicians yet.
-                </div>
-            )}
+            {techs.length === 0 && <NoRows words={noRows}/>}
 
             {/* Jobs with a date but no crew. Week renders jobs inside technician
                 rows, so without this row an uncrewed job is invisible here while
@@ -2401,7 +2394,7 @@ const VISIT_TONE = {
     scheduled: { bg: 'ok',     label: 'Scheduled' },
 };
 
-const ServiceDueView = ({ rows, renewals, exceptions, today, onStart, onOpenJob, onOpenCustomer, onSkip, onDefer, onUndo, onRenew, actionError, onCloseActionError }) => {
+const ServiceDueView = ({ rows, renewals, exceptions, today, onStart, onOpenJob, onOpenCustomer, onSkip, onDefer, onUndo, onRenew, busy = false, actionError, onCloseActionError }) => {
     const tone = (k) => ({ danger: T.danger, warn: T.warn, ok: T.ok }[k] || T.inkMuted);
     const outstanding = rows.filter(r => r.state === 'overdue' || r.state === 'due');
     const booked      = rows.filter(r => r.state === 'scheduled');
@@ -2409,6 +2402,8 @@ const ServiceDueView = ({ rows, renewals, exceptions, today, onStart, onOpenJob,
     const [pending, setPending] = useState(null);
     const [showHidden, setShowHidden] = useState(false);
     const rowKey = (r) => `${r.customer.id}:${r.plan.id}:${r.occurrence || r.due}`;
+    const pressed = useRef(null);   // the editor whose skip or defer is out, as pressed: what is typed since is not on its way
+    const ended = useRecordGuard([[pending?.key || null, !!pending && !!(pending.reason.trim() || pending.date), busy && pressed.current === pending]]);
     // Recorded exceptions the queue itself does not show: every skip (retired),
     // and a deferral whose new date is outside the plan's lead window — Jeff
     // deferred the test visit three weeks out and it "became unviewable"
@@ -2425,13 +2420,16 @@ const ServiceDueView = ({ rows, renewals, exceptions, today, onStart, onOpenJob,
         background: T.surface, fontFamily: T.sans };
 
     const submitPending = async () => {
-        if (!pending) return;
+        if (!pending || pressed.current) return;
         const row = rows.find(r => rowKey(r) === pending.key);
         if (!row) { setPending(null); return; }
+        pressed.current = pending;
         const ok = pending.mode === 'skip'
             ? await onSkip(row, { reason: pending.reason })
             : await onDefer(row, { deferredTo: pending.date, reason: pending.reason });
-        if (ok) setPending(null);
+        pressed.current = null;
+        ended(ok ? 'landed' : ok === null ? 'unknown' : true, pending.key);   // null: its answer proved nothing
+        if (ok) setPending(p => (p?.key === pending.key ? null : p));   // another row's, opened meanwhile, stays
     };
 
     return (
@@ -2501,7 +2499,7 @@ const ServiceDueView = ({ rows, renewals, exceptions, today, onStart, onOpenJob,
                                                 background: `${T.info}14`, color: T.info, fontFamily: T.sans }}>
                                             deferred from {r.deferredFrom}
                                             {onUndo && r.state !== 'scheduled' && (
-                                                <span onClick={() => onUndo(r)} style={{ marginLeft: 6, textDecoration: 'underline', cursor: 'pointer' }}>undo</span>
+                                                <span onClick={() => onUndo(r)} style={{ marginLeft: 6, textDecoration: 'underline', cursor: busy ? 'default' : 'pointer', opacity: busy ? 0.5 : 1 }}>undo</span>
                                             )}
                                         </span>
                                     )}
@@ -2539,8 +2537,8 @@ const ServiceDueView = ({ rows, renewals, exceptions, today, onStart, onOpenJob,
                                 <input type="text" value={editing.reason} placeholder="Reason (optional)"
                                     onChange={e => setPending(p => ({ ...p, reason: e.target.value }))} style={{ ...inp, flex: 1, minWidth: 160 }}/>
                                 <button onClick={submitPending}
-                                    disabled={editing.mode === 'defer' && (!editing.date || editing.date === (r.occurrence || r.due))}
-                                    style={{ ...inkBtn, opacity: (editing.mode === 'defer' && (!editing.date || editing.date === (r.occurrence || r.due))) ? 0.5 : 1 }}>
+                                    disabled={busy || (editing.mode === 'defer' && (!editing.date || editing.date === (r.occurrence || r.due)))}
+                                    style={{ ...inkBtn, opacity: (busy || (editing.mode === 'defer' && (!editing.date || editing.date === (r.occurrence || r.due)))) ? 0.5 : 1 }}>
                                     {editing.mode === 'skip' ? 'Confirm skip' : 'Confirm defer'}
                                 </button>
                                 <button onClick={() => setPending(null)} style={smallBtn}>Cancel</button>
@@ -2572,7 +2570,7 @@ const ServiceDueView = ({ rows, renewals, exceptions, today, onStart, onOpenJob,
                                     {s.visit.reason ? ` · ${s.visit.reason}` : ''}
                                     {s.visit.byName ? ` · by ${s.visit.byName}` : ''}
                                 </span>
-                                {onUndo && <button onClick={() => onUndo(null, s.visit)} style={smallBtn}>{deferred ? 'Undo deferral' : 'Undo skip'}</button>}
+                                {onUndo && <button onClick={() => onUndo(null, s.visit)} disabled={busy} style={{ ...smallBtn, opacity: busy ? 0.5 : 1 }}>{deferred ? 'Undo deferral' : 'Undo skip'}</button>}
                             </div>
                         );
                     })}
@@ -2625,7 +2623,7 @@ const ServiceDueView = ({ rows, renewals, exceptions, today, onStart, onOpenJob,
                         </div>
                         <div style={{ display: 'flex', gap: 6 }}>
                             <button onClick={onOpenCustomer} style={smallBtn}>Open customer</button>
-                            <button onClick={() => onRenew(r)} style={inkBtn}>Renew 12 months</button>
+                            <button onClick={() => onRenew(r)} disabled={busy} style={{ ...inkBtn, opacity: busy ? 0.5 : 1 }}>Renew 12 months</button>
                         </div>
                     </div>
                 );
@@ -2909,7 +2907,7 @@ const accountOptionLabel = (a, byId, takenBy) => {
 
 const CustomerEditForm = ({ draft, set, accounts, accountsById, takenBy, techs, plans, propertyTypes, planOnDraft, linkedAccount, heldLink, copyFromAccount,
     prefTech, prefMissing, prefOptions, saving, status, onSave, onCancel }) => (
-    <div style={{ maxWidth: 620 }}>
+    <Held saving={saving} style={{ maxWidth: 620 }}>
             <CustFieldRow label="Name *">
                 <input maxLength={COLUMN_MAX['dispatch_customers.name']} value={draft.name || ''} onChange={e => set('name', e.target.value)} style={custInput}/>
             </CustFieldRow>
@@ -3096,7 +3094,7 @@ const CustomerEditForm = ({ draft, set, accounts, accountsById, takenBy, techs, 
                 {draft._isNew ? 'Discard' : 'Done editing'}
             </button>
         </div>
-    </div>
+    </Held>
 );
 
 const CustomersView = ({ customers, accounts, techs, jobs, plans, planVisits, propertyTypes, onSaved, onSaid, onScheduleJob, onGoToDue, confirmDiscard }) => {
@@ -3248,9 +3246,11 @@ const CustomersView = ({ customers, accounts, techs, jobs, plans, planVisits, pr
     // site, which is how one of them ends up missing it.
     // Held while a Save is out (state §0.290): its answer acted on whatever form was open by then.
     const savingRef = React.useRef(false);
+    const edited = draftIsDirty(draft, (customers || []).find(c => c.id === draft?.id));
+    const ended = useRecordGuard([[editing && draft ? draft.id : null, edited, saving]]);
     const guarded = (action) => {
         if (saving) return;
-        if (draftIsDirty(draft, (customers || []).find(c => c.id === draft?.id))) {
+        if (edited) {
             if (confirmDiscard) { confirmDiscard(UNSAVED_MSG, () => { if (!savingRef.current) action(); }); return; }
         }
         action();
@@ -3283,7 +3283,8 @@ const CustomersView = ({ customers, accounts, techs, jobs, plans, planVisits, pr
     const save = async () => {
         if (!draft || !(draft.name || '').trim()) { setStatus({ kind: 'err', msg: 'Name is required.' }); return; }
         setSaving(true); savingRef.current = true; setStatus(null);
-        let sentNew = null, sentEdit = null;
+        const sayLeft = (msg) => onSaid(`${draft.name.trim()}: ${msg}`);   // the view gone: how it ended, above every view (state §0.445)
+        let sentNew = null, sentEdit = null, told = false;
         try {
             const body = { ...draft, name: draft.name.trim(), accountId: draft.accountId || null,
                 preferredTechId: draft.preferredTechId || null,
@@ -3314,7 +3315,7 @@ const CustomersView = ({ customers, accounts, techs, jobs, plans, planVisits, pr
                 delete unproven.current[draft.id];
                 if (shown.mine.length && !shownRef.current) {
                     onSaved(held);
-                    onSaid('The customer was already created by an earlier press. What you changed since was not saved — open the customer to change it.');
+                    sayLeft('The customer was already created by an earlier press. What you changed since was not saved — open the customer to change it.');
                     return;
                 }
                 if (shown.mine.length) {
@@ -3323,10 +3324,11 @@ const CustomersView = ({ customers, accounts, techs, jobs, plans, planVisits, pr
                     opened.current = held;
                     setSelectedId(held.id);
                     setDraft(d => (d && d.id === held.id ? overStored({ ...d, name: (d.name || '').trim() }, held, bodies).draft : d));
+                    ended('landed', held.id);   // made, and known: what was changed since is typed work like any other
                     setStatus({ kind: 'err', msg: keptSaid('The customer') });
                     return;
                 }
-                if (shown.differs) onSaid(alreadySaid('The customer', 'created'));
+                if (shown.differs) { sayLeft(alreadySaid('The customer', 'created')); told = true; }
             }
             const data = held ? {} : await res.json().catch(() => ({}));   // landed: an answer that cannot be read keeps the copy sent
             if (!stillOrg(askedOrg)) return;
@@ -3334,6 +3336,8 @@ const CustomersView = ({ customers, accounts, techs, jobs, plans, planVisits, pr
             delete unproven.current[saved.id];
             delete unsure.current[saved.id];
             onSaved(saved);
+            ended('landed', saved.id);
+            if (!shownRef.current) { if (!told) sayLeft('Saved.'); return; }
             // Clear the draft so `creating` goes false again — otherwise the
             // auto-select guard above stays disabled for the rest of the session.
             setDraft(null);
@@ -3345,7 +3349,9 @@ const CustomersView = ({ customers, accounts, techs, jobs, plans, planVisits, pr
             // again sends the same create, answered with the customer it made (state §0.290).
             if (sentNew && unknownOf(err)) (unproven.current[sentNew.id] = unproven.current[sentNew.id] || []).push(sentNew);
             if (sentEdit && unknownOf(err)) unsure.current[sentEdit.id] = Object.keys(sentEdit);   // with each still unsure from before: it was sent again
-            setStatus({ kind: 'err', msg: thrownSaid(err, 'The customer', 'saved') });
+            ended(unknownOf(err) ? 'unknown' : true, draft.id);
+            const msg = thrownSaid(err, 'The customer', 'saved');
+            if (shownRef.current) setStatus({ kind: 'err', msg }); else sayLeft(msg);
         } finally {
             setSaving(false); savingRef.current = false;
         }
@@ -3372,15 +3378,12 @@ const CustomersView = ({ customers, accounts, techs, jobs, plans, planVisits, pr
     // Copies the CRM account's address onto the service address. Never overwrites
     // silently — a service address that is already filled in is usually a site
     // address that deliberately differs from the billing account.
+    // Whole, or not at all (state §0.445): one address's street stood with another's city.
     const copyFromAccount = () => {
         if (!draftAccount) return;
-        setDraft(d => ({
-            ...d,
-            serviceAddress: d.serviceAddress || draftAccount.address || '',
-            serviceCity:    d.serviceCity    || draftAccount.city    || '',
-            serviceState:   d.serviceState   || draftAccount.state   || '',
-            serviceZip:     d.serviceZip     || draftAccount.zip     || '',
-        }));
+        const at = addressOf(draftAccount);
+        setDraft(d => (Object.values(serviceOf(d)).some(Boolean) ? d
+            : { ...d, serviceAddress: at.address, serviceCity: at.city, serviceState: at.state, serviceZip: at.zip }));
     };
 
     const custJobs = selected ? (jobs || []).filter(j => j.customerId === selected.id) : [];
@@ -3748,9 +3751,11 @@ const TechniciansView = ({ techsRaw, users, vehicles, skills, certs, licenseLeve
     // keyboard) let a confirmed pick move the form mid-save.
     const savingRef = React.useRef(false);
 
+    const edited = draftIsDirty(draft, (techsRaw || []).find(t => t.id === draft?.id));
+    const ended = useRecordGuard([[draft?.id || null, edited, saving]]);
     const guarded = (action) => {
         if (saving) return;
-        if (draftIsDirty(draft, (techsRaw || []).find(t => t.id === draft?.id))) {
+        if (edited) {
             if (confirmDiscard) { confirmDiscard(UNSAVED_MSG, () => { if (!savingRef.current) action(); }); return; }
         }
         action();
@@ -3775,6 +3780,7 @@ const TechniciansView = ({ techsRaw, users, vehicles, skills, certs, licenseLeve
             setStatus({ kind: 'err', msg: 'First and last name are required.' }); return;
         }
         setSaving(true); savingRef.current = true; setStatus(null);
+        const sayLeft = (msg) => onSaid(`${draft.firstName.trim()} ${draft.lastName.trim()}: ${msg}`);   // the view gone: how it ended, above every view (state §0.445)
         let sentNew = null, sentEdit = null;
         const keepUnsure = () => { if (sentEdit) unsure.current[sentEdit.id] = [...new Set([...(unsure.current[sentEdit.id] || []), ...Object.keys(sentEdit).filter((k) => k !== 'id')])]; };
         const keepSentNew = () => { if (sentNew) (unproven.current[sentNew.id] = unproven.current[sentNew.id] || []).push(sentNew); keepUnsure(); };
@@ -3812,11 +3818,12 @@ const TechniciansView = ({ techsRaw, users, vehicles, skills, certs, licenseLeve
                 delete unproven.current[draft.id];
                 onSaved(held);
                 if (!shownRef.current) {
-                    if (shown.mine.length) onSaid('The technician was already created by an earlier press. What you changed since was not saved — open the technician to change it.');
-                    else if (shown.differs) onSaid(alreadySaid('The technician', 'created'));
+                    sayLeft(shown.mine.length ? 'The technician was already created by an earlier press. What you changed since was not saved — open the technician to change it.'
+                        : shown.differs ? alreadySaid('The technician', 'created') : 'Technician created.');
                     return;
                 }
                 opened.current = held;
+                ended('landed', held.id);
                 setDraft(shown.draft); setSelectedId(held.id);
                 setStatus(shown.mine.length ? { kind: 'err', msg: keptSaid('The technician') }
                     : { kind: 'ok', msg: shown.differs ? alreadySaid('The technician', 'created') : 'Technician created' });
@@ -3834,10 +3841,14 @@ const TechniciansView = ({ techsRaw, users, vehicles, skills, certs, licenseLeve
             if (saved) opened.current = saved;
             if (saved) delete unsure.current[saved.id];   // proved: the row it answered is what the next save reads against
             if (saved) { onSaved(saved); setDraft({ ...saved }); setSelectedId(saved.id); }
-            setStatus({ kind: 'ok', msg: draft._isNew ? 'Technician created' : 'Saved' });
+            ended('landed', draft.id);
+            const msg = draft._isNew ? 'Technician created' : 'Saved';
+            if (shownRef.current) setStatus({ kind: 'ok', msg }); else sayLeft(`${msg}.`);
         } catch (e) {
             if (unknownOf(e)) keepSentNew();
-            setStatus({ kind: 'err', msg: thrownSaid(e, 'The technician', 'saved') });   // maybe (state §0.263)
+            ended(unknownOf(e) ? 'unknown' : true, draft.id);
+            const msg = thrownSaid(e, 'The technician', 'saved');   // maybe (state §0.263)
+            if (shownRef.current) setStatus({ kind: 'err', msg }); else sayLeft(msg);
         } finally {
             setSaving(false); savingRef.current = false;
         }
@@ -4087,10 +4098,9 @@ const TechniciansView = ({ techsRaw, users, vehicles, skills, certs, licenseLeve
 // service address were all frozen after create, even though the PUT endpoint
 // supported all of them.
 //
-// Address lives on dispatch_service_locations (the job only holds locationId),
-// so saving an address is create-or-update on that row. Editing an address that
-// other jobs share updates it for all of them — that is usually the intent (the
-// site address was wrong), and the UI says so.
+// The address lives on dispatch_service_locations (the job only holds locationId) and
+// goes with the job in its one Save (state §0.445): it is this job's, and the server
+// corrects the row or gives the job another, never moving another job at the same address.
 // The statuses this screen sets: every one of the app's but the follow-up, which only the API sets — a job holding it draws it
 // disabled, and the list's filter offers it while a loaded job has it (state §0.443).
 const JOB_STATUSES = KNOWN_STATUSES.filter(s => s !== 'requires_follow_up');
@@ -4176,7 +4186,7 @@ const InvoiceTotals = ({ lines, taxRate, invoice }) => {
     );
 };
 
-const JobInvoicePanel = ({ job, showConfirm, onJobMirror }) => {
+const JobInvoicePanel = ({ job, showConfirm, onJobMirror, onSaid, onWork, onEnded }) => {
     const [invoice, setInvoice] = React.useState(null);   // the live invoice, else the latest
     const [history, setHistory] = React.useState([]);     // every invoice on the job, newest first
     const [loading, setLoading] = React.useState(false);
@@ -4185,6 +4195,17 @@ const JobInvoicePanel = ({ job, showConfirm, onJobMirror }) => {
     const [draft,   setDraft]   = React.useState(null);   // the editing copy of a draft invoice
     const [paying,  setPaying]  = React.useState(null);   // { paidAt, amountPaid } while marking paid
     const [unread,  setUnread]  = React.useState(false);  // the job's invoices could not be read: never "No invoice … yet"
+    // What the leave guard is told (state §0.445), by the Jobs view, whose one call it is: the invoice, whether a line or a
+    // payment was typed over what its form opened with, and whether a save is out.
+    const openedAt = useRef('');
+    const form = draft || paying;
+    const from = `inv:${invoice?.id || job.id}`, edited = !!form && JSON.stringify(form) !== openedAt.current;
+    React.useEffect(() => { onWork([from, edited, busy]); }, [from, edited, busy]);   // eslint-disable-line react-hooks/exhaustive-deps
+    // Gone — another job, another view — a save's answer is said on the banner, naming its invoice.
+    const shownRef = useRef(true);
+    React.useEffect(() => { shownRef.current = true; return () => { shownRef.current = false; onWork([null, false, false]); }; }, []);   // eslint-disable-line react-hooks/exhaustive-deps
+    const say = (words) => (shownRef.current ? setErr(words) : onSaid({ text: `${invoice?.invoiceNumber || job.jobNumber || job.title}: ${words}`, jobId: job.id }));
+    const createUnsure = useRef(false);   // a create whose answer proved nothing: the invoice may stand
 
     React.useEffect(() => {
         let cancelled = false;
@@ -4215,6 +4236,7 @@ const JobInvoicePanel = ({ job, showConfirm, onJobMirror }) => {
 
     const adopt = (data) => {
         if (data.invoice) {
+            createUnsure.current = false;
             setInvoice(data.invoice);
             setHistory(prev => [data.invoice, ...prev.filter(i => i.id !== data.invoice.id)]);
         }
@@ -4226,28 +4248,37 @@ const JobInvoicePanel = ({ job, showConfirm, onJobMirror }) => {
     // editor it closes on a landed write still closes.
     const write = async (url, options, done) => {
         setBusy(true); setErr('');
+        const askedOrg = requestOrg(), creates = options.method === 'POST';
         try {
             const res  = await dbFetch(url, options);
             if (!res.ok) {
                 const r = await writeRefusalOf(res);
                 // A create answered that the job already holds a live invoice names it (invoices.mjs): that invoice is shown —
                 // the one an earlier press made, or another member's (census-B finding (d); state §0.263). It was said as refused.
-                if (options.method === 'POST' && res.status === 409 && r.body?.invoice && typeof r.body.invoice === 'object') { adopt({ invoice: r.body.invoice }); return r.body; }
+                if (options.method === 'POST' && res.status === 409 && r.body?.invoice && typeof r.body.invoice === 'object') { adopt({ invoice: r.body.invoice }); if (!shownRef.current) say(r.words); return r.body; }
                 // Changed by another member meanwhile (state §0.439): the invoice as it stands is shown under the words, the form
                 // over it closed — kept open, its next Save wrote the old copy over the change it had just been told of.
                 if (r.body?.code === 'stale' && r.body.invoice) { adopt({ invoice: r.body.invoice }); setDraft(null); setPaying(null); }
-                // Only the server's own refusal is "not" (state §0.263, the unknown-save rule); any other may have written it.
-                setErr(r.heard ? `The invoice was not ${done} — ${r.words}` : maybeSaid('The invoice', done, r.words));
+                // Only the server's own refusal is "not" (state §0.263, the unknown-save rule); any other may have written it. After a
+                // create that may have landed, a refusal is of this press alone (state §0.445).
+                if (stillOrg(askedOrg)) onEnded(r.heard ? true : 'unknown', from);
+                if (creates && !r.heard) createUnsure.current = true;
+                say(!r.heard ? maybeSaid('The invoice', done, r.words) : creates && createUnsure.current
+                    ? `The invoice was not created by this press — ${r.words} An earlier press may have created it: reload to see.` : `The invoice was not ${done} — ${r.words}`);
                 return null;
             }
             const data = await res.json().catch(() => null);
+            if (stillOrg(askedOrg)) onEnded('landed', from);
             // Marked unread (the review of §0.248): never "No invoice on this job yet" and its Create under "The invoice was
             // created — …"; every landed write's answer names its invoice (invoices.mjs), so one that names none is unread too.
-            if (!data || typeof data !== 'object' || !data.invoice) { setUnread(true); setErr(`The invoice was ${done} — Its answer could not be read. Reload to see it.`); return true; }
+            if (!data || typeof data !== 'object' || !data.invoice) { setUnread(true); say(`The invoice was ${done} — Its answer could not be read. Reload to see it.`); return true; }
             adopt(data);
+            if (!shownRef.current) say(`The invoice was ${done}.`);
             return data;
         } catch (e) {
-            setErr(maybeSaid('The invoice', done, failureWords(e)));   // no answer: it may have been written (state §0.263)
+            if (stillOrg(askedOrg)) onEnded('unknown', from);
+            if (creates) createUnsure.current = true;
+            say(maybeSaid('The invoice', done, failureWords(e)));   // no answer: it may have been written (state §0.263)
             return null;
         } finally {
             setBusy(false);
@@ -4270,7 +4301,8 @@ const JobInvoicePanel = ({ job, showConfirm, onJobMirror }) => {
         if (r) setPaying(null);
     };
     // `dueEdited`: the due date was typed here, and stays whatever the terms become.
-    const startEdit = () => setDraft({ dueEdited: false,
+    const openForm = (set, v) => { openedAt.current = JSON.stringify(v); set(v); };
+    const startEdit = () => openForm(setDraft, { dueEdited: false,
         lineItems: (invoice.lineItems || []).map(l => ({ ...l })),
         taxRate: invoice.taxRate ?? 0, issueDate: invoice.issueDate || '', dueDate: invoice.dueDate || '',
         paymentTerms: invoice.paymentTerms || '', customerPoNumber: invoice.customerPoNumber || '', notes: invoice.notes || '',
@@ -4347,12 +4379,12 @@ const JobInvoicePanel = ({ job, showConfirm, onJobMirror }) => {
                             <button onClick={voidIt} disabled={busy} style={dangerBtn}>Void</button>
                         </>}
                         {invoice.status === 'issued' && !paying && <>
-                            <button onClick={() => setPaying({ paidAt: invoiceToday(), amountPaid: invoice.total ?? 0 })} disabled={busy} style={btn(true)}>Mark paid</button>
+                            <button onClick={() => openForm(setPaying, { paidAt: invoiceToday(), amountPaid: invoice.total ?? 0 })} disabled={busy} style={btn(true)}>Mark paid</button>
                             <button onClick={voidIt} disabled={busy} style={dangerBtn}>Void</button>
                         </>}
                         {invoice.status === 'issued' && paying && <>
-                            <input type="date" value={paying.paidAt} onChange={e => setPaying(p => ({ ...p, paidAt: e.target.value }))} style={{ ...invoiceInput, width: 150 }} aria-label="Paid on"/>
-                            <input type="number" step="0.01" min="0" value={paying.amountPaid} onChange={e => setPaying(p => ({ ...p, amountPaid: e.target.value }))} style={{ ...invoiceInput, width: 120 }} aria-label="Amount paid"/>
+                            <input type="date" value={paying.paidAt} disabled={busy} onChange={e => setPaying(p => ({ ...p, paidAt: e.target.value }))} style={{ ...invoiceInput, width: 150 }} aria-label="Paid on"/>
+                            <input type="number" step="0.01" min="0" value={paying.amountPaid} disabled={busy} onChange={e => setPaying(p => ({ ...p, amountPaid: e.target.value }))} style={{ ...invoiceInput, width: 120 }} aria-label="Amount paid"/>
                             <button onClick={markPaid} disabled={busy} style={btn(true)}>{busy ? 'Saving…' : 'Confirm payment'}</button>
                             <button onClick={() => setPaying(null)} disabled={busy} style={btn(false)}>Cancel</button>
                         </>}
@@ -4367,7 +4399,7 @@ const JobInvoicePanel = ({ job, showConfirm, onJobMirror }) => {
             )}
 
             {invoice && draft && (
-                <div>
+                <Held saving={busy}>
                     <InvoiceLineEditor lines={draft.lineItems} onChange={ls => setD('lineItems', ls)}/>
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr 1fr', gap: 10, marginTop: 10 }}>
                         <CustFieldRow label="Tax rate %"><input type="number" step="0.01" min="0" max="100" value={draft.taxRate} onChange={e => setD('taxRate', e.target.value)} style={invoiceInput}/></CustFieldRow>
@@ -4384,7 +4416,7 @@ const JobInvoicePanel = ({ job, showConfirm, onJobMirror }) => {
                         <button onClick={saveDraft} disabled={busy} style={btn(true)}>{busy ? 'Saving…' : 'Save invoice'}</button>
                         <button onClick={() => setDraft(null)} disabled={busy} style={btn(false)}>Cancel</button>
                     </div>
-                </div>
+                </Held>
             )}
 
             {earlier.length > 0 && (
@@ -4482,7 +4514,35 @@ const InvoicesView = ({ customers, jobsRaw, onOpenJob }) => {
     );
 };
 
-const JobsView = ({ jobsRaw, customers, techs, skills, licenseLevels, categories, jobTypes, equipment = [], onSaved, openJobRequest, showConfirm }) => {
+// The address a job has of its own, as stored: null for none — another customer's, left on a job since moved to this one, is not
+// its own — and undefined for one the list lacks.
+const placeOfJob = (job, locations) => {
+    if (!job?.locationId) return null;
+    const at = (locations || []).find(l => l.id === job.locationId);
+    return at && at.customerId !== job.customerId ? null : at;
+};
+/**
+ * What the Jobs editor's one Save sends (state §0.445): the job's fields the member changed and, where they changed it, the address
+ * with the one it was seen at — or null when nothing was. `base` and `at` are the job and its address to change it from: as the
+ * editor opened them (`opened`, `place`), or as stored now, when a press of this member's that proved nothing (`kept`) turned out
+ * to have landed. What is theirs is then what they typed since that press, and any other field stays as it stands. `lost`: the
+ * keys this editor's own Saves sent that no answer has settled — sent again, for one put back as it was may be stored otherwise.
+ */
+const editorBody = (base, at, { opened, place, draft, loc, kept = [], lost = [] }) => {
+    const again = base === opened ? lost : [];
+    // Its address too: of two lost presses the job can hold the second's fields by the first alone, the address between them taken off.
+    const stands = b => !('fromAddress' in b) || (b.newLocation ? sameAddress(at, b.newLocation) : !at);
+    const landed = base === opened ? null : kept.filter(b => stands(b) && (!Object.keys(sentOf(b)).length || jobHolds(base, sentOf(b)))).at(-1) || null;
+    const mine = base === opened ? draft : rebaseDraft({ ...opened, ...sentOf(landed) }, draft, base);
+    const body = jobChanges(editorFields(base, base.locationId), editorFields(mine, base.locationId), base.id, { seen: base, also: again });
+    const was = landed && 'fromAddress' in landed ? landed.newLocation : place;
+    if (!loc || at === undefined) return body;   // not read
+    if (!again.includes('fromAddress') && (sameText(loc, was) || sameText(loc, at))) return body;   // as it was
+    const typed = addressOf(loc);
+    return { id: base.id, ...body, ...(ADDRESS.some(k => typed[k]) ? { newLocation: typed } : { locationId: null }), fromAddress: at ? addressOf(at) : null };
+};
+
+const JobsView = ({ jobsRaw, customers, locations, techs, skills, licenseLevels, categories, jobTypes, equipment = [], kept, onSaved, onSaid, openJobRequest, onOpened, leave = (go) => go(), showConfirm }) => {
     const [query,      setQuery]      = React.useState('');
     const [statusFilt, setStatusFilt] = React.useState('all');
     const [selectedId, setSelectedId] = React.useState(null);
@@ -4490,15 +4550,19 @@ const JobsView = ({ jobsRaw, customers, techs, skills, licenseLevels, categories
     // through to the job being listed"). Keyed on the request object, not the
     // id, so opening the same job twice works; the status filter widens so a
     // job the filter would hide is still shown.
+    // Asked over what is typed here (state §0.445) — never for the job already open.
+    const pick = (id, taken = () => {}) => {
+        const go = () => { setSelectedId(id); taken(); };
+        if (id === selectedId) taken(); else leave(go);
+    };
     React.useEffect(() => {
         if (!openJobRequest?.id) return;
-        setSelectedId(openJobRequest.id);
-        setStatusFilt('all');
-    }, [openJobRequest]);
+        onOpened();   // taken once, opened or refused: it was taken again each time this view was opened (state §0.445)
+        pick(openJobRequest.id, () => { setStatusFilt('all'); openJobRequest.opened?.(); });
+    }, [openJobRequest]);   // eslint-disable-line react-hooks/exhaustive-deps
     const [draft,      setDraft]      = React.useState(null);
-    const [loc,        setLoc]        = React.useState(null);   // { id, address, city, state, zip }
-    const [locUnread,  setLocUnread]  = React.useState(false);  // the job's address could not be read (Q20)
-    const [saving,     setSaving]     = React.useState(false);
+    const [loc,        setLoc]        = React.useState(null);   // its own address, as typed: { address, city, state, zip } — null, it could not be read (Q20)
+    const [saving,     setSaving]     = React.useState(null);   // the Save that is out, as pressed: { opened, place, draft, loc, lost }
     const [status,     setStatus]     = React.useState(null);
 
     const q = query.trim().toLowerCase();
@@ -4516,154 +4580,107 @@ const JobsView = ({ jobsRaw, customers, techs, skills, licenseLevels, categories
     const selected = (jobsRaw || []).find(j => j.id === selectedId) || null;
 
     // The job as the editor opened it (state §0.286): a Save sends only what the draft changed from it, and a status move the
-    // status it moved from. Taken again from each answer that holds the job — an invoice's mirror never resets it.
+    // status it moved from. Taken again from each answer that holds the job — an invoice's mirror never resets it. `place`: its
+    // address likewise. None once this view is gone: an answer then is said on the banner.
     const opened = useRef(null);
+    const place = useRef(null);
+    const lost = useRef([]);   // editorBody's
     React.useEffect(() => {
+        lost.current = [];
+        const at = placeOfJob(selected, locations);
         setDraft(selected ? { ...selected } : null);
         opened.current = selected ? { ...selected } : null;
+        place.current = at;
+        setLoc(selected && at !== undefined ? addressOf(at) : null);
         setStatus(null);
-        setLoc(null);
-        setLocUnread(false);
-        if (!selected) return;
-        let cancelled = false;
-        (async () => {
-            if (!selected.customerId) return;
-            // A read that failed is said in the address panel's place (state §0.248, Q20): it looked exactly like a job
-            // with no address, so a technician could be sent without one. A job with no customer still shows nothing.
-            try {
-                const res = await dbFetch('/.netlify/functions/dispatch-customers?resource=locations&customerId=' + encodeURIComponent(selected.customerId));
-                if (!res.ok) { if (!cancelled) setLocUnread(true); return; }
-                const data = await res.json();
-                if (cancelled) return;
-                const match = (data.locations || []).find(l => l.id === selected.locationId) || null;
-                setLoc(match ? { ...match } : { id: null, address: '', city: '', state: '', zip: '' });
-            } catch (e) { if (!cancelled) setLocUnread(true); }
-        })();
-        return () => { cancelled = true; };
+        return () => { opened.current = null; };
     }, [selectedId]);   // eslint-disable-line react-hooks/exhaustive-deps
+    // The leave guard's one call here (guide §18b225), the invoice panel's work with it. Not held while its Save is out: what is
+    // typed meanwhile is kept over the answer, and is no part of what is on its way — nor is another job's.
+    const [invoiceWork, setInvoiceWork] = useState([null, false, false]);
+    const edited = !!draft && opened.current?.id === draft.id
+        && editorBody(opened.current, place.current, { opened: opened.current, place: place.current, draft, loc }) !== null;
+    const out = !!saving && saving.opened === opened.current;   // this job's: put back as it was, the form still differs from what will land
+    const ended = useRecordGuard([[draft?.id || null, edited || out, out && saving.draft === draft && saving.loc === loc], invoiceWork]);
+    // The form as it stands when an answer lands: what was typed while the Save was out is judged and kept too.
+    const form = useRef({});
+    form.current = { draft, loc, locations };
 
     const set    = (k, v) => setDraft(d => ({ ...d, [k]: v }));
     const setLocF = (k, v) => setLoc(l => ({ ...(l || {}), [k]: v }));
 
     const customerName = (id) => (customers || []).find(c => c.id === id)?.name || '—';
-    // A job's new address keeps one id (state §0.263, census-B finding (c)): a press after one that may have made it
-    // sends it again, and once it lands the address is the form's — a second Save made another address each time. `maybe`: one
-    // a press may have made already — a later press's refusal says nothing of that one, so its id is kept (state §0.290).
-    const newLocIds = useRef({});
-    const maybeLocIds = useRef(new Set());
+    // The address as typed, whether any of it is, and whether it is another than the job's.
+    const typedAt = addressOf(loc);
+    const anyAt = ADDRESS.some(k => typedAt[k]);
+    const movedAt = !!loc && !sameText(loc, place.current);
+
+    // What a Save came to, under the form while it still shows that job; else on the banner, naming it.
+    const say = (job, kind, msg) => {
+        if (opened.current?.id === job.id) setStatus({ kind, msg });
+        else onSaid({ text: `${job.jobNumber || job.title}: ${msg}`, jobId: job.id });
+    };
+    // The job as stored, and its address where the answer said it (undefined, it did not), into the lists and under what the
+    // member typed — the form only while it still shows this job: the list stays live while a Save is out. Landed, what they typed
+    // is what differs from the form as pressed; refused, or the job opened anew meanwhile, from the form as it was filled.
+    const adopt = ({ job, location, body }, was, refused) => {
+        onSaved(job, location);
+        if (opened.current?.id !== job.id) return;
+        const since = !refused && opened.current === was.opened ? was : { draft: opened.current, loc: place.current };
+        // Its address landed in an answer that could not be read: the one sent, and sent again by the next Save, which writes nothing.
+        const unread = location === undefined && 'fromAddress' in (body || {});
+        const at = unread ? body.newLocation || null : location === null ? null : placeOfJob(job, location ? [location] : form.current.locations);
+        const now = form.current.loc;
+        setDraft(d => (d && d.id === job.id ? rebaseDraft(since.draft, d, job, { refused }) : d));
+        if (!now || sameText(now, since.loc)) setLoc(at === undefined ? null : addressOf(at));
+        opened.current = { ...job };
+        place.current = at;
+        lost.current = unread ? ['fromAddress'] : [];
+    };
 
     const save = async () => {
         if (!draft) return;
-        if (!(draft.title || '').trim()) { setStatus({ kind: 'err', msg: 'Title is required.' }); return; }
-        if (loc && (loc.address || '').trim() && !(loc.city || '').trim()) {
-            setStatus({ kind: 'err', msg: 'City is required when an address is set.' }); return;
-        }
-        setSaving(true); setStatus(null);
-        let subject = 'The job';   // what a failure with no answer may have saved (state §0.263)
-        const base = opened.current || draft;   // this job as opened — read before the address step, while which another job can be picked
+        const refuse = (msg) => setStatus({ kind: 'err', msg });
+        const was = { opened: opened.current, place: place.current, draft, loc, lost: lost.current };   // as pressed: another job can be opened while it is out
+        if (!(draft.title || '').trim()) { refuse('Title is required.'); return; }
+        if (movedAt && anyAt && !typedAt.address) { refuse('Street address is required when a city, state or ZIP is entered.'); return; }
+        if (movedAt && anyAt && !typedAt.city) { refuse('City is required when an address is set.'); return; }
+        // Blank is none of either, asked as typed: the body reads it as the default. One the job holds already is never asked.
+        const off = jobNumbersRefused({
+            ...('durationHrs' in draft ? { durationMinutes: Math.round((parseFloat(draft.durationHrs) || 0) * 60) } : {}),
+            ...(draft.crewSize !== was.opened.crewSize ? { crewSize: Number(draft.crewSize) } : {}),
+        }, was.opened);
+        if (off) { refuse(off.error); return; }
+        setSaving(was); setStatus(null);
+        const askedOrg = requestOrg();   // cut by an org switch, it stops (state §0.175)
         try {
-            const askedOrg = requestOrg();   // cut by an org switch, it stops (state §0.175)
-            let locationId = draft.locationId || null;
-            let addressSaved = false;
-
-            // 1 — address, when one has been entered or changed
-            if (loc && (loc.address || '').trim()) {
-                subject = 'The address';
-                const locId = loc.id || newLocIds.current[draft.id] || (newLocIds.current[draft.id] = 'dloc_' + crypto.randomUUID());
-                const mayBe = maybeLocIds.current.has(locId);
-                if (!loc.id) maybeLocIds.current.add(locId);
-                const sendAddress = (method) => dbFetch('/.netlify/functions/dispatch-customers?resource=locations'
-                    + (method === 'PUT' ? '&id=' + encodeURIComponent(locId) : ''), {
-                    method,
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        id: locId, customerId: draft.customerId,
-                        name: loc.address.trim(), address: loc.address.trim(),
-                        city: (loc.city || '').trim(),
-                        state: (loc.state || '').trim() || null,
-                        zip: (loc.zip || '').trim() || null,
-                    }),
-                });
-                let lres = await sendAddress(loc.id ? 'PUT' : 'POST');
-                // The ok check first, the house words (state §0.248, Part 11): the server's with their ref, else "The
-                // server returned N." — the address named, since the job is not sent after it.
-                let held = null;
-                if (!lres.ok) {
-                    let r = await writeRefusalOf(lres);
-                    if (!stillOrg(askedOrg)) return;
-                    held = loc.id ? null : heldCreate(lres.status, r.body, 'location', locId);   // an earlier press made it (state §0.290)
-                    // Typed otherwise since: saved onto the address made — no job of the org names it yet, so no one else can have
-                    // changed it.
-                    if (held && ['address', 'city', 'state', 'zip'].some(k => (loc[k] || '').trim() !== (held[k] || ''))) {
-                        lres = await sendAddress('PUT');
-                        if (!lres.ok) { r = await writeRefusalOf(lres); if (!stillOrg(askedOrg)) return; held = null; }
-                    }
-                    if (!held) {
-                        if (r.heard && !mayBe) { delete newLocIds.current[draft.id]; maybeLocIds.current.delete(locId); }
-                        throw saidError(r.heard ? `The address was not saved — ${r.words}` : maybeSaid('The address', 'saved', r.words));
-                    }
-                }
-                const ldata = held ? {} : await lres.json().catch(() => ({}));
-                locationId = ldata.location?.id || locId;
-                addressSaved = true;
-                // Only while the editor still shows this job (the list stays live): another job's form would be saved over this
-                // address. Its id is kept until a form takes it — the job's own save refused, the next press made another address.
-                if (stillOrg(askedOrg) && opened.current?.id === draft.id) { delete newLocIds.current[draft.id]; setLoc(l => (l ? { ...l, id: locationId } : l)); }
+            // One request, the job and its address (state §0.445): it was two, and a job refused after its address was saved had
+            // moved every other job there. Only what the member changed (state §0.286), with what it relied on (§0.289).
+            const sent = await pressJob({ id: draft.id, base: was.opened, place: was.place, kept, put: putJob(draft.id), forbidden: 'Your role cannot edit jobs.', still: () => stillOrg(askedOrg),
+                bodyOf: (base, at) => editorBody(base, at, { ...was, kept: kept.get(draft.id) }) });
+            if (sent.kind === 'left') return;
+            if (sent.kind === 'none') { say(draft, 'ok', 'No changes to save.'); return; }
+            if (sent.kind === 'stale') {
+                // The job moved since the editor opened it: the job as stored, with what the member typed over it kept on screen
+                // — its next Save sends their changes from the job as it is.
+                const dropped = opened.current?.id === draft.id && appointmentDropped(was.opened, form.current.draft, sent.job);
+                adopt(sent, was, true);
+                ended(true, draft.id);
+                say(draft, 'err', sent.words + (dropped ? ' Its time is shown as it is now — choose yours again.' : ''));
+                return;
             }
-            subject = 'The job';
-
-            if (!stillOrg(askedOrg)) return;   // the job's PUT would carry the new org's token
-            // 2 — the job: only what the draft changed from the job as opened, the status it moves from named (state §0.286).
-            // Each side through one builder (editorFields — the form's expressions as they always were), so an untouched field
-            // is never sent: a screen behind another member's change wrote its old status and schedule back.
-            // The appointment it saw named with one it sends (state §0.289): the job as opened, never the form's reading of it.
-            const body = jobChanges(editorFields(base, base.locationId), editorFields(draft, locationId), draft.id, { seen: base });
-            // Nothing of the job changed: no write — "Saved" when the address step above saved the address.
-            if (!body) { setStatus({ kind: 'ok', msg: loc && (loc.address || '').trim() ? 'Saved' : 'No changes to save.' }); return; }
-            const res = await dbFetch('/.netlify/functions/dispatch-jobs?id=' + encodeURIComponent(draft.id), {
-                method: 'PUT',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(body),
-            });
-            let data = {};
-            if (!res.ok) {   // the ok check first, the house words; a 403 the role's sentence (state §0.248, Q13)
-                const r = await writeRefusalOf(res, 'Your role cannot edit jobs.');
-                if (!stillOrg(askedOrg)) return;
-                const answer = jobAnswerOf(res.status, r.body, draft.id);
-                if (answer === 'already') data = { job: r.body.job };   // an earlier press landed (state §0.286)
-                else {
-                    // The job moved since the editor opened it ('stale'): the job as stored, with what the member typed over it
-                    // kept on screen — the editor stays open; its next Save sends their changes from the job as it is.
-                    let dropped = '';
-                    if (answer === 'stale') {
-                        if (appointmentDropped(base, draft, r.body.job)) dropped = ' Its time is shown as it is now — choose yours again.';
-                        onSaved(r.body.job);
-                        // Functional (the review): what was typed while the request was out is kept too — and only while the
-                        // editor still shows this job (the list stays live: another job picked meanwhile is never rebased).
-                        setDraft(d => (d && d.id === draft.id ? rebaseDraft(base, { ...d, locationId }, r.body.job, { refused: true }) : d));
-                        if (opened.current?.id === draft.id) opened.current = { ...r.body.job };
-                    }
-                    // The address step landed before the job was refused: "nothing" is the job's alone.
-                    throw refusalError(answer === 'stale' ? (addressSaved ? r.words.replace(/ Nothing was saved\.$/, ' Its address was saved; nothing else was.') : r.words) + dropped : r.words, r.heard);
-                }
-            } else {
-                data = await res.json().catch(() => ({}));
-            }
-            if (!stillOrg(askedOrg)) return;
-            // Landed: the draft rebased onto the job as stored too (the review) — a field another member changed since the
-            // editor opened, untouched here, takes the stored value; else the next Save sent the old one back, its status
-            // with a fromStatus that passed. One whose answer cannot be read is kept as sent, in both copies and the base.
-            const stored = data.job || { ...(selected || base), ...sentOf(body) };
-            onSaved(stored);
-            // Only while the editor still shows this job (the list stays live while a Save is out).
-            setDraft(d => (d && d.id === draft.id ? rebaseDraft(base, { ...d, locationId }, stored) : d));
-            if (opened.current?.id === draft.id) opened.current = { ...stored };
-            if (data.job) setSelectedId(data.job.id);
-            setStatus({ kind: 'ok', msg: 'Saved' });
+            // Landed: the draft rebased onto the job as stored too (the review of §0.286) — a field another member changed since
+            // the editor opened, untouched here, takes the stored value. One whose answer cannot be read is kept as sent, in
+            // both copies and the base — on the address its own refusal said the job has, where it went twice.
+            adopt(sent.job ? sent : { ...sent, job: { ...(selected || was.opened), ...sentOf(sent.body), ...(sent.location === undefined ? {} : { locationId: sent.location?.id ?? null }) } }, was, false);
+            ended('landed', draft.id);
+            say(draft, 'ok', 'Saved');
         } catch (e) {
-            setStatus({ kind: 'err', msg: thrownSaid(e, subject, 'saved') });   // maybe (state §0.263)
+            if (unknownOf(e) && opened.current === was.opened) lost.current = Object.keys(editorBody(was.opened, was.place, was)).filter(k => k !== 'locationId');   // the earlier ones among them; its address is fromAddress
+            ended(unknownOf(e) ? 'unknown' : true, draft.id);
+            say(draft, 'err', thrownSaid(e, 'The job', 'saved'));   // maybe (state §0.263)
         } finally {
-            setSaving(false);
+            setSaving(null);
         }
     };
 
@@ -4684,7 +4701,7 @@ const JobsView = ({ jobsRaw, customers, techs, skills, licenseLevels, categories
                         <div style={{ padding: 16, fontSize: 12.5, color: T.inkMuted, fontFamily: T.sans }}>No jobs match.</div>
                     )}
                     {list.map(j => (
-                        <div key={j.id} onClick={() => setSelectedId(j.id)}
+                        <div key={j.id} onClick={() => pick(j.id)}
                             style={{ padding: '10px 12px', borderBottom: `1px solid ${T.border}`, cursor: 'pointer',
                                 borderLeft: `3px solid ${prioColor(j.priority)}`,
                                 background: j.id === selectedId ? T.surface2 : 'transparent' }}>
@@ -4789,10 +4806,12 @@ const JobsView = ({ jobsRaw, customers, techs, skills, licenseLevels, categories
                                 <TimeDropdown value={draft.scheduledStart || ''} onChange={v => set('scheduledStart', v)} stepMinutes={30} ariaLabel="Preferred start time"/>
                             </CustFieldRow>
                             <CustFieldRow label="Time window">
-                                <HeldSelect value={draft.scheduledStart ? 'exact' : (draft.timeSlot && draft.timeSlot !== 'exact' ? draft.timeSlot : 'anytime')} held="not a time window"
+                                {/* An exact time is its start's: with none it cannot be picked (state §0.445: it fell back to any time), and one stored
+                                    so is drawn as it is. */}
+                                <HeldSelect value={draft.scheduledStart ? 'exact' : (draft.timeSlot && (draft.timeSlot !== 'exact' || !selected?.scheduledStart) ? draft.timeSlot : 'anytime')} held="not a time window"
                                     disabled={!!draft.scheduledStart}
                                     onChange={e => set('timeSlot', e.target.value)} style={{ ...custInput, opacity: draft.scheduledStart ? 0.6 : 1 }}>
-                                    {TIME_SLOTS.map(w => <option key={w.value} value={w.value}>{w.label}</option>)}
+                                    {TIME_SLOTS.map(w => <option key={w.value} value={w.value} disabled={w.value === 'exact' && !draft.scheduledStart}>{w.label}</option>)}
                                 </HeldSelect>
                             </CustFieldRow>
                         </div>
@@ -4913,13 +4932,13 @@ const JobsView = ({ jobsRaw, customers, techs, skills, licenseLevels, categories
 
                         {/* The job's invoice (state §0.149). Its writes adopt the server's job
                             row through onSaved, so the mirrored value reaches the board. */}
-                        {selected && <JobInvoicePanel key={selected.id} job={selected} showConfirm={showConfirm} onJobMirror={onSaved}/>}
+                        {selected && <JobInvoicePanel key={selected.id} job={selected} showConfirm={showConfirm} onJobMirror={onSaved}
+                            onSaid={onSaid} onWork={setInvoiceWork} onEnded={ended}/>}
 
-                        {!loc && locUnread && (
+                        {!loc ? (
                             <div role="alert" style={{ border: `1px solid ${T.border}`, borderRadius: T.r, padding: 12, marginBottom: 14,
-                                fontSize: 12.5, color: T.danger, fontWeight: 600, fontFamily: T.sans }}>The address couldn't be read.</div>
-                        )}
-                        {loc && (
+                                fontSize: 12.5, color: T.danger, fontWeight: 600, fontFamily: T.sans }}>The address couldn’t be read. Reload to see it.</div>
+                        ) : (
                             <div style={{ border: `1px solid ${T.border}`, borderRadius: T.r, padding: 12, marginBottom: 14 }}>
                                 <div style={{ fontSize: 11, fontWeight: 700, color: T.inkMid, textTransform: 'uppercase',
                                     letterSpacing: 0.6, marginBottom: 8, fontFamily: T.sans }}>Service address</div>
@@ -4937,14 +4956,16 @@ const JobsView = ({ jobsRaw, customers, techs, skills, licenseLevels, categories
                                         <input value={loc.zip || ''} onChange={e => setLocF('zip', e.target.value)} style={custInput}/>
                                     </CustFieldRow>
                                 </div>
-                                <div style={{ fontSize: 11, color: T.inkMuted, fontFamily: T.sans }}>
-                                    This is the customer's service location. Other jobs at the same location will see the change too.
-                                </div>
+                                {(movedAt || !anyAt) && (
+                                    <div style={{ fontSize: 11, color: T.inkMuted, fontFamily: T.sans }}>
+                                        {anyAt ? 'Changes this job only.' : 'No address of its own — the visit goes to the customer’s service address.'}
+                                    </div>
+                                )}
                             </div>
                         )}
 
                         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                            <button onClick={save} disabled={saving}
+                            <button onClick={save} disabled={!!saving}
                                 style={{ padding: '8px 18px', background: saving ? T.inkMuted : T.ink, color: T.surface,
                                     border: 'none', borderRadius: T.r, fontSize: 13, fontWeight: 600,
                                     cursor: saving ? 'default' : 'pointer', fontFamily: T.sans }}>
@@ -5273,13 +5294,28 @@ const jobsDuringBlock = (jobs, blk, statuses = ['scheduled', 'unscheduled']) => 
 const schNav = { padding: '4px 8px', background: 'transparent', border: `1px solid ${T.border}`,
     borderRadius: T.r, fontSize: 13, color: T.inkMid, cursor: 'pointer', fontFamily: T.sans, lineHeight: 1 };
 
+// The refused working hours' words: a sentence said in full, else "Not saved" for the server's own refusal alone (state §0.263).
+const hoursSaid = (e) => (e?.said ? failureWords(e) : unknownOf(e) ? maybeSaid('The working hours', 'saved', failureWords(e), true) : `Not saved — ${failureWords(e)}`);
+// A day in words, "4 Jan".
+const dayMonth = (iso) => `${fromYmd(iso).getDate()} ${fromYmd(iso).toLocaleDateString('en-US', { month: 'short' })}`;
+
 // Time off with no reason is not saved (state §0.321): Settings' own words — "technicians cannot be marked unavailable
 // until you add at least one" — are kept by the dialog. With no types defined it sent 'pto', a type the org never had.
 const timeOffTypeRefusal = (blockTypes) => ((blockTypes || []).length
     ? 'Pick a reason for this time off.'
     : 'No time-off types are defined — an Admin adds one in Settings → Dispatch → Time off & availability; until then no one can be marked unavailable.');
 
-const ScheduleView = ({ techsRaw, jobs, blocks, blockTypes, anchor, onPrev, onNext, onToday, onSaveBlock, onDeleteBlock, onSaveHours }) => {
+const SCHEDULE_OUT = 'Another time-off save is still in progress. Wait for it to finish, then save.';
+// What an edit of a time off sends (techChanges.js), its days one value and its hours one; null when nothing changed.
+const blockChanges = (body, stored, resend) => {
+    const out = techChanges(body, stored, resend);
+    for (const g of [['startDate', 'endDate'], ['allDay', 'startTime', 'endTime']]) if (g.some(k => k in out)) for (const k of g) out[k] = body[k] ?? null;
+    return Object.keys(out).some(k => k !== 'id') ? out : null;
+};
+
+// `locked`: a save or a delete of this page is out, its jobs still going back to the queue (state §0.445). Every press then is told so
+// by the sender, not sent; its button is dimmed.
+const ScheduleView = ({ techsRaw, jobs, blocks, blockTypes, anchor, onPrev, onNext, onToday, onSaveBlock, onDeleteBlock, onSaveHours, onSaid = () => {}, showConfirm, locked = false }) => {
     const weekStart = startOfWeek(anchor);
     const days = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
     const todayStr = ymd(new Date());
@@ -5299,6 +5335,28 @@ const ScheduleView = ({ techsRaw, jobs, blocks, blockTypes, anchor, onPrev, onNe
     else if (editBaseRef.current === null) editBaseRef.current = JSON.stringify(editing);
     const requestEditClose = useLocalLayer(!!editing, { onClose: () => setEditing(null), dirty: !!editing && JSON.stringify(editing) !== editBaseRef.current, busy });
     const requestConflictClose = useLocalLayer(!!conflict, { onClose: () => setConflict(null), busy });
+    // The leave guard's one call here (guide §18b225): the time off, and the shift pattern as its dialog tells it.
+    const [hoursWork, setHoursWork] = React.useState([false, false]);
+    const ended = useRecordGuard([[editing ? `off:${editing.id}` : null, !!editing && JSON.stringify(editing) !== editBaseRef.current, busy],
+        [hoursFor ? `hours:${hoursFor}` : null, ...hoursWork]]);
+    // Gone — another view — an answer is said on the banner, naming whose it was.
+    const shownRef = useRef(true);
+    React.useEffect(() => { shownRef.current = true; return () => { shownRef.current = false; }; }, []);
+    const nameOf = (techId) => { const t = (techsRaw || []).find(x => x.id === techId); return t ? `${t.firstName || ''} ${t.lastName || ''}`.trim() : 'A technician'; };
+    const sayOf = (techId, what, words) => onSaid({ text: `${nameOf(techId)}’s ${what}: ${words}` });
+    const saveHours = async (wh) => {
+        const id = hoursFor;
+        try {
+            await onSaveHours(id, wh);
+            ended('landed', `hours:${id}`);
+            if (!shownRef.current) sayOf(id, 'shift pattern', 'Saved.');
+            setHoursFor(null);
+        } catch (e) {
+            ended(unknownOf(e) ? 'unknown' : true, `hours:${id}`);
+            if (shownRef.current) throw e;   // its dialog says it
+            sayOf(id, 'shift pattern', hoursSaid(e));
+        }
+    };
 
     const typeOf = (id) => (blockTypes || []).find(t => t.id === id) || null;
 
@@ -5318,6 +5376,11 @@ const ScheduleView = ({ techsRaw, jobs, blocks, blockTypes, anchor, onPrev, onNe
         if (!editing.allDay && (!editing.startTime || !editing.endTime)) {
             setErr('A partial-day block needs both a start and an end time.'); return;
         }
+        // Hours as the block holds them are never asked again, as the server's rule.
+        const was = JSON.parse(editBaseRef.current);
+        const asked = editing._isNew || was.allDay !== false || editing.startTime !== was.startTime || editing.endTime !== was.endTime;
+        const backwards = editing.allDay === false && asked ? hoursRefusal(editing.startTime, editing.endTime) : null;
+        if (backwards) { setErr(backwards); return; }
         // Warn before booking someone out over work they are already committed to.
         // Saving silently would leave jobs assigned to a technician who is away.
         const clashing = jobsDuringBlock(jobs, editing);
@@ -5325,19 +5388,49 @@ const ScheduleView = ({ techsRaw, jobs, blocks, blockTypes, anchor, onPrev, onNe
         // The last attempt's words go with it: the conflict step shares this line (state §0.246).
         if (clashing.length + underWay.length > 0) { setErr(''); setConflict({ block: editing, jobs: clashing, underWay }); return; }
 
-        setBusy(true); setErr('');
-        try { await onSaveBlock(editing); setEditing(null); }
-        catch (e) { if (e.editing) setEditing(e.editing); setErr(thrownSaid(e, 'The time off', 'saved')); }   // maybe (state §0.263); one already made, an edit of it (§0.291)
-        finally { setBusy(false); }
+        await send(editing, []);
     };
 
-    const confirmWithUnassign = async () => {
+    // The one save of the dialog and of "Already scheduled" over it.
+    const send = async (block, jobIds) => {
         setBusy(true); setErr('');
         try {
-            await onSaveBlock(conflict.block, conflict.jobs.map(j => j.id));
+            const returned = await onSaveBlock(block, jobIds, () => shownRef.current);
+            ended('landed', `off:${block.id}`);
+            if (!shownRef.current) sayOf(block.techId, 'time off', `Saved.${returned ? ` ${returned} job${returned === 1 ? '' : 's'} went back to the queue.` : ''}`);
             setConflict(null); setEditing(null);
-        } catch (e) { if (e.editing) { setConflict(null); setEditing(e.editing); } setErr(thrownSaid(e, 'The time off', 'saved')); }
-        finally { setBusy(false); }
+        } catch (e) {
+            ended(e.editing ? 'landed' : unknownOf(e) ? 'unknown' : true, `off:${block.id}`);
+            if (!shownRef.current) {
+                sayOf(block.techId, 'time off', e.editing ? 'It was already created by an earlier press. What you changed since was not saved — open it to change it.' : thrownSaid(e, 'The time off', 'saved'));
+                return;
+            }
+            if (e.editing) { setConflict(null); setEditing(e.editing); }   // one already made: an edit of it (§0.291)
+            setErr(thrownSaid(e, 'The time off', 'saved'));   // maybe (state §0.263)
+        } finally { setBusy(false); }
+    };
+    const confirmWithUnassign = () => send(conflict.block, conflict.jobs.map(j => j.id));
+
+    const remove = async () => {
+        const { id, techId } = editing;
+        setBusy(true); setErr('');
+        try {
+            await onDeleteBlock(id);
+            ended('deleted', `off:${id}`);
+            if (!shownRef.current) sayOf(techId, 'time off', 'Deleted.');
+            setEditing(null);
+        } catch (e) {
+            ended(unknownOf(e) ? 'delete-unknown' : 'delete-refused', `off:${id}`);
+            const words = thrownSaid(e, 'The time off', 'deleted');
+            if (shownRef.current) setErr(words); else sayOf(techId, 'time off', words);
+        } finally { setBusy(false); }
+    };
+    // Asked first (state §0.445): it stood beside Cancel and deleted at a touch. What it names is the time off as stored.
+    const askRemove = () => {
+        setErr('');
+        const { startDate, endDate } = (blocks || []).find(b => b.id === editing.id) || editing;
+        const days = endDate && endDate !== startDate ? `${dayMonth(startDate)} to ${dayMonth(endDate)}` : dayMonth(startDate);
+        if (showConfirm) showConfirm(`Delete ${nameOf(editing.techId)}’s time off, ${days}? This cannot be undone.`, remove); else remove();
     };
 
     return (
@@ -5443,7 +5536,7 @@ const ScheduleView = ({ techsRaw, jobs, blocks, blockTypes, anchor, onPrev, onNe
                 <ShiftPatternDialog
                     tech={(techsRaw || []).find(t => t.id === hoursFor)}
                     onCancel={() => setHoursFor(null)}
-                    onSave={async (wh) => { await onSaveHours(hoursFor, wh); setHoursFor(null); }}/>
+                    onSave={saveHours} onWork={setHoursWork} locked={locked}/>
             )}
 
             {conflict && (
@@ -5495,7 +5588,7 @@ const ScheduleView = ({ techsRaw, jobs, blocks, blockTypes, anchor, onPrev, onNe
                                 Reject — keep the schedule
                             </button>
                             <button onClick={confirmWithUnassign} disabled={busy}
-                                style={{ padding: '7px 16px', background: busy ? T.borderStrong : T.danger, color: '#fbf8f3',
+                                style={{ padding: '7px 16px', background: busy || locked ? T.borderStrong : T.danger, color: '#fbf8f3',
                                     border: 'none', borderRadius: T.r, fontSize: 12.5, fontWeight: 600,
                                     cursor: busy ? 'default' : 'pointer', fontFamily: T.sans }}>
                                 {busy ? 'Working…' : conflict.jobs.length ? 'Accept & re-crew' : 'Accept the time off'}
@@ -5512,6 +5605,7 @@ const ScheduleView = ({ techsRaw, jobs, blocks, blockTypes, anchor, onPrev, onNe
                     <div onClick={e => e.stopPropagation()}
                         style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: T.r,
                             padding: 20, width: 420, maxWidth: '92vw', boxShadow: '0 12px 40px rgba(0,0,0,0.22)' }}>
+                        <Held saving={busy}>
                         <div style={{ fontSize: 15, fontWeight: 700, color: T.ink, fontFamily: T.sans, marginBottom: 14 }}>
                             {editing._isNew ? 'Mark unavailable' : 'Edit time off'}
                         </div>
@@ -5555,12 +5649,10 @@ const ScheduleView = ({ techsRaw, jobs, blocks, blockTypes, anchor, onPrev, onNe
                         {editing.allDay === false && (
                             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
                                 <CustFieldRow label="Start">
-                                    <input type="time" value={editing.startTime || ''}
-                                        onChange={e => setEditing(p => ({ ...p, startTime: e.target.value }))} style={custInput}/>
+                                    <TimeDropdown value={editing.startTime || ''} onChange={v => setEditing(p => ({ ...p, startTime: v }))} stepMinutes={15} disabled={busy} ariaLabel="Start"/>
                                 </CustFieldRow>
                                 <CustFieldRow label="End">
-                                    <input type="time" value={editing.endTime || ''}
-                                        onChange={e => setEditing(p => ({ ...p, endTime: e.target.value }))} style={custInput}/>
+                                    <TimeDropdown value={editing.endTime || ''} onChange={v => setEditing(p => ({ ...p, endTime: v }))} stepMinutes={15} disabled={busy} ariaLabel="End"/>
                                 </CustFieldRow>
                             </div>
                         )}
@@ -5577,9 +5669,8 @@ const ScheduleView = ({ techsRaw, jobs, blocks, blockTypes, anchor, onPrev, onNe
 
                         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, alignItems: 'center' }}>
                             {!editing._isNew && (
-                                <button onClick={async () => { setBusy(true); try { await onDeleteBlock(editing.id); setEditing(null); } catch (e) { setErr(thrownSaid(e, 'The time off', 'deleted')); } finally { setBusy(false); } }}
-                                    disabled={busy}
-                                    style={{ marginRight: 'auto', padding: '7px 12px', background: 'transparent', color: T.danger,
+                                <button onClick={askRemove} disabled={busy}
+                                    style={{ marginRight: 'auto', padding: '7px 12px', background: 'transparent', color: T.danger, opacity: locked ? 0.6 : 1,
                                         border: `1px solid ${T.border}`, borderRadius: T.r, fontSize: 12.5, fontWeight: 600,
                                         cursor: busy ? 'default' : 'pointer', fontFamily: T.sans }}>
                                     Delete
@@ -5592,12 +5683,13 @@ const ScheduleView = ({ techsRaw, jobs, blocks, blockTypes, anchor, onPrev, onNe
                                 Cancel
                             </button>
                             <button onClick={submit} disabled={busy}
-                                style={{ padding: '7px 16px', background: busy ? T.borderStrong : T.ink, color: '#fbf8f3',
+                                style={{ padding: '7px 16px', background: busy || locked ? T.borderStrong : T.ink, color: '#fbf8f3',
                                     border: 'none', borderRadius: T.r, fontSize: 12.5, fontWeight: 600,
                                     cursor: busy ? 'default' : 'pointer', fontFamily: T.sans }}>
                                 {busy ? 'Saving…' : 'Save'}
                             </button>
                         </div>
+                        </Held>
                     </div>
                 </div>
             )}
@@ -5610,7 +5702,7 @@ const ScheduleView = ({ techsRaw, jobs, blocks, blockTypes, anchor, onPrev, onNe
 // A week's pattern by its days, in any key order (a day turned off and on again is the same week).
 const weekKey = (o) => JSON.stringify(Object.keys(o || {}).sort().map(k => [k, o[k]?.start, o[k]?.end]));
 
-const ShiftPatternDialog = ({ tech, onCancel, onSave }) => {
+const ShiftPatternDialog = ({ tech, onCancel, onSave, onWork, locked }) => {
     const [wh, setWh] = React.useState(() => ({ ...(tech?.workingHours || {}) }));
     const [busy, setBusy] = React.useState(false);
     // A refused save is said (state §0.231): a try with no catch left the dialog open and silent.
@@ -5618,6 +5710,15 @@ const ShiftPatternDialog = ({ tech, onCancel, onSave }) => {
     const [base] = React.useState(() => weekKey(tech?.workingHours));
     // One close for Escape, the backdrop and Cancel; a changed week asks "Discard changes?"; nothing mid-save.
     const requestClose = useLocalLayer(true, { onClose: onCancel, dirty: weekKey(wh) !== base, busy });
+    // Told to the view, whose one call the leave guard's is (state §0.445).
+    const edited = weekKey(wh) !== base;
+    React.useEffect(() => { onWork([edited, busy]); }, [edited, busy]);   // eslint-disable-line react-hooks/exhaustive-deps
+    const save = async () => {
+        const off = weekRefusal(wh, tech?.workingHours);
+        if (off) { setErr(off); return; }
+        setBusy(true); setErr('');
+        try { await onSave(wh); } catch (e) { setErr(hoursSaid(e)); } finally { setBusy(false); }
+    };
 
     const toggle = (k) => setWh(p => {
         const next = { ...p };
@@ -5632,6 +5733,7 @@ const ShiftPatternDialog = ({ tech, onCancel, onSave }) => {
             <div onClick={e => e.stopPropagation()}
                 style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: T.r,
                     padding: 20, width: 420, maxWidth: '92vw', boxShadow: '0 12px 40px rgba(0,0,0,0.22)' }}>
+                <Held saving={busy}>
                 <div style={{ fontSize: 15, fontWeight: 700, color: T.ink, fontFamily: T.sans, marginBottom: 4 }}>
                     Shift pattern
                 </div>
@@ -5650,13 +5752,15 @@ const ShiftPatternDialog = ({ tech, onCancel, onSave }) => {
                             </label>
                             {on ? (
                                 <>
-                                    <input type="time" value={wh[k].start}
-                                        onChange={e => setWh(p => ({ ...p, [k]: { ...p[k], start: e.target.value } }))}
-                                        style={{ ...custInput, padding: '5px 7px', width: 110 }}/>
+                                    <div style={{ width: 124 }}>
+                                        <TimeDropdown value={wh[k].start || ''} onChange={v => setWh(p => ({ ...p, [k]: { ...p[k], start: v } }))}
+                                            stepMinutes={15} clearable={false} disabled={busy} ariaLabel={`${DOW[i]} start`}/>
+                                    </div>
                                     <span style={{ fontSize: 12, color: T.inkMuted }}>to</span>
-                                    <input type="time" value={wh[k].end}
-                                        onChange={e => setWh(p => ({ ...p, [k]: { ...p[k], end: e.target.value } }))}
-                                        style={{ ...custInput, padding: '5px 7px', width: 110 }}/>
+                                    <div style={{ width: 124 }}>
+                                        <TimeDropdown value={wh[k].end || ''} onChange={v => setWh(p => ({ ...p, [k]: { ...p[k], end: v } }))}
+                                            stepMinutes={15} clearable={false} disabled={busy} ariaLabel={`${DOW[i]} end`}/>
+                                    </div>
                                 </>
                             ) : (
                                 <span style={{ fontSize: 12, color: T.inkMuted, fontFamily: T.sans }}>Not working</span>
@@ -5675,14 +5779,14 @@ const ShiftPatternDialog = ({ tech, onCancel, onSave }) => {
                             cursor: busy ? 'default' : 'pointer', fontFamily: T.sans }}>
                         Cancel
                     </button>
-                    <button onClick={async () => { setBusy(true); setErr(''); try { await onSave(wh); } catch (e) { setErr(unknownOf(e) ? maybeSaid('The working hours', 'saved', failureWords(e), true) : `Not saved — ${failureWords(e)}`); } finally { setBusy(false); } }}
-                        disabled={busy}
-                        style={{ padding: '7px 16px', background: busy ? T.borderStrong : T.ink, color: '#fbf8f3',
+                    <button onClick={save} disabled={busy}
+                        style={{ padding: '7px 16px', background: busy || locked ? T.borderStrong : T.ink, color: '#fbf8f3',
                             border: 'none', borderRadius: T.r, fontSize: 12.5, fontWeight: 600,
                             cursor: busy ? 'default' : 'pointer', fontFamily: T.sans }}>
                         {busy ? 'Saving…' : 'Save pattern'}
                     </button>
                 </div>
+                </Held>
             </div>
         </div>
     );
@@ -5703,32 +5807,90 @@ const TECH_NEXT = {
     paused:    [{ to: 'on_site',   label: 'Resume' }],
 };
 
-const TechJobCard = ({ job, customerName, blocks, onUpdate, busyId }) => {
-    const [notes, setNotes] = React.useState(job.techNotes || '');
-    const [completion, setCompletion] = React.useState(job.completionNotes || '');
-    const [open, setOpen] = React.useState(false);
-    const [err, setErr] = React.useState('');
+// The two notes of a card: the key it is typed under, the job's own, and what the server is told it was typed over.
+const TECH_NOTES = [['notes', 'techNotes', 'fromTechNotes'], ['completion', 'completionNotes', 'fromCompletionNotes']];
 
-    const busy = busyId === job.id;
+// One note's box: what is typed, else the job's own. `typed.now`: what another member put there since, said under it.
+const TechNoteBox = ({ label, stored, typed, onType, placeholder, gap }) => (
+    <>
+        <label style={{ display: 'block', fontSize: 10.5, fontWeight: 700, color: T.inkMid,
+            textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 4, fontFamily: T.sans }}>
+            {label}
+        </label>
+        <textarea value={typed ? typed.text : stored} onChange={e => onType(e.target.value)} rows={2} aria-label={label} placeholder={placeholder}
+            style={{ ...custInput, resize: 'vertical', marginBottom: gap }}/>
+        {typed && typed.now !== undefined && (
+            <div style={{ fontSize: 12, color: T.inkMid, fontFamily: T.sans, whiteSpace: 'pre-wrap', marginBottom: gap }}>Now on the job: {typed.now || 'no notes'}</div>
+        )}
+    </>
+);
+
+// `card`: what TechnicianView keeps for this job — { open, err, said, notes?, completion? } — a note there only once typed.
+const TechJobCard = ({ job, customerName, card, onCard, onUpdate, busy }) => {
     const nexts = TECH_NEXT[job.status] || [];
     const done = job.status === 'completed';
 
-    const run = async (patch) => {
-        setErr('');
-        try { await onUpdate(job.id, patch); }
-        catch (e) { setErr(thrownSaid(e, 'The job', 'updated')); }   // the house words (state §0.248, Part 11); no answer, maybe (§0.263)
+    const type = (key, text) => onCard(job, (c) => {
+        const { [key]: was, ...rest } = c, stored = job[TECH_NOTES.find(([k]) => k === key)[1]] || '';
+        // Typed over what the box held then (`from`), never what a refresh brought in since; put back as stored, it is not typed —
+        // unless a press may have put another on the job (`maybe`: run).
+        return { ...rest, said: '', ...(text === stored && !was?.maybe ? {} : { [key]: { from: stored, ...was, text } }) };
+    });
+    // A press sends a note only when typed, with what it was typed over (state §0.445): every Complete wrote both boxes as the card had
+    // opened, over a co-technician's.
+    const run = async (patch, withNotes) => {
+        const sent = withNotes ? TECH_NOTES.filter(([k]) => card[k]) : [];
+        const body = { ...patch };
+        for (const [k, field, from] of sent) { body[field] = card[k].text; body[from] = card[k].from; }
+        const askedOrg = requestOrg();
+        // `maybe`: each text a press sent that no answer has settled, so the job may hold it.
+        onCard(job, (c) => ({ ...c, err: '', said: '', ...Object.fromEntries(sent.map(([k]) => [k, { ...c[k], maybe: [...(c[k].maybe || []), c[k].text] }])) }));
+        try {
+            await onUpdate(job.id, body).catch((e) => {
+                // Refused over a note the job holds from such a press, not from another member: typed over that one, and sent once more.
+                const over = {};
+                if (e.job && stillOrg(askedOrg)) for (const [k, field, from] of sent) {
+                    const held = e.job[field] || '', { from: was, text, maybe = [] } = card[k];
+                    if (held === was || held === text) continue;
+                    if (!maybe.includes(held)) throw e;
+                    over[from] = held;
+                }
+                if (!Object.keys(over).length) throw e;
+                return onUpdate(job.id, { ...body, ...over });
+            });
+            if (stillOrg(askedOrg)) onCard(job, (c) => {
+                const next = { ...c, said: sent.length ? 'Notes saved.' : '' };
+                // Typed on while the press was out: kept, over what was sent.
+                for (const [k] of sent) if (next[k]?.text === card[k].text) delete next[k]; else if (next[k]) next[k] = { text: next[k].text, from: card[k].text };
+                return next;
+            });
+        } catch (e) {
+            if (stillOrg(askedOrg)) onCard(job, (c) => {
+                const next = { ...c, err: thrownSaid(e, 'The job', 'updated') };   // the house words (state §0.248, Part 11); no answer, maybe (§0.263)
+                // Refused, this press put nothing on the job; an earlier one may have, unless the answer says how the job stands now. A
+                // note it holds otherwise is then shown under the box, and is what a second press replaces.
+                if (!unknownOf(e)) for (const [k, field] of TECH_NOTES) if (next[k]) {
+                    const now = (e.job || job)[field] || '', maybe = e.job ? undefined : card[k]?.maybe;
+                    next[k] = { ...next[k], maybe };
+                    if (next[k].text === now && !maybe) delete next[k];
+                    else if (e.job && next[k].from !== now) next[k] = { ...next[k], from: now, now };
+                }
+                return next;
+            });
+        }
     };
 
+    const tone = done ? T.ok : job.status === 'cancelled' ? T.inkMuted : T.info;
     return (
         <div style={{ border: `1px solid ${T.border}`, borderRadius: T.r, marginBottom: 10,
             background: T.surface, borderLeft: `4px solid ${prioColor(job.priority)}`, opacity: done ? 0.72 : 1 }}>
-            <div onClick={() => setOpen(o => !o)} style={{ padding: '12px 14px', cursor: 'pointer' }}>
+            <div onClick={() => onCard(job, (c) => ({ ...c, open: !c.open }))} style={{ padding: '12px 14px', cursor: 'pointer' }}>
                 <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
                     <span style={{ fontSize: 15, fontWeight: 600, color: T.ink, fontFamily: T.sans, flex: 1 }}>
                         {job.title}
                     </span>
                     <span style={{ fontSize: 10.5, fontWeight: 700, padding: '2px 7px', borderRadius: 999,
-                        background: done ? `${T.ok}1e` : `${T.info}1e`, color: done ? T.ok : T.info }}>
+                        background: `${tone}1e`, color: tone }}>
                         {labelise(job.status)}
                     </span>
                 </div>
@@ -5741,7 +5903,7 @@ const TechJobCard = ({ job, customerName, blocks, onUpdate, busyId }) => {
                 </div>
             </div>
 
-            {open && (
+            {card.open && (
                 <div style={{ padding: '0 14px 14px' }}>
                     {job.description && (
                         <div style={{ fontSize: 12.5, color: T.inkMid, fontFamily: T.sans, marginBottom: 10, lineHeight: 1.5 }}>
@@ -5749,43 +5911,33 @@ const TechJobCard = ({ job, customerName, blocks, onUpdate, busyId }) => {
                         </div>
                     )}
 
-                    <label style={{ display: 'block', fontSize: 10.5, fontWeight: 700, color: T.inkMid,
-                        textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 4, fontFamily: T.sans }}>
-                        Notes from the field
-                    </label>
-                    <textarea value={notes} onChange={e => setNotes(e.target.value)} rows={2}
-                        placeholder="What you found, what you did…"
-                        style={{ ...custInput, resize: 'vertical', marginBottom: 8 }}/>
-                    <button onClick={() => run({ techNotes: notes })} disabled={busy}
-                        style={{ padding: '6px 12px', background: 'transparent', color: T.inkMid,
-                            border: `1px solid ${T.border}`, borderRadius: T.r, fontSize: 12, fontWeight: 600,
-                            cursor: busy ? 'default' : 'pointer', fontFamily: T.sans, marginBottom: 12 }}>
-                        Save notes
-                    </button>
+                    <TechNoteBox label="Notes from the field" stored={job.techNotes || ''} typed={card.notes} onType={v => type('notes', v)}
+                        placeholder="What you found, what you did…" gap={8}/>
 
                     {/* Drawn while the job is on site or done — and while it holds typed words the job does not (the review): a
                         Complete refused keeps them on the card, never hidden. */}
-                    {(job.status === 'on_site' || done || completion !== (job.completionNotes || '')) && (
-                        <>
-                            <label style={{ display: 'block', fontSize: 10.5, fontWeight: 700, color: T.inkMid,
-                                textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 4, fontFamily: T.sans }}>
-                                Completion notes
-                            </label>
-                            <textarea value={completion} onChange={e => setCompletion(e.target.value)} rows={2}
-                                style={{ ...custInput, resize: 'vertical', marginBottom: 12 }}/>
-                        </>
+                    {(job.status === 'on_site' || done || card.completion) && (
+                        <TechNoteBox label="Completion notes" stored={job.completionNotes || ''} typed={card.completion} onType={v => type('completion', v)} gap={8}/>
                     )}
+                    {/* Both notes, as typed: nothing typed, nothing to save. */}
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}>
+                        <button onClick={() => run({}, true)} disabled={busy || !(card.notes || card.completion)}
+                            style={{ padding: '6px 12px', background: 'transparent', color: T.inkMid,
+                                border: `1px solid ${T.border}`, borderRadius: T.r, fontSize: 12, fontWeight: 600, opacity: busy || !(card.notes || card.completion) ? 0.5 : 1,
+                                cursor: busy || !(card.notes || card.completion) ? 'default' : 'pointer', fontFamily: T.sans }}>
+                            Save notes
+                        </button>
+                        {card.said && <span role="status" style={{ fontSize: 12, color: T.ok, fontWeight: 600, fontFamily: T.sans }}>{card.said}</span>}
+                    </div>
 
-                    {err && (
-                        <div style={{ fontSize: 12, color: T.danger, fontWeight: 600, fontFamily: T.sans, marginBottom: 8 }}>{err}</div>
+                    {card.err && (
+                        <div role="alert" style={{ fontSize: 12, color: T.danger, fontWeight: 600, fontFamily: T.sans, marginBottom: 8 }}>{card.err}</div>
                     )}
 
                     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                         {nexts.map(n => (
                             <button key={n.to} disabled={busy}
-                                onClick={() => run(n.to === 'completed'
-                                    ? { status: 'completed', completionNotes: completion, techNotes: notes }
-                                    : { status: n.to })}
+                                onClick={() => run({ status: n.to }, n.to === 'completed')}
                                 style={{ padding: '8px 16px',
                                     background: n.to === 'completed' ? T.ok : T.ink, color: '#fbf8f3',
                                     border: 'none', borderRadius: T.r, fontSize: 13, fontWeight: 600,
@@ -5808,7 +5960,7 @@ const TechJobCard = ({ job, customerName, blocks, onUpdate, busyId }) => {
 // One list of a technician's job cards (state §0.281, the review; OPEN_ITEMS §4.8, §0.278's found (c)): at module scope, as
 // the house rule says — defined inside TechnicianView it was a new component on every render, so each press remounted
 // every card: its open state, its typed notes and the words a refusal said were all lost.
-const TechJobSection = ({ title, list, empty, custName, blocks, onUpdate, busyId }) => (
+const TechJobSection = ({ title, list, empty, custName, cards, onCard, onUpdate, busyIds }) => (
     <div style={{ marginBottom: 22 }}>
         <div style={{ fontSize: 11, fontWeight: 700, color: T.inkMuted, textTransform: 'uppercase',
             letterSpacing: 0.6, marginBottom: 8, fontFamily: T.sans }}>{title}</div>
@@ -5816,12 +5968,22 @@ const TechJobSection = ({ title, list, empty, custName, blocks, onUpdate, busyId
             ? <div style={{ fontSize: 12.5, color: T.inkMuted, fontFamily: T.sans, fontStyle: 'italic' }}>{empty}</div>
             : list.map(j => (
                 <TechJobCard key={j.id} job={j} customerName={custName(j.customerId)}
-                    blocks={blocks} onUpdate={onUpdate} busyId={busyId}/>
+                    card={cards[j.id] || {}} onCard={onCard} onUpdate={onUpdate} busy={busyIds.includes(j.id)}/>
             ))}
     </div>
 );
 
-const TechnicianView = ({ jobs, customers, blocks, blockTypes, myTech, onUpdate, busyId }) => {
+// When a finished visit ended, to order them; one from before its end was kept has none (state §0.439): its day.
+const finishedAt = ({ actualEnd, scheduledDate: day }) => (actualEnd ? new Date(actualEnd).getTime() : day ? fromYmd(day).getTime() : 0);
+const TIME_OFF_SHOWN = 3;
+
+// `read`: when the lists were read, whether they are being read again, and why the last time failed (state §0.445).
+const TechnicianView = ({ jobs, customers, blocks, blockTypes, myTech, onUpdate, busyIds = [], read = {}, onRefresh }) => {
+    // What each card holds, by its job (state §0.445): it was the card's own, so a job a refusal moved to another section lost the
+    // words and the notes typed on it.
+    const [cards, setCards] = React.useState({});
+    const onCard = (job, change) => setCards(prev => ({ ...prev, [job.id]: { ...change(prev[job.id] || {}), title: job.title } }));
+    useTyped(Object.values(cards).some(c => c.notes || c.completion));
     const todayStr = ymd(new Date());
     const custName = (id) => (customers || []).find(c => c.id === id)?.name || 'Customer';
 
@@ -5829,13 +5991,18 @@ const TechnicianView = ({ jobs, customers, blocks, blockTypes, myTech, onUpdate,
         (a.scheduledDate || '9999').localeCompare(b.scheduledDate || '9999')
         || String(a.scheduledStart || '').localeCompare(String(b.scheduledStart || '')));
 
+    // A cancelled job is no work ahead and none overdue: today's alone, its pill saying so.
+    const live     = sorted.filter(j => j.status !== 'completed' && j.status !== 'cancelled');
     const today    = sorted.filter(j => j.scheduledDate === todayStr && j.status !== 'completed');
-    const upcoming = sorted.filter(j => (j.scheduledDate || '') > todayStr && j.status !== 'completed');
-    const earlier  = sorted.filter(j => j.status !== 'completed'
-        && j.scheduledDate && j.scheduledDate < todayStr);
-    const finished = sorted.filter(j => j.status === 'completed').slice(-5).reverse();
+    const upcoming = live.filter(j => (j.scheduledDate || '') > todayStr);
+    const earlier  = live.filter(j => j.scheduledDate && j.scheduledDate < todayStr);
+    const finished = sorted.filter(j => j.status === 'completed').sort((a, b) => finishedAt(b) - finishedAt(a)).slice(0, 5);
+    // Drawn in no section — taken off them, back in the queue with no day, past the last five — with words or notes of theirs.
+    const drawn = new Set([...earlier, ...today, ...upcoming, ...finished].map(j => j.id));
+    const adrift = Object.entries(cards).filter(([id, c]) => !drawn.has(id) && (c.err || c.notes || c.completion));
 
-    const myBlocks = (blocks || []).filter(b => b.endDate >= todayStr).slice(0, 3);
+    const myBlocksAll = (blocks || []).filter(b => b.endDate >= todayStr).sort((a, b) => a.startDate.localeCompare(b.startDate));
+    const myBlocks = myBlocksAll.slice(0, TIME_OFF_SHOWN);
 
     return (
         <div style={{ flex: 1, overflowY: 'auto', padding: '4px 2px', maxWidth: 640 }}>
@@ -5846,11 +6013,35 @@ const TechnicianView = ({ jobs, customers, blocks, blockTypes, myTech, onUpdate,
                 </div>
             )}
 
-            {earlier.length > 0 && (
-                <TechJobSection title="Overdue" list={earlier} empty="" custName={custName} blocks={blocks} onUpdate={onUpdate} busyId={busyId}/>
+            {onRefresh && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14, flexWrap: 'wrap', fontSize: 12, color: T.inkMuted, fontFamily: T.sans }}>
+                    <span>Updated {new Date(read.at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}</span>
+                    <button onClick={onRefresh} disabled={!!read.reading || busyIds.length > 0}
+                        style={{ padding: '6px 12px', background: 'transparent', color: T.inkMid, border: `1px solid ${T.border}`, borderRadius: T.r, fontSize: 12, fontWeight: 600,
+                            opacity: read.reading || busyIds.length ? 0.5 : 1, cursor: read.reading || busyIds.length ? 'default' : 'pointer', fontFamily: T.sans }}>
+                        {read.reading ? 'Refreshing…' : 'Refresh'}
+                    </button>
+                    {read.words && <span role="alert" style={{ color: T.danger, fontWeight: 600 }}>{read.words}</span>}
+                </div>
             )}
-            <TechJobSection title="Today" list={today} empty="Nothing scheduled for today." custName={custName} blocks={blocks} onUpdate={onUpdate} busyId={busyId}/>
-            <TechJobSection title="Coming up" list={upcoming} empty="Nothing scheduled yet." custName={custName} blocks={blocks} onUpdate={onUpdate} busyId={busyId}/>
+            {adrift.map(([id, c]) => (
+                <div key={id} role="alert" style={{ display: 'flex', alignItems: 'flex-start', gap: 12, padding: '10px 14px', marginBottom: 14, background: T.surface2,
+                    borderLeft: `3px solid ${T.danger}`, borderRadius: T.r, fontSize: 12.5, color: T.ink, fontFamily: T.sans }}>
+                    <span style={{ flex: 1, minWidth: 0, whiteSpace: 'pre-wrap' }}>
+                        {[`${c.title} is no longer on your list.`, c.err, [c.notes?.text, c.completion?.text].some(Boolean) && `Your notes: ${[c.notes?.text, c.completion?.text].filter(Boolean).join(' · ')}`].filter(Boolean).join(' ')}
+                    </span>
+                    <button onClick={() => setCards(({ [id]: _closed, ...rest }) => rest)}
+                        style={{ fontSize: 11, color: T.inkMid, background: 'none', border: 'none', cursor: 'pointer', fontWeight: 600, fontFamily: T.sans, padding: 0 }}>
+                        Close
+                    </button>
+                </div>
+            ))}
+
+            {earlier.length > 0 && (
+                <TechJobSection title="Overdue" list={earlier} empty="" custName={custName} cards={cards} onCard={onCard} onUpdate={onUpdate} busyIds={busyIds}/>
+            )}
+            <TechJobSection title="Today" list={today} empty="Nothing scheduled for today." custName={custName} cards={cards} onCard={onCard} onUpdate={onUpdate} busyIds={busyIds}/>
+            <TechJobSection title="Coming up" list={upcoming} empty="Nothing scheduled yet." custName={custName} cards={cards} onCard={onCard} onUpdate={onUpdate} busyIds={busyIds}/>
 
             {myBlocks.length > 0 && (
                 <div style={{ marginBottom: 22 }}>
@@ -5861,21 +6052,30 @@ const TechnicianView = ({ jobs, customers, blocks, blockTypes, myTech, onUpdate,
                             {blockTypeLabel(blockTypes, b.blockType)} · {b.startDate}{b.endDate !== b.startDate ? ` \u2013 ${b.endDate}` : ''}
                         </div>
                     ))}
+                    {myBlocksAll.length > TIME_OFF_SHOWN && (
+                        <div style={{ fontSize: 12.5, color: T.inkMuted, fontFamily: T.sans }}>and {myBlocksAll.length - TIME_OFF_SHOWN} more</div>
+                    )}
                 </div>
             )}
 
             {finished.length > 0 && (
-                <TechJobSection title="Recently completed" list={finished} empty="" custName={custName} blocks={blocks} onUpdate={onUpdate} busyId={busyId}/>
+                <TechJobSection title="Recently completed" list={finished} empty="" custName={custName} cards={cards} onCard={onCard} onUpdate={onUpdate} busyIds={busyIds}/>
             )}
         </div>
     );
 };
 
 // ── MAIN DISPATCH TAB ─────────────────────────────────────────────────────────
+// Each list's refusal in the server's words, with their ref (state §0.248, docs/design/refusal-sweep Part 11): "jobs: Forbidden …",
+// else "jobs: The server returned 500." — it said the status alone. `failed`: [name, its Response].
+const listsRefused = async (failed) => {
+    const said = await Promise.all(failed.map(async ([n, r]) => `${n}: ${(await readRefusal(r)).replace(/[.\s]+$/, '')}`));
+    return new Error(`${said.join('; ')}.`);
+};
 // A job as the board and the crew builder read it, from the job as the server holds it (state §0.286: one mapping — the
 // load, and every job a write answers with, adopted into both copies by adoptJob; `_raw` the job as stored, what a
 // sender diffs against).
-const boardJobOf = (j, customers) => {
+const boardJobOf = (j, customers, locations) => {
     const cust = (customers || []).find(c => c.id === j.customerId);
     // Convert scheduledStart "HH:MM" to decimal hour for timeline. Only a
     // job that is actually scheduled has a placed start: an unscheduled
@@ -5892,7 +6092,8 @@ const boardJobOf = (j, customers) => {
         opportunityId:  j.opportunityId,
         title:          j.title || '',   // what every card calls it (state §0.444)
         customer:       cust?.name || j.title,
-        address:        cust ? `${cust.billingAddress || ''}, ${cust.billingCity || ''}`.trim().replace(/^,\s*/, '') : '',
+        // Where the visit goes (state §0.445): its own address, else its customer's — it was where they are billed.
+        address:        shownAddress((locations || []).find(l => l.id === j.locationId), cust),
         needSkills:     j.needSkills || [],
         crewSize:       j.crewSize || ([j.assignedTechId, ...(j.coTechIds || [])].filter(Boolean).length || 1),
         durationHrs:    j.durationMinutes ? j.durationMinutes / 60 : 2,
@@ -5936,7 +6137,7 @@ const boardJobOf = (j, customers) => {
 };
 
 export default function DispatchTab() {
-    const { settings, opportunities, accounts, addAudit, userRole, showConfirm, dispatchDeepJob, setDispatchDeepJob } = useApp();
+    const { settings, opportunities, accounts, addAudit, userRole, showConfirm, dispatchDeepJob, setDispatchDeepJob, settingsDirtyRef, settingsTypedRef } = useApp();
 
     // Reuses the app-wide confirm modal rather than introducing a second dialog
     // style. Falls through to the action if the modal is unavailable — a missing
@@ -5970,11 +6171,27 @@ export default function DispatchTab() {
     // Opened on a job (a quote card's Open job, state §0.441): its record, the member's own view kept as stored.
     const [view, setViewRaw] = useState(() => (dispatchDeepJob ? 'jobs' : localStorage.getItem('tab:dispatch:subView') || 'board'));
     const setView = (v) => { setViewRaw(v); localStorage.setItem('tab:dispatch:subView', v); };
+    const viewNow = useRef(view);   // the view on screen when an answer lands
+    viewNow.current = view;
+    // The one way a press leaves a view, or its open record, that may hold typed work (state §0.445; guide §18b225): a sub-tab, a
+    // link, a row of the Jobs list. A move the code makes itself is not asked. App's own guard asks on the way out of Dispatch.
+    const leaveView = (go) => {
+        if (!showConfirm || !leavesWork(settingsDirtyRef, settingsTypedRef)) { go(); return; }
+        const saving = stillSending(settingsTypedRef);
+        // That save may have ended by the time this is answered: refused, its form is asked about again, as unsaved.
+        const onYes = saving ? () => (stillSending(settingsTypedRef) ? go() : leaveView(go)) : go;
+        showConfirm(saving ? LEAVE_SAVING : stillUnproven(settingsTypedRef) ? LEAVE_UNKNOWN : UNSAVED_MSG, onYes, true,
+            { confirm: saving ? 'Continue' : 'Discard and continue' });
+    };
     const [selectedJobId, setSelectedJobId] = useState(null);
     // Open one job's record in the Jobs view, from the queue's cards or its header.
     const [openJobRequest, setOpenJobRequest] = useState(() => (dispatchDeepJob ? { id: dispatchDeepJob, at: Date.now() } : null));
     useEffect(() => { if (dispatchDeepJob) setDispatchDeepJob(null); }, []);   // taken once   // eslint-disable-line react-hooks/exhaustive-deps
-    const openJobRecord = (id) => { setOpenJobRequest({ id, at: Date.now() }); setView('jobs'); };
+    // Asked first: here from another view, by the Jobs view over its own open job. `opened`: once it is, never when refused.
+    const openJobRecord = (id, opened) => {
+        const go = () => { setOpenJobRequest({ id, opened, at: Date.now() }); setView('jobs'); };
+        if (view === 'jobs') go(); else leaveView(go);
+    };
     // The board's range is a preference (Jeff, 14 Sep: it reset to Today on every return) —
     // persisted like the sub-view, validated on read. The anchor date is NOT: a stored
     // week would strand a returning dispatcher on a stale week; the range re-anchors on today.
@@ -6015,7 +6232,7 @@ export default function DispatchTab() {
         const at = says.customer ? customers.find(c => c.id === says.customer.id) : null;
         setNewJobForm(f => {
             if (!standsForDeal(f) || f.forDeal !== dealId) return f;
-            const next = { ...f, customer: name, ...(at && !f.address.trim() ? { address: at.serviceAddress || '', city: at.serviceCity || '', state: at.serviceState || '', zip: at.serviceZip || '' } : {}) };
+            const next = withAddress({ ...f, customer: name }, serviceOf(at));
             if (JSON.stringify(f) === newJobBaseRef.current) newJobBaseRef.current = JSON.stringify(next);
             return next;
         });
@@ -6043,7 +6260,7 @@ export default function DispatchTab() {
     // Raw technician rows (userId, rates, notes) for the Technicians editor.
     const [techsRaw,   setTechsRaw]   = useState([]);
     const [jobsRaw,    setJobsRaw]    = useState([]);
-    const [techBusyId, setTechBusyId] = useState(null);
+    const [techBusyIds, setTechBusyIds] = useState([]);   // a technician's jobs with a press out: one's answer frees its own alone
     const [blocks,     setBlocks]     = useState([]);
     const [schedAnchor, setSchedAnchor] = useState(() => new Date());
     const [massPlan,   setMassPlan]   = useState(null);   // { proposals, skipped, fromStr, toStr }
@@ -6060,11 +6277,23 @@ export default function DispatchTab() {
     // board's (jobs, its `_raw` too, which each sender diffs against). Schedule now, Hold, Mass-schedule and the time-off
     // unassign set the board alone: a job scheduled and then opened in Jobs showed as it was loaded, and its Save wrote that
     // back. A job neither copy holds joins them, first (state §0.444: it was left out until a reload).
-    const adoptJob = (row) => {
+    // `at`: its own address where the answer said it, drawn with it — the `locations` here is the list from before it.
+    const adoptJob = (row, at) => {
         if (!row?.id) return;
+        adoptPlace(at);
+        const drawn = boardJobOf(row, customers, at ? [at] : locations);
         setJobsRaw(prev => (prev.some(j => j.id === row.id) ? prev.map(j => (j.id === row.id ? row : j)) : [row, ...prev]));
-        setJobs(prev => (prev.some(j => j.id === row.id) ? prev.map(j => (j.id === row.id ? { ...j, ...boardJobOf(row, customers) } : j)) : [boardJobOf(row, customers), ...prev]));
+        setJobs(prev => (prev.some(j => j.id === row.id) ? prev.map(j => (j.id === row.id ? { ...j, ...drawn } : j)) : [drawn, ...prev]));
     };
+    // The jobs' own addresses, the org's (state §0.445). One as the server stores it now: into the list, and onto every job there.
+    const [locations, setLocations] = useState([]);
+    const adoptPlace = (at) => {
+        if (!at?.id) return;
+        setLocations(prev => [...prev.filter(l => l.id !== at.id), at]);
+        setJobs(prev => prev.map(j => (j._raw?.locationId === at.id ? { ...j, address: boardJobOf(j._raw, customers, [at]).address } : j)));
+    };
+    // The office presses whose answers proved nothing, by job (jobSend.js): one for the whole tab, a press on one view seen by the next.
+    const kept = useRef(new Map()).current;
     // A press that landed with an answer that cannot be read is kept as sent (state §0.263) — in both copies and the base
     // each sender diffs against, not the board row alone (§0.286, the review: the next press could send nothing and say done).
     const keepSent = (id, sent) => {
@@ -6142,6 +6371,16 @@ export default function DispatchTab() {
     // their ref, else "The server returned N." — it said "(HTTP N)", the ref dropped. A failure that never reached the
     // server is said too (failureWords; it was an unhandled rejection, nothing said) and answers false, so the skip or
     // defer editor stays open under the banner's words. A landed answer that cannot be read is said, never adopted.
+    // One at a time (state §0.445): a second press sent the same visit twice. And said there, or on the banner once left.
+    const dueOut = useRef(false);
+    const [dueBusy, setDueBusy] = useState(false);
+    const dueOnce = (run) => async (...args) => {
+        if (dueOut.current) return false;
+        dueOut.current = true; setDueBusy(true);
+        try { return await run(...args); } finally { dueOut.current = false; setDueBusy(false); }
+    };
+    const sayVisit = (words, whose) => { if (viewNow.current === 'due') setVisitActionError(words); else sayAbove({ text: `${whose || 'Service due'}: ${words}` }); };
+    // → true, recorded; false, refused; null, an answer that proves nothing.
     const recordVisit = async (row, action, { deferredTo, reason } = {}) => {
         setVisitActionError('');
         const askedOrg = requestOrg();   // an answer after an org switch says and writes nothing (state §0.175)
@@ -6153,14 +6392,14 @@ export default function DispatchTab() {
             if (!res.ok) {
                 const r = await writeRefusalOf(res);
                 // Only the server's own refusal is "not" (state §0.263); a press again is safe (the server keeps one per occurrence).
-                if (stillOrg(askedOrg)) setVisitActionError(r.heard ? `The visit was not ${action} — ${r.words}` : maybeSaid('The visit', action, r.words));
-                return false;
+                if (stillOrg(askedOrg)) sayVisit(r.heard ? `The visit was not ${action} — ${r.words}` : maybeSaid('The visit', action, r.words), row.customer.name);
+                return r.heard ? false : null;
             }
             const data = await res.json().catch(() => null);
             if (!stillOrg(askedOrg)) return false;
             if (!data || !data.visit) {
-                setVisitActionError(`The visit was ${action} — Its answer could not be read. Reload to see it.`);
-                return false;
+                sayVisit(`The visit was ${action} — Its answer could not be read. Reload to see it.`, row.customer.name);
+                return null;
             }
             setPlanVisits(prev => [
                 ...prev.filter(v => !(v.customerId === data.visit.customerId && v.planId === data.visit.planId && v.dueDate === data.visit.dueDate)),
@@ -6168,8 +6407,8 @@ export default function DispatchTab() {
             ]);
             return true;
         } catch (e) {
-            if (stillOrg(askedOrg)) setVisitActionError(maybeSaid('The visit', action, failureWords(e)));
-            return false;
+            if (stillOrg(askedOrg)) sayVisit(maybeSaid('The visit', action, failureWords(e)), row.customer.name);
+            return null;
         }
     };
     const skipVisit  = (row, opts) => recordVisit(row, 'skipped', opts);
@@ -6183,7 +6422,7 @@ export default function DispatchTab() {
         const occurrence = `&customerId=${encodeURIComponent(target.customerId)}&planId=${encodeURIComponent(target.planId)}&dueDate=${encodeURIComponent(target.dueDate)}`;
         const r = await dbWrite(`/.netlify/functions/dispatch-plan-visits?id=${encodeURIComponent(target.id)}${occurrence}`, { method: 'DELETE' });
         // Undone already (state §0.271): an earlier press landed — done, the record taken off.
-        if (!r.ok && !r.landed) { setVisitActionError(r.unknown ? maybeSaid('It', 'undone', r.error) : `Not undone — ${r.error}`); return; }   // maybe (state §0.263)
+        if (!r.ok && !r.landed) { sayVisit(r.unknown ? maybeSaid('It', 'undone', r.error) : `Not undone — ${r.error}`, customers.find(c => c.id === target.customerId)?.name); return; }   // maybe (state §0.263)
         setPlanVisits(prev => prev.filter(v => v.id !== target.id));
     };
     // Twelve months from the CURRENT end date (an expired one renews from today),
@@ -6191,7 +6430,7 @@ export default function DispatchTab() {
     const renewAgreement = (row) => {
         const next = renewedExpiry(row.customer, todayYmd, 12);
         // As recordVisit (state §0.248, Part 11): the ok check first, the house words, a failure said — never silent.
-        const go = async () => {
+        const go = dueOnce(async () => {
             setVisitActionError('');
             const askedOrg = requestOrg();
             try {
@@ -6201,20 +6440,20 @@ export default function DispatchTab() {
                 });
                 if (!res.ok) {
                     const r = await writeRefusalOf(res);
-                    if (stillOrg(askedOrg)) setVisitActionError(r.heard ? `The agreement was not renewed — ${r.words}` : maybeSaid('The agreement', 'renewed', r.words));
+                    if (stillOrg(askedOrg)) sayVisit(r.heard ? `The agreement was not renewed — ${r.words}` : maybeSaid('The agreement', 'renewed', r.words), row.customer.name);
                     return;
                 }
                 const data = await res.json().catch(() => null);
                 if (!stillOrg(askedOrg)) return;
                 if (!data || !data.customer) {
-                    setVisitActionError('The agreement was renewed — Its answer could not be read. Reload to see it.');
+                    sayVisit('The agreement was renewed — Its answer could not be read. Reload to see it.', row.customer.name);
                     return;
                 }
                 setCustomers(prev => prev.map(c => c.id === data.customer.id ? data.customer : c));
             } catch (e) {
-                if (stillOrg(askedOrg)) setVisitActionError(maybeSaid('The agreement', 'renewed', failureWords(e)));
+                if (stillOrg(askedOrg)) sayVisit(maybeSaid('The agreement', 'renewed', failureWords(e)), row.customer.name);
             }
-        };
+        });
         if (showConfirm) showConfirm(`Renew the maintenance agreement for ${row.customer.name} through ${next}?`, go, false);
         else go();
     };
@@ -6258,20 +6497,18 @@ export default function DispatchTab() {
     const startPlanVisit = (row) => {
         const cust = row.customer;
         const tmpl = (settings?.dispatchJobTemplates || []).find(t => t.id === row.plan.visitTemplateId);
-        let form = {
+        let form = withAddress({
             ...EMPTY_JOB,
             customer:      cust.name || '',
             customerId:    cust.id,
             accountId:     cust.accountId || '',
             title:         `${row.plan.name} visit`,
-            address:       cust.serviceAddress || '', city: cust.serviceCity || '',   // where the visits go (state §0.444)
-            state:         cust.serviceState   || '', zip:  cust.serviceZip  || '',
             servicePlanId: row.plan.id,
             // The grid date, not the deferred one: completing this job must retire
             // the occurrence it was created for (planVisits.js).
             planDueDate:   row.occurrence || row.due,
             window:        row.due,
-        };
+        }, serviceOf(cust));   // where the visits go (state §0.444)
         let note = null;
         if (tmpl) {
             // The form as it stood before the template (state §0.214; OPEN_ITEMS §4.4): its Undo puts the template's
@@ -6314,15 +6551,16 @@ export default function DispatchTab() {
                 // Wait for Clerk JWT to be available before hitting DB
                 await waitForToken();
 
-                const [techsRes, vehiclesRes, equipRes, custsRes, jobsRes, blocksRes, plansRes, visitsRes] = await Promise.all([
+                const [techsRes, vehiclesRes, equipRes, custsRes, jobsRes, blocksRes, plansRes, visitsRes, locsRes] = await Promise.all([
                     dbFetch('/.netlify/functions/dispatch-technicians'),
-                    dbFetch('/.netlify/functions/dispatch-vehicles'),
-                    dbFetch('/.netlify/functions/dispatch-equipment'),
+                    isTech ? null : dbFetch('/.netlify/functions/dispatch-vehicles'),   // a technician's page draws four lists (state §0.445): the rest are not asked for
+                    isTech ? null : dbFetch('/.netlify/functions/dispatch-equipment'),
                     dbFetch('/.netlify/functions/dispatch-customers'),
                     dbFetch('/.netlify/functions/dispatch-jobs'),
                     dbFetch('/.netlify/functions/dispatch-schedule-blocks'),
-                    dbFetch('/.netlify/functions/dispatch-service-plans'),
-                    dbFetch('/.netlify/functions/dispatch-plan-visits'),
+                    isTech ? null : dbFetch('/.netlify/functions/dispatch-service-plans'),
+                    isTech ? null : dbFetch('/.netlify/functions/dispatch-plan-visits'),
+                    isTech ? null : dbFetch('/.netlify/functions/dispatch-customers?resource=locations'),
                 ]);
 
                 if (cancelled) return;
@@ -6334,24 +6572,20 @@ export default function DispatchTab() {
                 const failed = [
                     ['technicians', techsRes], ['vehicles', vehiclesRes], ['equipment', equipRes],
                     ['customers', custsRes],   ['jobs', jobsRes], ['schedule', blocksRes],
-                    ['service plans', plansRes], ['plan visits', visitsRes],
-                ].filter(([, r]) => !r.ok);
-                // Each list's refusal in the server's words, with their ref (state §0.248, docs/design/refusal-sweep Part
-                // 11): "jobs: Forbidden …", else "jobs: The server returned 500." — it said the status alone.
-                if (failed.length) {
-                    const said = await Promise.all(failed.map(async ([n, r]) => `${n}: ${(await readRefusal(r)).replace(/[.\s]+$/, '')}`));
-                    throw new Error(`${said.join('; ')}.`);
-                }
+                    ['service plans', plansRes], ['plan visits', visitsRes], ['addresses', locsRes],
+                ].filter(([, r]) => r && !r.ok);
+                if (failed.length) throw await listsRefused(failed);
 
-                const [techsData, vehiclesData, equipData, custsData, jobsData, blocksData, plansData, visitsData] = await Promise.all([
+                const [techsData, vehiclesData, equipData, custsData, jobsData, blocksData, plansData, visitsData, locsData] = await Promise.all([
                     techsRes.json(),
-                    vehiclesRes.json(),
-                    equipRes.json(),
+                    vehiclesRes ? vehiclesRes.json() : {},
+                    equipRes ? equipRes.json() : {},
                     custsRes.json(),
                     jobsRes.json(),
                     blocksRes.json(),
-                    plansRes.json(),
-                    visitsRes.json(),
+                    plansRes ? plansRes.json() : {},
+                    visitsRes ? visitsRes.json() : {},
+                    locsRes ? locsRes.json() : {},
                 ]);
 
                 // Normalise technicians — map DB fields to what BoardView/CrewBuilder expect
@@ -6360,7 +6594,7 @@ export default function DispatchTab() {
 
                 // Normalise jobs — map DB shape to what BoardView/CrewBuilder expect (boardJobOf, state §0.286: the
                 // one mapping, which a job the server answers with is put through too — adoptJob)
-                const normJobs = dbJobs.map(j => boardJobOf(j, custsData.customers || []));
+                const normJobs = dbJobs.map(j => boardJobOf(j, custsData.customers || [], locsData.locations || []));
 
                 // Closed Won opportunities are surfaced as synthetic rows, but that
                 // derivation lives in a useMemo below — it reads job templates and
@@ -6374,9 +6608,11 @@ export default function DispatchTab() {
                 setServicePlans(plansData.plans    || []);
                 setPlanVisits(visitsData.visits    || []);
                 setCustomers(custsData.customers   || []);
+                setLocations(locsData.locations    || []);
                 setJobs(normJobs);
                 setJobsRaw(dbJobs);
                 setBlocks(blocksData.blocks || []);
+                setMine({ at: Date.now() });
             } catch (err) {
                 // In plain words (failureWords): the lists' refusals above pass through; a page that was no JSON says
                 // "Its answer could not be read." — it drew "Unexpected token '<'" as the whole tab; offline, "The
@@ -6389,6 +6625,45 @@ export default function DispatchTab() {
         })();
         return () => { cancelled = true; };
     }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+    // ── The technician's lists, read again (state §0.445) ─────────────────────
+    // By Refresh, and when the page is shown a minute or more after its last read: it was read once, and a phone keeps a page open
+    // all day. Set only when all four answered; dropped when a press went out meanwhile, whose answer is the newer. A failure keeps
+    // the lists. `mine`: { at — when they were read, reading, words }.
+    const [mine, setMine] = useState({ at: 0 });
+    const presses = useRef(0);   // this technician's, counted as they go out
+    const reading = useRef(false);
+    const refreshMine = async () => {
+        if (reading.current || techBusyIds.length) return;
+        const askedOrg = requestOrg(), before = presses.current;
+        reading.current = true;
+        setMine(m => ({ ...m, reading: true, words: '' }));
+        const done = (over) => { if (stillOrg(askedOrg)) setMine(m => ({ ...m, reading: false, ...over })); };
+        try {
+            const [tRes, cRes, jRes, bRes] = await Promise.all(['technicians', 'customers', 'jobs', 'schedule-blocks'].map(p => dbFetch(`/.netlify/functions/dispatch-${p}`)));
+            const failed = [['technicians', tRes], ['customers', cRes], ['jobs', jRes], ['schedule', bRes]].filter(([, r]) => !r.ok);
+            if (failed.length) throw await listsRefused(failed);
+            const [ts, cs, js, bs] = await Promise.all([tRes.json(), cRes.json(), jRes.json(), bRes.json()]);
+            if (!stillOrg(askedOrg)) return;
+            if (presses.current !== before) { done(); return; }
+            setTechsRaw(ts.technicians || []);
+            setCustomers(cs.customers || []);
+            setJobsRaw(js.jobs || []);
+            setBlocks(bs.blocks || []);
+            done({ at: Date.now() });
+        } catch (e) {
+            done({ words: `Not refreshed — ${failureWords(e)}` });
+        } finally {
+            reading.current = false;
+        }
+    };
+    const refreshIfOld = useRef(null);
+    refreshIfOld.current = () => { if (isTech && mine.at && document.visibilityState === 'visible' && Date.now() - mine.at >= 60 * 1000) refreshMine(); };
+    useEffect(() => {
+        const shown = () => refreshIfOld.current();
+        document.addEventListener('visibilitychange', shown);
+        return () => document.removeEventListener('visibilitychange', shown);
+    }, []);
 
     // ── Save new job ──────────────────────────────────────────────────────────
     // One request (state §0.444): the job, with the customer and the address it makes, stored whole or not at all — it was three,
@@ -6406,8 +6681,12 @@ export default function DispatchTab() {
     // answer proved nothing, { id, body } — a form closed over one and filled in again just so sends the same job, not a second.
     const newJobId = useRef('');
     const maybeSent = useRef([]);
-    // A create answered with a record an earlier press made that stands otherwise now: said, above every view, until its Close.
-    const [createSaid, setCreateSaid] = useState(null);   // { text, jobId? }
+    // A create answered with a record an earlier press made that stands otherwise now, and what a save came to once its view or its
+    // record is no longer on screen (state §0.445): "<record>: <words>", above every view, each until its own Close — a second
+    // under the first, never over it.
+    const [saidAbove, setSaidAbove] = useState([]);   // [{ text, jobId? }]
+    const sayAbove = (said) => setSaidAbove(prev => [...prev, said]);
+    const closeSaid = (said) => setSaidAbove(prev => prev.filter(s => s !== said));
     if (!showNewJobForm) { newJobBaseRef.current = null; newJobId.current = ''; }
     else if (newJobBaseRef.current === null) newJobBaseRef.current = JSON.stringify(newJobForm);
     const requestCloseNewJob = useLocalLayer(showNewJobForm, { onClose: closeNewJob, dirty: showNewJobForm && JSON.stringify(newJobForm) !== newJobBaseRef.current, busy: newJobSaving });
@@ -6425,7 +6704,6 @@ export default function DispatchTab() {
         const id = newJobId.current || (newJobId.current = maybeSent.current.find(p => p.body === asked)?.id || 'djob_' + crypto.randomUUID());
         setNewJobSaving(true);
         setNewJobError('');
-        setCreateSaid(null);
         const askedOrg = requestOrg();   // cut by an org switch, it stops (state §0.175)
         // An answer that proved nothing leaves this press one that may have landed; one that landed ends the id.
         const maybe = () => { maybeSent.current.push({ id, body: asked }); };
@@ -6467,8 +6745,11 @@ export default function DispatchTab() {
             if (made) setCustomers(prev => (prev.some(c => c.id === made.id) ? prev.map(c => (c.id === made.id ? made : c)) : [...prev, made]));
             const { newCustomer, newLocation, ...asSent } = sent;
             const stored = held || (data?.job?.id ? data.job : asSent);
-            const row = boardJobOf(stored, made ? [made] : customers);
-            const shown = stored === asSent && newCustomer ? { ...row, customer: newCustomer.name, address: [newLocation?.address, newLocation?.city].filter(Boolean).join(', ') } : row;
+            const at = data?.location || null;
+            adoptPlace(at);
+            const row = boardJobOf(stored, made ? [made] : customers, at ? [at] : locations);
+            const shown = stored !== asSent ? row : { ...row, ...(newCustomer ? { customer: newCustomer.name } : {}),
+                ...(newLocation ? { address: [newLocation.address, newLocation.city].filter(Boolean).join(', ') } : {}) };
             setJobs(prev => [shown, ...prev.filter(j => j.id !== shown.id)]);
             setJobsRaw(prev => [stored, ...prev.filter(j => j.id !== stored.id)]);
             if (held) {
@@ -6476,7 +6757,7 @@ export default function DispatchTab() {
                 // sent that it does not hold is named, its record a press away — never moved to (the view behind New Job may
                 // hold unsaved work).
                 const words = notSavedWords(sent, held, data.customer, data.location, earlier);
-                if (words) setCreateSaid({ text: words, jobId: held.id });
+                if (words) sayAbove({ text: words, jobId: held.id });
             }
             if (stored.status === 'unscheduled') setSelectedJobId(stored.id);
             setNewJobForm(EMPTY_JOB);
@@ -6505,6 +6786,7 @@ export default function DispatchTab() {
     const filterWords = [filterSkill && (skills.find(s => s.id === filterSkill)?.name || 'Skill'),
         filterVehicle && (vehicles.find(v => v.id === filterVehicle)?.name || 'Vehicle'),
         filterLicense, filterTeam && (crews.find(c => c.id === filterTeam)?.name || 'Team')].filter(Boolean).join(' · ');
+    const noRows = techs.length && filterWords ? `No technician matches the filter: ${filterWords}.` : 'No technicians yet.';
     const clearFilters = () => { setFilterSkill(null); setFilterVehicle(null); setFilterLicense(null); setFilterTeam(null); };
 
     const filteredJobs = useMemo(() => {
@@ -6579,47 +6861,28 @@ export default function DispatchTab() {
         // The jobs as the server answered with them, and those that moved since the plan was made (state §0.286).
         const adopted = [], moved = [];
         const asSent = new Map();   // landed, its answer unreadable: kept as sent (state §0.286)
-        // Units reserved earlier in this same pass are not offered again (§0.116).
-        const reservedThisRun = [];
+        // The jobs as this pass leaves them (state §0.445): one placed stands at its new time with its units, free again on another day.
+        let now = jobs;
         for (const pr of massPlan.proposals) {
             if (!stillOrg(askedOrg)) return;   // the next PUT would carry the new org's token
-            pr.assignedEquipment = pickEquipmentFor(
-                pr.job.equipCategories, equipment,
-                overlappingRivals(pr.job, jobs, pr.dateStr, { start: pr.startHr, durationHrs: pr.job.durationHrs || 2 }),
-                reservedThisRun).picked;
+            const dur = pr.job.durationHrs || 2;
+            const units = pickEquipmentFor(pr.job.equipCategories, equipment, overlappingRivals(pr.job, now, pr.dateStr, { start: pr.startHr, durationHrs: dur }));
+            pr.assignedEquipment = units.picked;
             try {
-                const dur    = pr.job.durationHrs || 2;
-                const startS = hhmm(pr.startHr);
-                const endS   = hhmm(pr.startHr + dur);
-                // Only what the plan changes from the job as the board holds it now, the status it moves from named (state
-                // §0.286). The whole crew is persisted, not just the lead (it once sent `coTechIds: []`).
-                const held = (jobs.find(j => j.id === pr.job.id) || pr.job)._raw;
-                const body = jobChanges(held, scheduleFields({ leadId: pr.tech.id, coIds: (pr.crew || []).slice(1).map(t => t.id),
-                    date: pr.dateStr, start: startS, end: endS, units: pr.assignedEquipment }), pr.job.id, { checkStatus: true, seen: pr.job._raw || held });   // seen: as the plan was made on it (§0.289)
-                if (body) {
-                    const res = await dbFetch('/.netlify/functions/dispatch-jobs?id=' + encodeURIComponent(pr.job.id), {
-                        method: 'PUT',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify(body),
-                    });
-                    // The house words (state §0.248, Part 11): the server's with their ref, else "The server returned N."
-                    if (!res.ok) {
-                        const r = await writeRefusalOf(res);
-                        const answer = jobAnswerOf(res.status, r.body, pr.job.id);
-                        if (answer === 'already') adopted.push(r.body.job);   // an earlier press landed
-                        else {
-                            // The job moved since the plan read it: the job as stored, and it leaves the panel — sent again
-                            // it would only be refused again; a new Mass-schedule plans it afresh.
-                            if (answer === 'stale') { adopted.push(r.body.job); moved.push(pr); }
-                            throw refusalError(r.words, r.heard);
-                        }
-                    } else {
-                        const saved = (await res.json().catch(() => ({}))).job;
-                        if (saved) adopted.push(saved); else asSent.set(pr.job.id, sentOf(body));
-                    }
-                }
+                if (units.short.length) throw refusalError(`Not scheduled — no ${units.short.join(' or ')} is free then.`, true);
+                // Only what the plan changes from the job it was made on, the status it moves from named (state §0.286, §0.289).
+                // The whole crew is persisted, not just the lead (it once sent `coTechIds: []`).
+                const sent = await pressJob({ id: pr.job.id, base: pr.job._raw, kept, put: putJob(pr.job.id), still: () => stillOrg(askedOrg),
+                    bodyOf: (base) => jobChanges(base, scheduleFields({ leadId: pr.tech.id, coIds: (pr.crew || []).slice(1).map(t => t.id),
+                        date: pr.dateStr, start: hhmm(pr.startHr), end: hhmm(pr.startHr + dur), units: pr.assignedEquipment }), pr.job.id, { checkStatus: true }) });
+                if (sent.kind === 'left') return;
+                if (sent.job) adopted.push(sent); else if (sent.body) asSent.set(pr.job.id, sentOf(sent.body));
+                const stands = sent.job ? boardJobOf(sent.job, customers, locations) : { start: pr.startHr, status: 'scheduled', scheduledDate: pr.dateStr, assignedEquipment: pr.assignedEquipment };
+                now = now.map(j => (j.id === pr.job.id ? { ...j, ...stands } : j));
+                // The job moved since the plan read it: the job as stored, and it leaves the panel — sent again it would only
+                // be refused again; a new Mass-schedule plans it afresh.
+                if (sent.kind === 'stale') { moved.push(pr); throw refusalError(sent.words, true); }
                 applied.push(pr);
-                reservedThisRun.push(...pr.assignedEquipment);
                 done += 1;
             } catch (e) {
                 failed += 1;
@@ -6633,10 +6896,10 @@ export default function DispatchTab() {
         if (!stillOrg(askedOrg)) return;   // no audit row filed in the new org
 
         // The jobs as the server answered with them, into both copies (state §0.286); one whose answer could not be read, as sent.
-        adopted.forEach(adoptJob);
+        adopted.forEach(({ job, location }) => adoptJob(job, location));
         asSent.forEach((sent, id) => keepSent(id, sent));
         setJobs(prev => prev.map(j => {
-            if (adopted.some(a => a.id === j.id)) return j;
+            if (adopted.some(a => a.job.id === j.id)) return j;
             const pr = applied.find(a => a.job.id === j.id);
             // Whole crew, not just the lead — otherwise the board shows a
             // one-tech job until the next reload contradicts it.
@@ -6674,15 +6937,32 @@ export default function DispatchTab() {
     // A new block's bodies whose answer proved nothing, by its id (state §0.291): any may be the one stored.
     const unprovenBlocks = useRef({});
     const keptBlock = useRef(null);   // the block whose jobs the banner says were not returned: its next landed save or delete clears it
-    const saveBlock = async (blk, unassignJobIds = []) => {
+    // An edit's fields whose answer proved nothing, by the block's id: the next edit sends each again (as a technician's, §0.325).
+    const unsureBlocks = useRef({});
+    // One save of this page at a time, its last job's return to the queue answered (state §0.445): two time offs at once each
+    // returned jobs from a board the other had moved. The ref decides; the state draws it.
+    const scheduleOut = useRef(false);
+    const [scheduleLocked, setScheduleLocked] = useState(false);
+    const oneSchedule = (run) => async (...args) => {
+        if (scheduleOut.current) throw Object.assign(saidError(SCHEDULE_OUT), { unknown: false });   // nothing sent
+        scheduleOut.current = true; setScheduleLocked(true);
+        try { return await run(...args); } finally { scheduleOut.current = false; setScheduleLocked(false); }
+    };
+    // `here`: whether the page that pressed is still on screen. → how many jobs went back to the queue.
+    const saveBlock = async (blk, unassignJobIds = [], here = () => true) => {
         const askedOrg = requestOrg();   // cut by an org switch, it stops (state §0.175)
         const isNew = !!blk._isNew;
         // An all-day block has no hours (the dialog keeps those typed before "All day" was ticked again): sent as it is stored.
-        const body = { ...blk, ...(blk.allDay !== false ? { allDay: true, startTime: null, endTime: null } : {}) }; delete body._isNew;
-        const keepBody = () => { if (isNew) (unprovenBlocks.current[blk.id] = unprovenBlocks.current[blk.id] || []).push(body); };
+        const whole = { ...blk, ...(blk.allDay !== false ? { allDay: true, startTime: null, endTime: null } : {}) }; delete whole._isNew;
+        // An edit sends what it changed (state §0.445), its days together and its hours together; a create, all of it.
+        const body = isNew ? whole : blockChanges(whole, blocks.find(b => b.id === blk.id), unsureBlocks.current[blk.id]);
+        const keepBody = () => {
+            if (isNew) (unprovenBlocks.current[blk.id] = unprovenBlocks.current[blk.id] || []).push(body);
+            else unsureBlocks.current[blk.id] = Object.keys(body);
+        };
         if (unassignJobIds.length) { setUnassignError(''); keptBlock.current = null; }
-        let res;
-        try {
+        let res = null;
+        if (body) try {
             res = await dbFetch('/.netlify/functions/dispatch-schedule-blocks'
                 + (isNew ? '' : '?id=' + encodeURIComponent(blk.id)), {
                 method: isNew ? 'POST' : 'PUT',
@@ -6691,13 +6971,13 @@ export default function DispatchTab() {
             });
         } catch (e) { keepBody(); throw e; }
         let held = null;
-        if (!res.ok) {
+        if (res && !res.ok) {
             const refused = await writeRefusalOf(res, 'Your role cannot change availability.');
             if (!stillOrg(askedOrg)) return;
             held = isNew ? heldCreate(res.status, refused.body, 'block', blk.id) : null;
             if (!held) { if (!refused.heard) keepBody(); throw refusalError(refused.words, refused.heard); }
         }
-        const data = held ? { block: held } : await res.json().catch(() => null);
+        const data = held ? { block: held } : res ? await res.json().catch(() => null) : { block: blocks.find(b => b.id === blk.id) };
         if (held) {
             // An earlier press of this create landed (state §0.291): the time off as stored. What this member changed since is an
             // edit to save — the dialog's, no job returned yet; otherwise it stands, and the jobs returned are those inside it.
@@ -6711,12 +6991,13 @@ export default function DispatchTab() {
                 throw Object.assign(saidError(keptSaid('The time off')), { editing: shown.draft });
             }
             if (shown.differs) {
-                setCreateSaid({ text: alreadySaid('The time off', 'created') });
+                sayAbove({ text: alreadySaid('The time off', 'created') });
                 const inside = new Set(jobsDuringBlock(jobs, held).map(j => j.id));
                 unassignJobIds = unassignJobIds.filter(id => inside.has(id));
             }
         }
         const saved = data && data.block;
+        if (saved) delete unsureBlocks.current[blk.id];
         if (keptBlock.current === blk.id) { keptBlock.current = null; setUnassignError(''); }
         // Landed (a 2xx) with an answer that cannot be read: with jobs to return they still go back to the queue, the
         // banner saying the time off shows after a refresh (any job left is added after it) — a throw here sent no
@@ -6731,7 +7012,7 @@ export default function DispatchTab() {
             const next = [...prev]; next[i] = saved; return next;
         });
 
-        if (!unassignJobIds.length) return;
+        if (!unassignJobIds.length) return 0;
 
         const freed = [], notFreed = [], maybeFreed = [], noLonger = [];
         const adopted = [];   // the jobs as the server answered with them (state §0.286)
@@ -6740,34 +7021,23 @@ export default function DispatchTab() {
             if (!stillOrg(askedOrg)) return;   // the next PUT would carry the new org's token
             // Only what the time off changes from the job as the board holds it, the status it moves from named (state
             // §0.286) — its units released by name. A job already back in the queue with no crew needs no write.
-            const body = jobChanges((jobs.find(j => j.id === jobId) || {})._raw, unassignFields(), jobId, { checkStatus: true });
-            if (!body) { freed.push(jobId); continue; }
             try {
-                const r = await dbFetch('/.netlify/functions/dispatch-jobs?id=' + encodeURIComponent(jobId), {
-                    method: 'PUT', headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(body),
-                });
-                if (r.ok) { freed.push(jobId); const saved = (await r.json().catch(() => ({}))).job; if (saved) adopted.push(saved); else asSent.set(jobId, sentOf(body)); }
-                else {
-                    const w = await writeRefusalOf(r);
-                    const answer = jobAnswerOf(r.status, w.body, jobId);
-                    if (answer === 'already') { freed.push(jobId); adopted.push(w.body.job); }   // an earlier press landed
-                    // The job moved since the board read it: the job as stored, and said by name, never returned unseen.
-                    else if (answer === 'stale') {
-                        // No longer this technician's (another member gave it another crew, or took it off): nothing to return.
-                        adopted.push(w.body.job);
-                        const crew = [w.body.job.assignedTechId, ...listOf(w.body.job.coTechIds)];
-                        if (crew.includes(blk.techId)) notFreed.push({ id: jobId, words: w.words.replace(/ Nothing was saved\.$/, '') });   // the time off was saved
-                        else noLonger.push(jobId);
-                    } else (w.heard ? notFreed : maybeFreed).push({ id: jobId, words: w.words });
-                }
-            } catch (e) { maybeFreed.push({ id: jobId, words: failureWords(e) }); }
+                const sent = await pressJob({ id: jobId, base: (jobs.find(j => j.id === jobId) || {})._raw, kept, put: putJob(jobId), still: () => stillOrg(askedOrg),
+                    bodyOf: (base) => jobChanges(base, unassignFields(), jobId, { checkStatus: true }) });
+                if (sent.kind === 'left') return;
+                if (sent.job) adopted.push(sent); else if (sent.body) asSent.set(jobId, sentOf(sent.body));
+                if (sent.kind !== 'stale') { freed.push(jobId); continue; }
+                // The job moved since the board read it: the job as stored, and said by name, never returned unseen. No longer
+                // this technician's (another member gave it another crew, or took it off): nothing to return.
+                if ([sent.job.assignedTechId, ...listOf(sent.job.coTechIds)].includes(blk.techId)) notFreed.push({ id: jobId, words: sent.words.replace(/ Nothing was saved\.$/, '') });   // the time off was saved
+                else noLonger.push(jobId);
+            } catch (e) { (unknownOf(e) ? maybeFreed : notFreed).push({ id: jobId, words: failureWords(e) }); }
         }
 
         if (!stillOrg(askedOrg)) return;   // and no audit row filed in the new org
-        adopted.forEach(adoptJob);
+        adopted.forEach(({ job, location }) => adoptJob(job, location));
         asSent.forEach((sent, id) => keepSent(id, sent));
-        setJobs(prev => prev.map(j => freed.includes(j.id) && !adopted.some(a => a.id === j.id)
+        setJobs(prev => prev.map(j => freed.includes(j.id) && !adopted.some(a => a.job.id === j.id)
             ? { ...j, assignedTechIds: [], start: null, status: 'unscheduled', window: 'TBD', assignedEquipment: [] }
             : j));
 
@@ -6789,8 +7059,9 @@ export default function DispatchTab() {
         const maybeFreedSaid = maybeFreed.length ? maybeFreedWords(maybeFreed, jobsWithBridge) : '';
         if (maybeFreed.length) setUnassignError(prev => (prev ? `${prev} ${maybeFreedSaid}` : maybeFreedSaid));
 
-        // Drop the dispatcher into the queue so the freed work is in front of them.
-        if (freed.length) { setSelectedJobId(freed[0]); setView('queue'); }
+        // Drop the dispatcher into the queue so the freed work is in front of them — only from where they pressed (state §0.445).
+        if (freed.length && here()) { setSelectedJobId(freed[0]); setView('queue'); }
+        return freed.length;
     };
 
     const deleteBlock = async (id) => {
@@ -6807,8 +7078,8 @@ export default function DispatchTab() {
         });
         // The ok check first, the house words (state §0.248, Part 11) — the shift pattern says them under its Save.
         if (!res.ok) { const r = await writeRefusalOf(res); throw refusalError(r.words, r.heard); }
-        const data = await res.json().catch(() => ({}));   // landed: an answer that cannot be read changes nothing, as before
-        if (!data.technician) return;
+        const data = await res.json().catch(() => null);
+        if (!data?.technician) throw saidError('The hours were saved, but the answer couldn’t be read. Refresh to see them.');
         setTechsRaw(prev => prev.map(t => t.id === techId ? data.technician : t));
         setTechs(prev => prev.map(t => t.id === techId ? { ...t, ...normaliseTech(data.technician) } : t));   // and the board's copy (state §0.444)
     };
@@ -6816,7 +7087,8 @@ export default function DispatchTab() {
     // Field update. The server enforces the whitelist; this only sends fields it
     // accepts, so a rejection here means a genuine mismatch worth surfacing.
     const updateMyJob = async (jobId, patch) => {
-        setTechBusyId(jobId);
+        presses.current += 1;
+        setTechBusyIds(prev => [...prev, jobId]);
         try {
             const res = await dbFetch('/.netlify/functions/dispatch-jobs?id=' + encodeURIComponent(jobId), {
                 method: 'PUT', headers: { 'Content-Type': 'application/json' },
@@ -6830,12 +7102,13 @@ export default function DispatchTab() {
                 // The job moved since the card read it (state §0.281, code 'stale'): the job as stored takes the card's place —
                 // its buttons what the job now offers — and the words are said.
                 if (res.status === 409 && r.body?.code === 'stale' && r.body.job?.id === jobId) setJobsRaw(prev => prev.map(j => j.id === jobId ? r.body.job : j));
-                throw refusalError(r.words, r.heard);
+                throw Object.assign(refusalError(r.words, r.heard), { job: r.body?.code === 'stale' && r.body.job?.id === jobId ? r.body.job : null });   // the card's notes read it
             }
-            const data = await res.json().catch(() => ({}));   // landed: an answer that cannot be read changes nothing, as before
-            if (data.job) setJobsRaw(prev => prev.map(j => j.id === jobId ? data.job : j));
+            const data = await res.json().catch(() => ({}));   // landed: an answer that cannot be read keeps the job as sent
+            const { fromTechNotes: _notes, fromCompletionNotes: _completion, ...sent } = patch;
+            setJobsRaw(prev => prev.map(j => j.id === jobId ? data.job || { ...j, ...sent } : j));
         } finally {
-            setTechBusyId(null);
+            setTechBusyIds(prev => prev.filter(id => id !== jobId));
         }
     };
 
@@ -6845,8 +7118,7 @@ export default function DispatchTab() {
     // in the job tab under dispatch") — it never joins the queue's list.
     const handleJobClick = (job) => {
         if (!isUnscheduled(job)) { openJobRecord(job.id); return; }
-        setSelectedJobId(job.id);
-        setView('queue');
+        leaveView(() => { setSelectedJobId(job.id); setView('queue'); });
     };
 
     // ── Drag-to-reschedule on the week board (state §0.134) ──────────────────
@@ -6939,9 +7211,9 @@ export default function DispatchTab() {
                     const r = await writeRefusalOf(res, 'Your role cannot reschedule jobs.');
                     if (!stillOrg(askedOrg)) return;
                     const answer = jobAnswerOf(res.status, r.body, job.id);
-                    if (answer === 'already') { data = { job: r.body.job }; already = true; }   // there as dropped, an earlier drop's or another member's: no audit row of this one
+                    if (answer === 'already') { data = r.body; already = true; }   // there as dropped, an earlier drop's or another member's: no audit row of this one
                     else {
-                        if (answer === 'stale') adoptJob(r.body.job);   // the job as stored, the words said
+                        if (answer === 'stale') adoptJob(r.body.job, r.body.location);   // the job as stored, the words said
                         throw refusalError(answer === 'stale' ? `${name}: ${r.words}` : r.words, r.heard);
                     }
                 } else {
@@ -6951,7 +7223,7 @@ export default function DispatchTab() {
                 const saved = data.job || null;
                 // The job as the server answered with it, into both copies (state §0.286: its `_raw` too, which the next
                 // sender diffs against); one whose answer could not be read, moved as sent.
-                if (saved) adoptJob(saved); else { moveRow(); keepSent(job.id, sentOf(payload)); }
+                if (saved) adoptJob(saved, data.location); else { moveRow(); keepSent(job.id, sentOf(payload)); }
                 if (addAudit && !already && plan.unassign) {
                     addAudit('dispatch.crew.release', 'dispatch_job', job.id, name,
                         `Crew taken off on the week board: ${offCrew}${plan.dateChanged ? ` — moved from ${job.scheduledDate} to ${toDate}` : ''}`);
@@ -7013,7 +7285,8 @@ export default function DispatchTab() {
                     blockTypes={settings?.dispatchBlockTypes || []}
                     myTech={techsRaw[0] || null}
                     onUpdate={updateMyJob}
-                    busyId={techBusyId}/>
+                    busyIds={techBusyIds}
+                    read={mine} onRefresh={refreshMine}/>
             </div>
         );
     }
@@ -7081,7 +7354,7 @@ export default function DispatchTab() {
                 ].map(v => {
                     const active = view === v.id;
                     return (
-                        <button key={v.id} onClick={() => setView(v.id)}
+                        <button key={v.id} onClick={() => { if (!active) leaveView(() => setView(v.id)); }}
                             style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '8px 16px',
                                 border: 'none', borderBottom: active ? `2px solid ${T.ink}` : '2px solid transparent',
                                 background: 'transparent', color: active ? T.ink : T.inkMuted,
@@ -7207,26 +7480,26 @@ export default function DispatchTab() {
                 </div>
             )}
 
-            {/* A create answered with the record an earlier press made, standing otherwise now (state §0.290): until its Close. */}
-            {createSaid && (
-                <div role="status" style={{ flexShrink: 0, display: 'flex', alignItems: 'flex-start', gap: 12, padding: '10px 14px',
+            {/* What an earlier press made (state §0.290), and what a save came to after its view was left (§0.445): each until its Close. */}
+            {saidAbove.map((said, i) => (
+                <div key={i} role="status" style={{ flexShrink: 0, display: 'flex', alignItems: 'flex-start', gap: 12, padding: '10px 14px',
                     marginBottom: 12, background: T.surface2, borderLeft: `3px solid ${T.goldInk}`, borderRadius: T.r,
                     fontSize: 12.5, color: T.ink, fontWeight: 600, fontFamily: T.sans }}>
-                    <span style={{ flex: 1, minWidth: 0 }}>{createSaid.text}</span>
-                    {createSaid.jobId && (
-                        <button onClick={() => { const id = createSaid.jobId; setCreateSaid(null); openJobRecord(id); }}
+                    <span style={{ flex: 1, minWidth: 0 }}>{said.text}</span>
+                    {said.jobId && (
+                        <button onClick={() => openJobRecord(said.jobId, () => closeSaid(said))}
                             style={{ fontSize: 11, color: T.info, background: 'none', border: 'none', cursor: 'pointer',
                                 fontWeight: 600, fontFamily: T.sans, padding: 0 }}>
                             Open job
                         </button>
                     )}
-                    <button onClick={() => setCreateSaid(null)}
+                    <button onClick={() => closeSaid(said)}
                         style={{ fontSize: 11, color: T.inkMid, background: 'none', border: 'none', cursor: 'pointer',
                             fontWeight: 600, fontFamily: T.sans, padding: 0 }}>
                         Close
                     </button>
                 </div>
-            )}
+            ))}
 
             {/* Main content */}
             <div style={{ flex: 1, overflow: 'hidden' }}>
@@ -7263,11 +7536,11 @@ export default function DispatchTab() {
                             </span>
                         </div>
                         {boardRange === 'today' ? (
-                            <BoardView jobs={boardJobs} allJobs={jobs} techs={filteredTechs} skills={skills}
+                            <BoardView jobs={boardJobs} allJobs={jobs} techs={filteredTechs} noRows={noRows} skills={skills}
                                 blocks={blocks} blockTypes={settings?.dispatchBlockTypes || []}
                                 dateStr={ymd(boardAnchor)} onJobClick={handleJobClick}/>
                         ) : boardRange === 'week' ? (
-                            <WeekBoardView jobs={rangeJobs} allJobs={jobs} techs={filteredTechs} skills={skills}
+                            <WeekBoardView jobs={rangeJobs} allJobs={jobs} techs={filteredTechs} noRows={noRows} skills={skills}
                                 blocks={blocks} blockTypes={settings?.dispatchBlockTypes || []}
                                 anchor={boardAnchor} onJobClick={handleJobClick}
                                 onMove={handleWeekMove} moveState={weekMove}
@@ -7279,14 +7552,15 @@ export default function DispatchTab() {
                         )}
                     </div>
                 ) : view === 'jobs' ? (
-                    <JobsView jobsRaw={jobsRaw} customers={customers} techs={techs} skills={skills} equipment={equipment}
+                    <JobsView jobsRaw={jobsRaw} customers={customers} locations={locations} techs={techs} skills={skills} equipment={equipment}
                         openJobRequest={openJobRequest} showConfirm={showConfirm}
+                        onOpened={() => setOpenJobRequest(null)} leave={leaveView} kept={kept} onSaid={sayAbove}
                         licenseLevels={licLevels}
                         categories={settings?.dispatchTrades || []}
                         jobTypes={settings?.dispatchJobTypes || []}
                         // Both copies from the job as saved (state §0.286), its title with it; the invoice mirror
                         // (§0.149) rides the same answer.
-                        onSaved={saved => { adoptJob(saved); }}/>
+                        onSaved={adoptJob}/>
                 ) : view === 'invoices' ? (
                     <InvoicesView customers={customers} jobsRaw={jobsRaw} onOpenJob={openJobRecord}/>
                 ) : view === 'schedule' ? (
@@ -7296,13 +7570,14 @@ export default function DispatchTab() {
                         onPrev={() => setSchedAnchor(a => addDays(a, -7))}
                         onNext={() => setSchedAnchor(a => addDays(a, 7))}
                         onToday={() => setSchedAnchor(new Date())}
-                        onSaveBlock={saveBlock} onDeleteBlock={deleteBlock}
-                        onSaveHours={saveWorkingHours}/>
+                        onSaveBlock={oneSchedule(saveBlock)} onDeleteBlock={oneSchedule(deleteBlock)}
+                        onSaveHours={oneSchedule(saveWorkingHours)} locked={scheduleLocked}
+                        onSaid={sayAbove} showConfirm={showConfirm}/>
                 ) : view === 'techs' ? (
                     <TechniciansView techsRaw={techsRaw} users={settings?.users || []}
                         vehicles={vehicles} skills={skills} certs={settings?.dispatchCerts || []} licenseLevels={licLevels}
                         confirmDiscard={confirmDiscard}
-                        onSaid={text => setCreateSaid({ text })}
+                        onSaid={text => sayAbove({ text })}
                         onSaved={saved => {
                             setTechsRaw(prev => {
                                 const i = prev.findIndex(t => t.id === saved.id);
@@ -7319,13 +7594,13 @@ export default function DispatchTab() {
                 ) : view === 'due' ? (
                     <ServiceDueView rows={visitQueue} renewals={renewalQueue} exceptions={exceptionVisits} today={todayYmd}
                         onStart={startPlanVisit}
-                        onSkip={skipVisit} onDefer={deferVisit} onUndo={undoVisit} onRenew={renewAgreement}
+                        onSkip={dueOnce(skipVisit)} onDefer={dueOnce(deferVisit)} onUndo={dueOnce(undoVisit)} onRenew={renewAgreement} busy={dueBusy}
                         actionError={visitActionError} onCloseActionError={() => setVisitActionError('')}
                         onOpenJob={openJobRecord}
-                        onOpenCustomer={() => setView('customers')}/>
+                        onOpenCustomer={() => leaveView(() => setView('customers'))}/>
                 ) : view === 'customers' ? (
                     <CustomersView customers={customers} accounts={accounts} techs={techs} jobs={jobs} plans={servicePlans} planVisits={planVisits} propertyTypes={propertyTypes} confirmDiscard={confirmDiscard}
-                        onSaid={text => setCreateSaid({ text })}
+                        onSaid={text => sayAbove({ text })}
                         onSaved={saved => {
                             setCustomers(prev => {
                                 const i = prev.findIndex(c => c.id === saved.id);
@@ -7333,18 +7608,16 @@ export default function DispatchTab() {
                                 const next = [...prev]; next[i] = saved; return next;
                             });
                             // The jobs drawn from that customer: their name, address and preferred technician (state §0.444).
-                            setJobs(prev => prev.map(j => (j._raw && j.customerId === saved.id ? { ...j, ...boardJobOf(j._raw, [saved]) } : j)));
+                            setJobs(prev => prev.map(j => (j._raw && j.customerId === saved.id ? { ...j, ...boardJobOf(j._raw, [saved], locations) } : j)));
                         }}
-                        onGoToDue={() => setView('due')}
+                        onGoToDue={() => leaveView(() => setView('due'))}
                         onScheduleJob={cust => {
                             // Same prefill path as a plan visit, minus the plan link:
                             // the customer is fixed, everything else is the dispatcher's.
-                            setNewJobForm({ ...EMPTY_JOB,
+                            setNewJobForm(withAddress({ ...EMPTY_JOB,
                                 customer:   cust.name || '',
                                 customerId: cust.id,
-                                accountId:  cust.accountId || '',
-                                address:    cust.serviceAddress || '', city: cust.serviceCity  || '',
-                                state:      cust.serviceState   || '', zip:  cust.serviceZip   || '' });
+                                accountId:  cust.accountId || '' }, serviceOf(cust)));
                             setAppliedTemplate(null);
                             setNewJobError('');
                             setShowNewJobForm(true);
@@ -7356,13 +7629,13 @@ export default function DispatchTab() {
                         selectedJobId={selectedJobId}
                         onSelectJob={setSelectedJobId}
                         onOpenJob={openJobRecord}
-                        onBack={() => setView('board')}
-                        onAdopt={adoptJob}
-                        onHeld={({ jobId, jobName, techIds, crewNames, serverJob, sent }) => {
+                        onBack={() => leaveView(() => setView('board'))}
+                        onAdopt={adoptJob} kept={kept}
+                        onHeld={({ jobId, jobName, techIds, crewNames, serverJob, location, sent }) => {
                             // Crew on the job, no time: the week board shows it on their row as
                             // TBD; the queue and the day board's rail still list it (§0.115). The job as the server
                             // answered with it, into both copies (state §0.286); one whose answer could not be read, as sent.
-                            if (serverJob) adoptJob(serverJob);
+                            if (serverJob) adoptJob(serverJob, location);
                             else keepSent(jobId, sent);
                             if (!serverJob) setJobs(prev => prev.map(j => j.id === jobId ? { ...j, assignedTechIds: techIds, start: null, status: 'unscheduled', window: 'TBD', assignedEquipment: [] } : j));
                             if (addAudit) {
@@ -7370,10 +7643,10 @@ export default function DispatchTab() {
                                     techIds.length ? `Crew held for group schedule: ${crewNames.join(', ')}` : 'Held crew released');
                             }
                         }}
-                        onScheduled={({ jobId, jobName, techIds, crewNames, startHr, startTime, startDate, overridden, serverJob, sent, assignedEquipment = [] }) => {
+                        onScheduled={({ jobId, jobName, techIds, crewNames, startHr, startTime, startDate, overridden, serverJob, location, sent, assignedEquipment = [] }) => {
                             // The job as the server answered with it, into both copies (state §0.286); one whose answer
                             // could not be read, as sent.
-                            if (serverJob) adoptJob(serverJob);
+                            if (serverJob) adoptJob(serverJob, location);
                             else keepSent(jobId, sent);
                             if (!serverJob) setJobs(prev => prev.map(j => j.id === jobId
                                 ? { ...j, assignedTechIds: techIds, start: startHr, status: 'scheduled',
@@ -7483,19 +7756,8 @@ export default function DispatchTab() {
                                         : dealHoldOf.failed && dealHoldOf.dealId === newJobForm.opportunityId ? DEAL_HOLD_FAILED : DEAL_HOLD_READING}
                                     onQueryChange={v => setNewJobForm(f => ({ ...f, customer: v, customerId: '', accountId: '', forDeal: '' }))}
                                     onPick={c => setNewJobForm(f => ({ ...f, customer: c.name, customerId: c.id, accountId: c.accountId || '', forDeal: '' }))}
-                                    onPickAccount={a => setNewJobForm(f => ({
-                                        ...f,
-                                        customer:  a.name,
-                                        customerId: '',
-                                        accountId:  a.id,
-                                        forDeal: '',
-                                        // Prefill the service address from the CRM account, but only
-                                        // where the form is still empty so typing is never clobbered.
-                                        address: f.address || a.address || '',
-                                        city:    f.city    || a.city    || '',
-                                        state:   f.state   || a.state   || '',
-                                        zip:     f.zip     || a.zip     || '',
-                                    }))}
+                                    // Its address goes in where the form holds none, so typing is never clobbered.
+                                    onPickAccount={a => setNewJobForm(f => withAddress({ ...f, customer: a.name, customerId: '', accountId: a.id, forDeal: '' }, addressOf(a)))}
                                     onCreateIntent={() => setNewJobForm(f => ({ ...f, customerId: '', accountId: '', forDeal: '' }))} />
                             </div>
                             {/* Title */}
@@ -7539,8 +7801,8 @@ export default function DispatchTab() {
                                     placeholder="Street address"
                                     style={{ width: '100%', padding: '8px 10px', border: `1px solid ${T.border}`, borderRadius: T.r, fontSize: 13, color: T.ink, fontFamily: T.sans, background: T.bg, boxSizing: 'border-box', outline: 'none' }} />
                             </div>
-                            {/* City / State / Zip — city is required by dispatch_service_locations */}
-                            {newJobForm.address.trim() && (
+                            {/* City / State / Zip — city is required by dispatch_service_locations. Shown while any of the four holds text (state §0.445). */}
+                            {ADDRESS.some(k => newJobForm[k].trim()) && (
                                 <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr', gap: 12 }}>
                                     {[['city', 'City *', 'Houston', COLUMN_MAX['dispatch_service_locations.city']], ['state', 'State', 'TX', COLUMN_MAX['dispatch_service_locations.state']], ['zip', 'Zip', '77006']].map(([k, lbl, ph, most]) => (
                                         <div key={k}>

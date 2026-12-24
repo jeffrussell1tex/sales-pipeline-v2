@@ -175,7 +175,7 @@ test('WIRING (§0.290, §0.291): a Dispatch create answers a taken id idInUse wi
 });
 test('WIRING (§0.291): each screen takes the stored row by the key its server answers — a key that is not the server\'s reads as a refusal, the create never taken', () => {
     const SCREENS = [
-        ['src/Tabs/DispatchTab.jsx', { customer: 1, location: 1, job: 1, technician: 1, block: 1 }],
+        ['src/Tabs/DispatchTab.jsx', { customer: 1, job: 1, technician: 1, block: 1 }],
         ['src/Tabs/settings/dispatch/DispatchServicePlansDetail.jsx', { plan: 1 }],
         ['src/Tabs/settings/dispatch/DispatchVehiclesDetail.jsx', { vehicle: 1, item: 1, key: 1 }],   // key: the old list's import, handed each
     ];
@@ -187,6 +187,8 @@ test('WIRING (§0.291): each screen takes the stored row by the key its server a
         assert.equal(s.split('heldCreate(').length - 1, Object.values(want).reduce((a, b) => a + b, 0), `${file}: each call read`);
     }
     taken.delete('key');
+    // Since §0.445 no screen makes an address on its own: a job's is made with its job (the endpoint still answers one).
+    keys.delete('location');
     assert.deepEqual([...taken].sort(), [...keys].sort(), 'each key a server answers is taken on a screen, and no other');
     const v = read('src/Tabs/settings/dispatch/DispatchVehiclesDetail.jsx');
     const imported = [...v.matchAll(/await answered\(await dbFetch\('\/\.netlify\/functions\/(dispatch-\w+)', \{\n[^\n]*\}\), '(\w+)', row\);/g)].map((m) => [m[1], m[2]]);
@@ -588,8 +590,7 @@ test('WIRING (Part 3): the Sales Manager\'s three throws say may-have; the quote
 // ── Part 4 (state §0.263): Dispatch ──
 // The helpers every Dispatch write reads its refusal through (refusalWords.js) and the banner's words for jobs that may
 // have been returned to the queue (dispatchUnassign.js) run here. The handlers themselves run extracted in
-// tests/refusal-sweep.test.mjs, beside their Part 6 and Part 11 runners: the crew builder, customer, technician, job record
-// (and its new address's one id), invoice panel (a create's 409 naming the invoice adopts it), time off (the unassign
+// tests/refusal-sweep.test.mjs, beside their Part 6 and Part 11 runners: the crew builder, customer, technician, job record, invoice panel (a create's 409 naming the invoice adopts it), time off (the unassign
 // loop's notFreed and maybeFreed), Service due, Renew, Undo, New Job (its held ids), the mass schedule, the shift
 // pattern, the job card and the week move (kept as sent) — the tests named "§0.263 Part 4" there, and those moved.
 test('RUN (Part 4): writeRefusalOf — the body read once; heard only for a 4xx in words; the role\'s sentence only for the server\'s own 403', async () => {
@@ -647,25 +648,13 @@ test('RUN (Part 4): maybeFreedWords — each job that may have been returned to 
     assert.ok(notFreedWords([{ id: 'job_1', words: 'Forbidden' }], jobs, 'Ann Lee', 2).includes('was not returned to the queue'));
 });
 
-test('WIRING (Part 4): Dispatch\'s creates keep their ids — New Job\'s one, its form\'s; the job record\'s new address, per job', () => {
+test('WIRING (Part 4): Dispatch\'s creates keep their ids — New Job\'s one, its form\'s', () => {
     const d = read('src/Tabs/DispatchTab.jsx');
     // Moved in §0.444: New Job is one request, its id the form's — RUN in tests/refusal-sweep.test.mjs (§0.263 Part 4) and pressed in
     // tests/dispatch-board.test.mjs (DB18, DB18b); it was one for each of three creates, by what each sent (askHeld, gone).
     assert.ok(!d.includes('askHeld') && !d.includes("'dcust_' + crypto"), 'no customer made apart from its job');
-    assert.equal((d.match(/const newLocIds = useRef\(\{\}\);/g) || []).length, 1);
-    assert.ok(d.includes("const locId = loc.id || newLocIds.current[draft.id] || (newLocIds.current[draft.id] = 'dloc_' + crypto.randomUUID());"));
-    // Moved in §0.290: and only while the editor still shows that job.
-    assert.ok(d.includes('if (stillOrg(askedOrg) && opened.current?.id === draft.id) { delete newLocIds.current[draft.id]; setLoc(l => (l ? { ...l, id: locationId } : l)); }'), 'a landed address is the form\'s: a second Save PUTs it');
-    // §0.290: an address a press may have made keeps its id through a later press's refusal, and one an earlier press made is taken.
-    const jobs = between(d, '    const maybeLocIds = useRef(new Set());', "            subject = 'The job';\n");
-    let at = -1;
-    for (const line of ['const mayBe = maybeLocIds.current.has(locId);', 'if (!loc.id) maybeLocIds.current.add(locId);', "let lres = await sendAddress(loc.id ? 'PUT' : 'POST');",
-        "held = loc.id ? null : heldCreate(lres.status, r.body, 'location', locId);", 'if (!held) {', 'if (r.heard && !mayBe) { delete newLocIds.current[draft.id]; maybeLocIds.current.delete(locId); }',
-        "throw saidError(r.heard ? `The address was not saved — ${r.words}` : maybeSaid('The address', 'saved', r.words));", 'if (stillOrg(askedOrg) && opened.current?.id === draft.id) { delete newLocIds.current[draft.id];']) {
-        const i = jobs.indexOf(line, at + 1);
-        assert.ok(i > at, `in order: ${line}`);
-        at = i;
-    }
+    // The job record's new address is made with its job since §0.445, its id the server's: RUN in tests/dispatch-board.test.mjs (DB23-DB29).
+    assert.ok(!d.includes('newLocIds') && !d.includes("'dloc_' + crypto"), 'no address made apart from its job');
 });
 
 // ── Part 5 (state §0.264): Settings ──

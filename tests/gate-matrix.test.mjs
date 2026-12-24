@@ -277,9 +277,10 @@ test("a Dispatch create whose id the org holds answers 409 idInUse with the reco
         // held(n): whether the n-th read of the whole row at its id finds it. The insert writes nothing unless `lands`.
         const run = async (handler, held, { lands = false, sent = body, linked = true } = {}) => {
             let n = 0, wrote = [], answer = null;
+            const landed = () => lands && globalThis.__gates.ops.some((x) => x.kind === 'insert' && x.table === table);   // the row made, read again after it (state §0.445)
             const rows = ({ kind, table: t, fields }) => {
                 if (t !== table) return linked || t === 'settings' ? base[t] || [] : [];   // linked: the records it names are the org's
-                if (kind === 'select') return !fields && held(n++) ? [row] : [];   // a read naming its columns is the number's or the account's
+                if (kind === 'select') return !fields && (held(n++) || landed()) ? [row] : [];   // a read naming its columns is the number's or the account's
                 // A job's insert is plain, in its batch (state §0.444): an id already used refuses them all, by the key's name.
                 if (key === 'job' && !lands) throw Object.assign(new Error('duplicate key value violates unique constraint "dispatch_jobs_pkey"'), { code: '23505', constraint: 'dispatch_jobs_pkey' });
                 return kind === 'insert' && lands ? [{ ...row, name: 'Made', title: 'Made' }] : [];
@@ -317,8 +318,8 @@ test("a Dispatch create whose id the org holds answers 409 idInUse with the reco
             assert.deepEqual([unasked.status, unasked.wrote[0]], [201, `insert ${table}`], `shown red: ${at}: its refusal left out, it is made`);
         }
         // Two at once: none held when asked, the insert wrote nothing, held now — no history, notice or audit after it.
-        // A job's history goes in its batch, refused with it (state §0.444).
-        const sent = [`insert ${table}`, ...(key === 'job' ? ['insert dispatch_job_status_history'] : [])];
+        // A job's history and its audit row go in its batch, refused with it (state §0.444, §0.445).
+        const sent = [`insert ${table}`, ...(key === 'job' ? ['insert dispatch_job_status_history', 'insert audit_log'] : [])];
         const beside = await run(handler, (n) => n > 0);
         assert.deepEqual([beside.status, beside.body.code, beside.body[key]?.id, beside.wrote], [409, 'idInUse', 'x1', sent], `REGRESSION: ${key}: the same create pressed twice at once`);
         const alone = await run(await cut('if (beside) return beside;'), (n) => n > 0);

@@ -248,7 +248,7 @@ test('§0.318 quote -> job whose made customer meets the index (another press ga
     const r = await run('quote-to-job', { method: 'POST', body: { quoteId: 'q1' }, rows: rows(violation(INDEX)) });
     assert.deepEqual([r.status, r.body], [409, { error: JOB_CUSTOMER_RACE, code: 'stale' }], JSON.stringify(r.body));
     assert.equal(r.ops.filter((o) => o.kind === 'batch').length, 1, 'one try — never retried as a number');
-    assert.equal(r.ops.filter((o) => o.kind === 'insert' && o.table === 'audit_log').length, 0, 'no audit row for what was not written');
+    assert.equal(r.ops.slice(r.ops.findIndex((o) => o.kind === 'batch') + 1).filter((o) => o.kind === 'insert' && o.table === 'audit_log').length, 0, 'no audit row for what was not written: said in the batch alone (state §0.445)');
     const boom = await run('quote-to-job', { method: 'POST', body: { quoteId: 'q1' }, rows: rows(Object.assign(new Error('boom'), { code: '57014' })) });
     assert.equal(boom.status, 500);
 });

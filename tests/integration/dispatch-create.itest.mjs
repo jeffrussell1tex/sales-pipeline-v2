@@ -66,7 +66,7 @@ const { handler: jobsFn } = await import('../../netlify/functions/dispatch-jobs.
 const { handler: custFn } = await import('../../netlify/functions/dispatch-customers.mjs');
 const FIVE_FN = Object.fromEntries(await Promise.all(['technicians', 'vehicles', 'equipment', 'schedule-blocks', 'service-plans'].map(async (f) => [f, (await import(`../../netlify/functions/dispatch-${f}.mjs`)).handler])));
 const { users, dispatchVehicles, dispatchEquipment, dispatchScheduleBlocks, dispatchServicePlans, settings, dispatchJobs, dispatchJobStatusHistory, dispatchCustomers, dispatchServiceLocations, dispatchTechnicians, accounts, auditLog } = await import('../../db/schema.js');
-const { eq, and } = await import('drizzle-orm');
+const { eq, and, sql } = await import('drizzle-orm');
 
 // ORG NAMESPACE: this file owns 'itest_dispatch_create_*', and only this file writes to it.
 const A = 'itest_dispatch_create_A';
@@ -132,6 +132,24 @@ test("a job created, its answer lost, scheduled by another member, sent again: 4
     assert.equal(mails.length, 0);
 });
 
+test('§0.445 a job at an address its customer has on file takes that one, a second job too; what it made is said with it, by name — and when that cannot be written, nothing is made', async () => {
+    const at = { address: '9 Elm St', city: 'Reno', state: 'NV', zip: '89501' }, places = async () => (await db.select().from(dispatchServiceLocations).where(eq(dispatchServiceLocations.orgId, A))).filter((l) => l.address === at.address);
+    const create = (tag, place = at) => { const { locationId: _none, ...body } = JOB(ID(tag)); return post(jobsFn, { ...body, newLocation: place }); };
+    const first = await create('at1'), second = await create('at2', { address: '9 ELM  st', city: 'reno' });
+    assert.deepEqual([first.status, second.status], [201, 201], JSON.stringify([first.body, second.body]));
+    const [place, ...more] = await places();
+    assert.deepEqual([more.length, first.body.job.locationId, second.body.job.locationId, second.body.location.id], [0, place.id, place.id, place.id], 'REGRESSION: a second copy of an address on file');
+    const said = async () => (await db.select().from(auditLog).where(eq(auditLog.orgId, A))).filter((a) => a.action === 'dispatch_location.created' && a.entityName === '9 Elm St').length;
+    assert.deepEqual([await said(), await auditsOf(ID('at1')), await auditsOf(ID('at2'))], [1, ['dispatch_job.created'], ['dispatch_job.created']]);
+    // The batch's last statement refused: the audit row, the job and its address are undone together.
+    const real = db.batch, own = Object.hasOwn(db, 'batch');
+    db.batch = (list) => real.call(db, [...list, db.execute(sql`select 1 / (case when now() is null then 1 else 0 end)`)]);
+    let lost;
+    try { lost = await create('at3', { ...at, address: '10 Elm St' }); } finally { if (own) db.batch = real; else delete db.batch; }
+    assert.equal(lost.status, 409, JSON.stringify(lost.body));
+    assert.deepEqual([await rowOf(dispatchJobs, ID('at3')), await auditsOf(ID('at3')), (await db.select().from(dispatchServiceLocations).where(eq(dispatchServiceLocations.orgId, A))).filter((l) => l.address === '10 Elm St')], [undefined, [], []]);
+});
+
 test('a customer and an address sent again over another member\'s edits: 409 idInUse with each as stored, nothing written', async () => {
     const cid = ID('cust_new'), lid = ID('loc_new');
     assert.equal((await post(custFn, { id: cid, name: 'New Co', accountId: null })).status, 201);
@@ -183,14 +201,15 @@ test('an id held answers before any link is asked: an account, a customer or a c
 });
 
 test('two of one create at once, a few times over: one lands, the other is idInUse with it — one row, one number, one "Job created", one audit', async () => {
+    const madeAt = async () => (await auditsOf(CUST[A])).filter((a) => a === 'dispatch_location.created').length, before = await madeAt();
     for (let k = 0; k < 4; k++) {
         const id = ID('job_pair' + k), cid = ID('cust_pair' + k), lid = ID('loc_pair' + k);
         for (const [fn, body, opts, key, table] of [[jobsFn, JOB(id), {}, 'job', dispatchJobs], [custFn, { id: cid, name: 'Pair ' + k }, {}, 'customer', dispatchCustomers],
             [custFn, { id: lid, customerId: CUST[A], name: 'x', address: 'x', city: 'y' }, LOC, 'location', dispatchServiceLocations]]) {
             const two = await Promise.all([post(fn, body, opts), post(fn, body, opts)]);
             assert.deepEqual(two.map((r) => r.status).sort(), [201, 409], JSON.stringify(two.map((r) => r.body)));
-            const locAudits = (await auditsOf(CUST[A])).filter((a) => a === 'dispatch_location.created').length;
-            if (key === 'location') assert.equal(locAudits, k + 1, 'one audit a location');
+            const locAudits = await madeAt();
+            if (key === 'location') assert.equal(locAudits, before + k + 1, 'one audit a location');
             const won = two.find((r) => r.status === 201).body[key], lost = two.find((r) => r.status === 409).body;
             assert.equal(lost.code, 'idInUse');
             assert.equal(lost[key].id, won.id);

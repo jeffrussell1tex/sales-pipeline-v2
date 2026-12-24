@@ -106,6 +106,7 @@ const PUT_WRITES = {
     'backup.mjs PUT onConflictDoUpdate': [1, "the org's one backup schedule (sched_<org>): each field the body's, else the stored, else the default (state §0.242)"],
     'dashboard-configs.mjs PUT insert': [1, "a member's own dashboard (one row per member per org): the widgets list is the whole of what it stores"],
     'dashboard-configs.mjs PUT onConflictDoUpdate': [1, "a member's own dashboard (one row per member per org): the widgets list is the whole of what it stores"],
+    'dispatch-jobs.mjs PUT insert': [1, "a corrected address other jobs share (state §0.445): a new location of the job's customer, its id the server's own, in the batch that moves this job to it"],
     'users.mjs PUT insert': [1, "the quota writer's audit rows (audit_log) — a member's save is update-only (saveMember, state §0.406)"],
 };
 // The designed create-upserts (§0.201: "The create is an upsert") — a re-POST overwrote with defaults.

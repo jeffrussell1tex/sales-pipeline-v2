@@ -33,7 +33,7 @@ async function both(f, table, r, role = 'Admin') {
     }
     return out;
 }
-const creating = (own, rows, made) => ({ kind, table, given }) => (table === own ? (kind === 'select' ? [] : [{ ...made, ...(Array.isArray(given) ? given[0] : given) }]) : rows[table] || []);
+const creating = (own, rows, made) => ({ kind, table, given }) => (table === own ? (kind === 'select' ? G.ops.filter((o) => o.kind === 'insert' && o.table === own).map((o) => ({ ...made, ...o.given })) : [{ ...made, ...(Array.isArray(given) ? given[0] : given) }]) : rows[table] || []);
 
 test('SD1 the day of a request: its screen\'s, held to within a day of the server\'s; none, or no day, the server\'s', async () => {
     const { requestDay, requestYear } = await import(new URL('netlify/functions/_screenDay.mjs', ROOT).href);

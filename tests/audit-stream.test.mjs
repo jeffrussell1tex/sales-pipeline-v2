@@ -239,10 +239,13 @@ test('every audit write site streams the inserted rows after the insert', () => 
     assert.ok(xr.includes('    const rows = rowsOf(res);\n    await streamAudit(orgId, rows);'), '_exportRun.mjs writeWithAudit');
     assert.ok(xr.includes('        await streamAudit(orgId, rowsOf(res));'), '_exportRun.mjs sweepExportFiles');
     assert.equal((xr.match(/insert into audit_log/g) || []).length, 2, '_exportRun.mjs: its two raw inserts (writeWithAudit, sweepExportFiles), each streamed above');
+    // A job's create and quote -> job (state §0.445): the rows in the batch that makes the job, streamed once it landed.
+    assert.ok(code(read('netlify/functions/_jobDeal.mjs')).includes('fitColumn(auditLog[k], v)])))).returning();'), '_jobDeal.mjs auditsWith');
+    for (const f of ['dispatch-jobs', 'quote-to-job']) assert.ok(code(read(`netlify/functions/${f}.mjs`)).includes('await streamAudit(orgId, stored.audits);'), f);
     // Every audit_log insert in the functions directory, walked (review5 #4): each file named here with its count — a
     // new one fails until it is named, and its row streamed above. Since §0.342 _lib.mjs's two (writeAudit, recordAudit)
     // and _exportRun.mjs's markRun.
-    const inserts = { '_lib.mjs': 3, '_auditStream.mjs': 1, 'users.mjs': 2, 'audit-log.mjs': 2, 'users-sync.mjs': 1, 'backup-runs.mjs': 1, 'backup.mjs': 1, '_exportRun.mjs': 1 };
+    const inserts = { '_lib.mjs': 3, '_auditStream.mjs': 1, 'users.mjs': 2, 'audit-log.mjs': 2, 'users-sync.mjs': 1, 'backup-runs.mjs': 1, 'backup.mjs': 1, '_exportRun.mjs': 1, '_jobDeal.mjs': 1 };
     const found = {};
     for (const f of readdirSync(new URL('../netlify/functions/', import.meta.url), { recursive: true }).map((x) => String(x).replace(/\\/g, '/'))) {
         if (!/\.m?[jt]s$/.test(f)) continue;

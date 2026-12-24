@@ -4,11 +4,17 @@ const o = { orgId: 'org_a' };
 const ON = { settings: [{ ...o, extra: { dispatchEnabled: true } }] };
 const TECH = { dispatch_technicians: [{ id: 'tech_me', ...o, userId: 'user_me', firstName: 'Ana', lastName: 'Field', status: 'active' }] };
 const CUST = { dispatch_customers: [{ id: 'c1', ...o, name: 'Acme Plant', customerNumber: 'CUST-0001', contactEmail: 'dock@acme.example', contactPhone: '+12145550100' }] };
-const JOB = { id: 'x1', ...o, jobNumber: 'JOB-2026-0001', customerId: 'c1', title: 'Tune-up', status: 'scheduled', scheduledDate: '2026-12-28', assignedTechId: 'tech_me', coTechIds: '[]', publicToken: null, updatedAt: '2026-11-20 10:00:00', stamp: '2026-11-20 10:00:00' };
+const JOB = { id: 'x1', ...o, jobNumber: 'JOB-2026-0001', customerId: 'c1', title: 'Tune-up', status: 'scheduled', scheduledDate: '2026-12-28', assignedTechId: 'tech_me', coTechIds: '[]', publicToken: null, updatedAt: '2026-11-20 10:00:00', stamp: '2026-11-20 10:00:00', links: '["c1"]' };
+// The job's address and the job alone there: a read of the ids of others that go to it finds none.
+const DOCK = { dispatch_service_locations: [{ id: 'l1', ...o, customerId: 'c1', name: '1 Main St', address: '1 Main St', city: 'Dallas', state: null, zip: null, createdAt: '2026-11-01' }] };
+const AT_DOCK = { address: '1 Main St', city: 'Dallas', state: '', zip: '' };
+const aloneThere = (rows) => (op) => (op.kind === 'select' && op.table === 'dispatch_jobs' && Object.keys(op.fields || {}).join() === 'id' ? [] : rows[op.table] || []);
 const ANA = { id: 'usr_ana', ...o, clerkUserId: 'user_ana', name: 'Ana Field', email: 'ana@a.example', role: 'User', active: true };
 
-// A table's reads find none — a create's id not held, a job with no invoice — and its insert answers the row it made.
-const creating = (own, rows) => ({ kind, table }) => (kind === 'select' && table === own ? [] : rows[table] || []);
+// A table's reads find none — a create's id not held, a job with no invoice — and its insert answers the row it made, which a
+// read after it finds (state §0.445).
+const made = (own) => globalThis.__gates.ops.some((op) => op.kind === 'insert' && op.table === own);
+const creating = (own, rows) => ({ kind, table }) => (kind === 'select' && table === own && !made(own) ? [] : rows[table] || []);
 // A write that finds its row not as it was judged: it writes none, the read after it finds the row.
 const beaten = (rows) => ({ kind, table }) => (kind === 'update' || kind === 'delete' ? [] : rows[table] || []);
 
@@ -39,8 +45,21 @@ export const REACH = {
             rows: creating('dispatch_jobs', { ...ON, ...CUST, dispatch_service_locations: [{ id: 'l1', ...o, customerId: 'c1', name: 'Dock 4', address: '1 Main St', city: 'Dallas' }], dispatch_jobs: [{ ...JOB, locationId: 'l1' }] }) },
         { what: 'a create whose id the org holds (409): its customer and address beside it', method: 'POST', qs: {}, body: { id: 'x1', customerId: 'c1', title: 'Tune-up' },
             rows: { ...ON, ...CUST, dispatch_service_locations: [{ id: 'l1', ...o, customerId: 'c1', name: 'Dock 4', address: '1 Main St', city: 'Dallas' }], dispatch_jobs: [{ ...JOB, locationId: 'l1' }] } },
-        { what: 'a job moved to another customer: the pair held as it was judged', method: 'PUT', qs: { id: 'x1' }, body: { customerId: 'c2' },
-            rows: { ...ON, dispatch_customers: [{ id: 'c2', ...o, name: 'Beta' }], dispatch_jobs: [JOB] } },
+        { what: 'a job for a customer at an address they have on file: that one, held as read (state §0.445)', method: 'POST', qs: {}, body: { id: 'x1', customerId: 'c1', title: 'Tune-up', newLocation: { address: '1 main st', city: 'Dallas' } },
+            rows: creating('dispatch_jobs', { ...ON, ...CUST, ...DOCK, dispatch_jobs: [{ ...JOB, locationId: 'l1' }] }) },
+        // An office save of a job (state §0.445): its links held as they were judged, the units its screen saw, and its address.
+        { what: 'a crew over the crew and the reserved units its screen saw: the job’s links held as judged', method: 'PUT', qs: { id: 'x1' }, body: { assignedTechId: 'tech_me', fromCrew: { assignedTechId: 'tech_me', coTechIds: [] }, fromUnits: ['e1'] }, rows: { ...ON, ...TECH, dispatch_jobs: [JOB] } },
+        { what: 'a job moved to another customer, at an address of theirs: both still there, the account theirs, no invoice billing the first', method: 'PUT', qs: { id: 'x1' }, body: { customerId: 'c2', locationId: 'l2' },
+            rows: { ...ON, accounts: [{ id: 'acc2', ...o, name: 'Beta' }], dispatch_customers: [{ id: 'c2', ...o, name: 'Beta', accountId: 'acc2' }], dispatch_service_locations: [{ id: 'l2', ...o, customerId: 'c2', name: 'Yard', address: '2 Elm St', city: 'Reno' }], dispatch_jobs: [JOB] } },
+        { what: 'a job moved to another customer while an invoice bills the first (409)', method: 'PUT', qs: { id: 'x1' }, body: { customerId: 'c2' },
+            rows: { ...ON, dispatch_customers: [{ id: 'c2', ...o, name: 'Beta' }], dispatch_jobs: [JOB], invoices: [{ invoiceNumber: 'INV-2026-0001', status: 'issued' }] } },
+        { what: 'an address of this job alone, corrected to another street: put right in place, held as this job’s alone', method: 'PUT', qs: { id: 'x1' }, body: { title: 'Tune-up 2', newLocation: { address: '3 Oak St', city: 'Dallas' }, fromAddress: AT_DOCK },
+            rows: aloneThere({ ...ON, ...CUST, ...DOCK, dispatch_jobs: [{ ...JOB, locationId: 'l1' }] }) },
+        { what: 'an address another job goes to, corrected: a new one for this job', method: 'PUT', qs: { id: 'x1' }, body: { newLocation: { address: '3 Oak St', city: 'Dallas' }, fromAddress: AT_DOCK },
+            rows: { ...ON, ...CUST, ...DOCK, dispatch_jobs: [{ ...JOB, locationId: 'l1' }] } },
+        { what: 'a move from a status the job has left (409): the address it stands on beside it', method: 'PUT', qs: { id: 'x1' }, body: { status: 'on_site', fromStatus: 'en_route' }, rows: beaten({ ...ON, ...TECH, ...CUST, ...DOCK, dispatch_jobs: [{ ...JOB, locationId: 'l1' }] }) },
+        { what: 'a job put on its way, its customer told: the move recorded from the job’s own row, the job read again before a message goes', method: 'PUT', qs: { id: 'x1' }, body: { status: 'en_route' },
+            rows: { settings: [{ ...o, extra: { dispatchEnabled: true, customerNotifications: { enabled: true, onTheWayEmail: true, onTheWaySms: true, statusLink: true } } }], ...TECH, ...CUST, dispatch_jobs: [{ ...JOB, wasStatus: 'scheduled', status: 'en_route' }] } },
         { what: "a move, the office's and the technician's, of a job changed meanwhile (409)", method: 'PUT', qs: { id: 'x1' }, body: { status: 'en_route' }, rows: beaten({ ...ON, ...TECH, ...CUST, dispatch_jobs: [JOB] }) },
     ],
     'dispatch-plan-visits': [

@@ -13,13 +13,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { editorFields, jobChanges, sentOf } from '../src/utils/jobChanges.js';
+import { editorFields, jobChanges } from '../src/utils/jobChanges.js';
 
 const read = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
 const code = (src) => src.split(/\r?\n/).filter(l => !l.trim().startsWith('//')).join('\n');
 const s = code(read('src/Tabs/DispatchTab.jsx'));
 const jc = code(read('src/utils/jobChanges.js'));
-const boardJobOf = s.slice(s.indexOf('const boardJobOf = (j, customers) => {'), s.indexOf('export default function DispatchTab()'));
+const boardJobOf = s.slice(s.indexOf('const boardJobOf = (j, customers, locations) => {'), s.indexOf('export default function DispatchTab()'));
 
 test('scoreTech: the clash check is same-day and needs a real start — no 9 AM assumption', () => {
     assert.ok(!s.includes('const ns = job.start || 9'), 'the 9 AM default is gone');
@@ -54,8 +54,8 @@ test('a queue card shows a time only for a SCHEDULED job; an unscheduled job sho
     assert.ok(s.includes("    return j.scheduledStart ? `${day} · prefers ${to12h(j.scheduledStart) || j.scheduledStart}` : day;"), 'a preferred start reads as a preference');
     assert.ok(boardJobOf.includes('        window:         queueWindow(j),'), 'the board mapping');
     // Since §0.286 the editor's save is put through that same mapping (adoptJob → boardJobOf), not a copy of its own.
-    assert.ok(s.includes('onSaved={saved => { adoptJob(saved); '), 'and the editor-save mapping — the same one, so a saved preferred time updates the card');
-    assert.ok(s.includes('prev.map(j => (j.id === row.id ? { ...j, ...boardJobOf(row, customers) } : j))'), 'adoptJob maps the answer by boardJobOf');
+    assert.ok(s.includes('onSaved={adoptJob}/>'), 'and the editor-save mapping — the same one, so a saved preferred time updates the card');
+    assert.ok(s.includes('const drawn = boardJobOf(row, customers, at ? [at] : locations);'), 'adoptJob maps the answer by boardJobOf');
     assert.ok(s.includes('<span>◷ {j.window}</span>'));
 });
 
@@ -64,8 +64,7 @@ test('the job editor offers a preferred start time and a time window, and saves 
     assert.ok(s.includes('<TimeDropdown value={draft.scheduledStart || \'\'} onChange={v => set(\'scheduledStart\', v)} stepMinutes={30} ariaLabel="Preferred start time"/>'));
     assert.ok(s.includes('<CustFieldRow label="Time window">'));
     // Since §0.286 the Save's fields are jobChanges.js editorFields (the same expressions), diffed against the job as opened.
-    // Moved in §0.289: the Save also hands jobChanges the job as opened (`seen: base`), so an appointment it sends names the one it saw.
-    assert.ok(s.includes('const body = jobChanges(editorFields(base, base.locationId), editorFields(draft, locationId), draft.id, { seen: base });'), 'the editor saves editorFields, the appointment it saw named');
+    // That the Save sends them, naming the appointment it saw, is run on the mounted tab (tests/job-editor-save.test.mjs; state §0.445).
     assert.ok(jc.includes("    scheduledStart:  job.scheduledStart || null,"));
     assert.ok(jc.includes("    timeSlot:        job.scheduledStart ? 'exact' : (job.timeSlot && job.timeSlot !== 'exact' ? job.timeSlot : 'anytime'),"), 'a start makes the window exact; otherwise the slot, never a stale exact');
     assert.ok(jc.includes('    scheduledEnd:    job.scheduledStart ? addHours(job.scheduledStart, hoursOf(job)) : null,'), 'the end follows the duration');
@@ -90,53 +89,6 @@ test('the job editor offers a preferred start time and a time window, and saves 
     assert.deepEqual(jobChanges(editorFields(opened, null), editorFields({ ...opened, scheduledStart: '08:00' }, null), 'j1', { seen: opened }),
         { id: 'j1', scheduledDate: null, scheduledStart: '08:00', scheduledEnd: '10:00', timeSlot: 'exact',
             fromAppointment: { scheduledDate: '', scheduledStart: '', scheduledEnd: '', timeSlot: 'anytime', durationMinutes: 120 } });
-});
-
-test('the job editor names the appointment it saw as STORED, with one it sends and only then — RUN (§0.289)', () => {
-    // The Save's own lines that build its body, extracted and run on the real helpers.
-    // Moved in §0.290: the job as opened is read before the address step (another job can be picked while that is out), the body
-    // built after it.
-    const base = '        const base = opened.current || draft;', b = s.indexOf(base), step = s.indexOf("subject = 'The address';", b);
-    const i = s.indexOf('            const body = jobChanges(editorFields(base, base.locationId),', step);
-    const j = s.indexOf('            if (!body) { setStatus(', i);
-    assert.equal(s.split(base).length - 1, 1, 'one job opened');
-    assert.ok(b > 0 && step > b && i > step && j > i, 'the Save builds its body, from the job as opened before its address step');
-    const bodyOf = new Function('opened', 'draft', 'locationId', 'jobChanges', 'editorFields', `${base}\n${s.slice(i, j)}\nreturn body;`);
-    const save = (opened, draft) => bodyOf({ current: opened }, draft, draft.locationId ?? null, jobChanges, editorFields);
-    // Stored with a start, a morning slot and an end the form reads another way (exact, 11:00 from the duration).
-    const stored = { id: 'j1', title: 'T', status: 'scheduled', durationMinutes: 120, scheduledDate: '2026-09-15',
-        scheduledStart: '09:00', scheduledEnd: '12:00', timeSlot: 'morning', assignedTechId: 't1', coTechIds: ['t2'], locationId: null };
-    const form = editorFields(stored, null);
-    assert.deepEqual([form.scheduledEnd, form.timeSlot], ['11:00', 'exact'], 'the form reads the stored appointment another way');
-    const moved = save(stored, { ...stored, scheduledStart: '10:30' });
-    assert.deepEqual(moved,
-        { id: 'j1', scheduledDate: '2026-09-15', scheduledStart: '10:30', scheduledEnd: '12:30', timeSlot: 'exact',
-            fromAppointment: { scheduledDate: '2026-09-15', scheduledStart: '09:00', scheduledEnd: '12:00', timeSlot: 'morning', durationMinutes: 120 } },
-        'the appointment as stored, its length with it; the crew, which the editor never sends, unnamed');
-    assert.ok(!('fromAppointment' in sentOf(moved)), 'and never kept as sent');
-    // Moved in §0.289 (the review): so does a save of the length alone — the end, the shift and the clashes are worked out from it …
-    const noStart = { ...stored, scheduledStart: null, scheduledEnd: null };
-    assert.deepEqual(save(noStart, { ...noStart, durationMinutes: 240 }),
-        { id: 'j1', durationMinutes: 240, fromAppointment: { scheduledDate: '2026-09-15', scheduledStart: '', scheduledEnd: '', timeSlot: 'morning', durationMinutes: 120 } },
-        'a job with no start made longer moves no other field of its appointment');
-    // … and one that puts the job on the schedule: it goes on at the appointment the editor saw.
-    const queued = { ...stored, status: 'unscheduled' };
-    assert.deepEqual(save(queued, { ...queued, status: 'scheduled' }),
-        { id: 'j1', status: 'scheduled', fromStatus: 'unscheduled',
-            fromAppointment: { scheduledDate: '2026-09-15', scheduledStart: '09:00', scheduledEnd: '12:00', timeSlot: 'morning', durationMinutes: 120 } });
-    // A job opened from a row the screen did not see as stored names no appointment: another press's answer proved nothing.
-    assert.deepEqual(save({ ...stored, _maybe: true }, { ...stored, _maybe: true, scheduledStart: '10:30' }),
-        { id: 'j1', scheduledDate: '2026-09-15', scheduledStart: '10:30', scheduledEnd: '12:30', timeSlot: 'exact' });
-    // A save that sends no appointment, no length and no schedule names none: another member's reschedule stands beside its fields.
-    assert.deepEqual(save(stored, { ...stored, title: 'U' }), { id: 'j1', title: 'U' });
-    assert.deepEqual(save(stored, { ...stored, status: 'completed' }), { id: 'j1', status: 'completed', fromStatus: 'scheduled' });
-    assert.equal(save(stored, { ...stored }), null, 'nothing changed, nothing sent');
-    // A job stored with no slot is seen at 'anytime', as the server compares it.
-    const bare = { id: 'j2', title: 'T', status: 'unscheduled', durationMinutes: 60, scheduledDate: null, scheduledStart: null, scheduledEnd: null, timeSlot: null };
-    assert.deepEqual(save(bare, { ...bare, scheduledDate: '2026-09-16' }).fromAppointment, { scheduledDate: '', scheduledStart: '', scheduledEnd: '', timeSlot: 'anytime', durationMinutes: 60 });
-    // …and one with no length names none.
-    const none = { ...bare, durationMinutes: null };
-    assert.equal(save(none, { ...none, scheduledDate: '2026-09-16' }).fromAppointment.durationMinutes, '');
 });
 
 test('the queue lists only jobs still to schedule; a scheduled job clicked on the board opens its record, never the queue (Jeff, 11 Sep)', () => {

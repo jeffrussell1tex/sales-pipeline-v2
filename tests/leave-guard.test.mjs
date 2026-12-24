@@ -70,7 +70,7 @@ const open = async (at, { panel = null, settings: more = {}, on = () => undefine
             loads: Object.fromEntries(['users', 'opportunities', 'accounts', 'contacts', 'leads', 'settings', 'profile', 'tasks', 'activities'].map((k) => [k, READ])), showConfirm: noop, escapeBlocked: () => false,
             opportunities: [], visibleAllPipelines: [], visibleOpportunities: [], activities: [], tasks: [], visibleTasks: [], accounts: [], contacts: [], leads: [], quotes: [], coachingNotes: [], spiffClaims: [], calendarEvents: [], stages: [],
             allPipelines: [{ id: 'default', name: 'New Business' }], activePipeline: { id: 'default', name: 'New Business' }, setMyProfile: noop, setSpiffClaims: noop, setCsvImportType: noop, setShowCsvImportModal: noop };
-        return createElement(B.Shell, { at, ctx, out: did }, createElement(at === 'settings' ? Settings : B.SalesManagerTab, { key: org }), createElement(B.Typing, { out: did }));
+        return createElement(B.Shell, { at, ctx, out: did }, at === 'dispatch' ? null : createElement(at === 'settings' ? Settings : B.SalesManagerTab, { key: org }), createElement(B.Typing, { out: did }));
     };
     const Settings = () => createElement(B.AdminView, { activeOrgId: did.org, settings: did.settings, setSettings: did.setSettings, currentUser: 'Ann Admin', setActiveTab: (t) => did.go(t), openPanelId: did.panel,
         settingsDirtyRef: did.dirty, setSettingsDirty: did.say, settingsSaveRef: did.saves });
@@ -558,4 +558,15 @@ test('LG16 a record form with a save of its own is held while it is out; an answ
         }
         assert.equal(s.all((n) => n.props.inert === '').length, 0, 'free again');
     }
+});
+
+test('the way out of Dispatch asks over what is typed there (§0.445): Stay here keeps the page; nothing typed, or Dispatch pressed again, asks nothing', async () => {
+    const { s, did } = await open('dispatch');
+    did.typing(true); await s.turns(2);
+    did.go('dispatch'); s.settle(); assert.equal(said(s), '');
+    did.go('home'); s.settle();
+    assert.ok(said(s).includes(ONLY), 'REGRESSION: a job, a time off or a note typed on Dispatch dropped by the nav unasked');
+    pick(s, 'Stay here'); assert.deepEqual([did.tab, said(s)], ['dispatch', '']);
+    did.go('home'); s.settle(); pick(s, offers(s).find((w) => /Discard/.test(w))); assert.equal(did.tab, 'home');
+    const none = await open('dispatch'); none.did.go('home'); none.s.settle(); assert.deepEqual([said(none.s), none.did.tab], ['', 'home']);
 });

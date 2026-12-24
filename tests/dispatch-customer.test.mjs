@@ -656,7 +656,7 @@ test('the readers: the placeholder, New Job\'s field and Save, the customer form
     assert.equal(refusalOf('Placeholder words', null, null, 'Reading…'), 'Placeholder words');
     assert.ok(d.includes("onQueryChange={v => setNewJobForm(f => ({ ...f, customer: v, customerId: '', accountId: '', forDeal: '' }))}"));
     assert.ok(d.includes("onPick={c => setNewJobForm(f => ({ ...f, customer: c.name, customerId: c.id, accountId: c.accountId || '', forDeal: '' }))}"));
-    assert.ok(d.includes("                                        accountId:  a.id,\n                                        forDeal: '',"));
+    assert.ok(d.includes("onPickAccount={a => setNewJobForm(f => withAddress({ ...f, customer: a.name, customerId: '', accountId: a.id, forDeal: '' }, addressOf(a)))}"));
     assert.ok(d.includes("onCreateIntent={() => setNewJobForm(f => ({ ...f, customerId: '', accountId: '', forDeal: '' }))} />"));
     // A template's Undo, or a switch, puts back its own fields alone.
     assert.ok(d.includes("const TEMPLATE_FIELDS = ['crewSize', 'durationHrs', 'priority', 'minLicense', 'needSkills', 'equipCategories', 'requiredVehicleType'];"));

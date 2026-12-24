@@ -33,6 +33,9 @@ test('AS1 a save says the fields it changed, never their values; a stage, a stat
     for (const none of [{}, { arr: '100' }, { arr: '100', contactIds: null, notes: '' }, { updatedAt: 'x', dealScore: 3, comments: [1], stageHistory: [1] }]) assert.equal(said('opportunity', deal, none), null, JSON.stringify(none));
     for (const k of ['orgId', 'createdAt', 'updatedAt', 'createdBy', 'comments', 'stageHistory', 'closeDateHistory', 'stageChangedDate', 'leadScoreFit', 'leadScoreEngagement', 'leadScoreBucket', 'scoreBreakdown', 'scoreUpdatedAt', 'aiScore', 'dealScore', 'firstTouchDate', 'convertedAt']) assert.equal(said('lead', { id: 'l' }, { [k]: 5 }), null, k);
     assert.equal(updateAudit('opportunity', deal, deal, { keys: ['<b>made up</b>', 'constructor'] }), null, 'a made-up key is no field');
+    const week = (mon) => ({ id: 't', workingHours: { mon } });
+    assert.equal(updateAudit('dispatch_technician', week({ on: true, start: '08:00', end: '17:00' }), week({ on: true, end: '17:00', start: '08:00' }), { keys: ['workingHours'] }), null, 'REGRESSION: the same hours in jsonb\'s own order said as a change (state §0.445)');
+    assert.ok(updateAudit('dispatch_technician', week({ on: true, start: '08:00', end: '17:00' }), week({ on: true, end: '16:00', start: '08:00' }), { keys: ['workingHours'] }));
     assert.equal(said('opportunity', deal, { arr: '1', forecastedCloseDate: '2027-01-01' }, { skip: ['forecastedCloseDate'] }), 'Updated by Sales Rep: ARR', 'a row of its own tells it');
     assert.equal(said('account', { id: 'a', name: 'Acme' }, { parentAccountId: 'p', accountTier: 'site', verticalMarket: 'Retail', accountOwner: 'Bo' }, { role: 'Admin', more: ['2 deals moved up', null] }),
         'Updated by Admin: owner none → Bo · parent account, level, vertical market · 2 deals moved up');

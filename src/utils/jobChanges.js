@@ -7,8 +7,9 @@
 // again over a job that already holds all it sent as done (409 'already'). Since §0.289 (OPEN_ITEMS §4.8, §0.286's found
 // (a); Jeff, 23 Nov: "Next race finding") a save that sends the appointment or the crew names the one its screen saw too
 // (`fromAppointment`, `fromCrew`): the job rescheduled or given another crew since, its status unmoved, was written over —
-// the customer confirmed for the old time. Pure: no React, no database — the screen and dispatch-jobs.mjs read the same
-// rules.
+// the customer confirmed for the old time. Since §0.445 the units reserved for it too (`fromUnits`), beside the address the
+// Jobs editor sends with the job (`newLocation`, `fromAddress`: src/utils/jobAddress.js). Pure: no React, no database — the
+// screen and dispatch-jobs.mjs read the same rules.
 
 // The job's statuses (db/schema.ts dispatch_job_status).
 export const JOB_STATUSES = Object.freeze(['unscheduled', 'scheduled', 'en_route', 'on_site', 'paused', 'completed', 'cancelled', 'requires_follow_up']);
@@ -65,14 +66,17 @@ const GROUPS = [CREW, APPOINTMENT];
 const crewOf = (job) => ({ assignedTechId: job?.assignedTechId || '', coTechIds: listOf(job?.coTechIds).filter((t) => typeof t === 'string' && t) });
 const appointmentOf = (job) => ({ scheduledDate: job?.scheduledDate || '', scheduledStart: job?.scheduledStart || '', scheduledEnd: job?.scheduledEnd || '', timeSlot: job?.timeSlot || 'anytime',
     durationMinutes: blank(job?.durationMinutes) ? '' : Number(job.durationMinutes) });
+// The units reserved for it, by id: a set — their order says nothing.
+const unitsOf = (job) => [...new Set(listOf(job?.assignedEquipmentIds).filter((u) => typeof u === 'string' && u))];
 /** Where a screen saw the job (`job` as stored — never a form's reading of it), for a write that relies on it; {} for a job
  * it did not see as stored: made by a press whose answer could not be read, or moved by one whose answer proved nothing. */
-export const seenOf = (job) => (job?.id && !job._maybe ? { fromAppointment: appointmentOf(job), fromCrew: crewOf(job) } : {});
+export const seenOf = (job) => (job?.id && !job._maybe ? { fromAppointment: appointmentOf(job), fromCrew: crewOf(job), fromUnits: unitsOf(job) } : {});
 export const sameAppointment = (a, b) => JSON.stringify(appointmentOf(a)) === JSON.stringify(appointmentOf(b));
 export const sameCrew = (a, b) => JSON.stringify(crewOf(a)) === JSON.stringify(crewOf(b));
+export const sameUnits = (a, b) => JSON.stringify(unitsOf(a).sort()) === JSON.stringify(unitsOf(b).sort());
 
-/** What a body says its screen saw: { seen: { status?, appointment?, crew? } } — or { field, error } for one that is not a
- * status, an appointment or a crew (the server refuses it, nothing written). */
+/** What a body says its screen saw: { seen: { status?, appointment?, crew?, units? } } — `units` a list of ids — or
+ * { field, error } for one that is not a status, an appointment, a crew or a list of units (the server refuses it, nothing written). */
 export function seenIn(data) {
     const seen = {};
     if (Object.hasOwn(data, 'fromStatus')) {
@@ -91,12 +95,16 @@ export function seenIn(data) {
         if (!plain(c) || !text(c.assignedTechId) || !Array.isArray(c.coTechIds) || !c.coTechIds.every((t) => typeof t === 'string')) return { field: 'fromCrew', error: 'fromCrew is the crew the job was seen with — its lead and its list of the rest.' };
         seen.crew = crewOf(c);
     }
+    if (Object.hasOwn(data, 'fromUnits')) {
+        if (!Array.isArray(data.fromUnits) || !data.fromUnits.every((u) => typeof u === 'string')) return { field: 'fromUnits', error: 'fromUnits is the reserved equipment the job was seen with — a list.' };
+        seen.units = unitsOf({ assignedEquipmentIds: data.fromUnits });
+    }
     return { seen };
 }
 
 /** The words of a save refused because the job moved since its screen read it: what moved, the status first. */
 export function movedWords(now, seen = {}) {
-    if (seen.status !== undefined && (now.status || 'unscheduled') !== seen.status) return `This job is ${String(now.status || 'unscheduled').replace(/_/g, ' ')} now — it changed since you opened it. Nothing was saved.`;
+    if (seen.status !== undefined && (now.status || 'unscheduled') !== seen.status) return `This job is ${String(now.status || 'unscheduled').replace(/_/g, ' ')} now — it changed since this screen loaded it. Nothing was saved.`;
     const appointment = !!seen.appointment && !sameAppointment(now, seen.appointment);
     const crew = !!seen.crew && !sameCrew(now, seen.crew);
     // "Time", not "rescheduled": a queued job's preferred day, window or length is in it too; "this screen loaded it": a
@@ -104,6 +112,7 @@ export function movedWords(now, seen = {}) {
     if (appointment && crew) return 'This job’s time and crew changed since this screen loaded it. Nothing was saved.';
     if (appointment) return 'This job’s time changed since this screen loaded it. Nothing was saved.';
     if (crew) return 'This job’s crew changed since this screen loaded it. Nothing was saved.';
+    if (seen.units && !sameUnits(now, { assignedEquipmentIds: seen.units })) return 'This job’s reserved equipment changed since this screen loaded it. Nothing was saved.';
     return 'This job changed since this screen loaded it. Nothing was saved.';
 }
 
@@ -120,26 +129,28 @@ export function movedWords(now, seen = {}) {
  * `seen` — the job as stored that the save relies on (state §0.289): a save that sends the appointment or the crew names
  * the one it saw, and one that puts the job on the schedule the appointment it goes on at; a press (`checkStatus`, whose
  * `before` is the job as stored) names both, sent or not — a crew changed for the time it was seen at is no crew for
- * another time, and a hold takes the job off the time it was seen at.
+ * another time, and a hold takes the job off the time it was seen at. The reserved units likewise (state §0.445).
+ * `also` — fields sent whatever `before` holds: an earlier press that proved nothing may have changed them (state §0.445).
  */
-export function jobChanges(before, after, id, { checkStatus = false, seen = checkStatus ? before : null } = {}) {
+export function jobChanges(before, after, id, { checkStatus = false, seen = checkStatus ? before : null, also = [] } = {}) {
     if (!before) return { id, ...after };
     const out = {};
-    for (const k of Object.keys(after)) if (!sameJobValue(k, before?.[k], after[k])) out[k] = after[k];
+    for (const k of Object.keys(after)) if (also.includes(k) || !sameJobValue(k, before?.[k], after[k])) out[k] = after[k];
     for (const g of GROUPS) if (g.some((k) => k in out)) for (const k of g) if (k in after) out[k] = after[k];
     if (!Object.keys(out).length) return null;
     if (checkStatus && 'status' in after) out.status = after.status;
     if ('status' in out) out.fromStatus = before?.status || 'unscheduled';
-    const { fromAppointment, fromCrew } = seenOf(seen);
+    const { fromAppointment, fromCrew, fromUnits } = seenOf(seen);
     if (fromAppointment && (checkStatus || out.status === 'scheduled' || [...APPOINTMENT, 'durationMinutes'].some((k) => k in out))) out.fromAppointment = fromAppointment;
     if (fromCrew && (checkStatus || CREW.some((k) => k in out))) out.fromCrew = fromCrew;
+    if (fromUnits && (checkStatus || 'assignedEquipmentIds' in out)) out.fromUnits = fromUnits;
     return { id, ...out };
 }
 
-/** What a body sets on the job (its id and what its screen saw aside) — a landed press whose answer cannot be read is kept as this
+/** What a body sets on the job (its id, what its screen saw and the address it carries aside) — a landed press whose answer cannot be read is kept as this
  * (state §0.263), in both copies and the base the next press diffs against (the review: the row moved as sent while its
  * base stayed the old job, and the next press could send nothing and say done). */
-export const sentOf = (body) => { const { id: _id, fromStatus: _from, fromAppointment: _appointment, fromCrew: _crew, ...rest } = body || {}; return rest; };
+export const sentOf = (body) => { const { id: _id, fromStatus: _from, fromAppointment: _appointment, fromCrew: _crew, fromUnits: _units, newLocation: _location, fromAddress: _address, ...rest } = body || {}; return rest; };
 
 // ── What each press means ───────────────────────────────────────────────────
 
@@ -211,10 +222,25 @@ export function rebaseDraft(opened, draft, stored, { refused = false } = {}) {
     return next;
 }
 const appointmentMoved = (a, b) => APPOINTMENT.some((k) => (a?.[k] || (k === 'timeSlot' ? 'anytime' : '')) !== (b?.[k] || (k === 'timeSlot' ? 'anytime' : '')));
-/** Whether a refused rebase put the stored appointment over one the member had typed — said, so they choose again. */
-export const appointmentDropped = (opened, draft, stored) => appointmentMoved(opened, stored) && appointmentMoved(opened, draft);
+// The time as typed — its day, start and window; the end is the duration's — each through the form's one builder.
+const typedTime = (job) => { const { scheduledDate, scheduledStart, timeSlot } = editorFields(job); return JSON.stringify([scheduledDate, scheduledStart, timeSlot]); };
+/** Whether a refused rebase put the stored appointment over another one the member had typed — said, so they choose again; the
+ * very time they typed is not (state §0.445: "choose yours again" was said over it). */
+export const appointmentDropped = (opened, draft, stored) => appointmentMoved(opened, stored)
+    && typedTime(draft) !== typedTime(opened) && typedTime(draft) !== typedTime(stored);
 
 // ── The server's side ───────────────────────────────────────────────────────
+
+/** A duration or a crew size a write names anew that is no amount of either (state §0.445: -1 minutes and a crew of -2 were
+ * stored) → { field, error } | null. One the job holds already is never asked again; none is the column's own rule. */
+export function jobNumbersRefused(data, stored) {
+    const anew = (k) => !blank(data?.[k]) && !sameJobValue(k, data[k], stored?.[k]);
+    if (anew('durationMinutes') && !(Number(data.durationMinutes) >= 1)) return { field: 'durationMinutes', error: DURATION_WORDS };
+    if (anew('crewSize') && !(Number.isInteger(Number(data.crewSize)) && Number(data.crewSize) >= 1)) return { field: 'crewSize', error: CREW_WORDS };
+    return null;
+}
+export const DURATION_WORDS = 'Duration must be more than 0.';
+export const CREW_WORDS = 'Crew size must be 1 or more.';
 
 /** Whether a job as stored holds every value a write would set (`updatedAt` aside) — none named is never held. */
 export function jobHolds(row, updates) {
@@ -231,6 +257,7 @@ export function pressLanded(now, updates, seen = {}) {
     if (seen.status !== undefined && (now.status || 'unscheduled') !== (has('status') ? updates.status : seen.status)) return false;
     const held = (group, keys) => ({ ...group, ...Object.fromEntries(keys.filter(has).map((k) => [k, updates[k]])) });
     if (seen.appointment && !sameAppointment(now, held(seen.appointment, [...APPOINTMENT, 'durationMinutes']))) return false;
+    if (seen.units && !sameUnits(now, has('assignedEquipmentIds') ? updates : { assignedEquipmentIds: seen.units })) return false;
     return !seen.crew || sameCrew(now, held(seen.crew, CREW));
 }
 

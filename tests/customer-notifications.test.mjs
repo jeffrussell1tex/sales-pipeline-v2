@@ -104,11 +104,10 @@ test('dispatch-jobs: every write that can schedule or start travel tells the cus
     const post = s.slice(s.indexOf("'id, customerId, title required'"), s.indexOf("if (event.httpMethod === 'PUT')", s.indexOf("'id, customerId, title required'")));
     let at = -1;
     for (const line of ['const landed = await heldJob(orgId, data.id);', 'if (landed) return landed;', 'const linked = await checkLinks(JOB_LINKS, data, null, orgId);',
-        // Moved in §0.444: the job, its customer, its address and its history are one batch, their audit rows one write after it.
-        'db.insert(dispatchJobs).values(row).returning(),', "db.insert(dispatchJobStatusHistory).values(statusRow(orgId, data.id, null, row.status, userId, 'Job created')),", 'const beside = await heldJob(orgId, data.id);', 'if (beside) return beside;',
+        // Moved in §0.444: the job, its customer, its address and its history are one batch; since §0.445 their audit rows with them, last.
+        'db.insert(dispatchJobs).values(row).returning(),', "db.insert(dispatchJobStatusHistory).values(statusRow(orgId, data.id, null, row.status, userId, 'Job created')),", "{ action: 'dispatch_job.created',", 'const beside = await heldJob(orgId, data.id);', 'if (beside) return beside;',
         "if (lost instanceof JobIdTaken) return { statusCode: 409, headers, body: JSON.stringify({ error: 'That job id is already in use.' }) };",
-        "{ action: 'dispatch_job.created',",   // before the notice since §0.439: a mail service that never answered left no audit row
-        'await notifyCustomer({ orgId, before: null, after: written, actorName: await getCallerName(userId, orgId) });']) {
+        'await notifyCustomer({ orgId, before: null, after: written, actorName: callerName });']) {
         const i = post.indexOf(line, at + 1);
         assert.ok(i > at, `create, in order: ${line}`);
         at = i;
@@ -131,7 +130,7 @@ test('_customerNotify: the token is random and issued once, SMS without credenti
     assert.ok(s.includes('.returning({ publicToken: dispatchJobs.publicToken });\n            token = held?.publicToken || null;'), 'the notice sends the link the job holds');
     // §0.285: the trail appended as stored, in the write — no notice writes back its caller's read of it.
     assert.ok(!s.includes('[...prior, ...added]'), 'REGRESSION: a notice writes back the trail its caller read — a notice at the same moment lost');
-    assert.ok(s.includes("case when jsonb_typeof(${cn}) = 'array' then ${cn} when jsonb_typeof(${cn}) = 'string' and (${cn} #>> '{}') is json array then (${cn} #>> '{}')::jsonb else '[]'::jsonb end) || ${JSON.stringify(added)}::jsonb)::text)"), 'appended to the trail as stored, kept as JSON text; a text that is no list starts afresh');
+    assert.ok(s.includes("case when jsonb_typeof(${cn}) = 'array' then ${cn} when jsonb_typeof(${cn}) = 'string' and (${cn} #>> '{}') is json array then (${cn} #>> '{}')::jsonb else '[]'::jsonb end) || ${JSON.stringify(added)}::jsonb`"), 'appended to the trail as stored, kept as the list it is (state §0.445); a text that is no list starts afresh');
     assert.ok(s.includes("else if (!smsConfigured()) entry(type, 'sms', to, false, { error: 'SMS not configured on this site' });"));
     assert.ok(s.includes('.where(and(eq(dispatchCustomers.id, after.customerId), eq(dispatchCustomers.orgId, orgId)));'), 'the customer by org');
     assert.ok(s.includes('.where(and(eq(dispatchTechnicians.id, after.assignedTechId), eq(dispatchTechnicians.orgId, orgId)))'), 'the technician by org');
@@ -195,8 +194,8 @@ test('the panel, the catalogue and the routing exist; the dispatch tab shows the
     assert.ok(/^const CustomerNotifyTrail = \(\{ job \}\) => \{/m.test(d), 'module scope, not inside the detail pane');
     assert.ok(d.includes('<CustomerNotifyTrail job={selectedJob}/>'));
     assert.ok(d.includes('publicToken:    j.publicToken || null,'));
-    assert.ok(d.includes('serverJob: data.job || null,'), 'the schedule handler hands the server row up');
+    assert.ok(/serverJob:\s+sent\.job \|\| null,\s+location:\s+sent\.location,/.test(d), 'the schedule handler hands the server row up');
     // Moved in §0.286: the parent adopts the job the server answered with whole — its token and trail with it (boardJobOf).
-    assert.ok(d.includes('if (serverJob) adoptJob(serverJob);\n                            else keepSent(jobId, sent);\n                            if (!serverJob) setJobs(prev => prev.map(j => j.id === jobId\n                                ? { ...j, assignedTechIds: techIds, start: startHr,'), 'and the parent adopts the token and trail');
+    assert.ok(d.includes('if (serverJob) adoptJob(serverJob, location);\n                            else keepSent(jobId, sent);\n                            if (!serverJob) setJobs(prev => prev.map(j => j.id === jobId\n                                ? { ...j, assignedTechIds: techIds, start: startHr,'), 'and the parent adopts the token and trail');
     assert.ok(d.includes('publicToken:    j.publicToken || null,') && d.includes("customerNotifications: Array.isArray(j.customerNotifications) ? j.customerNotifications : [],"), 'boardJobOf carries them');
 });

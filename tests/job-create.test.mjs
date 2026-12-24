@@ -8,74 +8,14 @@
 // changes, the other org's rows. What a real database does with two at once is tests/integration/job-create.itest.mjs.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ask, load } from './gates/engine.mjs';
-
-const G = globalThis.__gates;
-G.sql = true;
-const HANDLERS = {};
-for (const f of ['dispatch-jobs', 'dispatch-customers', 'quote-to-job']) HANDLERS[f] = await load(f);
-
-const A = { orgId: 'org_a' }, B = { orgId: 'org_b' };
-const settings = (over = {}) => [{ ...A, extra: { dispatchEnabled: true, repsCanUseDispatch: true, ...over } }];
-const USERS = [{ id: 'usr_me', ...A, clerkUserId: 'user_me', name: 'Rea Rep', role: 'User', active: true }];
-const camel = (s) => s.replace(/_(\w)/g, (_, c) => c.toUpperCase());
-
-// The store: each table's rows, both orgs'. A statement is answered the rows its own WHERE names — each `"t"."col" = $n` and
-// `"col" in ($n, …)` read off drizzle's SQL. What a batch inserts is seen by the statements beside it, and by those after it
-// unless the batch was refused.
-const storeOf = (tables, { execute, insert } = {}) => {
-    const db = { users: USERS, settings: settings(), ...tables };
-    const batches = () => G.ops.filter((o) => o.kind === 'batch').length;
-    const made = [], refused = new Set();
-    const stop = (fn, op) => { try { return fn?.(op, batches()); } catch (e) { refused.add(batches()); throw e; } };
-    const meets = (op, row) => {
-        const { text, params } = op.sql();
-        const at = text.lastIndexOf(' where ');
-        if (at < 0) return true;
-        const t = op.table;
-        for (const [, table, col, n] of text.slice(at).matchAll(/"(\w+)"\."(\w+)" = \$(\d+)/g)) if (table === t && camel(col) in row && String(row[camel(col)] ?? '') !== String(params[n - 1])) return false;
-        for (const [, table, col, list] of text.slice(at).matchAll(/"(\w+)"\."(\w+)" in \(([$\d, ]+)\)/g)) if (table === t && camel(col) in row && !list.split(', ').some((p) => String(params[p.slice(1) - 1]) === String(row[camel(col)]))) return false;
-        return true;
-    };
-    const rows = (op) => {
-        if (op.kind === 'insert') {
-            stop(insert, op);
-            const given = [].concat(op.given);
-            made.push([batches(), op.table, given]);
-            return given;
-        }
-        if (op.fields?.mark) return [{ mark: 'as read' }];   // the customers' mark: one value over them all
-        const all = [...(db[op.table] || []), ...made.filter(([n, t]) => t === op.table && !refused.has(n)).flatMap(([, , r]) => r)];
-        return all.filter((r) => meets(op, r));
-    };
-    return { rows, execute: (op) => { stop(execute, op); return []; }, db };
-};
-const call = async (f, r, { role = 'Admin', tables = {}, ...hooks } = {}) => {
-    const { rows, execute } = storeOf(tables, hooks);
-    let res;
-    await ask(async (e, c) => (res = await HANDLERS[f](e, c)), f, { qs: {}, ...r, rows, execute }, role);
-    const ops = [...G.ops];
-    const given = (table) => ops.filter((o) => o.kind === 'insert' && o.table === table).flatMap((o) => o.given);
-    return { status: res.statusCode, body: JSON.parse(res.body || 'null'), ops, given, batches: ops.filter((o) => o.kind === 'batch'), wrote: ops.filter((o) => !['select', 'execute', 'batch'].includes(o.kind)).map((o) => `${o.kind} ${o.table}`) };
-};
-const post = (body, opts) => call('dispatch-jobs', { method: 'POST', body: { id: 'j1', title: 'Tune-up', ...body } }, opts);
-const put = (body, opts) => call('dispatch-jobs', { method: 'PUT', qs: { id: 'j1' }, body }, opts);
-const askDeal = async (id, opts) => (await call('dispatch-jobs', { method: 'GET', qs: { dealCustomers: id } }, opts)).body;
-const said = (r) => [r.status, r.body?.field ?? null, r.wrote];
-const lost = (code, constraint) => { throw Object.assign(new Error(constraint ? `duplicate key value violates unique constraint "${constraint}"` : 'refused'), { code, constraint }); };
-const isMark = (op) => /string_agg/.test(op.sql().text);
-
-const ACC = (id, name, more = {}) => ({ id, ...A, name, mergeArchived: false, mergedIntoId: null, parentAccountId: null, ownerId: null, ...more });
-const CUS = (id, name, more = {}) => ({ id, ...A, name, customerNumber: `CUST-${id}`, accountId: null, ...more });
-const DEAL = (more = {}) => ({ id: 'opp1', ...A, opportunityName: 'Chiller', account: 'Acme', accountId: null, ownerId: 'usr_me', salesRep: 'Rea Rep', stage: 'Closed Won', ...more });
-const LOC = (id, customerId, more = {}) => ({ id, ...A, customerId, name: 'Dock', address: '1 Main St', city: 'Dallas', ...more });
-const NEW = { name: 'Beta Works' }, PLACE = { address: ' 9 Elm St ', city: 'Reno', state: 'NV', zip: '89501' };
+import { ask } from './gates/engine.mjs';
+import { G, HANDLERS, A, storeOf, linksOf, call, post, put, askDeal, said, lost, isMark, ACC, CUS, DEAL, LOC, NEW, PLACE, B } from './helpers/dispatchStore.mjs';
 
 test('JC1 — a job with a new customer and a new address: one batch — the lock, the customers as read, the job first of the inserts and plain, then the rest; each answered, numbered and audited — RUN', async () => {
     const r = await post({ newCustomer: { name: ' Beta Works ' }, newLocation: PLACE, status: 'scheduled' });
     assert.equal(r.status, 201, JSON.stringify(r.body));
     assert.equal(r.batches.length, 1);
-    assert.deepEqual(r.batches[0].list.map((o) => `${o.kind} ${o.table}`.trim()), ['execute', 'execute', 'insert dispatch_jobs', 'insert dispatch_customers', 'insert dispatch_service_locations', 'insert dispatch_job_status_history', 'select dispatch_customers', 'select dispatch_service_locations'],
+    assert.deepEqual(r.batches[0].list.map((o) => `${o.kind} ${o.table}`.trim()), ['execute', 'execute', 'insert dispatch_jobs', 'insert dispatch_customers', 'insert dispatch_service_locations', 'insert dispatch_job_status_history', 'select dispatch_customers', 'select dispatch_service_locations', 'insert audit_log'],
         'REGRESSION: out of order — an account index met before the id already used, or a write outside the batch');
     const [lock, mark, job] = r.batches[0].list.map((o) => o.sql());
     assert.deepEqual([/pg_advisory_xact_lock\(hashtext\(/.test(lock.text), lock.params], [true, ['dispatchCustomers:org_a']]);
@@ -95,6 +35,9 @@ test('JC1 — a job with a new customer and a new address: one batch — the loc
     assert.deepEqual([r.body.job.id, r.body.customer.id, r.body.customer.name, r.body.location.id, r.body.customerCreated], ['j1', c.id, 'Beta Works', l.id, true]);
     const audits = r.given('audit_log');
     assert.deepEqual(audits.map((a) => [a.action, a.entityId, a.orgId]), [['dispatch_customer.created', c.id, 'org_a'], ['dispatch_location.created', c.id, 'org_a'], ['dispatch_job.created', 'j1', 'org_a']]);
+    // Said with what it made (state §0.445), by the caller's name, over the numbers it took.
+    assert.deepEqual(audits.map((a) => [a.userId, a.userName, a.detail]), [['user_me', 'Rea Rep', `${c.customerNumber} · commercial · with ${j.jobNumber}`], ['user_me', 'Rea Rep', '9 Elm St, Reno'], ['user_me', 'Rea Rep', 'scheduled']]);
+    assert.equal(audits[2].entityName, `${j.jobNumber} · Tune-up`);
 });
 
 test('JC2 — a customer and an address the org has: each held and still there, nothing made but the job, audited alone; a new address of theirs is not their default — RUN', async () => {
@@ -102,7 +45,7 @@ test('JC2 — a customer and an address the org has: each held and still there, 
     const r = await post({ customerId: 'c1', locationId: 'l1' }, { tables });
     assert.equal(r.status, 201, JSON.stringify(r.body));
     const list = r.batches[0].list;
-    assert.deepEqual(list.map((o) => `${o.kind} ${o.table}`.trim()), ['execute', 'execute', 'execute', 'execute', 'insert dispatch_jobs', 'insert dispatch_job_status_history', 'select dispatch_customers', 'select dispatch_service_locations']);
+    assert.deepEqual(list.map((o) => `${o.kind} ${o.table}`.trim()), ['execute', 'execute', 'execute', 'execute', 'insert dispatch_jobs', 'insert dispatch_job_status_history', 'select dispatch_customers', 'select dispatch_service_locations', 'insert audit_log']);
     const sql = list.slice(0, 4).map((o) => o.sql());
     assert.match(sql[0].text, /from "dispatch_customers" where "dispatch_customers"\."id" = \$1 and "dispatch_customers"\."org_id" = \$2 for update$/);
     assert.match(sql[1].text, /exists \(select 1 from "dispatch_customers" where "dispatch_customers"\."id" = \$1 and "dispatch_customers"\."org_id" = \$2\) then 1 else 0 end\)$/);
@@ -114,7 +57,7 @@ test('JC2 — a customer and an address the org has: each held and still there, 
     assert.deepEqual([added.status, added.given('dispatch_service_locations')[0].isDefault, added.given('dispatch_customers')], [201, false, []], "REGRESSION: a customer's default address taken over by a job");
     assert.deepEqual(added.given('audit_log').map((a) => a.action), ['dispatch_location.created', 'dispatch_job.created']);
     const plain = await post({ customerId: 'c1' }, { tables });
-    assert.deepEqual([plain.status, plain.body.location, plain.batches[0].list.length], [201, null, 5], 'no address: none held, none answered');
+    assert.deepEqual([plain.status, plain.body.location, plain.batches[0].list.length], [201, null, 6], 'no address: none held, none answered');
 });
 
 test('JC3 — THE GUARD: what a new part may not say — both or neither, a key it does not have, a value of another kind, a street with no city: a 400 naming it, nothing read of the customers, nothing written — RUN', async () => {
@@ -286,7 +229,7 @@ test('JC10 — a create whose id the org holds: its job, its customer and its ad
     assert.deepEqual([theirs.body.code, theirs.body.customer, theirs.body.location], ['idInUse', null, null], "REGRESSION: another org's customer or address answered");
     // Another org's id: the key refuses the batch, one try.
     const other = await post({ newCustomer: NEW, newLocation: PLACE }, { tables: { dispatch_jobs: [{ ...job, ...B }] }, insert: (op) => op.table === 'dispatch_jobs' && lost('23505', 'dispatch_jobs_pkey') });
-    assert.deepEqual([other.status, other.body, other.batches.length, other.given('audit_log')], [409, { error: 'That job id is already in use.' }, 1, []], 'REGRESSION: retried as a number, or said as this org’s');
+    assert.deepEqual([other.status, other.body, other.batches.length, other.stood('audit_log')], [409, { error: 'That job id is already in use.' }, 1, []], 'REGRESSION: retried as a number, or said as this org’s');
 });
 
 test('JC11 — two at once: the same create is answered with the job that landed, whatever refused it; a taken number is taken again; an account or the customers changed since are asked again once, then said — RUN', async () => {
@@ -294,23 +237,24 @@ test('JC11 — two at once: the same create is answered with the job that landed
     for (const [code, constraint] of [['23505', 'dispatch_jobs_pkey'], ['23505', 'dispatch_customers_org_account_uq'], ['22012']]) {
         const tables = { dispatch_jobs: [], accounts: [ACC('a1', 'Gamma')], dispatch_customers: [] };
         const r = await post({ newCustomer: { name: 'Gamma', accountId: 'a1' } }, { tables, insert: (op) => { if (op.table !== 'dispatch_jobs') return; tables.dispatch_jobs.push({ id: 'j1', ...A, title: 'Theirs', customerId: 'c7', jobNumber: 'JOB-7' }); tables.dispatch_customers.push(CUS('c7', 'Gamma', { accountId: 'a1' })); lost(code, constraint); } });
-        assert.deepEqual([r.status, r.body.code, r.body.job?.title, r.body.customer?.id, r.batches.length, r.given('audit_log')], [409, 'idInUse', 'Theirs', 'c7', 1, []], `REGRESSION: ${constraint || code}`);
+        assert.deepEqual([r.status, r.body.code, r.body.job?.title, r.body.customer?.id, r.batches.length, r.stood('audit_log')], [409, 'idInUse', 'Theirs', 'c7', 1, []], `REGRESSION: ${constraint || code}`);
     }
     // A number.
     let n = 0;
     let r = await post({ newCustomer: NEW }, { insert: (op) => op.table === 'dispatch_jobs' && n++ === 0 && lost('23505', 'dispatch_jobs_org_number_uq') });
-    assert.deepEqual([r.status, r.batches.length, r.given('audit_log').length], [201, 2, 2]);
+    assert.deepEqual([r.status, r.batches.length, r.stood('audit_log').length], [201, 2, 2]);
+    assert.ok(r.stood('audit_log')[1].entityName.startsWith(r.stood('dispatch_jobs')[0].jobNumber), 'REGRESSION: the audit names the number the first try lost');
     // A customer of the name made since: found, and taken — not a second, and not a refusal.
     let tables = { dispatch_customers: [] };
     r = await post({ newCustomer: NEW }, { tables, execute: (op, batch) => { if (batch === 1 && isMark(op)) { tables.dispatch_customers.push(CUS('c8', 'Beta Works')); lost('22012'); } } });
-    assert.deepEqual([r.status, r.batches.length, r.body.customer.id, r.body.customerCreated, r.given('audit_log').map((a) => a.action)], [201, 2, 'c8', false, ['dispatch_job.created']], 'REGRESSION: two customers of one new name');
+    assert.deepEqual([r.status, r.batches.length, r.body.customer.id, r.body.customerCreated, r.stood('audit_log').map((a) => a.action)], [201, 2, 'c8', false, ['dispatch_job.created']], 'REGRESSION: two customers of one new name');
     // …for a picked account too: the customer the other New Job made for it.
     tables = { accounts: [ACC('a1', 'Gamma')], dispatch_customers: [] };
     r = await post({ newCustomer: { name: 'Gamma', accountId: 'a1' } }, { tables, insert: (op) => { if (op.table === 'dispatch_customers' && !tables.dispatch_customers.length) { tables.dispatch_customers.push(CUS('c8', 'Gamma', { accountId: 'a1' })); lost('23505', 'dispatch_customers_org_account_uq'); } } });
     assert.deepEqual([r.status, r.batches.length, r.body.customer?.id, r.given('dispatch_jobs').at(-1).accountId], [201, 2, 'c8', 'a1']);
     // Refused twice: the words, never a third time.
     r = await post({ newCustomer: NEW }, { execute: (op) => isMark(op) && lost('22012') });
-    assert.deepEqual([r.status, r.body.code, r.batches.length, r.given('audit_log')], [409, 'stale', 2, []]);
+    assert.deepEqual([r.status, r.body.code, r.batches.length, r.stood('audit_log')], [409, 'stale', 2, []]);
     assert.equal(r.body.error, 'Dispatch’s customers changed while this job was being saved. Nothing was saved — press Save again.');
     r = await post({ newCustomer: { name: 'Gamma', accountId: 'a1' } }, { tables: { accounts: [ACC('a1', 'Gamma')] }, insert: (op) => op.table === 'dispatch_customers' && lost('23505', 'dispatch_customers_org_account_uq') });
     assert.deepEqual([r.status, r.body.field, r.batches.length], [409, 'accountId', 2], 'the index twice: said, naming the account');
@@ -319,16 +263,20 @@ test('JC11 — two at once: the same create is answered with the job that landed
     assert.deepEqual([r.status, r.batches.length], [500, 1]);
 });
 
-test('JC12 — the edit holds the deal and the customer as it judged them, only when it names either anew; one moved since is judged once more, then said with the job — RUN', async () => {
+test('JC12 — the edit holds the job’s links as it judged them, whenever it names one; one moved since is judged once more, then said with the job — RUN', async () => {
     const job = { id: 'j1', ...A, jobNumber: 'JOB-1', title: 'T', customerId: 'c1', status: 'unscheduled', opportunityId: 'opp1' };
     const tables = { opportunities: [DEAL({ account: 'Zed' })], dispatch_customers: [CUS('c1', 'Acme'), CUS('c2', 'Beta')], dispatch_jobs: [job] };
     const r = await put({ customerId: 'c2' }, { tables });
     const update = (x) => x.ops.filter((o) => o.kind === 'update' && o.table === 'dispatch_jobs').map((o) => o.sql());
     assert.equal(r.status, 200, JSON.stringify(r.body));
-    const [w] = update(r), held = /"customer_id" is not distinct from \$(\d+)::text and "dispatch_jobs"\."opportunity_id" is not distinct from \$(\d+)::text/.exec(w.text);
-    assert.ok(held, 'REGRESSION: a pair neither save judged is stored');
-    assert.deepEqual([w.params[held[1] - 1], w.params[held[2] - 1]], ['c1', 'opp1'], 'as judged, not as sent');
-    assert.ok(!update(await put({ title: 'T2' }, { tables }))[0].text.includes('is not distinct from'), 'a save naming neither holds neither');
+    // Every link of the job, in one value (state §0.445; the deal and the customer alone before): a link the job held is never asked
+    // again, and one dropped since by another member was written back.
+    const LINKS = 'jsonb_build_array(' + ['customer_id', 'location_id', 'account_id', 'opportunity_id', 'assigned_tech_id', 'co_tech_ids', 'assigned_vehicle_id', 'assigned_equipment_ids', 'service_plan_id', 'follow_up_job_id', 'parent_job_id'].map((c) => `"dispatch_jobs"."${c}"`).join(', ') + ')::text = $';
+    const holds = (x) => { const [w] = update(x), at = w.text.indexOf(LINKS); return at < 0 ? null : w.params[parseInt(w.text.slice(at + LINKS.length), 10) - 1]; };
+    assert.equal(holds(r), linksOf(job), 'REGRESSION: a pair neither save judged is stored — as judged, not as sent');
+    const crewed = { ...job, assignedTechId: 't1' };
+    assert.equal(holds(await put({ title: 'T2', assignedTechId: 't1' }, { tables: { ...tables, dispatch_jobs: [crewed] } })), linksOf(crewed), 'REGRESSION: a link it holds, sent back, is written unasked');
+    assert.equal(holds(await put({ title: 'T2' }, { tables })), null, 'a save naming none holds none');
     assert.match(update(await put({ title: 'T2' }, { tables }))[0].text, /from "dispatch_jobs" where \("dispatch_jobs"\."id" = \$\d+ and "dispatch_jobs"\."org_id" = \$\d+\) for update\)/, 'REGRESSION: a condition of no pair finds no job — every other save refused');
     // The write finds no row, twice: asked again once.
     const never = { ...tables };
@@ -363,7 +311,7 @@ test('JC13 — quote -> job: a customer it makes waits for the org’s others an
     assert.equal(r.given('dispatch_customers')[0].name, 'Pump deal', 'no account: the deal, before the quote');
     // The customers changed twice: said.
     r = await press({}, { execute: (op) => isMark(op) && lost('22012') });
-    assert.deepEqual([r.status, r.body.code, r.batches.length, r.given('audit_log')], [409, 'stale', 2, []]);
+    assert.deepEqual([r.status, r.body.code, r.batches.length, r.stood('audit_log')], [409, 'stale', 2, []]);
     const twins = [ACC('a2', 'Acme', { ownerId: 'usr_me' }), ACC('a3', 'Acme', { ownerId: 'usr_other' })];
     r = await press({ accounts: twins }, { role: 'User' });
     assert.deepEqual([r.status, r.body.accounts.map((a) => a.id), r.wrote], [409, ['a2'], []]);
@@ -383,4 +331,31 @@ test('JC14 — a customer made on its own waits behind the same lock; a customer
         assert.deepEqual([/for update$/.test(list[0].sql().text), list[0].sql().params], [true, ['x1', 'org_a']]);
         assert.match(list[1].sql().text, /not exists/);
     }
+});
+
+test('JC15 — an address the customer has on file is that one: no second row, no “created” said of it, held as it was read; one of another customer’s or another org’s is not theirs; a ZIP typed over one with none makes a row — RUN', async () => {
+    const own = LOC('l1', 'c1', { address: '9 Elm St', city: 'Reno', state: 'NV', zip: '89501', gateCode: '7' });
+    const at = (locations, typed = { address: '9 ELM st', city: 'reno' }) => post({ customerId: 'c1', newLocation: typed }, { tables: { dispatch_customers: [CUS('c1', 'Acme')], dispatch_service_locations: locations } });
+    const r = await at([own]);
+    assert.deepEqual([r.status, r.given('dispatch_jobs')[0].locationId, r.given('dispatch_service_locations'), r.body.location.id, r.body.location.gateCode, r.given('audit_log').map((a) => a.action)], [201, 'l1', [], 'l1', '7', ['dispatch_job.created']], 'REGRESSION: a second copy of the address, each job');
+    const held = r.batches[0].list[3].sql();
+    assert.deepEqual(['l1', 'org_a', 'c1', '9 Elm St', 'Reno', 'NV', '89501'].filter((v) => !held.params.includes(v)), [], 'REGRESSION: put right that moment, the job goes to another street');
+    for (const locations of [[LOC('l2', 'c2', PLACE)], [{ ...LOC('l3', 'c1', PLACE), ...B }], [{ ...own, zip: null }]]) assert.equal((await at(locations, PLACE)).given('dispatch_service_locations').length, 1);
+});
+
+test('JC16 — who made it is said with it or it is not made: an audit row that fails undoes the job, its customer and its address, and a job made from a quote — RUN', async () => {
+    const insert = (op) => op.table === 'audit_log' && lost('23514');
+    const r = await post({ newCustomer: NEW, newLocation: PLACE }, { insert });
+    assert.deepEqual([r.status, ...['dispatch_jobs', 'dispatch_customers', 'dispatch_service_locations', 'dispatch_job_status_history', 'audit_log'].map((t) => r.stood(t).length)], [500, 0, 0, 0, 0, 0], 'REGRESSION: a job stands that nobody was said to have made');
+    const quote = { id: 'q1', ...A, quoteNumber: 'Q-1', version: 1, name: 'Chiller', status: 'Accepted', opportunityId: 'opp1', lineItems: [] };
+    const press = (opts) => call('quote-to-job', { method: 'POST', body: { quoteId: 'q1' } }, { tables: { quotes: [quote], opportunities: [DEAL()] }, ...opts });
+    const q = await press({ insert });
+    assert.deepEqual([q.status, q.stood('dispatch_jobs'), q.stood('dispatch_customers')], [500, [], []]);
+    const made = await press();
+    assert.deepEqual([made.status, made.batches[0].list.at(-1).table, made.given('audit_log').map((a) => [a.action, a.orgId, a.userName])], [201, 'audit_log', [['dispatch_customer.created', 'org_a', 'Rea Rep'], ['dispatch_job.created_from_quote', 'org_a', 'Rea Rep']]]);
+    assert.deepEqual([made.body.job.id, made.body.customerCreated], [made.given('dispatch_jobs')[0].id, true], 'REGRESSION: the customer it made answered as the job');
+    // Named by the number it took: the try that lost its number said another.
+    let tries = 0;
+    const again = await press({ insert: (op) => { if (op.table === 'dispatch_jobs' && !tries++) lost('23505', 'dispatch_jobs_org_id_job_number_idx'); } });
+    assert.ok(again.stood('audit_log').at(-1).entityName.startsWith(again.stood('dispatch_jobs')[0].jobNumber));
 });

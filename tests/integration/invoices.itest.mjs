@@ -47,6 +47,7 @@ mock.module(new URL('../../netlify/functions/send-sms.mjs', import.meta.url).hre
 
 const { handler: toJob }   = await import('../../netlify/functions/quote-to-job.mjs');
 const { handler: invoicesFn } = await import('../../netlify/functions/invoices.mjs');
+const { handler: jobsFn } = await import('../../netlify/functions/dispatch-jobs.mjs');
 const { db } = await import('../../db/index.js');
 const {
     invoices, quotes, opportunities, products, settings, users, auditLog,
@@ -423,4 +424,30 @@ test("§0.442 an invoice whose quote names no terms takes the org's own default,
     const [issued, , due] = await save({ status: 'issued' });
     assert.match(issued, /^\d{4}-\d{2}-\d{2}$/, 'the day it was issued');
     assert.equal(due, dueDateFromTerms(issued, 'Net 30'), 'REGRESSION: issued with no due date');
+});
+
+test('§0.445 a job moved to another customer beside its invoice: the invoice bills the customer the job is on — one of the two refused, or the invoice made after the move', async () => {
+    const TO = 'dcust_itest_inv_to';
+    await db.insert(dispatchCustomers).values({ id: TO, orgId: ORG_A, name: 'Itest Moved To', customerType: 'commercial', customerNumber: 'CUST-0901' });
+    const seed = async (tag) => { const id = 'djob_itest_inv_' + tag; await db.insert(dispatchJobs).values({ id, orgId: ORG_A, jobNumber: 'JOB-INV-' + tag, customerId: CUST_A, title: 'Moved ' + tag, status: 'scheduled' }); return id; };
+    const bill = async (id) => parse(await call(invoicesFn, 'POST', ORG_A, { body: { jobId: id, lineItems: [] } }));
+    const move = async (id) => parse(await call(jobsFn, 'PUT', ORG_A, { params: { id }, body: { customerId: TO } }));
+    const liveOn = async (id) => (await db.select().from(invoices).where(and(eq(invoices.orgId, ORG_A), eq(invoices.jobId, id)))).map((i) => i.customerId);
+    // Staged: the job moved the moment the invoice's batch is handed over.
+    const staged = await seed('staged'), real = db.batch, own = Object.hasOwn(db, 'batch');
+    let moved = null;
+    db.batch = async (list) => { if (!moved) { moved = 'on its way'; moved = await move(staged); } return real.call(db, list); };
+    let r;
+    try { r = await bill(staged); } finally { if (own) db.batch = real; else delete db.batch; }
+    assert.equal(moved?.status, 200, JSON.stringify(moved));
+    assert.deepEqual([r.status, r.body.error, await liveOn(staged)], [409, 'This job changed while its invoice was being made. Nothing was saved — reload to see the job.', []], 'REGRESSION: the customer the job left is billed for it');
+    for (let k = 0; k < 4; k++) {
+        const id = await seed('both' + k);
+        const [billed, went] = await Promise.all([bill(id), move(id)]);
+        const said = JSON.stringify([billed.status, billed.body, went.status, went.body]).slice(0, 600);
+        assert.ok([201, 409].includes(billed.status) && [200, 409].includes(went.status) && (billed.status === 201 || went.status === 200), said);
+        if (went.status === 409) assert.equal(went.body.field, 'customerId', said);
+        const on = (await jobRow(id)).customerId;
+        assert.deepEqual(await liveOn(id), billed.status === 201 ? [on] : [], 'REGRESSION: an invoice on a customer its job is not on — ' + said);
+    }
 });

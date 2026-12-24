@@ -59,7 +59,8 @@ test('a job create naming another org\'s job is refused before its status histor
     const guard = "if (lost instanceof JobIdTaken) return { statusCode: 409, headers, body: JSON.stringify({ error: 'That job id is already in use.' }) };", batch = j.indexOf('const answers = await db.batch([');
     const job = j.indexOf('db.insert(dispatchJobs).values(row).returning(),', batch), history = j.indexOf("db.insert(dispatchJobStatusHistory).values(statusRow(orgId, data.id, null, row.status, userId, 'Job created')),", job);
     assert.ok(batch > 0 && job > batch && history > job && history < j.indexOf(']);', job), 'REGRESSION: a stray status-history row goes in against another org\'s job');
-    assert.ok(j.includes(guard) && j.indexOf(guard) > history && j.indexOf(guard) < j.indexOf("{ action: 'dispatch_job.created',"), 'before the notice and the audit');
+    const said = j.indexOf("{ action: 'dispatch_job.created',", history);   // in the batch too since §0.445
+    assert.ok(said > history && j.includes(guard) && j.indexOf(guard) > said && j.indexOf(guard) < j.indexOf('await notifyCustomer({ orgId, before: null, after: written,'), 'before the notice; the audit row in the batch it refuses');
 });
 
 test('a line item and a location belong to one of this org\'s jobs and customers', () => {

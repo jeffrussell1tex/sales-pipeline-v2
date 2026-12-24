@@ -77,6 +77,12 @@ export async function notifyCustomer({ orgId, before, after, actorName = null })
             statusUrl,
         };
 
+        // The job as the message is about to say it (state §0.445): deleted, or moved to another customer, since it was written —
+        // nothing is sent.
+        const [still] = await db.select({ id: dispatchJobs.id }).from(dispatchJobs)
+            .where(and(eq(dispatchJobs.id, after.id), eq(dispatchJobs.orgId, orgId), eq(dispatchJobs.customerId, after.customerId)));
+        if (!still) return { sent: [], token };
+
         const added = [];
         const at = new Date().toISOString();
         const entry = (type, channel, to, ok, extra = {}) => added.push({ type, channel, to: to || null, at, ok, by: actorName || null, ...extra });
@@ -113,13 +119,12 @@ export async function notifyCustomer({ orgId, before, after, actorName = null })
 
         // Appended to the trail as stored, in the write itself (state §0.285): each notice wrote back the trail its caller's
         // write had read plus its own, so two at once on one job kept only the later's — an attempt lost from the record.
-        // Stored as the app has always written it: JSON text in the jsonb column (a jsonb string whose text is the array —
-        // drizzle reads it back as the array); an array stored by any other writer is read alike, none as empty. A string
-        // whose text is no list (a restored file's, say) starts the list afresh, as the read-and-write did (the review: a
-        // cast of it threw, and every later notice's record was lost).
+        // Stored as the list it is since §0.445; one from before, JSON text in the jsonb column, is read alike, none as empty. A
+        // string whose text is no list (a restored file's, say) starts the list afresh, as the read-and-write did (the review:
+        // a cast of it threw, and every later notice's record was lost).
         if (added.length) {
             const cn = dispatchJobs.customerNotifications;
-            await db.update(dispatchJobs).set({ customerNotifications: sql`to_jsonb(((case when jsonb_typeof(${cn}) = 'array' then ${cn} when jsonb_typeof(${cn}) = 'string' and (${cn} #>> '{}') is json array then (${cn} #>> '{}')::jsonb else '[]'::jsonb end) || ${JSON.stringify(added)}::jsonb)::text)` })
+            await db.update(dispatchJobs).set({ customerNotifications: sql`(case when jsonb_typeof(${cn}) = 'array' then ${cn} when jsonb_typeof(${cn}) = 'string' and (${cn} #>> '{}') is json array then (${cn} #>> '{}')::jsonb else '[]'::jsonb end) || ${JSON.stringify(added)}::jsonb` })
                 .where(and(eq(dispatchJobs.id, after.id), eq(dispatchJobs.orgId, orgId)));
         }
         return { sent: added, token };

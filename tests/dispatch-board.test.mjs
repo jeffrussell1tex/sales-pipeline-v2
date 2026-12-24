@@ -4,64 +4,12 @@
 // what a New Job sends.
 import test, { mock, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { createElement } from 'react';
-import { bundleOf, mount, page } from './helpers/mounted.mjs';
+import { open, answered, tech, row, at, ANN, BOB, CAL, DAY, WEEK, goTo, pickJob, editing, saveJob, fourOf, statusOf, banner, discard } from './helpers/dispatchTab.mjs';
 import { sentOf } from '../src/utils/jobChanges.js';
 
 before(() => mock.timers.enable({ apis: ['Date'], now: new Date(2026, 8, 15, 10).getTime() }));
 after(() => mock.timers.reset());
 
-let built = null;
-const app = () => (built ??= bundleOf(`export { default as DispatchTab } from './src/Tabs/DispatchTab.jsx';
-    export { AppProvider } from './src/AppContext.jsx';
-    export { setRequestOrg } from './src/utils/storage.js';
-    export { useState } from 'react';`));
-
-const DAY = (start = '08:00', end = '17:00') => ({ start, end });
-const WEEK = { mon: DAY(), tue: DAY(), wed: DAY(), thu: DAY(), fri: DAY() };
-const tech = (id, firstName, lastName, more = {}) => ({ id, firstName, lastName, status: 'active', workingHours: WEEK, skills: [], certifications: [], ...more });
-const ANN = tech('t1', 'Ann', 'Lee'), BOB = tech('t2', 'Bob', 'Ray'), CAL = tech('t3', 'Cal', 'Fox');
-const row = (id, title, more = {}) => ({ id, jobNumber: id.toUpperCase(), title, status: 'unscheduled', customerId: 'c1', priority: 'normal', durationMinutes: 120, crewSize: 1, needSkills: [], equipmentIds: [],
-    assignedTechId: null, coTechIds: [], scheduledDate: null, scheduledStart: null, scheduledEnd: null, timeSlot: 'anytime', assignedEquipmentIds: [], ...more });
-const at = (id, title, date, start, crew, more = {}) => { const h = Number(start.slice(0, 2)) + 2; return row(id, title, { status: 'scheduled', scheduledDate: date, scheduledStart: start, scheduledEnd: `${String(h).padStart(2, '0')}:00`,
-    timeSlot: 'exact', assignedTechId: crew[0] || null, coTechIds: crew.slice(1), ...more }); };
-const answered = (status, body) => ({ ok: status < 400, status, headers: { get: () => null }, json: async () => { if (body instanceof Error) throw body; return body; }, text: async () => '', clone() { return this; } });
-
-/** The tab, drawn. `answer(path, init, st)` answers a request itself: a body, answered(…), or an Error the network threw. */
-const open = async ({ jobs = [], techs = [ANN, BOB], customers = [{ id: 'c1', name: 'Acme' }], blocks = [], settings = {}, range = 'week', view = 'board', accounts = [], opportunities = [], plans = [], answer = () => undefined } = {}) => {
-    page(); globalThis.Node ??= class Node {};
-    window.__getClerkToken = async () => 'token'; window.scrollY = 0;
-    globalThis.getComputedStyle = () => ({ paddingBottom: '0' });
-    localStorage.setItem('tab:dispatch:subView', view);
-    localStorage.setItem('tab:dispatch:boardRange', range);
-    const st = { sent: [], audit: [], asked: [], jobs: jobs.map((j) => ({ ...j })) };
-    globalThis.fetch = async (url, init = {}) => {
-        const path = String(url).split('/functions/')[1] || String(url), method = init.method || 'GET', body = init.body ? JSON.parse(init.body) : null;
-        if (method !== 'GET') st.sent.push([method, path, body]);
-        const own = await answer(path, { ...init, method, body }, st);
-        if (own instanceof Error) throw own;
-        if (own) return own.json ? own : answered(200, own);
-        if (method === 'PUT' && path.startsWith('dispatch-jobs?id=')) {
-            const i = st.jobs.findIndex((j) => j.id === body.id);
-            st.jobs[i] = { ...st.jobs[i], ...sentOf(body) };
-            return answered(200, { job: st.jobs[i] });
-        }
-        return answered(200, { technicians: techs, vehicles: [], equipment: [], customers, jobs: [...st.jobs], blocks, plans, visits: [] });
-    };
-    const B = app();
-    B.setRequestOrg('org_a');
-    const App = () => {
-        const [on, setOn] = B.useState('org_a');
-        Object.assign(st, { org: (id) => { B.setRequestOrg(id); setOn(id); } });
-        const ctx = { settings: { users: [], ...settings }, opportunities, accounts, addAudit: (...a) => st.audit.push(a), userRole: 'Admin', showConfirm: (words, go, danger, labels) => st.asked.push({ words, go, danger, labels }),
-            activeOrgId: on, isMobile: false, escapeBlocked: () => false, dispatchDeepJob: null, setDispatchDeepJob() {} };
-        return createElement(B.AppProvider, { value: ctx }, createElement(B.DispatchTab, { key: on }));
-    };
-    const s = mount(() => createElement(App), { nodeOf: () => ({ parentElement: {}, contains: () => true, focus() {}, style: {}, addEventListener() {}, removeEventListener() {},
-        getBoundingClientRect: () => ({ top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0 }) }) });
-    await s.turns(12);
-    return Object.assign(st, { s });
-};
 const starts = (s, words) => (n) => s.textOf(n).startsWith(words);
 
 // ── The week board's drops ──────────────────────────────────────────────────────────────────────────────────────────
@@ -125,7 +73,7 @@ test('DB2 "Needs a crew" is drawn with nothing on it; a drop there asks first, n
     assert.deepEqual([danger, labels], [true, { confirm: 'Take the crew off' }]);
     await go(); await st.s.turns(8);
     assert.deepEqual(st.sent[0][2], { id: 'j1', status: 'unscheduled', assignedTechId: null, coTechIds: [], fromStatus: 'scheduled',
-        fromAppointment: { scheduledDate: '2026-09-15', scheduledStart: '09:30', scheduledEnd: '11:00', timeSlot: 'exact', durationMinutes: 120 }, fromCrew: { assignedTechId: 't1', coTechIds: ['t2'] } });
+        fromAppointment: { scheduledDate: '2026-09-15', scheduledStart: '09:30', scheduledEnd: '11:00', timeSlot: 'exact', durationMinutes: 120 }, fromCrew: { assignedTechId: 't1', coTechIds: ['t2'] }, fromUnits: [] });
     assert.equal(st.jobs[0].scheduledStart, '09:30', 'the start it said stays');
     assert.deepEqual([st.sent.length, st.audit.map((a) => a.slice(0, 3))], [1, [['dispatch.crew.release', 'dispatch_job', 'j1']]]);
     assert.ok(st.audit[0][4].includes('Ann Lee, Bob Ray'), 'the Audit log names who came off');
@@ -667,4 +615,275 @@ test('DB22 a plan visit\'s job goes to the customer\'s service address', async (
     assert.deepEqual(['Job Address', 'City *', 'State', 'Zip'].map((l) => s.field(l).props.value), ['9 Hill', 'Waco', 'TX', '76701']);
     await create(st);
     assert.deepEqual([st.sent[0][2].customerId, st.sent[0][2].servicePlanId, st.sent[0][2].newLocation.address], ['c2', 'p1', '9 Hill']);
+});
+
+// ── One Save, one address (state §0.445; the batch plan's step 102) ─────────────────────────────────────────────────
+
+const BARN = { id: 'l1', customerId: 'c1', name: '1 Barn Rd', address: '1 Barn Rd', city: 'Waco', state: 'TX', zip: '76701' };
+const BARN_AT = { address: '1 Barn Rd', city: 'Waco', state: 'TX', zip: '76701' };
+
+test('DB23 a changed address goes with the job in the one request, naming the one it was seen at; an untouched one is never sent', async () => {
+    const st = await editing('Boiler', { jobs: [at('j1', 'Boiler', '2026-09-15', '09:00', ['t1'], { locationId: 'l1' }), at('j2', 'Chiller', '2026-09-16', '09:00', ['t1'], { locationId: 'l1' })], locations: [BARN] });
+    const { s } = st;
+    assert.deepEqual(fourOf(s), ['1 Barn Rd', 'Waco', 'TX', '76701']);
+    assert.ok(!s.text().includes('Changes this job only.'));
+    s.type(s.field('Title *'), 'Boiler swap'); await saveJob(st);
+    assert.deepEqual(st.sent, [['PUT', 'dispatch-jobs?id=j1', { id: 'j1', title: 'Boiler swap' }]], 'REGRESSION: an address nobody touched is written over');
+    s.type(s.field('Street'), '2 Barn Rd'); s.type(s.field('Title *'), 'Boiler');
+    assert.match(s.text(), /Changes this job only\./);
+    assert.ok(!s.text().includes('Other jobs at the same location'));
+    await saveJob(st);
+    assert.deepEqual(st.sent.slice(1), [['PUT', 'dispatch-jobs?id=j1', { id: 'j1', title: 'Boiler', newLocation: { ...BARN_AT, address: '2 Barn Rd' }, fromAddress: BARN_AT }]], 'REGRESSION: two requests, or an address sent over whatever it is now');
+    assert.equal(statusOf(s), 'Saved');
+    assert.ok(!s.text().includes('Changes this job only.'), 'it is the job’s now');
+});
+
+test('DB24 what cannot be is refused before anything is sent: a city with no street, a street with no city, no hours, no crew — never one the job holds already', async () => {
+    const st = await editing('Boiler', { jobs: [row('j1', 'Boiler', { crewSize: 0 }), row('j2', 'Chiller')] }), { s } = st;
+    const refused = async (words) => { await saveJob(st); assert.equal(statusOf(s), words); assert.deepEqual(st.sent, [], words); };
+    s.type(s.field('City *'), 'Waco'); await refused('Street address is required when a city, state or ZIP is entered.');
+    s.type(s.field('Street'), '1 Elm'); s.type(s.field('City *'), ' '); await refused('City is required when an address is set.');
+    s.type(s.field('Street'), '');
+    for (const hrs of ['', '0', '-1']) { s.type(s.field('Duration (hrs)'), hrs); await refused('Duration must be more than 0.'); }
+    s.type(s.field('Duration (hrs)'), '3');
+    s.type(s.field('Crew size'), '-2'); await refused('Crew size must be 1 or more.');
+    await pickJob(st, 'Chiller'); await discard(st); s.type(s.field('Crew size'), ''); await refused('Crew size must be 1 or more.');
+    await pickJob(st, 'Boiler'); await discard(st); s.type(s.field('Duration (hrs)'), '3'); await saveJob(st);
+    assert.deepEqual([statusOf(s), st.sent.map(([, , b]) => sentOf(b))], ['Saved', [{ durationMinutes: 180 }]], 'REGRESSION: a crew of 0 stored long ago stops every other edit');
+    await saveJob(st);
+    assert.deepEqual([statusOf(s), st.sent.length], ['No changes to save.', 1]);
+});
+
+test('DB25 the four cleared take the job off its address, and the form says where the visit goes then; none and none typed is no address sent', async () => {
+    const st = await editing('Boiler', { jobs: [row('j1', 'Boiler', { locationId: 'l1' }), row('j2', 'Chiller')], locations: [BARN] }), { s } = st;
+    for (const l of ['Street', 'City *', 'State', 'Zip']) s.type(s.field(l), '');
+    assert.match(s.text(), /No address of its own — the visit goes to the customer’s service address\./);
+    await saveJob(st);
+    assert.deepEqual(st.sent.map(([, , b]) => b), [{ id: 'j1', locationId: null, fromAddress: BARN_AT }], 'REGRESSION: a cleared address was dropped, and "Saved" said');
+    assert.equal(statusOf(s), 'Saved'); assert.deepEqual(fourOf(s), ['', '', '', '']);
+    await pickJob(st, 'Chiller');
+    assert.match(s.text(), /No address of its own — the visit goes to the customer’s service address\./);
+    s.type(s.field('Title *'), 'Chiller 2'); await saveJob(st);
+    assert.deepEqual(st.sent[1][2], { id: 'j2', title: 'Chiller 2' });
+    s.type(s.field('Street'), '3 Oak'); s.type(s.field('City *'), 'Hico'); await saveJob(st);
+    assert.deepEqual(st.sent[2][2], { id: 'j2', newLocation: { address: '3 Oak', city: 'Hico', state: '', zip: '' }, fromAddress: null });
+});
+
+test('DB26 an address the list lacks is said, never shown as none nor sent; one of another customer is not this job’s', async () => {
+    const st = await editing('Boiler', { jobs: [row('j1', 'Boiler', { locationId: 'l_gone' }), row('j2', 'Chiller', { locationId: 'l9' })], locations: [BARN, { ...BARN, id: 'l9', customerId: 'c9', address: '9 Other' }] }), { s } = st;
+    assert.match(s.text(), /The address couldn’t be read\. Reload to see it\./);
+    assert.ok(!s.text().includes('No address of its own') && !s.all((n) => n.type === 'label' && s.textOf(n) === 'Street').length);
+    s.type(s.field('Title *'), 'Boiler 2'); await saveJob(st);
+    assert.deepEqual(st.sent.map(([, , b]) => b), [{ id: 'j1', title: 'Boiler 2' }]);
+    await pickJob(st, 'Chiller');
+    assert.deepEqual(fourOf(s), ['', '', '', ''], 'REGRESSION: another customer’s address shown as this job’s');
+    s.type(s.field('Street'), '3 Oak'); s.type(s.field('City *'), 'Hico'); await saveJob(st);
+    assert.equal(st.sent[1][2].fromAddress, null, 'seen with none of its own, as the server reads it (tests/job-office-put.test.mjs JO4)');
+});
+
+test('DB27 another job opened while a Save is out stays open as it is, and the answer is said on the banner by the job’s number; so is one after Jobs was left', async () => {
+    let answerIt;
+    const slow = { jobs: [row('j1', 'Boiler'), row('j2', 'Chiller')], answer: (path, init) => (init.method === 'PUT' ? new Promise((r) => { answerIt = r; }) : undefined) };
+    const refusal = () => answered(400, { error: 'title must be text.', field: 'title' });
+    for (const [how, words] of [[() => undefined, 'J1: Saved'], [refusal, 'J1: title must be text.'], [() => new TypeError('Failed to fetch'), 'J1: The job may have been saved']]) {
+        const st = await editing('Boiler', slow), { s } = st;
+        s.type(s.field('Title *'), 'Boiler 2'); s.press(s.button('Save changes')); await s.turns(2);
+        await pickJob(st, 'Chiller'); await discard(st); s.type(s.field('Title *'), 'Chiller typed');
+        answerIt(how()); await s.turns(10);
+        assert.equal(s.field('Title *').props.value, 'Chiller typed', 'REGRESSION: the answer moved the form back, or filled it');
+        assert.equal(statusOf(s), '', 'REGRESSION: one job’s words under another');
+        assert.ok(banner(s).startsWith(words), `${words}: ${banner(s)}`);
+        s.press(s.button('Open job')); await s.turns(4); await discard(st);
+        assert.equal(s.field('Status').props.value, 'unscheduled'); assert.notEqual(s.field('Title *').props.value, 'Chiller typed');
+    }
+    const left = await editing('Boiler', slow);
+    left.s.type(left.s.field('Title *'), 'Boiler 2'); left.s.press(left.s.button('Save changes')); await left.s.turns(2);
+    await goTo(left, 'Queue'); await discard(left);
+    answerIt(refusal()); await left.s.turns(10);
+    assert.match(banner(left.s), /^J1: title must be text\./, 'REGRESSION: said to a form that has gone');
+    // No answer of an org left behind.
+    const org = await editing('Boiler', slow);
+    org.s.type(org.s.field('Title *'), 'Boiler 2'); org.s.press(org.s.button('Save changes')); await org.s.turns(2);
+    org.org('org_b'); org.s.settle(); await org.s.turns(8);
+    answerIt(refusal()); await org.s.turns(10);
+    assert.equal(banner(org.s), '');
+});
+
+test('DB28 a job moved since: a typed address stays and goes from the one it has now; an untouched one, and an untouched time, are taken as they stand', async () => {
+    const now = { ...at('j1', 'Boiler', '2026-09-16', '13:00', ['t2'], { locationId: 'l2' }) }, there = { ...BARN, id: 'l2', address: '7 New', zip: null };
+    let first = true;
+    const given = { jobs: [at('j1', 'Boiler', '2026-09-15', '09:00', ['t1'], { locationId: 'l1' })], locations: [BARN],
+        answer: (path, init, st) => { if (init.method !== 'PUT' || !first) return undefined; first = false; st.jobs[0] = now; st.locations.push(there); return answered(409, { error: 'This job’s address changed since this screen loaded it. Nothing was saved.', code: 'stale', job: now, location: there }); } };
+    const st = await editing('Boiler', given), { s } = st;
+    s.type(s.field('Street'), '2 Barn Rd'); await saveJob(st);
+    assert.equal(statusOf(s), 'This job’s address changed since this screen loaded it. Nothing was saved.');
+    assert.deepEqual([fourOf(s)[0], s.field('Scheduled date').props.value], ['2 Barn Rd', '2026-09-16']);
+    await saveJob(st);
+    assert.deepEqual(st.sent[1][2], { id: 'j1', newLocation: { ...BARN_AT, address: '2 Barn Rd' }, fromAddress: { address: '7 New', city: 'Waco', state: 'TX', zip: '' } }, 'made knowing');
+    // Untouched, and typed while the answer was out.
+    first = true;
+    let let_;
+    const other = await editing('Boiler', { ...given, answer: async (path, init, st2) => { if (init.method !== 'PUT') return undefined; await new Promise((r) => { let_ = r; }); return given.answer(path, init, st2); } });
+    other.s.type(other.s.field('Title *'), 'Boiler 2'); other.s.press(other.s.button('Save changes')); await other.s.turns(2);
+    other.s.type(other.s.field('Scheduled date'), '2026-09-30');
+    let_(); await other.s.turns(10);
+    assert.deepEqual([fourOf(other.s)[0], other.s.field('Title *').props.value, other.s.field('Scheduled date').props.value], ['7 New', 'Boiler 2', '2026-09-16']);
+    assert.match(statusOf(other.s), /Nothing was saved\. Its time is shown as it is now — choose yours again\.$/, 'REGRESSION: a day typed while the answer was out was dropped unsaid');
+});
+
+test('DB29 a Save whose answer was lost, pressed again: their own change is not "someone else", what was typed since is saved, another member’s field stays', async () => {
+    let lost = true;
+    const st = await editing('Boiler', { jobs: [at('j1', 'Boiler', '2026-09-15', '09:00', ['t1'], { locationId: 'l1' })], locations: [BARN], answer: (path, init, st2) => {
+        if (init.method !== 'PUT') return undefined;
+        const b = init.body, j = st2.jobs[0];
+        if (lost) { lost = false; Object.assign(j, sentOf(b), { priority: 'emergency' }); st2.locations.push({ ...BARN, id: 'l2', ...b.newLocation }); j.locationId = 'l2'; return new TypeError('Failed to fetch'); }
+        const where = st2.locations.find((l) => l.id === j.locationId);
+        return b.fromAddress && b.fromAddress.address !== where.address ? answered(409, { error: 'This job’s address changed since this screen loaded it. Nothing was saved.', code: 'stale', job: { ...j }, location: where }) : undefined;
+    } }), { s } = st;
+    s.type(s.field('Street'), '2 Barn Rd'); s.type(s.field('Title *'), 'Boiler 2'); await saveJob(st);
+    assert.match(statusOf(s), /^The job may have been saved/);
+    s.type(s.field('Description'), 'Gate code'); await saveJob(st);
+    assert.equal(statusOf(s), 'Saved', 'REGRESSION: told another member had changed the address — their own press');
+    assert.deepEqual([st.sent.length, st.sent[2][2]], [3, { id: 'j1', description: 'Gate code' }]);
+    assert.deepEqual([fourOf(s)[0], s.field('Priority').props.value, st.jobs[0].priority], ['2 Barn Rd', 'emergency', 'emergency']);
+});
+
+test('DB30 Mass-schedule asks from the job the plan was made on; one unit serves two days; a kind none is left of is not sent, and named', async () => {
+    const TESTER = { id: 'u1', name: 'Tester 1', category: 'Tester', status: 'available' };
+    const run = async (st) => { st.s.press(st.s.button(st.s.all((n) => n.type === 'button' && /^Schedule \d+ jobs?$/.test(st.s.textOf(n))).map((n) => st.s.textOf(n))[0])); await st.s.turns(16); };
+    // Another press's answer lands under the open panel: the board has the job on its way now, the plan was made before that.
+    const under = async (jobs, stored, given = {}) => {
+        let answerIt;
+        const st = await open({ view: 'queue', jobs, techs: [ANN, BOB], ...given, answer: (path, init) => (init.method === 'PUT' && !answerIt ? new Promise((r) => { answerIt = () => r({ job: stored }); }) : undefined) });
+        await scheduleNow(st); plan(st); answerIt(); await st.s.turns(8);
+        st.sent.splice(0); await run(st);
+        return st;
+    };
+    const st = await under([HELD(['t1'], { scheduledDate: '2026-09-16' })], at('j1', 'Boiler', '2026-09-16', '09:00', ['t1'], { status: 'en_route' }));
+    assert.deepEqual([st.sent.length, st.sent[0][2].fromStatus, st.sent[0][2].fromAppointment.scheduledStart], [1, 'unscheduled', '09:00'], 'REGRESSION: a job on its way put back to Scheduled, the server told it was seen so');
+    // Ann alone, two hours a day: one job on each of two days, both needing the one tester.
+    const day = (d) => ({ equipmentIds: ['Tester'], scheduledDate: d });
+    const two = await open({ equipment: [TESTER], techs: [ANN], jobs: [row('j1', 'Boiler', day('2026-09-16')), row('j2', 'Chiller', day('2026-09-17'))] });
+    plan(two); await run(two);
+    assert.deepEqual(two.jobs.map((j) => [j.status, j.assignedEquipmentIds]), [['scheduled', ['u1']], ['scheduled', ['u1']]], 'REGRESSION: a unit used on one day was held for the week');
+    // Both in one morning, a tester each: the second is given the one the first did not take.
+    const both = await open({ equipment: [TESTER, { ...TESTER, id: 'u2', name: 'Tester 2' }], techs: [ANN, BOB], jobs: [row('j1', 'Boiler', { ...day('2026-09-16'), durationMinutes: 480 }), row('j2', 'Chiller', { ...day('2026-09-16'), durationMinutes: 480 })] });
+    plan(both); await run(both);
+    assert.deepEqual(both.jobs.map((j) => j.assignedEquipmentIds), [['u1'], ['u2']], 'REGRESSION: one tester booked to two jobs at once');
+    // The one tester was taken meanwhile: nothing sent without it.
+    const short = await under([row('j9', 'Other', { assignedTechId: 't2', scheduledDate: '2026-10-30', scheduledStart: '09:00' }), row('j1', 'Boiler', day('2026-09-16'))],
+        at('j9', 'Other', '2026-09-16', '08:00', ['t2'], { equipmentIds: ['Tester'], assignedEquipmentIds: ['u1'] }), { equipment: [TESTER] });
+    assert.deepEqual(short.sent, [], 'REGRESSION: scheduled without the equipment it needs');
+    assert.match(short.s.text(), /1 failed — Boiler: Not scheduled — no Tester is free then\./);
+});
+
+test('DB31 a refused Hold says Not held, a Release Not released, a schedule Not scheduled — a press that may have landed says that alone', async () => {
+    const say = async (press, answer) => {
+        const st = await open({ view: 'queue', techs: [ANN], jobs: [press === 'Wait for group schedule' ? row('j1', 'Boiler') : HELD(['t1'])], answer: (path, init) => (init.method === 'PUT' ? answer() : undefined) }), { s } = st;
+        if (press === 'Wait for group schedule') { s.press(s.button('Override')); s.press(s.button('Override and assign')); }
+        s.press(s.button(press)); await s.turns(8);
+        return s.all((n) => /^(Not |The job may|The held|The release)/.test(s.textOf(n))).map((n) => s.textOf(n)).at(-1);
+    };
+    const no = () => answered(400, { error: 'A level is not in your list.' });
+    assert.equal(await say('Schedule now', no), 'Not scheduled — A level is not in your list.');
+    assert.equal(await say('Wait for group schedule', no), 'Not held — A level is not in your list.', 'REGRESSION: a hold refused as "Not scheduled"');
+    assert.equal(await say('Release crew', no), 'Not released — A level is not in your list.');
+    assert.match(await say('Schedule now', () => new TypeError('Failed to fetch')), /^The job may have been scheduled/);
+});
+
+test('DB32 a card shows where the visit goes: the job’s own address, else its customer’s service address, else where they are billed', async () => {
+    const C = [{ id: 'c1', name: 'Acme', serviceAddress: '9 Hill', serviceCity: 'Waco', billingAddress: 'PO Box 1', billingCity: 'Austin' }, { id: 'c2', name: 'Bare', billingAddress: 'PO Box 2', billingCity: 'Hico' }];
+    const st = await open({ range: 'today', customers: C, locations: [{ ...BARN, city: 'Troy' }], jobs: [row('j1', 'Boiler', { locationId: 'l1' }), row('j2', 'Chiller'), row('j3', 'Drain', { customerId: 'c2' })] });
+    for (const w of ['1 Barn Rd, Troy', '9 Hill, Waco', 'PO Box 2, Hico']) assert.ok(st.s.text().includes(w), `REGRESSION: no ${w}: ${st.s.text().slice(0, 900)}`);
+    assert.ok(!st.s.text().includes('PO Box 1'));
+    // One saved in Jobs is on the board at once.
+    await goTo(st, 'Jobs'); await pickJob(st, 'Boiler'); st.s.type(st.s.field('Street'), '5 Elm'); await saveJob(st);
+    await goTo(st, 'Job Board');
+    assert.ok(st.s.text().includes('5 Elm, Troy') && !st.s.text().includes('1 Barn Rd'));
+    // An address another member corrected, seen by a refusal: on every card it is on.
+    const both = await open({ range: 'today', customers: C, locations: [BARN], jobs: [row('j1', 'Boiler', { locationId: 'l1' }), row('j2', 'Chiller', { locationId: 'l1' })],
+        answer: (path, init, st2) => (init.method === 'PUT' ? answered(409, { error: 'x', code: 'stale', job: st2.jobs[0], location: { ...BARN, address: '1A Barn Rd' } }) : undefined) });
+    await goTo(both, 'Jobs'); await pickJob(both, 'Boiler'); both.s.type(both.s.field('Street'), '5 Elm'); await saveJob(both);
+    await goTo(both, 'Job Board'); await discard(both);
+    assert.deepEqual([both.s.text().split('1A Barn Rd').length - 1, both.s.text().includes('1 Barn Rd')], [2, false]);
+});
+
+test('DB33 a board with no row to draw says why: the filter that matches no one, by name; no technicians yet', async () => {
+    for (const range of ['week', 'today']) {
+        const st = await open({ range, techs: [ANN], settings: { dispatchLicenses: ['Tech', 'Senior'] }, jobs: [row('j1', 'Boiler')] }), { s } = st;
+        s.one((n) => n.type === 'span' && s.textOf(n) === 'All licenses▾').props.onClick({ stopPropagation() {}, currentTarget: { getBoundingClientRect: () => ({ left: 0, bottom: 0 }) } }); s.settle();
+        s.press(s.all((n) => n.props.onClick && s.textOf(n) === 'Senior').at(-1));
+        assert.match(s.text(), /No technician matches the filter: Senior\./, `REGRESSION: ${range}`);
+        assert.ok(!s.text().includes('No technicians yet.'));
+        const none = await open({ range, techs: [] });
+        assert.match(none.s.text(), /No technicians yet\./, range);
+    }
+});
+
+test('DB34 New Job: an address goes in whole or not at all, one with no street never; its city, state and ZIP show while any holds text', async () => {
+    const accounts = [{ id: 'a3', name: 'Zed Air', address: '4 Pine', city: 'Reno', state: 'NV', zip: '89501' }, { id: 'a4', name: 'City Only', city: 'Reno' }];
+    const four = (s) => ['Job Address', 'City *', 'State', 'Zip'].map((l) => { try { return s.field(l).props.value; } catch { return null; } });
+    const st = await jobServer({ accounts }), { s } = st;
+    s.press(s.button('+ New job')); typeName(s, 'City Only'); pickRow(s, 'City Only');
+    assert.deepEqual(four(s), ['', null, null, null], 'REGRESSION: a city with no street, unseen');
+    typeName(s, 'Zed'); pickRow(s, 'Zed Air');
+    assert.deepEqual(four(s), ['4 Pine', 'Reno', 'NV', '89501']);
+    s.type(s.field('Job Address'), '');
+    assert.deepEqual(four(s), ['', 'Reno', 'NV', '89501'], 'REGRESSION: a city hidden and sent with nothing said');
+    typeName(s, 'Zed'); pickRow(s, 'Zed Air');
+    assert.deepEqual(four(s), ['', 'Reno', 'NV', '89501'], 'what is there stands');
+    titleOf(s, 'Fix'); await create(st);
+    assert.match(s.text(), /Street address is required when a city, state or ZIP is entered\./); assert.deepEqual(st.sent, []);
+    // A customer’s job, from Customers: the same rule.
+    const cust = await jobServer({ view: 'customers', customers: [{ id: 'c1', name: 'Acme', serviceCity: 'Waco', serviceZip: '76701' }] });
+    cust.s.press(cust.s.button('Schedule job'));
+    assert.deepEqual(four(cust.s), ['', null, null, null]);
+});
+
+test('DB35 a link that opens a job is taken once: Jobs opened again opens on none', async () => {
+    const st = await open({ jobs: [at('j1', 'Boiler', '2026-09-15', '09:00', ['t1']), at('j2', 'Chiller', '2026-09-16', '09:00', ['t1'])] }), { s } = st;
+    s.press(week(st).card('Ann Lee', 'Boiler')); await s.turns(4);
+    assert.equal(s.field('Title *').props.value, 'Boiler');
+    await goTo(st, 'Job Board'); await goTo(st, 'Jobs');
+    assert.match(s.text(), /Select a job to edit\./, 'REGRESSION: the last link opened again');
+    await goTo(st, 'Job Board'); s.press(week(st).card('Ann Lee', 'Boiler')); await s.turns(4);
+    assert.equal(s.field('Title *').props.value, 'Boiler', 'the same link again opens it again');
+});
+
+test('DB36 an exact time is a start’s: with none it cannot be picked, and one stored so is drawn as it is', async () => {
+    const st = await editing('Boiler', { jobs: [row('j1', 'Boiler', { timeSlot: 'exact' }), row('j2', 'Chiller', { timeSlot: 'morning' }), at('j3', 'Drain', '2026-09-15', '09:00', ['t1'])] }), { s } = st;
+    const window = () => { const f = s.field('Time window'); return [f.props.value, !!f.props.disabled, f.children.filter((o) => o.props.value === 'exact').map((o) => !!o.props.disabled)]; };
+    assert.deepEqual(window(), ['exact', false, [true]], 'REGRESSION: shown as any time');
+    await pickJob(st, 'Chiller'); assert.deepEqual(window(), ['morning', false, [true]]);
+    await pickJob(st, 'Drain'); assert.deepEqual(window(), ['exact', true, [false]]);
+});
+
+test('DB37 "copy address" on a customer fills the service address whole, or leaves it', async () => {
+    const accounts = [{ id: 'a1', name: 'Acme', address: '4 Pine', city: 'Reno', state: 'NV', zip: '89501' }];
+    const copied = async (service) => {
+        const st = await open({ view: 'customers', accounts, customers: [{ id: 'c1', name: 'Acme', accountId: 'a1', ...service }] }), { s } = st;
+        s.press(s.button('Edit details')); s.press(s.one((n) => n.type === 'span' && s.textOf(n) === 'copy address'));
+        s.press(s.button('Save changes')); await s.turns(8);
+        return st.sent.map(([, , b]) => [b.serviceAddress, b.serviceCity, b.serviceState, b.serviceZip]);
+    };
+    assert.deepEqual(await copied({}), [['4 Pine', 'Reno', 'NV', '89501']]);
+    assert.deepEqual((await copied({ serviceCity: 'Waco' })).flat().filter(Boolean), [], 'REGRESSION: one address’s street with another’s city');
+});
+
+test('DB38 the addresses are read with the rest: a failed read is named, and a technician’s page asks for none', async () => {
+    const st = await open({ answer: (path) => (path.includes('resource=locations') ? answered(500, { error: 'Internal server error' }) : undefined) });
+    assert.match(st.s.text(), /Dispatch data failed to load — addresses: /);
+    const tech_ = await open({ role: 'Technician' });
+    assert.deepEqual(tech_.read.filter((p) => p.includes('locations')), []);
+    const office = await open();
+    assert.deepEqual(office.read.filter((p) => p.includes('locations')), ['dispatch-customers?resource=locations'], 'once, for the org');
+});
+
+test('DB39 a lost Schedule now is not this editor’s own: a title saved in Jobs after it goes alone, its status and its time never sent back', async () => {
+    let n = 0;
+    const st = await open({ view: 'queue', techs: [ANN], jobs: [HELD(['t1'])], answer: (path, init) => (init.method === 'PUT' && n++ === 0 ? new TypeError('Failed to fetch') : undefined) }), { s } = st;
+    await scheduleNow(st);
+    assert.equal(st.sent[0][2].status, 'scheduled');
+    await goTo(st, 'Jobs'); await pickJob(st, 'Boiler'); s.type(s.field('Title *'), 'Boiler 2'); await saveJob(st);
+    assert.deepEqual(st.sent.slice(1).map(([, , b]) => b), [{ id: 'j1', title: 'Boiler 2' }], 'REGRESSION: a schedule that may have landed undone by a title');
 });

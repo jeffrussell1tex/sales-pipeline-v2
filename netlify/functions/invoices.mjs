@@ -102,11 +102,13 @@ const mirrorStatement = (orgId, jobId) => db.update(dispatchJobs).set({
     updatedAt: new Date(),
 }).where(and(eq(dispatchJobs.id, jobId), eq(dispatchJobs.orgId, orgId))).returning();
 // A create's first statements (state §0.439): the job locked — a second create, or the job's delete, waits — then asked to be
-// there still, with no live invoice; else the whole batch aborts (1 / 0: 22012). Two presses at once each made one.
-const jobFree = (orgId, jobId) => [
-    rowLock(dispatchJobs, jobId, orgId),
-    db.execute(sql`select 1 / (case when exists (select 1 from ${dispatchJobs} where ${dispatchJobs.id} = ${jobId} and ${dispatchJobs.orgId} = ${orgId})
-        and not exists (select 1 from ${invoices} where ${invoices.orgId} = ${orgId} and ${invoices.jobId} = ${jobId} and ${invoices.status} <> 'void') then 1 else 0 end)`),
+// there still, on the customer and the account the invoice bills (state §0.445: one moved to another customer at that moment
+// billed the first), with no live invoice; else the whole batch aborts (1 / 0: 22012). Two presses at once each made one.
+const jobFree = (orgId, job) => [
+    rowLock(dispatchJobs, job.id, orgId),
+    db.execute(sql`select 1 / (case when exists (select 1 from ${dispatchJobs} where ${dispatchJobs.id} = ${job.id} and ${dispatchJobs.orgId} = ${orgId}
+            and ${dispatchJobs.customerId} is not distinct from ${job.customerId ?? null}::text and ${dispatchJobs.accountId} is not distinct from ${job.accountId ?? null}::text)
+        and not exists (select 1 from ${invoices} where ${invoices.orgId} = ${orgId} and ${invoices.jobId} = ${job.id} and ${invoices.status} <> 'void') then 1 else 0 end)`),
 ];
 const openOn = (live) => reply(409, { error: `${live.invoiceNumber} is already open on this job. Void it to start another.`, invoice: normaliseInvoice(live) });
 // A write that found the invoice not as its rules were judged on (state §0.439): gone, or changed meanwhile — an edit of a
@@ -207,7 +209,7 @@ export const handler = async (event) => {
                     lineItems: lines, ...totalsFor(lines, taxRate),
                     amountPaid: null, paidAt: null, notes: patch.notes ?? null,
                     createdBy: userId ?? null, createdAt: now, updatedAt: now,
-                }).returning(), jobFree(orgId, jobId));
+                }).returning(), jobFree(orgId, job));
             }, { label: 'invoice number' }); } catch (lost) {
                 if (!batchLost(lost)) throw lost;
                 const beside = await liveInvoiceFor(orgId, jobId);

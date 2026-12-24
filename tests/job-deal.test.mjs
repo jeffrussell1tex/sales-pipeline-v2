@@ -55,8 +55,9 @@ const rows = ({ customers = [...TWINS, OTHER], job } = {}) => (op) => {
     if (op.table === 'accounts') return [];
     if (op.table === 'dispatch_technicians') return [{ id: 't1', orgId: 'org_a', userId: 'user_me', name: 'Tech' }];   // a Technician's own row
     if (op.table === 'dispatch_jobs') {
-        if (op.kind === 'select') return job ? [job] : [];
-        return [{ id: 'j1', orgId: 'org_a', jobNumber: 'JOB-1', customerId: 'c1', title: 'T', status: 'unscheduled', opportunityId: 'opp_1' }];
+        const made = { id: 'j1', orgId: 'org_a', jobNumber: 'JOB-1', customerId: 'c1', title: 'T', status: 'unscheduled', opportunityId: 'opp_1' };
+        if (op.kind === 'select') return job ? [job] : G.ops.some((o) => o.kind === 'insert' && o.table === 'dispatch_jobs') ? [made] : [];   // read again after it is made (state §0.445)
+        return [made];
     }
     return [];
 };

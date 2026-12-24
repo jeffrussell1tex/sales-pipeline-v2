@@ -12,6 +12,7 @@ import { readFileSync } from 'node:fs';
 import { planWeekDrop, nextCrewAfterDrop, dropTargetOf, dayNameOf, fmtHour } from '../src/utils/weekDrop.js';
 import { jobChanges, scheduleFields, sentOf, seenOf, jobAnswerOf, movedWords, JOB_STATUSES } from '../src/utils/jobChanges.js';
 import { to12h } from '../src/utils/customerNotifications.js';
+import { shownAddress } from '../src/utils/jobAddress.js';   // a board row's address (state §0.445)
 import { writeRefusalOf, refusalError, unknownOf, maybeSaid, failureWords } from '../src/utils/refusalWords.js';
 
 const read = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
@@ -206,7 +207,7 @@ test('dayNameOf reads local parts (no UTC shift); fmtHour keeps the minutes', ()
 // ── the board and the handler: source scans ──────────────────────────────────
 test('WeekBoardView: every job card is draggable (never a won-opportunity placeholder, never mid-write) and every cell is a drop target', () => {
     const s = code(read('src/Tabs/DispatchTab.jsx'));
-    assert.ok(s.includes('const WeekBoardView = ({ jobs, allJobs = jobs, techs, skills, blocks, blockTypes, anchor, onJobClick, onMove, moveState, onDismiss }) => {'),
+    assert.ok(s.includes('const WeekBoardView = ({ jobs, allJobs = jobs, techs, noRows, skills, blocks, blockTypes, anchor, onJobClick, onMove, moveState, onDismiss }) => {'),
         'module scope; the write and its outcome are the parent’s (onMove / moveState)');
     assert.equal(s.match(/draggable=\{!busy && !j\.isBridge\}/g)?.length, 2, 'the crew rows’ cards and the Needs-a-crew row’s cards');
     assert.ok(s.includes('onDragStart={e => startDrag(e, j, tech.id)} onDragEnd={endDrag}'), 'a crew-row card carries its row’s technician');
@@ -237,10 +238,10 @@ test('the parent’s handler: the planner’s refusal is shown, the equipment ga
     // be read moves the row as the plan sent it.
     // Moved in the §0.286 review: an answer that could not be read keeps what was sent in both copies and the base too
     // (keepSent over sentOf(payload)) beside the row moved as the plan sent it — run below.
-    assert.ok(s.includes('if (saved) adoptJob(saved); else { moveRow(); keepSent(job.id, sentOf(payload)); }'), 'the client row follows the server, else the plan — its base as sent');
+    assert.ok(s.includes('if (saved) adoptJob(saved, data.location); else { moveRow(); keepSent(job.id, sentOf(payload)); }'), 'the client row follows the server, else the plan — its base as sent');
     assert.ok(s.includes('assignedTechIds: plan.crew,'), 'the row as the plan sent it');
     assert.ok(s.includes('prev.map(j => (j.id === row.id ? row : j))'), 'the Jobs view’s raw copy follows too');
-    assert.ok(s.includes('prev.map(j => (j.id === row.id ? { ...j, ...boardJobOf(row, customers) } : j))'), 'and the board row, its _raw with it');
+    assert.ok(s.includes('prev.map(j => (j.id === row.id ? { ...j, ...drawn } : j))'), 'and the board row, its _raw with it');
     assert.ok(!s.includes('if (saved) setJobsRaw(prev => prev.map(j => j.id === job.id ? saved : j));'), 'no raw copy of its own left behind');
     assert.ok(s.includes(".filter(b => !/^(Not rostered|Off ·|Double-booked)/.test(b))"), 'the soft blockers are the ones the builder overrides; the hard gates ran already');
     assert.ok(s.includes("showConfirm(`${toTech.name} does not meet this job's requirements: ${soft.join('; ')}. Move it anyway?`, () => commit(soft), false);"), 'the app-wide confirm, like the builder’s Override — the INFO variant: its button reads Confirm; the danger variant’s reads Delete (seen in the pane, 14 Sep)');
@@ -264,8 +265,8 @@ const answerOf = (status, body) => ({ ok: status < 400, status, json: async () =
 const boardJobOf = (() => {
     const s = code(read('src/Tabs/DispatchTab.jsx'));
     const parts = [between(s, 'const queueWindow = (j) => {', '\n};') + '\n};', between(s, 'const PRIORITY_ALIASES = ', '\n'), between(s, 'const normalisePriority = ', '\n'),
-        between(s, 'const boardJobOf = (j, customers) => {', 'export default function DispatchTab()')];
-    return new Function('to12h', `${parts.join('\n')}\nreturn boardJobOf;`)(to12h);
+        between(s, 'const boardJobOf = (j, customers, locations) => {', 'export default function DispatchTab()')];
+    return new Function('to12h', 'shownAddress', `${parts.join('\n')}\nreturn boardJobOf;`)(to12h, shownAddress);
 })();
 const swapped = (src, [line, instead = '']) => { assert.equal(src.split(line).length, 2, line); return src.split(line).join(instead); };
 // `edits` (state §0.289): [line, instead] pairs swapped in the extracted source, in memory — how each RUN case below was
@@ -273,12 +274,12 @@ const swapped = (src, [line, instead = '']) => { assert.equal(src.split(line).le
 const runWeekMove = async (move, rows, answer, { edits = [], org = () => true } = {}) => {
     const s = code(read('src/Tabs/DispatchTab.jsx'));
     const fn = edits.reduce(swapped, between(s, '    const handleWeekMove = async ({ job, fromTechId, toTechId, toDate, keepCrew }) => {', '\n    if (loading) {'));
-    const st = { raw: rows.map((r) => r._raw).filter(Boolean), jobs: rows, sent: [], kept: [], adopted: [], moves: [], audit: [], sets: 0 };
+    const st = { raw: rows.map((r) => r._raw).filter(Boolean), jobs: rows, sent: [], kept: [], adopted: [], places: [], moves: [], audit: [], sets: 0 };
     const setJobsRaw = (f) => { st.raw = typeof f === 'function' ? f(st.raw) : f; };
     const setJobs = (f) => { st.sets += 1; st.jobs = typeof f === 'function' ? f(st.jobs) : f; };
     // Moved in §0.289: the real adoptJob over the real boardJobOf (it was a recorder alone) — what a stale job's adoption leaves is run.
-    const adoptJobReal = new Function('setJobsRaw', 'setJobs', 'boardJobOf', 'customers',
-        `${between(s, '    const adoptJob = (row) => {', '\n    };')}\n    };\nreturn adoptJob;`)(setJobsRaw, setJobs, boardJobOf, []);
+    const adoptJobReal = new Function('setJobsRaw', 'setJobs', 'boardJobOf', 'customers', 'locations', 'adoptPlace',
+        `${between(s, '    const adoptJob = (row, at) => {', '\n    };')}\n    };\nreturn adoptJob;`)(setJobsRaw, setJobs, boardJobOf, [], [], () => {});
     const keepSentReal = new Function('setJobsRaw', 'setJobs', `${between(s, '    const keepSent = (id, sent) => {', '\n    };')}\n    };\nreturn keepSent;`)(setJobsRaw, setJobs);
     const dbFetch = async (url, opts) => { st.sent.push([url, opts.method, JSON.parse(opts.body)]); if (answer instanceof Error) throw answer; return answer; };
     const names = ['weekMove', 'settings', 'techs', 'shiftForDate', 'blocksOnDate', 'blocks', 'jobs', 'planWeekDrop', 'setWeekMove', 'equipmentConflicts',
@@ -288,7 +289,7 @@ const runWeekMove = async (move, rows, answer, { edits = [], org = () => true } 
     const handleWeekMove = new Function(...names, `${fn}\nreturn handleWeekMove;`)(
         { busy: false }, { dispatchBlockTypes: blockTypes }, [ann, bob, cara], () => SHIFT, () => [], [], rows, planWeekDrop, (v) => st.moves.push(v),
         () => [], [], () => '', () => ({ picked: [] }), () => [], () => ({ blockers: [] }), [], [], setJobs, () => 'org_a', dbFetch,
-        writeRefusalOf, org, refusalError, (row) => { st.adopted.push(row); adoptJobReal(row); }, (id, sent) => { st.kept.push([id, sent]); keepSentReal(id, sent); }, sentOf,
+        writeRefusalOf, org, refusalError, (row, at) => { st.adopted.push(row); st.places.push(at?.id); adoptJobReal(row, at); }, (id, sent) => { st.kept.push([id, sent]); keepSentReal(id, sent); }, sentOf,
         seenOf, jobAnswerOf, JOB_STATUSES,
         (...a) => st.audit.push(a), (id) => id, { current: null }, () => 0, () => {}, unknownOf, maybeSaid, failureWords, null, []);   // licLevels (§0.323): the scorer above is a stub
     await handleWeekMove(move);
@@ -299,7 +300,7 @@ const RAW = Object.freeze({ id: 'j1', title: 'Boiler service', status: 'schedule
 const ROW = Object.freeze({ ...job, equipCategories: [], assignedEquipment: [], _raw: RAW });
 // What the board saw of RAW, as a drop names it (state §0.289) — the appointment with the job's length.
 const SAW = { fromStatus: 'scheduled', fromAppointment: { scheduledDate: '2026-09-15', scheduledStart: '09:00', scheduledEnd: '11:00', timeSlot: 'exact', durationMinutes: 120 },
-    fromCrew: { assignedTechId: 't_ann', coTechIds: ['t_bob'] } };
+    fromCrew: { assignedTechId: 't_ann', coTechIds: ['t_bob'] }, fromUnits: [] };
 // The line of handleWeekMove that names it.
 const LINE = 'if (seenOf(job._raw).fromCrew) payload = { ...payload, ...(KNOWN_STATUSES.includes(at) ? { fromStatus: at } : {}), ...seenOf(job._raw) };';
 const DAY_MOVE = { job: ROW, fromTechId: 't_ann', toTechId: 't_ann', toDate: '2026-09-17' };
@@ -322,7 +323,7 @@ test('a week move that landed with an answer that cannot be read is kept as sent
         // Moved in §0.289: the press names the appointment and the crew it saw — the row as the drop moved it.
         { id: 'j1', scheduledDate: '2026-09-15', scheduledStart: '09:00', scheduledEnd: '11:00', timeSlot: 'exact', status: 'scheduled', fromStatus: 'scheduled',
             fromAppointment: { scheduledDate: '2026-09-17', scheduledStart: '09:00', scheduledEnd: '11:00', timeSlot: 'exact', durationMinutes: 120 },
-            fromCrew: { assignedTechId: 't_ann', coTechIds: ['t_bob'] } });
+            fromCrew: { assignedTechId: 't_ann', coTechIds: ['t_bob'] }, fromUnits: [] });
     assert.equal(jobChanges(RAW, back, 'j1', { checkStatus: true }), null, 'from the base as loaded it would have sent nothing');
 });
 
@@ -363,7 +364,7 @@ test('a drop names the status, the appointment and the crew of the row’s copy 
     const heldMove = await runWeekMove({ ...DAY_MOVE, job: heldRow }, [heldRow], fine());
     assert.deepEqual(heldMove.sent.map((r) => r[2]), [{ id: 'j1', scheduledDate: '2026-09-17', fromStatus: 'unscheduled',
         fromAppointment: { scheduledDate: '2026-09-15', scheduledStart: '14:30', scheduledEnd: '', timeSlot: 'anytime', durationMinutes: '' },
-        fromCrew: { assignedTechId: 't_ann', coTechIds: ['t_bob'] } }]);
+        fromCrew: { assignedTechId: 't_ann', coTechIds: ['t_bob'] }, fromUnits: [] }]);
 
     // With the units re-picked for the new day: named beside them.
     const units = { ...ROW, equipCategories: ['lift'], assignedEquipment: ['u1'] };
@@ -474,14 +475,14 @@ test('a drop refused as stale adopts the job as stored into both copies and says
     // The same drop again, from the adopted row: it names the job as it now stands.
     const again = await runWeekMove({ ...DAY_MOVE, job: st.jobs[0] }, st.jobs, answerOf(200, { job: { ...now, scheduledDate: '2026-09-17' } }));
     assert.deepEqual(again.sent.map((r) => r[2]), [{ id: 'j1', scheduledDate: '2026-09-17', fromStatus: 'scheduled',
-        fromAppointment: { scheduledDate: '2026-09-18', scheduledStart: '13:00', scheduledEnd: '15:00', timeSlot: 'exact', durationMinutes: 120 }, fromCrew: SAW.fromCrew }]);
+        fromAppointment: { scheduledDate: '2026-09-18', scheduledStart: '13:00', scheduledEnd: '15:00', timeSlot: 'exact', durationMinutes: 120 }, fromCrew: SAW.fromCrew, fromUnits: [] }]);
 
     // Each thing another member may have moved, said as what it was: its length alone, its crew, both, its status.
     for (const [moved, said] of [
         [{ durationMinutes: 240 }, 'This job’s time changed since this screen loaded it. Nothing was saved.'],
         [{ coTechIds: [] }, 'This job’s crew changed since this screen loaded it. Nothing was saved.'],
         [{ assignedTechId: 't_cara', scheduledDate: '2026-09-18' }, 'This job’s time and crew changed since this screen loaded it. Nothing was saved.'],
-        [{ status: 'en_route', scheduledDate: '2026-09-18' }, 'This job is en route now — it changed since you opened it. Nothing was saved.'],
+        [{ status: 'en_route', scheduledDate: '2026-09-18' }, 'This job is en route now — it changed since this screen loaded it. Nothing was saved.'],
     ]) {
         const as = { ...RAW, ...moved };
         const r = await runWeekMove(DAY_MOVE, [ROW], answerOf(409, { error: movedWords(as, { status: SAW.fromStatus, appointment: SAW.fromAppointment, crew: SAW.fromCrew }), job: as, code: 'stale' }));
@@ -507,7 +508,7 @@ test('a drop refused as stale adopts the job as stored into both copies and says
     assert.deepEqual(left.moves, [{ busy: true, error: '', notice: '' }]);
 
     // Each taken out in memory is seen: the adoption, the name before the words, the org check before the adoption.
-    const unadopted = await runWeekMove(DAY_MOVE, [ROW], stale(), { edits: [["if (answer === 'stale') adoptJob(r.body.job);"]] });
+    const unadopted = await runWeekMove(DAY_MOVE, [ROW], stale(), { edits: [["if (answer === 'stale') adoptJob(r.body.job, r.body.location);"]] });
     assert.deepEqual(unadopted.adopted, []); assert.equal(unadopted.jobs[0], ROW);
     const unnamed = await runWeekMove(DAY_MOVE, [ROW], stale(), { edits: [["answer === 'stale' ? `${name}: ${r.words}` : r.words", 'r.words']] });
     assert.equal(unnamed.moves.at(-1).error, words);
@@ -519,9 +520,9 @@ test('a drop refused as stale adopts the job as stored into both copies and says
 // row is its own, or by another member's, whose move it is.
 test('a drop answered as already done is the move done: the job as stored adopted, said as moved, with no audit row of this drop — RUN', async () => {
     const stored = { ...RAW, scheduledDate: '2026-09-17' };
-    const already = () => answerOf(409, { error: 'This job holds what you sent already.', job: stored, code: 'already' });
+    const already = () => answerOf(409, { error: 'This job holds what you sent already.', job: stored, location: { id: 'l7' }, code: 'already' });
     const st = await runWeekMove(DAY_MOVE, [ROW], already());
-    assert.deepEqual(st.adopted, [stored]);
+    assert.deepEqual([st.adopted, st.places], [[stored], ['l7']], 'with the address it stands on, which the answer carries (state §0.445)');
     assert.deepEqual(st.raw, [stored]);
     assert.deepEqual(st.jobs, [{ ...ROW, ...boardJobOf(stored, []) }]);
     assert.equal(st.sets, 1, 'adopted whole, never moved as sent beside it');
@@ -552,6 +553,6 @@ test('a drop answered as already done is the move done: the job as stored adopte
     }
     const refused = await runWeekMove(DAY_MOVE, [ROW], already(), { edits: [["if (answer === 'already') {", "if (answer === 'never') {"]] });
     assert.equal(refused.moves.at(-1).error, 'This job holds what you sent already.'); assert.deepEqual(refused.audit, []);
-    const unhanded = await runWeekMove(DAY_MOVE, [ROW], already(), { edits: [['data = { job: r.body.job };', 'data = {};']] });
+    const unhanded = await runWeekMove(DAY_MOVE, [ROW], already(), { edits: [['data = r.body;', 'data = {};']] });
     assert.deepEqual(unhanded.adopted, []); assert.deepEqual(unhanded.kept, [['j1', { scheduledDate: '2026-09-17' }]]);
 });

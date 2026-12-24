@@ -25,7 +25,7 @@ const call = async (fn, method, body, { row = null, extra = {}, others = {} } = 
         if (op.table === 'settings') return [{ orgId: 'org_a', extra: { dispatchEnabled: true, ...extra } }];
         if (op.kind === 'insert') return [op.given];
         if (op.kind === 'update') return [{ ...row, ...op.given }];
-        if (op.table === table) return row ? [row] : [];
+        if (op.table === table) return row ? [row] : G.ops.filter((o) => o.kind === 'insert' && o.table === table).map((o) => o.given);   // a job made is read back (state §0.445)
         return others[op.table] || [];
     };
     const res = await FN[fn]({ httpMethod: method, headers: {}, queryStringParameters: { id: 'x1' }, path: `/.netlify/functions/dispatch-${fn}`, body: JSON.stringify(body) }, {});

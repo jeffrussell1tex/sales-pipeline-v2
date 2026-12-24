@@ -77,7 +77,7 @@ test('DispatchTab: the queue reads the recorded exceptions, a deferred visit sta
     const s = code(read('src/Tabs/DispatchTab.jsx'));
     assert.ok(s.includes("import { planVisitState, buildVisitQueue, buildRenewalQueue, renewedExpiry } from '../utils/planVisits.js';"));
     assert.ok(!/^const planVisitState = /m.test(s) && !/^const buildVisitQueue = /m.test(s), 'the local copies are gone — one arithmetic');
-    assert.ok(s.includes("dbFetch('/.netlify/functions/dispatch-plan-visits'),"), 'the exceptions load with the rest of dispatch');
+    assert.ok(s.includes("isTech ? null : dbFetch('/.netlify/functions/dispatch-plan-visits'),"), 'the exceptions load with the rest of dispatch');
     assert.ok(s.includes("['service plans', plansRes], ['plan visits', visitsRes],"), 'a failed load is reported, not an empty list');
     assert.ok(s.includes('() => buildVisitQueue(customers, servicePlans, jobs, todayYmd, planVisits),'), 'the queue honours skips and deferrals');
     assert.ok(s.includes('const st = planVisitState(c, plan, jobs, todayStr, planVisits);'), 'so do the customer list\'s overdue counts');
@@ -90,14 +90,14 @@ test('DispatchTab: the queue reads the recorded exceptions, a deferred visit sta
     assert.ok(s.includes("const hidden = (exceptions || []).filter(e => e.visit.action === 'skipped' || !queued.has(exceptionKey(e)));"),
         'skips and out-of-window deferrals are listed under the queue');
     assert.ok(s.includes("{deferred ? 'Undo deferral' : 'Undo skip'}"), 'each can be undone from the list');
-    assert.ok(s.includes('onSkip={skipVisit} onDefer={deferVisit} onUndo={undoVisit} onRenew={renewAgreement}'));
+    assert.ok(s.includes('onSkip={dueOnce(skipVisit)} onDefer={dueOnce(deferVisit)} onUndo={dueOnce(undoVisit)} onRenew={renewAgreement}'));
     // Each action writes first and adopts the server's row; a refusal is shown above the queue.
     // Moved pins (state §0.248, docs/design/refusal-sweep Part 11): the ok check first, the server's words with their ref
     // (readRefusal) — it said "(HTTP N)"; a failure that never reached the server said too (failureWords).
     // Moved in §0.263 (the unknown-save rule, Part 4): only the server's own refusal (r.heard) says "not"; any other
     // answer, and a throw, may have written — said by maybeSaid.
-    assert.ok(s.includes("if (stillOrg(askedOrg)) setVisitActionError(r.heard ? `The visit was not ${action} — ${r.words}` : maybeSaid('The visit', action, r.words));"));
-    assert.ok(s.includes("if (stillOrg(askedOrg)) setVisitActionError(r.heard ? `The agreement was not renewed — ${r.words}` : maybeSaid('The agreement', 'renewed', r.words));"));
+    assert.ok(s.includes("if (stillOrg(askedOrg)) sayVisit(r.heard ? `The visit was not ${action} — ${r.words}` : maybeSaid('The visit', action, r.words), row.customer.name);"));
+    assert.ok(s.includes("if (stillOrg(askedOrg)) sayVisit(r.heard ? `The agreement was not renewed — ${r.words}` : maybeSaid('The agreement', 'renewed', r.words), row.customer.name);"));
     for (const [from, to] of [['    const recordVisit = async (', '    const skipVisit '], ['    const renewAgreement = (row) => {', '    const startBridgeJob = ']]) {
         const fn = s.slice(s.indexOf(from), s.indexOf(to));
         assert.ok(fn.length > 200 && fn.includes('const r = await writeRefusalOf(res);') && fn.includes('failureWords(e)'), `${from.trim()}: the refusal's words, and a failure's`);

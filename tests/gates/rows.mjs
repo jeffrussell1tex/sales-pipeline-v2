@@ -391,7 +391,7 @@ export const ROWS = {
     ],
     'dispatch-status': [
         ['the customer\'s page', [
-            'Admin Manager User Dispatcher Technician ReadOnly Nonsense:  ; from dispatch_jobs where public_token = \'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\' ; from dispatch_customers where (id = \'dispatch_customers:mine\' and org_id = \'org_a\') ; from dispatch_technicians where (id = \'dispatch_technicians:mine\' and org_id = \'org_a\')',
+            'Admin Manager User Dispatcher Technician ReadOnly Nonsense:  ; from dispatch_jobs where public_token = \'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\' ; from dispatch_customers where (id = \'dispatch_customers:mine\' and org_id = \'org_a\') ; from dispatch_technicians where (id = \'dispatch_technicians:mine\' and org_id = \'org_a\') ; from dispatch_service_locations where (id = \'dispatch_service_locations:mine\' and org_id = \'org_a\')',
         ]],
     ],
     'dispatch-technicians': [

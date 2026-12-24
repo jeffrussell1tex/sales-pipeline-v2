@@ -60,6 +60,18 @@ test('a form that cannot be sent says why', () => {
     assert.deepEqual(why({ customer: 'TWIN' }), { error: 'More than one dispatch customer is named “TWIN” — “Twin” (CUST-0003), “twin” (CUST-0004). Pick the one you mean from the list — each row names its number and account.' });
 });
 
+test('an address with no street, a duration at or below none and a crew of nobody are refused in words, never dropped or stored (state §0.445)', () => {
+    const why = (over) => newJobBody({ ...FORM, ...over }, known);
+    for (const over of [{ city: 'Austin' }, { state: 'TX' }, { zip: ' 78701 ' }]) {
+        assert.deepEqual(why(over), { error: 'Street address is required when a city, state or ZIP is entered.' }, `REGRESSION: dropped unsaid — ${JSON.stringify(over)}`);
+    }
+    assert.equal(why({ city: ' ', state: '', zip: null }).error, undefined);
+    for (const durationHrs of ['0', '-1', 0, -2, '0.001']) assert.deepEqual(why({ durationHrs }), { error: 'Duration must be more than 0.' }, String(durationHrs));
+    for (const crewSize of ['0', '-2', 0]) assert.deepEqual(why({ crewSize }), { error: 'Crew size must be 1 or more.' }, String(crewSize));
+    const blank = bodyOf({ durationHrs: '', crewSize: '' });
+    assert.deepEqual([blank.durationMinutes, blank.crewSize], [120, 1], 'blank: as it always was');
+});
+
 // ── what an earlier press's job does not hold ────────────────────────────────
 const sent = bodyOf({ address: '1 Main St', city: 'Austin', zip: '78701', opportunityId: 'opp_1' });
 const { newCustomer: _made, newLocation: _at, ...rest } = sent;
@@ -83,6 +95,13 @@ test('what was corrected after the press that landed is named, by the form’s n
     assert.equal(said({ servicePlanId: 'p1', planDueDate: '2026-09-14' }), notSaved('plan visit'));
     assert.equal(said({ trade: 'hvac', jobType: 'x', durationMinutes: 60, crewSize: 2, scheduledDate: '2026-09-15', minLicense: 'Master', needSkills: ['s'], requiredVehicleType: 'van', equipmentIds: ['Lift'], opportunityId: 'opp_2' }),
         notSaved('job category, job type, duration, crew size, scheduled date, min license, required skills, required vehicle, required equipment, linked opportunity'));
+});
+
+test('the same place written otherwise, or the customer’s own address with the ZIP the form left out, holds what was typed; a ZIP it lacks is named (state §0.445)', () => {
+    const at = (typed, held) => notSavedWords({ ...sent, newLocation: typed }, stored, customer, { id: 'dloc_9', ...held });
+    assert.equal(at({ address: '1  main st', city: 'AUSTIN', state: null, zip: null }, { address: '1 Main St', city: 'Austin', state: 'TX', zip: '78701' }), '', 'REGRESSION: "not saved: job address" over the very address');
+    assert.equal(at({ address: '1 Main St', city: 'Austin', state: null, zip: '78701' }, { address: '1 Main St', city: 'Austin', state: 'TX', zip: null }), notSaved('job address'), 'a ZIP typed that it does not hold');
+    assert.equal(at({ address: '1 Main St', city: 'Austin', state: null, zip: '78702' }, { address: '1 Main St', city: 'Austin', state: 'TX', zip: '78701' }), notSaved('job address'));
 });
 
 test('the customer is judged by what was sent of them', () => {

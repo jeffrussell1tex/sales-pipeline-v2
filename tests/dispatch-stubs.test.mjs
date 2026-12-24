@@ -42,17 +42,16 @@ test('DispatchTab: a refused crew schedule is a banner above the action bar, not
     // Jeff's first schedule was refused pre-flight ("Set a start time before
     // scheduling.") in an 11.5px span, and he read the board as broken (§0.111).
     const s = code(read('src/Tabs/DispatchTab.jsx'));
-    assert.ok(s.includes('                                    Not scheduled — {scheduleError}'), 'the refusal names itself as a refusal');
+    // Its words name themselves a refusal where they are made (state §0.445): run in dispatch-board.test.mjs DB31.
     assert.ok(s.includes('{scheduleError && (\n                                <div role="alert"'), 'a banner, announced — at the top of the crew section, beside the next-step card (§0.115)');
     assert.ok(!s.includes("<span style={{ fontSize: 11.5, color: T.danger, fontWeight: 600, fontFamily: T.sans }}>{scheduleError}</span>"), 'the inline span is gone');
 });
 
 test('DispatchTab: the queue\'s cards and header click through to the job record (Jeff: "these are static right now")', () => {
     const s = code(read('src/Tabs/DispatchTab.jsx'));
-    assert.ok(s.includes("const openJobRecord = (id) => { setOpenJobRequest({ id, at: Date.now() }); setView('jobs'); };"), 'one handler: remember the job, switch to Jobs');
+    // The one handler remembers the job and switches to Jobs, asked first since §0.445 — run, tests/dispatch-forms.test.mjs DF2.
     assert.ok(s.includes('onOpenJob={openJobRecord}'), 'the crew builder receives it');
     assert.ok(s.includes('openJobRequest={openJobRequest}'), 'the Jobs view receives the request');
-    assert.ok(s.includes('        setSelectedId(openJobRequest.id);'), 'and selects that job');
     assert.ok(s.includes("<span onClick={e => { e.stopPropagation(); onOpenJob(j.id); }} title=\"Open the job record\""), 'each card has an Open link that does not also re-select');
     assert.ok(s.includes('Edit job →'), 'the header has the button (relabelled 11 Sep — Jeff: "edit the job\'s details from here via pushing a button")');
 });

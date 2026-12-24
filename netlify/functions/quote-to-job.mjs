@@ -37,11 +37,12 @@ import { randomUUID } from 'node:crypto';
 import { verifyAuth, isTechnician } from './auth.mjs';
 import { dispatchGate } from './_dispatchGate.mjs';
 import { dealAccess } from './_dealAccess.mjs';
-import { serverErrorBody, withNumberRetry, auditAs, CUSTOMER_ACCOUNT_INDEX, violatesIndex, batchLost, rowLock } from './_lib.mjs';
+import { serverErrorBody, withNumberRetry, getCallerName, CUSTOMER_ACCOUNT_INDEX, violatesIndex, batchLost, rowLock } from './_lib.mjs';
+import { streamAudit } from './_auditStream.mjs';
 import { nextJobNumber, normaliseJob } from './dispatch-jobs.mjs';
 import { requestYear } from './_screenDay.mjs';   // a job number's year (state §0.425)
 import { nextCustomerNumber } from './dispatch-customers.mjs';
-import { customerOfDeal, customersAsRead, liveAccountOf, madeNameFor, refusalOf, stillThere } from './_jobDeal.mjs';   // whose job it is, and the hold on making a customer (state §0.444)
+import { auditsWith, customerOfDeal, customersAsRead, liveAccountOf, madeNameFor, refusalOf, stillThere } from './_jobDeal.mjs';   // whose job it is, and the hold on making a customer (state §0.444)
 import { misfitOf } from '../../src/utils/columnFit.js';
 import { quoteCanBecomeJob, jobFromQuote, quoteLineToJobItem, quoteDiscountJobItems, cleanProductTypes } from '../../src/utils/invoices.js';
 import { jobItemToTheCent } from '../../src/utils/invoices.js';   // a held quantity past two places, at the total accepted (state §0.441)
@@ -189,9 +190,10 @@ export const handler = async (event) => {
         // behind it, answered 500 — and every press after was refused "already exists for this quote" over that job, so its
         // lines never came (census-D §2B-C). The numbers are taken inside the retry; one another press took fails the batch
         // whole and is tried again. The job is answered by its own insert — no read after the commit.
-        let written;
+        const callerName = await getCallerName(userId, orgId);
+        let stored;
         try {
-        written = await withNumberRetry(async () => {
+        stored = await withNumberRetry(async () => {
             const customerNumber = customerCreated ? await nextCustomerNumber(orgId) : null;
             const jobNumber = await nextJobNumber(orgId, requestYear(event));
             // One customer for two quotes of one new name (state §0.444): the batch that makes one waits its turn, and lands only
@@ -204,7 +206,7 @@ export const handler = async (event) => {
                     id: customer.id, orgId, customerNumber, name: customer.name,
                     accountId: linkTo,   // the account the deal stands on (state §0.214)
                     customerType: defaultPropertyTypeOf(extra.dispatchPropertyTypes),
-                    tags: JSON.stringify([]),
+                    tags: [],
                     createdAt: now, updatedAt: now,
                 })] : []),
                 db.insert(dispatchJobs).values({
@@ -216,9 +218,7 @@ export const handler = async (event) => {
                     title, description,
                     trade: '', jobType: '',
                     status: 'unscheduled', priority: 'normal', timeSlot: 'anytime',
-                    needSkills: JSON.stringify([]), coTechIds: JSON.stringify([]),
-                    equipmentIds: JSON.stringify([]), assignedEquipmentIds: JSON.stringify([]),
-                    tags: JSON.stringify([]), customFields: JSON.stringify({}),
+                    needSkills: [], coTechIds: [], equipmentIds: [], assignedEquipmentIds: [], tags: [], customFields: {},
                     invoiceStatus: 'none',
                     createdBy: userId ?? null,
                     createdAt: now, updatedAt: now,
@@ -229,8 +229,14 @@ export const handler = async (event) => {
                     orgId, jobId, fromStatus: null, toStatus: 'unscheduled',
                     changedBy: userId ?? null, note: `Job created from quote ${quote.quoteNumber} v${quote.version || 1}`, createdAt: now,
                 }),
+                // Said with what it made, all or none (state §0.445).
+                auditsWith(orgId, userId, callerName, [
+                    customerCreated && { action: 'dispatch_customer.created', entityType: 'dispatch_customer', entityId: customer.id, entityName: customer.name, detail: `from quote ${quote.quoteNumber}` },
+                    { action: 'dispatch_job.created_from_quote', entityType: 'dispatch_job', entityId: jobId, entityName: `${jobNumber} · ${title || 'Untitled'}`,
+                        detail: `from ${quote.quoteNumber} v${quote.version || 1} · ${lineCount} line item${lineCount === 1 ? '' : 's'}${customerCreated ? ' · customer created' : ''}` },
+                ]),
             ]);
-            return made[opening.length + (customerCreated ? 1 : 0)][0];   // past what opens the batch, and the customer when one is made
+            return { written: made[opening.length + (customerCreated ? 1 : 0)][0], audits: made.at(-1) };   // past what opens the batch, and the customer when one is made
         }, { label: 'job or customer number' });
         } catch (raced) {
             // The press it waited for made this quote's job or a customer, or the quote went or is no longer accepted: nothing was
@@ -243,13 +249,8 @@ export const handler = async (event) => {
             throw raced;
         }
 
-        if (customerCreated) await auditAs(orgId, userId, { action: 'dispatch_customer.created', entityType: 'dispatch_customer', entityId: customer.id, entityName: customer.name, detail: `from quote ${quote.quoteNumber}` });
-        await auditAs(orgId, userId, {
-            action: 'dispatch_job.created_from_quote', entityType: 'dispatch_job', entityId: jobId,
-            entityName: `${written.jobNumber} · ${written.title || 'Untitled'}`,
-            detail: `from ${quote.quoteNumber} v${quote.version || 1} · ${lineCount} line item${lineCount === 1 ? '' : 's'}${customerCreated ? ' · customer created' : ''}`,
-        });
-        return reply(201, { job: { ...normaliseJob(written), invoice: null }, customerCreated });
+        await streamAudit(orgId, stored.audits);
+        return reply(201, { job: { ...normaliseJob(stored.written), invoice: null }, customerCreated });
     } catch (err) {
         console.error('quote-to-job error:', err.message);
         return { statusCode: 500, headers, body: serverErrorBody(err, 'quote-to-job') };

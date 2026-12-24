@@ -248,8 +248,8 @@ test('§0.277 THE GUARD: the quote email is claimed before it is sent — the qu
 test("§0.278 THE GUARD: a technician's job update lands only on the job as its check read it — read with its last edit as text, the write claiming it; a miss read again: 404 off the job or gone, 409 'already' with the job when it holds what was sent, else 409 changed", () => {
     const src = read('netlify/functions/dispatch-jobs.mjs');
     const put = between(src, "if (event.httpMethod === 'PUT') {", "if (event.httpMethod === 'DELETE') {");
-    assert.ok(put.includes('const [read] = await db.select({ ...getTableColumns(dispatchJobs), stamp: sql`${dispatchJobs.updatedAt}::text` }).from(dispatchJobs)'), 'read with its last edit as text');
-    assert.ok(put.includes('const stamp = read?.stamp;') && put.includes('const current = read ? (({ stamp: _stamp, ...row }) => row)(read) : null;'), 'the stamp kept off the job the history and the notice read');
+    assert.ok(put.includes('const [read] = await db.select({ ...getTableColumns(dispatchJobs), stamp: sql`${dispatchJobs.updatedAt}::text`, links: LINKS }).from(dispatchJobs)'), 'read with its last edit as text');
+    assert.ok(put.includes('const stamp = read?.stamp;') && put.includes('const current = read ? (({ stamp: _stamp, links: _links, ...row }) => row)(read) : null;'), 'the stamp kept off the job the history and the notice read');
     const tech = between(put, 'if (tech) {', '// Each link it names anew');
     const checkAt = tech.indexOf('if (!techOnJob(currentJob, myTechId)) {');
     const writeAt = tech.indexOf('const [written] = await db.update(dispatchJobs).set(updates)\n                    .where(and(eq(dispatchJobs.id, id), eq(dispatchJobs.orgId, orgId), sql`${dispatchJobs.updatedAt}::text = ${stamp}`)).returning();');
@@ -270,7 +270,7 @@ test("§0.278 THE GUARD: a technician's job update lands only on the job as its 
     const screen = read('src/Tabs/DispatchTab.jsx');
     const mine = between(screen, 'const updateMyJob = async (jobId, patch) => {', '    };\n');
     assert.ok(mine.includes('if (landedBefore(res.status, r.body)) { if (r.body.job) setJobsRaw(prev => prev.map(j => j.id === jobId ? r.body.job : j)); return; }'));
-    assert.ok(mine.includes('if (landedBefore(') && mine.indexOf('if (landedBefore(') < mine.indexOf('throw refusalError(r.words, r.heard);'));
+    assert.ok(mine.includes('if (landedBefore(') && mine.indexOf('if (landedBefore(') < mine.indexOf('throw Object.assign(refusalError(r.words, r.heard), { job:'));
 });
 
 test("§0.278 techPatchHolds: done only when the job as stored holds every field sent — as text, absent as empty; a type-only match (false and none) or any field short is not done; the id is no field; an empty body is never done", async () => {

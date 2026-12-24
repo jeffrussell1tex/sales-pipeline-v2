@@ -4,7 +4,8 @@
 // are creates now: an id this org holds is answered 409 'idInUse' with the row as stored, nothing written, and the screen
 // takes that row (src/utils/createResend.js). §0.291: the five other Dispatch creates too — technicians, vehicles, equipment
 // units, schedule blocks, service plans.
-//   C1-C10  heldCreate, overStored and keptSaid, every shape (C8 decimals, C9 lists and objects, C10 the form's words);
+//   C1-C11  heldCreate, overStored and keptSaid, every shape (C8 decimals, C9 lists and objects, C10 the form's words, C11 one
+//           value of several keys: an address, a span of days, the hours of a day — §0.445);
 //   V1-V12  the customer form (CustomersView) — its state, its effects, its guarded and its save, as they stand in the
 //           source, run over a few lines of hooks with the real helpers and the parent's real list code;
 //   G1-G5   THE GUARD over netlify/functions: each held read by id and org, asked before any link and again after an
@@ -31,6 +32,7 @@ import { listLinksDecided } from '../src/utils/listLinks.js';   // the org's lis
 import { defaultPropertyTypeOf } from '../src/utils/propertyTypes.js';
 import { isRecordId, shapeRefusal } from '../netlify/functions/_inputs.mjs';
 import { isDay } from '../src/utils/dateLocal.js';
+import { hoursRefusal, weekRefusal } from '../src/utils/dayHours.js';
 import { FINISHED_STATUSES } from '../src/utils/customerNotifications.js';
 import { addressesRefused } from '../src/utils/orgIdentity.js';
 import { accountLinkOf } from '../src/utils/dispatchCustomer.js';   // the customer create's blank account (state §0.318)
@@ -209,6 +211,29 @@ test('C9 — a list or an object by what it holds: keys in any order, at any dep
     assert.deepEqual([Object.keys(typed), Object.keys(stored)], [['mon', 'fri'], ['fri', 'mon']]);
 });
 
+test('C11 — overStored: an address, a span of days and the hours of a day are one value each: any key the member\'s, the whole is as typed (§0.445)', () => {
+    const sent = [{ name: 'Acme', serviceAddress: '1 Main St', serviceCity: 'Austin', serviceState: 'TX', serviceZip: '78701', billingAddress: '9 Bank St', billingCity: 'Dallas' }];
+    // The member typed another street; another member has given the customer another address whole.
+    const stored = { ...sent[0], serviceAddress: '5 Dock Rd', serviceCity: 'Waco', serviceZip: '76701', billingCity: 'Plano' };
+    const typed = { ...sent[0], serviceAddress: '2 Oak Ave' };
+    const r = overStored(typed, stored, sent);
+    assert.deepEqual(['serviceAddress', 'serviceCity', 'serviceState', 'serviceZip'].map((k) => r.draft[k]), ['2 Oak Ave', 'Austin', 'TX', '78701'],
+        'REGRESSION: the street of one address beside the city of another');
+    assert.deepEqual(r.mine.sort(), ['serviceAddress', 'serviceCity', 'serviceState', 'serviceZip'], 'the whole of it is what the next Save sends');
+    assert.equal(r.draft.billingCity, 'Plano', 'the other address is its own value: as stored');
+    // None of it the member's: as stored, whole.
+    assert.deepEqual(overStored(sent[0], stored, sent).draft, stored);
+    // A billing address, a job's address, days, hours.
+    assert.deepEqual(over({ billingAddress: '9 Bank St', billingCity: 'Waco', billingState: '', billingZip: '' }, { billingAddress: '4 Elm', billingCity: 'Plano', billingState: 'TX', billingZip: '75001' }, [{ billingAddress: '9 Bank St', billingCity: 'Dallas' }])[0],
+        { billingAddress: '9 Bank St', billingCity: 'Waco', billingState: '', billingZip: '' });
+    assert.deepEqual(over({ address: '1 Main', city: 'Waco', state: null, zip: null }, { address: '4 Elm', city: 'Austin', state: 'TX', zip: '78701' }, [{ address: '1 Main', city: 'Austin' }])[0], { address: '1 Main', city: 'Waco', state: null, zip: null });
+    assert.deepEqual(over({ startDate: '2026-12-01', endDate: '2026-12-05' }, { startDate: '2027-01-04', endDate: '2027-01-08' }, [{ startDate: '2026-12-01', endDate: '2026-12-03' }]),
+        [{ startDate: '2026-12-01', endDate: '2026-12-05' }, ['endDate', 'startDate'], true], 'REGRESSION: a time off that ends before it starts');
+    assert.deepEqual(over({ allDay: true, startTime: null, endTime: null }, { allDay: false, startTime: '08:00', endTime: '12:00' }, [{ allDay: false, startTime: '08:00', endTime: '12:00' }])[0], { allDay: true, startTime: null, endTime: null });
+    // Only what the form holds: a key it does not send stays as stored.
+    assert.deepEqual(over({ endDate: '2026-12-05' }, { startDate: '2027-01-04', endDate: '2027-01-08' }, [{ endDate: '2026-12-03' }])[0], { startDate: '2027-01-04', endDate: '2026-12-05' });
+});
+
 test('C10 — keptSaid: what a form taken over says, its subject first; no screen types its own', () => {
     assert.equal(keptSaid('The customer'), EDIT_WORDS);
     assert.equal(keptSaid('The plan'), 'The plan was already created by an earlier press. What you changed since is in the form, not saved yet — Save to keep it.');
@@ -254,7 +279,7 @@ const VIEW_PROPS = (() => {
     return Object.fromEntries(uses[0].attributes.map((a) => [a.name.name, a.value?.expression]));
 })();
 const parentOnSaved = (setCustomers) => new Function('setCustomers', 'setJobs', 'boardJobOf', `return ${textOf(VIEW_PROPS.onSaved)};`)(setCustomers, () => {}, () => ({}));   // moved in §0.444: the board's cards of that customer follow (tests/dispatch-board.test.mjs DB6)
-const parentOnSaid = (setCreateSaid) => new Function('setCreateSaid', `return ${textOf(VIEW_PROPS.onSaid)};`)(setCreateSaid);
+const parentOnSaid = (sayAbove) => new Function('sayAbove', `return ${textOf(VIEW_PROPS.onSaid)};`)(sayAbove);
 
 const answerOf = (status, body) => ({ ok: status >= 200 && status < 300, status, json: async () => (body === undefined ? JSON.parse('<html>') : clone(body)) });
 const inUse = (customer) => answerOf(409, { error: 'That customer id is already in use.', code: 'idInUse', customer });
@@ -291,7 +316,7 @@ const mountView = ({ customers = [], confirms = true } = {}) => {
         draftIsDirty, UNSAVED_MSG: UNSAVED,
         dbFetch: (url, init) => { did.sent.push([init.method, url, JSON.parse(init.body)]); return new Promise((res, rej) => { waiting = { res, rej }; }); },
         requestOrg: () => org.now, stillOrg: (asked) => asked === org.now,
-        techChanges,
+        techChanges, useRecordGuard: () => () => {},   // the leave guard: run in tests/dispatch-forms.test.mjs
         writeRefusalOf, refusalError, alreadySaid, unknownOf, thrownSaid, heldCreate, overStored, keptSaid,   // Moved in §0.291: the form's words are keptSaid's
     };
     const component = new Function(...Object.keys(env), VIEW_FN)(...Object.values(env));
@@ -443,7 +468,7 @@ test('V5 — held, standing otherwise and nothing typed since: the row as stored
     await m.press();
     await m.answer(inUse(stored));
     assert.deepEqual([m.did.saved, m.props.customers, m.v.draft, m.v.editing, m.v.selectedId], [[stored], [stored], null, false, body.id]);
-    assert.deepEqual(m.did.said, [{ text: alreadySaid('The customer', 'created') }]);
+    assert.deepEqual(m.did.said, [{ text: `Acme: ${alreadySaid('The customer', 'created')}` }]);   // named since §0.445
     assert.deepEqual([m.v.status, m.v.unproven.current, m.did.sent.length], [{ kind: 'ok', msg: 'Saved.' }, {}, 2]);
 });
 
@@ -526,10 +551,11 @@ test('V8 — held with the view gone: the row joins the list and the banner says
         assert.deepEqual([m.props.customers, m.did.sent.length], [[stored], 2]);
         return m.did.said;
     };
-    assert.deepEqual(await run('two', {}), [{ text: GONE_WORDS }]);
-    assert.deepEqual(await run('two', { notes: 'theirs' }), [{ text: GONE_WORDS }]);
-    assert.deepEqual(await run(null, { notes: 'theirs' }), [{ text: alreadySaid('The customer', 'created') }]);
-    assert.deepEqual(await run(null, {}), []);
+    // Since §0.445 each names its customer, and one that landed as sent is said too: they left before its answer.
+    assert.deepEqual(await run('two', {}), [{ text: `Acme: ${GONE_WORDS}` }]);
+    assert.deepEqual(await run('two', { notes: 'theirs' }), [{ text: `Acme: ${GONE_WORDS}` }]);
+    assert.deepEqual(await run(null, { notes: 'theirs' }), [{ text: `Acme: ${alreadySaid('The customer', 'created')}` }]);
+    assert.deepEqual(await run(null, {}), [{ text: 'Acme: Saved.' }]);
 });
 
 test('V9 — after an org switch the answer changes nothing: held, landed, refused or unreadable — RUN', async () => {
@@ -723,7 +749,7 @@ const CREATES = [
         asks: 'if (!isRecordId(data?.id) ||', list: null, own: ['locationRowOf'], number: null, words: 'That location id is already in use.', first: "await auditAs(orgId, auth.userId, { action: 'dispatch_location.created'" },
     // §0.291's five.
     { what: 'technician', ...TECHS, held: 'heldTechnician', table: 'dispatchTechnicians', key: 'technician', normalise: 'normalise', made: 'inserted', links: 'const linked = await checkLinks(TECH_LINKS, data, null, orgId);',
-        asks: 'if (!isRecordId(data?.id)) return { statusCode: 400,', list: 'TECH_LINKS', own: ['techName', 'loginOf', 'memberIdOf', 'TECH_SHAPES'], after: ['read'],
+        asks: 'if (!isRecordId(data?.id)) return { statusCode: 400,', list: 'TECH_LINKS', own: ['techName', 'loginOf', 'memberIdOf', 'TECH_SHAPES', 'weekWrong'], after: ['read'],
         between: ['const login = await loginOf(orgId, data.id, data, null);', 'if (login.status) return { statusCode: login.status, headers, body: JSON.stringify({ error: login.error, field: login.field }) };', 'const memberId = await memberIdOf(orgId, row.userId);'],
         number: null, words: 'That technician id is already in use.', first: "await auditAs(orgId, userId, { action: 'dispatch_technician.created'," },
     { what: 'vehicle', ...VEHICLES, held: 'heldVehicle', table: 'dispatchVehicles', key: 'vehicle', normalise: 'normalise', made: 'inserted', links: 'const linked = await checkLinks(VEHICLE_LINKS, data, null, orgId);',
@@ -731,7 +757,7 @@ const CREATES = [
     { what: 'equipment', ...EQUIPMENT, held: 'heldEquipment', table: 'dispatchEquipment', key: 'item', normalise: 'normalise', made: 'inserted', links: 'const linked = await checkLinks(EQUIPMENT_LINKS, data, null, orgId);',
         asks: 'if (!isRecordId(data?.id)) return { statusCode: 400,', list: 'EQUIPMENT_LINKS', number: null, words: 'That equipment id is already in use.', first: "await auditAs(orgId, auth.userId, { action: 'dispatch_equipment.created'," },
     { what: 'block', ...BLOCKS, held: 'heldBlock', table: 'dispatchScheduleBlocks', key: 'block', normalise: 'normalise', made: 'inserted', links: 'const linked = await checkLinks(BLOCK_LINKS, data, null, orgId);',
-        asks: 'if (!isRecordId(data?.id)) return { statusCode: 400,', list: 'BLOCK_LINKS', own: ['noType', 'typeRequired', 'typeUnstorable', 'dayRefusal', 'endsFirst', 'hoursOf'], number: null, words: 'That block id is already in use.', first: "await auditAs(orgId, userId, { action: 'dispatch_block.created'," },
+        asks: 'if (!isRecordId(data?.id)) return { statusCode: 400,', list: 'BLOCK_LINKS', own: ['noType', 'typeRequired', 'typeUnstorable', 'dayRefusal', 'endsFirst', 'hoursOf', 'hoursBackwards'], number: null, words: 'That block id is already in use.', first: "await auditAs(orgId, userId, { action: 'dispatch_block.created'," },
     { what: 'plan', ...PLANS, held: 'heldPlan', table: 'dispatchServicePlans', key: 'plan', normalise: 'normalise', made: 'inserted', links: 'const linked = await checkLinks(PLAN_LINKS, data, null, orgId);',
         asks: 'if (!isRecordId(data?.id)) return { statusCode: 400,', list: 'PLAN_LINKS', own: ['DISCOUNT_REFUSED', 'CADENCE_DAYS', 'CADENCE_VISITS', 'deriveInterval', 'deriveVisits'],
         between: ["if (percentRefused(data.discountPercent, null)) return { statusCode: 400, headers, body: JSON.stringify({ error: DISCOUNT_REFUSED, field: 'discountPercent' }) };"],
@@ -877,6 +903,7 @@ test('G2 — THE GUARD: the held id is asked before any link, the insert names i
     }
     assert.deepEqual(inserts.sort(), ['dispatch-customers.mjs dispatchCustomers values.onConflictDoNothing.returning', 'dispatch-customers.mjs dispatchServiceLocations values.onConflictDoNothing.returning',
         'dispatch-equipment.mjs dispatchEquipment values.onConflictDoNothing.returning', 'dispatch-jobs.mjs dispatchCustomers values', 'dispatch-jobs.mjs dispatchJobs values.returning', 'dispatch-jobs.mjs dispatchServiceLocations values',
+        'dispatch-jobs.mjs dispatchServiceLocations values.returning',   // an edited job's own address, in its batch under a fresh id (state §0.445)
         'dispatch-schedule-blocks.mjs dispatchScheduleBlocks values.onConflictDoNothing.returning', 'dispatch-service-plans.mjs dispatchServicePlans values.onConflictDoNothing.returning',
         'dispatch-technicians.mjs dispatchTechnicians values.onConflictDoNothing.returning', 'dispatch-vehicles.mjs dispatchVehicles values.onConflictDoNothing.returning', 'quote-to-job.mjs dispatchCustomers values', 'quote-to-job.mjs dispatchJobs values.returning']);
 });
@@ -915,6 +942,7 @@ const runPost = async (c, { body, heldReads = [], madeRows, linksAnswer = { set:
         wordsRefused, TECH_WORDS, VEHICLE_WORDS, EQUIP_WORDS, JOB_WORDS, PLAN_WORDS, plannedVehicleImports: () => [],   // Dispatch's fixed words (state §0.443)
         addressesRefused, ADDRESSES: [['contactEmail', 'Email']],   // an address named anew (state §0.430)
         shapeRefusal, isDay, FINISHED_STATUSES,   // a create's lists, days and finish (state §0.439)
+        hoursRefusal, weekRefusal,   // hours whose end is after their start (state §0.445)
         isRecordId, fitRefusal: () => null,   // likewise (state §0.419): what a row may hold is tests/create-inputs.test.mjs's, over the real tables
         checkLinks: async (l, d, stored, org) => { log.push(['links', l, stored, org]); return linksAnswer; },
         accountTaken: async (org, acc) => { log.push(['account', acc]); return null; }, takenReply: () => ({ statusCode: 409, taken: true }),
@@ -1017,7 +1045,9 @@ test("G4 — §0.291's five, RUN: what each refuses with nothing written, and th
     assert.deepEqual(linked.log.filter(([k]) => k === 'read').map(([, t, w]) => [t, w]), [['users', ['and', ['users.org_id', 'org_a'], ['users.id', 'usr_1']]],
         ['dispatchTechnicians', ['and', ['dispatchTechnicians.org_id', 'org_a'], ['dispatchTechnicians.user_id', 'user_tess'], ['dispatchTechnicians.id', '!=', 'x1']]],
         ['users', ['and', ['users.org_id', 'org_a'], ['users.clerk_user_id', 'user_tess']]]]);
-    assert.deepEqual(row(linked).workingHours, JSON.stringify(defaultWorkWeek()), 'rostered from the start');
+    assert.deepEqual(row(linked).workingHours, defaultWorkWeek(), 'rostered from the start, the week as a value and not JSON text of one (moved in §0.445)');
+    const backwards = await runPost(T, { body: { ...BODIES.technician, workingHours: { mon: { start: '17:00', end: '08:00' } } } });
+    assert.deepEqual([backwards.answer.statusCode, backwards.said.field, backwards.said.error, row(backwards)], [400, 'workingHours', 'Monday: the end time must be after the start time.', undefined], 'REGRESSION — a shift that ends before it starts stored (§0.445)');
     for (const none of [{ userId: undefined }, { userId: null }, { userId: '' }]) {
         const r = await runPost(T, { body: { ...BODIES.technician, ...none } });
         assert.deepEqual([...kinds(r), row(r).userId, r.said.technician.memberId], [201, null, ['held', 'links', 'insert', 'audit'], null, null]);
@@ -1053,6 +1083,8 @@ test("G4 — §0.291's five, RUN: what each refuses with nothing written, and th
         const r = row(await runPost(B, { body: { ...BODIES.block, ...sent } }));
         assert.deepEqual([r.allDay, r.startTime, r.endTime], stored, `REGRESSION — ${JSON.stringify(sent)}: a block partial with no hours blocks nothing`);
     }
+    const turned = await runPost(B, { body: { ...BODIES.block, allDay: false, startTime: '14:00', endTime: '09:00' } });
+    assert.deepEqual([turned.answer.statusCode, turned.said.field, turned.said.error, row(turned)], [400, 'endTime', 'The end time must be after the start time.', undefined], 'REGRESSION — a time off that ends before it starts stored (§0.445)');
     // Its type (state §0.322): one is named, asked as a link with the technician; none is a 400 naming the field — never stored 'pto'. A held block is asked nothing.
     for (const none of [{ blockType: undefined }, { blockType: null }, { blockType: '' }]) {
         const r = await runPost(B, { body: { ...BODIES.block, ...none } });
@@ -1074,10 +1106,10 @@ test('G5 — THE GUARD: every screen that reads a create that had landed names t
     }
     assert.deepEqual(calls.sort(), ["DispatchServicePlansDetail.jsx 'plan' draft.id",
         "DispatchTab.jsx 'block' blk.id", "DispatchTab.jsx 'customer' draft.id", "DispatchTab.jsx 'job' body.id",   // moved in §0.444: New Job makes its customer and address with the job
-        "DispatchTab.jsx 'location' locId", "DispatchTab.jsx 'technician' draft.id",
+        "DispatchTab.jsx 'technician' draft.id",   // §0.445: an address goes with its job — no screen makes one of its own
         "DispatchVehiclesDetail.jsx 'item' eDraft.id", "DispatchVehiclesDetail.jsx 'vehicle' vDraft.id", 'DispatchVehiclesDetail.jsx key row.id']);
     const named = new Set(calls.map((c) => c.match(/'(\w+)'/)?.[1]).filter(Boolean));
-    assert.deepEqual([...named].sort(), CREATES.map((c) => c.key).sort(), 'REGRESSION — a key no function answers: the create that landed is never read');
+    assert.deepEqual([...named].sort(), CREATES.map((c) => c.key).filter((k) => k !== 'location').sort(), 'REGRESSION — a key no function answers: the create that landed is never read');
     // The import's two: by the key of the table each row went to.
     const FLEET = read('src/Tabs/settings/dispatch/DispatchVehiclesDetail.jsx');
     const imports = [];

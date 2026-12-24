@@ -203,6 +203,44 @@ test("§0.444 a deal named over a customer another member moved since the read i
     assert.deepEqual([j.customerId, j.opportunityId], [TWO[1], DEAL]);
 });
 
+// The links a save names are held whole since §0.445, not that pair alone: one the job held when it was read is never asked
+// again, so a technician another member took off the job — and deleted — was put back on it by a screen that had not seen it.
+test("§0.445 a technician taken off the job and deleted since the read, sent back by a stale screen, is asked again: refused, nothing written; a link moved that the save does not name is no matter to it", async () => {
+    const id = await seed('link', 'scheduled'), gone = 'tech_itest_dispatch_race_gone';
+    await db.insert(dispatchTechnicians).values({ id: gone, orgId: A, firstName: 'Itest', lastName: 'Gone' });
+    await otherMove(id, { assignedTechId: gone })();
+    ranAtRead = false;
+    armedAtRead = async () => {
+        await otherMove(id, { assignedTechId: null })();
+        await db.delete(dispatchTechnicians).where(and(eq(dispatchTechnicians.id, gone), eq(dispatchTechnicians.orgId, A))).execute();
+    };
+    const res = await put(A, { id, title: 'Back on', assignedTechId: gone, coTechIds: [] });
+    assert.equal(ranAtRead, true);
+    assert.deepEqual([res.statusCode, JSON.parse(res.body).field], [404, 'assignedTechId'], res.body);
+    const j = await jobOf(id);
+    assert.deepEqual([j.assignedTechId, j.title], [null, 'Job link'], 'REGRESSION: a job on a technician that is gone');
+    ranAtRead = false;
+    armedAtRead = otherMove(id, { assignedTechId: TECHS[0] });
+    const beside = await put(A, { id, title: 'Renamed' });
+    assert.deepEqual([ranAtRead, beside.statusCode, (await jobOf(id)).assignedTechId], [true, 200, TECHS[0]], beside.body);
+});
+
+// The reserved units, seen as the crew is (state §0.445): one member's pick over another's gave a unit away unsaid.
+test("§0.445 units reserved by another member since the screen loaded the job: refused in words, staged at the read, and not; their order is no change", async () => {
+    for (const staged of [true, false]) {
+        const id = await seed(`units_${staged ? 'raced' : 'plain'}`, 'scheduled');
+        const other = otherMove(id, { assignedEquipmentIds: ['eq_race_1', 'eq_race_2'] });
+        ranAtRead = false;
+        if (staged) armedAtRead = other; else await other();
+        const res = await put(A, { id, assignedEquipmentIds: [], fromUnits: [] });
+        assert.equal(ranAtRead, staged);
+        assert.deepEqual([res.statusCode, JSON.parse(res.body).code, JSON.parse(res.body).error], [409, 'stale', 'This job’s reserved equipment changed since this screen loaded it. Nothing was saved.'], res.body);
+        assert.deepEqual((await jobOf(id)).assignedEquipmentIds, ['eq_race_1', 'eq_race_2'], 'REGRESSION: the units another member reserved given away');
+        const seen = await put(A, { id, assignedEquipmentIds: ['eq_race_1'], fromUnits: ['eq_race_2', 'eq_race_1'] });
+        assert.equal(seen.statusCode, 200, seen.body);
+    }
+});
+
 test('§0.285 two office moves sent at once to en route: one move recorded, the customer told once (two live requests; the lock itself is proven below)', async () => {
     const id = await seed('both', 'scheduled');
     mails.length = 0;
@@ -264,7 +302,7 @@ test('§0.285 an office save sent while another write holds the job waits for it
     assert.equal(onTheWay(), 0, 'REGRESSION: the customer told again that their technician is on the way');
 });
 
-test("§0.285 two notices at once on one job keep one status link and both trail entries; the trail stays JSON text, read back as the list", async () => {
+test("§0.285 two notices at once on one job keep one status link and both trail entries; the trail is kept as the list it is", async () => {
     const id = await seed('notice', 'unscheduled');
     // The job as both callers' writes answered it: no link yet, no trail — each notice decided on this same row.
     const written = await jobOf(id);
@@ -284,12 +322,17 @@ test("§0.285 two notices at once on one job keep one status link and both trail
     assert.ok(Array.isArray(job.customerNotifications), 'read back as the list');
     assert.deepEqual(job.customerNotifications.map((e) => e.by).sort(), ['One', 'One', 'Two', 'Two'], 'REGRESSION: one notice\'s entries lost from the trail (email and text each)');
     const [{ t }] = (await db.execute(sql`select jsonb_typeof(customer_notifications) as t from dispatch_jobs where id = ${id} and org_id = ${A}`)).rows;
-    assert.equal(t, 'string', 'kept as the app stores it: JSON text in the jsonb column');
+    assert.equal(t, 'array', 'REGRESSION: the trail kept as JSON text inside its jsonb column (state §0.445)');
     // A later notice appends to it, the earlier entries kept.
     await notifyCustomer({ orgId: A, before: { ...scheduled, status: 'scheduled' }, after: { ...scheduled, status: 'en_route', publicToken: job.publicToken }, actorName: 'Three' });
     const job2 = await jobOf(id);
     assert.deepEqual(job2.customerNotifications.map((e) => e.by), [...job.customerNotifications.map((e) => e.by), 'Three', 'Three']);
     assert.equal(job2.publicToken, job.publicToken, 'the link kept for the life of the job');
+    // A trail from before §0.445, held as JSON text: the next notice's entries go after it, and the column holds the list.
+    await db.execute(sql`update dispatch_jobs set customer_notifications = to_jsonb(customer_notifications::text) where id = ${id} and org_id = ${A}`);
+    await notifyCustomer({ orgId: A, before: scheduled, after: { ...scheduled, status: 'en_route', publicToken: job.publicToken }, actorName: 'Four' });
+    const kept = (await db.execute(sql`select jsonb_typeof(customer_notifications) as t from dispatch_jobs where id = ${id} and org_id = ${A}`)).rows[0].t;
+    assert.deepEqual([(await jobOf(id)).customerNotifications.map((e) => e.by), kept], [[...job2.customerNotifications.map((e) => e.by), 'Four', 'Four'], 'array'], 'REGRESSION: a trail held as text lost its entries');
 });
 
 // The review: a trail stored as JSON text that is no list (a restored file's) made the append's cast throw, and every later
@@ -346,7 +389,7 @@ test("§0.286 a status move from a status the job no longer holds writes nothing
     assert.equal(res.statusCode, 409, res.body);
     assert.equal(said(res).code, 'stale');
     assert.equal(said(res).job.status, 'en_route', 'the job as stored, for the screen to show');
-    assert.equal(said(res).error, 'This job is en route now — it changed since you opened it. Nothing was saved.');
+    assert.equal(said(res).error, 'This job is en route now — it changed since this screen loaded it. Nothing was saved.');
     assert.equal((await jobOf(id)).status, 'en_route', 'REGRESSION: a screen behind the move wrote its status back');
     assert.deepEqual(await movesOf(id), [], 'no move recorded');
     assert.equal(mails.length, 0, 'the customer told nothing');
@@ -484,7 +527,7 @@ test("§0.289 an appointment sent over a reschedule another member made since wr
 test("§0.289 a crew sent over another crew given since writes nothing — 409 'stale'; the crew held as a list, as JSON text and as none compares as the crew it is", async () => {
     const id = await seed('crew', 'scheduled');
     const [lead, co] = TECHS;
-    await otherMove(id, { assignedTechId: lead, coTechIds: JSON.stringify([co]) })();   // as the app writes it: JSON text in the jsonb column
+    await otherMove(id, { assignedTechId: lead, coTechIds: JSON.stringify([co]) })();   // as the app wrote it until §0.445: JSON text in the jsonb column
     const stale = await put(A, { id, assignedTechId: co, coTechIds: [], fromCrew: NO_CREW });
     assert.equal(stale.statusCode, 409, stale.body);
     assert.equal(said(stale).code, 'stale');
@@ -535,7 +578,7 @@ test("§0.289 a press names all it relied on: a crew for a time another member h
         ['time', { scheduledDate: '2026-12-04' }, 'This job’s time changed since this screen loaded it. Nothing was saved.'],
         ['crew', { assignedTechId: TECHS[1] }, 'This job’s crew changed since this screen loaded it. Nothing was saved.'],
         ['both', { scheduledDate: '2026-12-04', assignedTechId: TECHS[1] }, 'This job’s time and crew changed since this screen loaded it. Nothing was saved.'],
-        ['status', { status: 'en_route', scheduledDate: '2026-12-04' }, 'This job is en route now — it changed since you opened it. Nothing was saved.'],
+        ['status', { status: 'en_route', scheduledDate: '2026-12-04' }, 'This job is en route now — it changed since this screen loaded it. Nothing was saved.'],
     ];
     for (const [tag, moved, words] of cases) {
         const id = await seed(`press_${tag}`, 'scheduled');

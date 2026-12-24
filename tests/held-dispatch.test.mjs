@@ -80,7 +80,7 @@ test('HD2 a technician linked to a member this page has not loaded is not "No lo
 // ── Jobs ─────────────────────────────────────────────────────────────────────
 
 const JOB = { id: 'j1', title: 'Tune-up', status: 'unscheduled', priority: 'normal', timeSlot: 'anytime', needSkills: [], durationMinutes: 120, crewSize: 1 };
-const jobs = (rows) => shown('JobsView', { jobsRaw: rows, customers: [], techs: [], skills: [], licenseLevels: [], categories: [], jobTypes: [] }, rows[0]);
+const jobs = (rows) => shown('JobsView', { jobsRaw: rows, customers: [], techs: [], skills: [], licenseLevels: [], categories: [], jobTypes: [], kept: new Map() }, rows[0]);
 
 test('HD3 a job\'s status, priority and time window off their lists are drawn as themselves; an untouched Save sends none', async () => {
     const { screen, sent } = jobs([{ ...JOB, status: 'requires_follow_up', priority: 'asap', timeSlot: 'dawn' }]);
@@ -174,7 +174,7 @@ const crewTech = (id, name, more = {}) => ({ id, name, status: 'active', dispatc
 const builder = (raw, props = {}) => {
     const job = B.boardJobOf({ ...JOB, ...raw }, [{ id: 'c1', name: 'Acme', preferredTechId: props.preferred || null }]);
     return shown('CrewBuilderView', { jobs: [job], techs: [], allTechs: [], skills: SKILLS, equipUnits: [], vehicles: [], blocks: [], blockTypes: [], licenses: [], selectedJobId: 'j1',
-        onSelectJob: noop, onBack: noop, onScheduled: noop, onHeld: noop, onAdopt: noop, onCreateBridgeJob: noop, onOpenJob: noop, ...props }, { ...JOB, ...raw });
+        kept: new Map(), onSelectJob: noop, onBack: noop, onScheduled: noop, onHeld: noop, onAdopt: noop, onCreateBridgeJob: noop, onOpenJob: noop, ...props }, { ...JOB, ...raw });
 };
 
 test('HD9 a held crew the filter hides is named by name, in the builder and in what a hold hands the Audit log; one gone is said', async () => {

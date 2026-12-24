@@ -533,6 +533,7 @@ test('THE GUARD (graft 3): every stored maker or rep name is read past the calle
         'export-schedules.mjs': [1, 'a Run now\'s byName, a label the run\'s audit row carries beside the Clerk id'],
         'merge.mjs': [1, 'the merge log\'s names, read to show'],
         'opportunities.mjs': [3, 'the Slack movers (posted, not stored) and the people op\'s caller (ids, an email label)'],
+        'quote-to-job.mjs': [1, 'the audit rows\' userName, a label beside the userId (state §0.445)'],
         'quotes.mjs': [1, 'the approval notice\'s actor, sent, not stored'],
         'settings.mjs': [1, 'the audit row\'s userName'],
         'user-role.mjs': [1, 'the audit row\'s userName'],

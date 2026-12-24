@@ -1,6 +1,7 @@
 import { db } from '../../db/index.js';
-import { dispatchJobs, dispatchCustomers, dispatchTechnicians, settings } from '../../db/schema.js';
+import { dispatchJobs, dispatchCustomers, dispatchServiceLocations, dispatchTechnicians, settings } from '../../db/schema.js';
 import { eq, and } from 'drizzle-orm';
+import { placeShown } from '../../src/utils/jobAddress.js';
 import { esc, whenText, customerStatusLabel, statusLinkExpired } from '../../src/utils/customerNotifications.js';
 
 // dispatch-status.mjs — the customer's public job-status page (state §0.111,
@@ -82,8 +83,14 @@ export const handler = async (event) => {
             : [];
 
         const company = srow?.extra?.companyDisplayName || srow?.companyName || 'Your service provider';
-        const address = cust ? [cust.serviceAddress || cust.billingAddress, cust.serviceCity || cust.billingCity, cust.serviceState || cust.billingState]
-            .filter(Boolean).join(', ') : '';
+        // Where the visit goes (state §0.445): the job's own address, else its customer's — one address whole, the street of one
+        // stood beside the city of another. Never the gate code or the notes of it: the page is public.
+        const [location] = job.locationId
+            ? await db.select().from(dispatchServiceLocations)
+                .where(and(eq(dispatchServiceLocations.id, job.locationId), eq(dispatchServiceLocations.orgId, job.orgId)))
+            : [];
+        const where = placeShown(location, cust);
+        const address = [where.address, where.city, where.state].filter(Boolean).join(', ');
         const rows = [
             ['When',       whenText(job)],
             ['Technician', tech ? tech.firstName : 'To be assigned'],

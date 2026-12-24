@@ -657,6 +657,7 @@ One commit per verified batch; doc patch in the same commit.
   (`GET dispatch-jobs?dealCustomers=`) before any customer is made, never
   from its own lists (guide §18b152).
 - New Job is one request: the job, its history, and the customer and address it makes in one batch, the customer decided by the server (`customerOfDeal`, _jobDeal.mjs), one id per open form; a technician's hours are counted when drawn (`hoursInWeek`), a week-board drop is `planWeekDrop`'s; a condition left out of `and(…)` is `undefined`, never null (§0.444, guide §18b256; THE GUARD, tests/job-create.test.mjs, tests/dispatch-board.test.mjs, tests/row-matrix.test.mjs).
+- An office save of a job is one request through `pressJob` (src/utils/jobSend.js), its address in it and changed for that job alone (`newLocation`, `fromAddress`), its reserved units named (`fromUnits`); where a visit goes is `placeShown` (src/utils/jobAddress.js); Dispatch's views ask through the leave guard (`leaveView`), and a technician's note is sent only when typed, with what it was typed over (§0.445, guide §18b257; THE GUARD, tests/job-office-put.test.mjs, tests/dispatch-seam.test.mjs, tests/dispatch-forms.test.mjs, tests/tech-page.test.mjs).
 - A merge's Undo (`merge.mjs`; the rule in `src/utils/mergeUndo.js`) puts
   back only what still holds what the merge wrote — a deal's account id
   and name together, the survivor's restored name cascaded by account id

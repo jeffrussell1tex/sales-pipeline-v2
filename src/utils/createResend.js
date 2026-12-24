@@ -19,12 +19,18 @@ const same = (k, a, b) => {
     return x === y || (DECIMALS.has(k) && !!x && !!y && Number(x) === Number(y));
 };
 
+// The keys that are one value (state §0.445): an address, a span of days, the hours of a day. Judged key by key, the street the
+// member typed since stood beside the city another member had stored — an address nobody chose, one Save away.
+const WHOLE = [['serviceAddress', 'serviceCity', 'serviceState', 'serviceZip'], ['billingAddress', 'billingCity', 'billingState', 'billingZip'],
+    ['address', 'city', 'state', 'zip'], ['startDate', 'endDate'], ['allDay', 'startTime', 'endTime']];
+
 /**
  * A new record's form whose create had landed: the record as stored, with what the member changed since over it. `sent` —
  * every body sent under the id whose answer proved nothing; any of them may be the one stored (one a body left out was sent
  * as none). A field typed otherwise than stored is the member's change since when no body held what is typed, or a body
  * held what is stored (a later press that carried the change wrote nothing: the first is the one stored). Any other is as
- * stored: another member's or the server's since. Never written by itself: the form shows it, and its next Save sends it.
+ * stored: another member's or the server's since. A value of several keys (WHOLE) is the member's whole, as typed, when any key
+ * of it is. Never written by itself: the form shows it, and its next Save sends it.
  * → { draft, mine: [the fields changed since], differs: whether the form shows anything but the record as stored }
  */
 export function overStored(typed, stored, sent = []) {
@@ -36,6 +42,7 @@ export function overStored(typed, stored, sent = []) {
         differs = true;
         if (sent.length && (!sent.some((b) => same(k, b?.[k], typed[k])) || sent.some((b) => same(k, b?.[k], stored?.[k])))) { draft[k] = typed[k]; mine.push(k); }
     }
+    for (const g of WHOLE) if (g.some((k) => mine.includes(k))) for (const k of g) if (k in typed && !mine.includes(k)) { draft[k] = typed[k]; mine.push(k); }
     return { draft, mine, differs };
 }
 

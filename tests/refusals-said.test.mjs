@@ -663,21 +663,21 @@ const SWEPT = srcFiles();
 // scan cannot see — an ok read through a `.filter` (§0.248, docs/design/refusal-sweep Part 11) — names its `check`: the
 // words, in order, that must stand before the read in the function that reads it. Naming alone would let a change that
 // drops the real check pass (namedCheckMissing, below).
-const LOAD_ALL_CHECK = ['.filter(([, r]) => !r.ok);', 'if (failed.length) {', 'throw new Error('];
-const LOAD_ALL_WHY = 'DispatchTab\'s load: its eight lists checked first through `failed` (a `.filter` of the answers not ok), each refusal said in the server\'s words — the scan sees no plain `res.ok`';
+const LOAD_ALL_CHECK = ['.filter(([, r]) => r && !r.ok);', 'if (failed.length) throw await listsRefused(failed);'];
+const LOAD_ALL_WHY = 'DispatchTab\'s load: its nine lists checked first through `failed` (a `.filter` of the answers not ok; a technician is asked for four, §0.445), each refusal said in the server\'s words — the scan sees no plain `res.ok`';
 // Since §0.411 (the path rule): Dispatch's creates an earlier press may have landed — `held`, set only inside
 // `if (!res.ok)`, which throws or returns unless it is; the body is read only where nothing is held.
 const HELD_WHY = 'a create: a refused answer throws unless it hands back what an earlier press made (heldCreate), and then no body is read — the scan does not follow `held`';
 const PLANS_CHECK = ['.filter(([, r]) => !r.ok);', 'if (bad.length) {', 'throw new Error('];
 const BODY_FIRST = [
-    ...['techsRes', 'vehiclesRes', 'equipRes', 'custsRes', 'jobsRes', 'blocksRes', 'plansRes', 'visitsRes'].map((r) => (
-        { file: 'src/Tabs/DispatchTab.jsx', text: `${r}.json(),`, why: LOAD_ALL_WHY, check: LOAD_ALL_CHECK })),
+    ...['techsRes', 'custsRes', 'jobsRes', 'blocksRes'].map((r) => `${r}.json(),`).concat(['vehiclesRes', 'equipRes', 'plansRes', 'visitsRes', 'locsRes'].map((r) => `${r} ? ${r}.json() : {},`)).map((text) => (
+        { file: 'src/Tabs/DispatchTab.jsx', text, why: LOAD_ALL_WHY, check: LOAD_ALL_CHECK })),
     { file: 'src/Tabs/DispatchTab.jsx', text: 'const data = held ? {} : await res.json().catch(() => ({}));   // landed: an answer that cannot be read keeps the copy sent',
         why: `a customer's save — ${HELD_WHY}`, check: ['let held = null;', 'if (!res.ok) {', 'heldCreate(res.status, r.body, \'customer\'', 'if (!held) throw refusalError('] },
-    { file: 'src/Tabs/DispatchTab.jsx', text: 'const ldata = held ? {} : await lres.json().catch(() => ({}));',
-        why: `a job's typed address — ${HELD_WHY}`, check: ['let held = null;', 'if (!lres.ok) {', 'heldCreate(lres.status, r.body, \'location\'', 'if (!held) {', 'throw saidError('] },
-    { file: 'src/Tabs/DispatchTab.jsx', text: 'const data = held ? { block: held } : await res.json().catch(() => null);',
-        why: `a time-off block's save — ${HELD_WHY}`, check: ['let held = null;', 'if (!res.ok) {', 'heldCreate(res.status, refused.body, \'block\'', 'if (!held) {', 'throw refusalError('] },
+    { file: 'src/Tabs/DispatchTab.jsx', text: 'const data = held ? { block: held } : res ? await res.json().catch(() => null) : { block: blocks.find(b => b.id === blk.id) };',
+        why: `a time-off block's save — ${HELD_WHY}`, check: ['let held = null;', 'if (res && !res.ok) {', 'heldCreate(res.status, refused.body, \'block\'', 'if (!held) {', 'throw refusalError('] },
+    { file: 'src/Tabs/DispatchTab.jsx', text: 'const [ts, cs, js, bs] = await Promise.all([tRes.json(), cRes.json(), jRes.json(), bRes.json()]);',
+        why: 'a technician\'s Refresh (§0.445): its four lists checked first through `failed`, as the load\'s', check: ['.filter(([, r]) => !r.ok);', 'if (failed.length) throw await listsRefused(failed);'] },
     { file: 'src/Tabs/settings/dispatch/DispatchServicePlansDetail.jsx', text: 'const [pJson, cJson] = await Promise.all([pRes.json(), cRes.json()]);',
         why: 'the service plans load: plans and customers checked first through `bad` (a `.filter` of the answers not ok), each refusal in the server\'s words', check: PLANS_CHECK },
     { file: 'src/Tabs/settings/data/BackupDetail.jsx', text: 'data = await res.json().catch(() => null);   // an answer that is no JSON is no answer (state §0.205)',
@@ -772,7 +772,8 @@ test('(iii) under src/, no body is read before its response\'s ok check, unless 
     // 217 since §0.295: the team's and the SPIFF claims' loads likewise. 216 since §0.296: the settings'.
     // 229 since §0.411: re-measured, a `.blob()` read with them (at 216 the floor had 12 `.json()` reads to spare).
     // 232 since §0.417: Load older events' and Edit destination's.
-    assert.ok(reads >= 232, `the scan sees the body reads (${reads}) — fewer means it lost its shape`);
+    // 227 since §0.445: the four office presses and the Jobs editor read their answers in the one sender (jobSend.js pressJob).
+    assert.ok(reads >= 227, `the scan sees the body reads (${reads}) — fewer means it lost its shape`);
     // Since §0.411, a ceiling: a branch turned round (`res.ok ? null : await res.json()`) reads the refusal as the answer.
     // 48 since §0.417: the Audit log's Edit destination reads its refusal's words. 49 since §0.433: a GDPR request reopened.
     assert.ok(bad <= 49, `the reads made on a refused answer (${bad}) — more: a branch turned round, or a new read of a refusal's words (say so here)`);
@@ -787,7 +788,7 @@ test('(iii) under src/, no body is read before its response\'s ok check, unless 
     assert.deepEqual(unchecked, [], `a named body read whose check is gone — the read now takes a refusal's body as the list:\n${unchecked.join('\n')}`);
     for (const b of BODY_FIRST) if (b.check) assert.ok(Array.isArray(b.check) && b.check.length >= 2 && b.check.every((w) => typeof w === 'string' && w.length > 5), `${b.file}: a check is words, in order`);
     // Moved in §0.294: App.jsx's leads load, the one check read from a holding function (`outer`), is the one loader's now.
-    assert.equal(BODY_FIRST.filter((b) => b.check).length, 12, 'the load-all\'s eight reads, the service plans load and, since §0.411, Dispatch\'s held creates (three since §0.444) carry a check');
+    assert.equal(BODY_FIRST.filter((b) => b.check).length, 13, 'the load-all\'s nine reads, a technician\'s Refresh, the service plans load and, since §0.411, Dispatch\'s held creates (two since §0.445) carry a check');
     assert.deepEqual(BODY_FIRST.filter((b) => b.outer), [], 'no check read from a holding function');
 });
 
@@ -808,9 +809,9 @@ test('(iii) self-test (§0.248): a named read stands only while its `check` stan
     // On the shipped files: each load's check taken out leaves every one of its named reads unchecked.
     const d = read('src/Tabs/DispatchTab.jsx');
     assert.deepEqual(uncheckedOf('src/Tabs/DispatchTab.jsx', d), [], 'the load-all, as shipped');
-    for (const [from, to] of [['].filter(([, r]) => !r.ok);\n                // Each list', '];\n                // Each list'], ['                if (failed.length) {\n', '                if (false) {\n']]) {
+    for (const [from, to] of [['].filter(([, r]) => r && !r.ok);\n                if (failed', '];\n                if (failed'], ['                if (failed.length) throw', '                if (false) throw']]) {
         assert.equal(d.split(from).length, 2, from);
-        assert.equal(uncheckedOf('src/Tabs/DispatchTab.jsx', d.replace(from, to)).length, 8, `REGRESSION: the load-all's check gone (${to.trim()}), its eight reads passed`);
+        assert.equal(uncheckedOf('src/Tabs/DispatchTab.jsx', d.replace(from, to)).length, 9, `REGRESSION: the load-all's check gone (${to.trim()}), its nine reads passed`);
     }
     // Since §0.411: each held create's read, its throw taken out (the last one before the read).
     for (const b of BODY_FIRST.filter((q) => q.file === 'src/Tabs/DispatchTab.jsx' && q.why.includes(HELD_WHY))) {

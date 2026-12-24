@@ -344,7 +344,7 @@ test("THE GUARD: the Technicians screen picks a member by their app id and shows
     assert.ok(!d.includes("<select value={draft.userId || ''} onChange={e => set('userId', e.target.value)}"), "the picker never stores a member's app id as the login");
     assert.ok(inOrder(d, '        if (draft && ((draft._isNew && selectedId == null) || draft.id === selectedId)) return;',
         '    const set = (k, v) => { if (saving) return; setDraft(d => ({ ...d, [k]: v })); };',
-        '    const guarded = (action) => {', '        if (saving) return;', '        if (draftIsDirty(draft, (techsRaw || []).find(t => t.id === draft?.id))) {',
+        '    const edited = draftIsDirty(draft, (techsRaw || []).find(t => t.id === draft?.id));', '    const guarded = (action) => {', '        if (saving) return;', '        if (edited) {',
         '            if (saved) { onSaved(saved); setDraft({ ...saved }); setSelectedId(saved.id); }',
         '                                onChange={e => { if (saving) return; const v = e.target.value; setDraft(d => { const row = (techsRaw || []).find(t => t.id === d.id);'),
         "while a save is out the form holds still and stays on its technician — no field, chip or pick changes it, no list pick or '+ New' leaves it — so the answer is the form's own, taken whole: the login stored and the row's updatedAt, its words with it; a new form gives way to a technician picked (the form read as unsaved after every save; the re-checks: a change typed during the save was overwritten, a technician re-opened got its old values back, 'Saved' landed under another form)");
@@ -371,17 +371,15 @@ test("THE GUARD: the Technicians screen picks a member by their app id and shows
     // Moved in §0.286 (an office save sends only what it changed, a status move its fromStatus): the PUT is sent only when the
     // plan changes the job as the board holds it; a 409 'already' is a press that landed, a 'stale' one adopts the job as
     // stored and still throws the server's words — and that job leaves the panel too (a second press would only be refused).
+    // Moved in §0.445: the press is the one sender's (src/utils/jobSend.js — its refusals run by tests/job-send.test.mjs), from
+    // the job the plan was made on.
     assert.ok(inOrder(d, "        let firstError = '';", '        const adopted = [], moved = [];',
-        '                const held = (jobs.find(j => j.id === pr.job.id) || pr.job)._raw;',
-        '                const body = jobChanges(held, scheduleFields({ leadId: pr.tech.id, coIds: (pr.crew || []).slice(1).map(t => t.id),',
-        '                if (body) {', '                        body: JSON.stringify(body),',
-        '                    if (!res.ok) {', '                        const r = await writeRefusalOf(res);',
-        '                        const answer = jobAnswerOf(res.status, r.body, pr.job.id);',
-        "                        if (answer === 'already') adopted.push(r.body.job);",
-        "                            if (answer === 'stale') { adopted.push(r.body.job); moved.push(pr); }",
-        '                            throw refusalError(r.words, r.heard);',
+        '                const sent = await pressJob({ id: pr.job.id, base: pr.job._raw, kept, put: putJob(pr.job.id), still: () => stillOrg(askedOrg),',
+        '                    bodyOf: (base) => jobChanges(base, scheduleFields({ leadId: pr.tech.id, coIds: (pr.crew || []).slice(1).map(t => t.id),',
+        '                if (sent.job) adopted.push(sent); else if (sent.body) asSent.set(pr.job.id, sentOf(sent.body));',
+        "                if (sent.kind === 'stale') { moved.push(pr); throw refusalError(sent.words, true); }",
         "                if (!firstError) firstError = `${pr.job.title || pr.job.customer || 'A job'}: ${thrownSaid(e, 'It', 'scheduled')}`;", '            setMassProg({ done, total: massPlan.proposals.length, failed, error: firstError });',
-        '        adopted.forEach(adoptJob);',
+        '        adopted.forEach(({ job, location }) => adoptJob(job, location));',
         '        if (!failed) setMassPlan(null);', '        else setMassPlan(p => p && { ...p, proposals: p.proposals.filter(pr => !applied.includes(pr) && !moved.includes(pr)) });'),
         "the first refusal's words kept — the server's, with the job they are about — not 'HTTP 404'; what landed leaves the panel, so a second press sends only the rest");
     assert.ok(inOrder(d, '                {(saving || progress.failed > 0) && (',

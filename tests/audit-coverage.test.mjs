@@ -18,7 +18,7 @@ const read = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
 const src = (name) => readFileSync(new URL(name, FN), 'utf8');
 const code = (s) => s.split(/\r?\n/).filter(l => !l.trim().startsWith('//') && !l.trim().startsWith('*')).join('\n');
 // Since §0.342 a record a write depends on too (recordAudit, recordAuditAs — their inserts throw).
-const audits = (name) => (code(src(name)).match(/\b(?:auditAs|writeAudit|recordAudit|recordAuditAs)\(/g) || []).length;
+const audits = (name) => (code(src(name)).match(/\b(?:auditAs|writeAudit|recordAudit|recordAuditAs|auditsWith)\(/g) || []).length;
 
 // Files that write the database (or send) and are EXEMPT from the guard — each with its reason.
 const EXEMPT = {

@@ -42,6 +42,6 @@ test('the technician editor seeds a new technician with the default week; the sh
 test('the technicians function defaults an ABSENT pattern on create, and leaves an explicit {} alone', () => {
     const f = code(read('netlify/functions/dispatch-technicians.mjs'));
     assert.ok(f.includes("import { defaultWorkWeek } from '../../src/utils/workWeek.js';"));
-    assert.ok(f.includes('workingHours:     JSON.stringify(data.workingHours     ?? defaultWorkWeek()),'),
+    assert.ok(f.includes('workingHours:     data.workingHours     ?? defaultWorkWeek(),'),
         '?? — undefined/null take the default; {} is kept as "no working days"');
 });

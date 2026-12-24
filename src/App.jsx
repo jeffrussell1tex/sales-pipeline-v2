@@ -1679,7 +1679,7 @@ loadMyProfile(organization?.id || null);
     // Every way the user leaves a tab goes through here (state §0.170): the top
     // nav, the header's tabs, the keyboard shortcuts and in-app links — the
     // context's setActiveTab IS this. On a page with unsaved edits (a Settings
-    // panel, the Sales Manager's incentives, a quote's lines — state §0.441) it asks first. This guard and its
+    // panel, the Sales Manager's incentives, a quote's lines — state §0.441, a Dispatch form — §0.445) it asks first. This guard and its
     // dialog were here before, but nothing called them: leaving Settings by the
     // nav dropped an unsaved edit without a word. Moves made on load (an org
     // switch, a deep link, a Dispatcher's landing) use the raw setter — nothing
@@ -1701,7 +1701,7 @@ loadMyProfile(organization?.id || null);
         const closed = tabClosedRef.current(tab);
         if (closed) { setPressNotices(list => (list.some(n => n.words === closed) ? list : [...list, pressNoticeOf('Not opened', closed)])); return false; }
         const move = pendingMoveOf(tab, opts, requestOrg());
-        if ((activeTab === 'settings' || activeTab === 'salesManager' || activeTab === 'quotes') && leavesWork(settingsDirtyRef, settingsTypedRef) && tab !== activeTab) {
+        if ((activeTab === 'settings' || activeTab === 'salesManager' || activeTab === 'quotes' || activeTab === 'dispatch') && leavesWork(settingsDirtyRef, settingsTypedRef) && tab !== activeTab) {
             setPendingNavTab(move);
             setNavGuardFailed(false);
             setGuardNote(null);

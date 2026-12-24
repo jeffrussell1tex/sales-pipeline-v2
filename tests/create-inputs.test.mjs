@@ -197,6 +197,7 @@ const rowsOf = (tbl, stored) => (op) => {
     const own = nameOf(tbl);
     if (op.kind === 'update') return op.table === own ? [{ ...(stored || REP), ...plain(op.given) }] : [];
     if (op.table === own && stored) return [stored];
+    if (op.table === own) { const made = G.ops.filter((o) => o !== op && o.kind === 'insert' && o.table === own).flatMap((o) => [].concat(o.given || []).map(plain)); if (made.length) return made; }   // the row it made, read back (state §0.445)
     return { settings: [SETTINGS], users: [ME, REP], accounts: own === 'accounts' ? [] : [ACCOUNT], dispatch_customers: own === 'dispatch_customers' ? [] : [CUSTOMER], opportunities: own === 'opportunities' ? [] : [DEAL],
         dispatch_technicians: own === 'dispatch_technicians' ? [] : [{ id: 't1', orgId: 'org_a', firstName: 'Tess', lastName: 'Ng', userId: 'user_tess', status: 'active' }], dispatch_service_plans: own === 'dispatch_service_plans' ? [] : [{ id: 'p1', orgId: 'org_a', name: 'Gold' }], dispatch_jobs: own === 'dispatch_jobs' ? [] : [{ id: 'j1', orgId: 'org_a', customerId: 'c1', title: 'Job', status: 'completed' }],
         products: own === 'products' ? [] : [{ id: 'pr1', orgId: 'org_a', name: 'Work', listPrice: '100', active: true }],

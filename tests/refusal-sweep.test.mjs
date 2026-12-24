@@ -91,13 +91,17 @@ import { quoteMoneyRows, quoteDocLines, dayWords } from '../src/utils/quoteMoney
 import { printPage, openPrint, PRINT_POLICY } from '../src/utils/printWindow.js';   // the print copy's window (state §0.334)
 import { isLiveInvoice } from '../src/utils/invoices.js';
 import { esc, to12h } from '../src/utils/customerNotifications.js';
-import { jobChanges, scheduleFields, heldCrewFields, unassignFields, editorFields, rebaseDraft, appointmentDropped, jobAnswerOf, sentOf, seenOf, listOf, movedWords, jobHolds, JOB_STATUSES } from '../src/utils/jobChanges.js';
+import { jobChanges, scheduleFields, heldCrewFields, unassignFields, jobAnswerOf, sentOf, seenOf, listOf, movedWords, JOB_STATUSES } from '../src/utils/jobChanges.js';
 import { heldCreate, overStored, keptSaid } from '../src/utils/createResend.js';
 import { newJobBody, notSavedWords } from '../src/utils/newJobBody.js';
 import { customerForText, typedCustomerRefusal } from '../src/utils/dispatchCustomer.js';
+import { hoursRefusal } from '../src/utils/dayHours.js';
 import { techChanges } from '../src/utils/techChanges.js';   // a technician's edit sends its changes (state §0.325)
 import { T } from '../src/tokens.js';
 import { failedCalendarsSaid } from '../src/utils/calendarReads.js';
+import { editing, saveJob, statusOf as savedAs, row as jobRow } from './helpers/dispatchTab.mjs';
+import { pressJob } from '../src/utils/jobSend.js';
+import { shownAddress } from '../src/utils/jobAddress.js';
 import { readRefusal, failureWords, refusalWords, heardRefusal, landedBefore, alreadySaid, maybeSaid, writeRefusal, writeRefusalOf, refusalError, unknownOf, saidError, thrownSaid } from '../src/utils/refusalWords.js';
 import { withIfRevs, staleOf, STALE_ERROR, teamsGoneSaid } from '../src/utils/settingsRevs.js';
 import { refusalOf, NETWORK_ERROR, currentOwnerOf } from '../src/utils/storage.js';
@@ -1510,15 +1514,16 @@ const boardJobOfReal = () => {
     if (!boardJobOfBuilt) {
         const d = dispatchSrc();
         const src = [between(d, 'const PRIORITY_ALIASES = ', ';\n') + ';', between(d, 'const normalisePriority = ', ';\n') + ';',
-            between(d, 'const queueWindow = (j) => {', '\n};') + '\n};', between(d, 'const boardJobOf = (j, customers) => {', '\n};') + '\n};'].join('\n');
-        boardJobOfBuilt = new Function('to12h', `${src}\nreturn boardJobOf;`)(to12h);
+            between(d, 'const queueWindow = (j) => {', '\n};') + '\n};', between(d, 'const boardJobOf = (j, customers, locations) => {', '\n};') + '\n};'].join('\n');
+        boardJobOfBuilt = new Function('to12h', 'shownAddress', `${src}\nreturn boardJobOf;`)(to12h, shownAddress);
     }
     return boardJobOfBuilt;
 };
 // The parent's adoptJob over a test's setters; each row it is handed recorded in `adopted`.
+// The address an answer names goes to adoptPlace: run on the mounted tab (tests/dispatch-board.test.mjs, state §0.445).
 const adoptJobOf = ({ setJobsRaw = () => {}, setJobs, customers = [], adopted = [] }) => {
-    const fn = new Function('setJobsRaw', 'setJobs', 'boardJobOf', 'customers',
-        `${between(dispatchSrc(), '    const adoptJob = (row) => {', '\n    };')}\n    };\nreturn adoptJob;`)(setJobsRaw, setJobs, boardJobOfReal(), customers);
+    const fn = new Function('setJobsRaw', 'setJobs', 'boardJobOf', 'customers', 'locations', 'adoptPlace',
+        `${between(dispatchSrc(), '    const adoptJob = (row, at) => {', '\n    };')}\n    };\nreturn adoptJob;`)(setJobsRaw, setJobs, boardJobOfReal(), customers, [], () => {});
     return (row) => { adopted.push(row); fn(row); };
 };
 // The parent's keepSent over a test's setters (state §0.286, the review): a press that landed with an answer that cannot
@@ -1529,6 +1534,8 @@ const keepSentOf = ({ setJobsRaw = () => {}, setJobs, kept = [] }) => {
         `${between(dispatchSrc(), '    const keepSent = (id, sent) => {', '\n    };')}\n    };\nreturn keepSent;`)(setJobsRaw, setJobs);
     return (id, sent) => { kept.push([id, sent]); fn(id, sent); };
 };
+// The PUT as the tab hands it to jobSend.js's pressJob (state §0.445), over a stubbed dbFetch.
+const putJobOf = (dbFetch) => new Function('dbFetch', `${between(dispatchSrc(), 'const putJob = ', '\n});')}\n});\nreturn putJob;`)(dbFetch);
 const BLOCK =Object.freeze({ id: 'dblk_1', techId: 'tech_1', blockType: 'pto', startDate: '2026-11-16', endDate: '2026-11-17', allDay: true, _isNew: true });
 const STORED_BLOCK = Object.freeze({ id: 'dblk_1', techId: 'tech_1', blockType: 'pto', startDate: '2026-11-16', endDate: '2026-11-17', allDay: true, notes: 'stored' });
 // Since §0.286 each board row holds the job as stored (`_raw`), which the unassign diffs against: job_1 holds a reserved
@@ -1549,7 +1556,7 @@ const TECHS = [{ id: 'tech_1', firstName: 'Ann', lastName: 'Lee' }];
 const timeOff = async ({ blk = BLOCK, unassign = [], blockAnswer = answerOf(200, { block: STORED_BLOCK }), jobAnswers = {}, switchAt = -1,
     blocks = [], jobs = [TJ1, TJ2, TJ3], banner = 'An earlier save\'s words', onPut, edit = null,
     unprovenBlocks = { current: {} }, keptBlock = { current: null } } = {}) => {
-    const whole = between(dispatchSrc(), '    const saveBlock = async (blk, unassignJobIds = []) => {', '\n    };') + '\n    };';
+    const whole = between(dispatchSrc(), '    const saveBlock = async (blk, unassignJobIds = [], here = () => true) => {', '\n    };') + '\n    };';
     // Since §0.289 `edit` changes one line of the extracted source, in memory alone (the red runs) — there exactly once.
     if (edit) assert.equal(count(whole, edit[0]), 1, `the line taken out is there once: ${edit[0]}`);
     const fn = edit ? whole.replace(edit[0], () => edit[1]) : whole;
@@ -1570,20 +1577,22 @@ const timeOff = async ({ blk = BLOCK, unassign = [], blockAnswer = answerOf(200,
     // new block's bodies not proven and the block the banner is about (handed in so presses share them), and the banner's words.
     const saveBlock = new Function('requestOrg', 'stillOrg', 'dbFetch', 'readRefusal', 'failureWords', 'notFreedWords', 'setUnassignError',
         'setBlocks', 'setJobs', 'techsRaw', 'jobsWithBridge', 'addAudit', 'setSelectedJobId', 'setView', ...U4_NAMES, 'maybeFreedWords',
-        'jobs', 'jobChanges', 'unassignFields', 'jobAnswerOf', 'adoptJob', 'sentOf', 'keepSent', 'listOf',
-        'heldCreate', 'overStored', 'keptSaid', 'alreadySaid', 'jobsDuringBlock', 'unprovenBlocks', 'keptBlock', 'setCreateSaid', `${fn}\nreturn saveBlock;`)(
+        'jobs', 'jobChanges', 'unassignFields', 'pressJob', 'putJob', 'kept', 'adoptJob', 'sentOf', 'keepSent', 'listOf',
+        'heldCreate', 'overStored', 'keptSaid', 'alreadySaid', 'jobsDuringBlock', 'unprovenBlocks', 'keptBlock', 'sayAbove', 'blockChanges', 'unsureBlocks', 'blocks', `${fn}\nreturn saveBlock;`)(
         () => 'org_a', (o) => o === st.org, dbFetch, readRefusal, failureWords, notFreedWords,
         (v) => { st.banner.set(v); st.bannerSets.push(st.banner.value); },
         (u) => { st.blockSets.push(u); st.blocks.set(u); }, st.jobs.set, TECHS, jobs,
         (...a) => st.audit.push(a), (v) => st.selected.push(v), (v) => st.views.push(v), ...U4, maybeFreedWords,
-        jobs, jobChanges, unassignFields, jobAnswerOf, adoptJobOf({ setJobsRaw: st.raw.set, setJobs: st.jobs.set, adopted: st.adopted }),
+        jobs, jobChanges, unassignFields, pressJob, putJobOf(dbFetch), new Map(), adoptJobOf({ setJobsRaw: st.raw.set, setJobs: st.jobs.set, adopted: st.adopted }),
         sentOf, keepSentOf({ setJobsRaw: st.raw.set, setJobs: st.jobs.set, kept: st.kept }), listOf,   // since §0.289 listOf (whose crew a stale job has)
-        heldCreate, overStored, keptSaid, alreadySaid, jobsDuringBlockReal(), unprovenBlocks, keptBlock, (v) => st.createSaid.push(v));
+        heldCreate, overStored, keptSaid, alreadySaid, jobsDuringBlockReal(), unprovenBlocks, keptBlock, (v) => st.createSaid.push(v), blockChangesReal(), { current: {} }, blocks);
     st.threw = null;
     try { await saveBlock(blk, unassign); } catch (e) { st.threw = e; }
     return st;
 };
 const UNSENT = () => new TypeError('Failed to fetch');
+// What an edit of a time off sends, as Dispatch works it out (§0.445) — run whole in tests/dispatch-forms.test.mjs DF9.
+const blockChangesReal = () => new Function('techChanges', `${between(dispatchSrc(), 'const blockChanges = ', '\n};')}\n};\nreturn blockChanges;`)(techChanges);
 // The jobs during a block, as Dispatch works them out (module scope, over its own hhToNum) — the real one.
 const jobsDuringBlockReal = () => new Function(`${between(dispatchSrc(), 'const hhToNum = ', '\n')}\n${between(dispatchSrc(), 'const jobsDuringBlock = ', '\n});')}\n});\nreturn jobsDuringBlock;`)();
 
@@ -1698,10 +1707,10 @@ test('§0.286 Part 6a: each unassign sends only what the time off changes, the s
     assert.deepEqual(st.sent.slice(1).map(([u, m, b]) => [u, m, b]), [
         ['/.netlify/functions/dispatch-jobs?id=job_1', 'PUT', { id: 'job_1', status: 'unscheduled', assignedTechId: null, coTechIds: [], scheduledStart: null, scheduledEnd: null,
             assignedEquipmentIds: [], fromStatus: 'scheduled',
-            fromAppointment: { scheduledDate: '2026-11-16', scheduledStart: '09:00', scheduledEnd: '11:00', timeSlot: 'exact', durationMinutes: '' }, fromCrew: { assignedTechId: 'tech_1', coTechIds: [] } }],
+            fromAppointment: { scheduledDate: '2026-11-16', scheduledStart: '09:00', scheduledEnd: '11:00', timeSlot: 'exact', durationMinutes: '' }, fromCrew: { assignedTechId: 'tech_1', coTechIds: [] }, fromUnits: ['eq_1'] }],
         ['/.netlify/functions/dispatch-jobs?id=job_2', 'PUT', { id: 'job_2', status: 'unscheduled', assignedTechId: null, coTechIds: [], scheduledStart: null, scheduledEnd: null,
             fromStatus: 'scheduled',
-            fromAppointment: { scheduledDate: '2026-11-16', scheduledStart: '11:00', scheduledEnd: '12:00', timeSlot: 'exact', durationMinutes: '' }, fromCrew: { assignedTechId: 'tech_1', coTechIds: [] } }],
+            fromAppointment: { scheduledDate: '2026-11-16', scheduledStart: '11:00', scheduledEnd: '12:00', timeSlot: 'exact', durationMinutes: '' }, fromCrew: { assignedTechId: 'tech_1', coTechIds: [] }, fromUnits: [] }],
     ], 'REGRESSION: the whole job sent, the status, appointment or crew it moved from left out, or job_1\'s reserved unit not released by name');
     assert.deepEqual(st.adopted, [FREED_JOB.job_1, FREED_JOB.job_2], 'each job as the server answered with it');
     assert.deepEqual(st.raw.value, [FREED_JOB.job_1, FREED_JOB.job_2, TJ3_RAW], 'REGRESSION: the Jobs view\'s copy (jobsRaw) left as loaded — its next Save wrote the old job back');
@@ -1736,7 +1745,7 @@ test('§0.286 Part 6a: each unassign sends only what the time off changes, the s
     assert.deepEqual(held.sent[1][2], { id: 'job_1', status: 'unscheduled', assignedTechId: null, coTechIds: [], scheduledStart: null, scheduledEnd: null,
         assignedEquipmentIds: [], fromStatus: 'unscheduled',
         // Moved in §0.289: the crew held on it and its preferred time, as the board saw them.
-        fromAppointment: { scheduledDate: '2026-11-16', scheduledStart: '09:00', scheduledEnd: '11:00', timeSlot: 'exact', durationMinutes: '' }, fromCrew: { assignedTechId: 'tech_1', coTechIds: [] } },
+        fromAppointment: { scheduledDate: '2026-11-16', scheduledStart: '09:00', scheduledEnd: '11:00', timeSlot: 'exact', durationMinutes: '' }, fromCrew: { assignedTechId: 'tech_1', coTechIds: [] }, fromUnits: ['eq_1'] },
         'REGRESSION: an unchanged status left out — a job scheduled since by another member unassigned unchecked');
     // Added in §0.289: a length stored, named as a number; a row the board did not see as stored (a week drag whose answer
     // proved nothing, `_maybe`) names no appointment and no crew — they would be refused each time — its status still named.
@@ -1750,7 +1759,7 @@ test('§0.286 Part 6a: each unassign sends only what the time off changes, the s
 
 test('§0.286 Part 6a: a 409 \'stale\' unassign adopts the job as stored and says it by name, never freed; a 409 \'already\' is freed with its job; a job of another id is never adopted — RUN', async () => {
     const STALE_JOB = Object.freeze({ ...TJ1_RAW, status: 'en_route' });
-    const STALE_WORDS = 'This job is en route now — it changed since you opened it. Nothing was saved.';
+    const STALE_WORDS = 'This job is en route now — it changed since this screen loaded it. Nothing was saved.';
     const stale = await timeOff({ unassign: ['job_1', 'job_2'], jobAnswers: { job_1: answerOf(409, { error: STALE_WORDS, code: 'stale', job: STALE_JOB }) } });
     assert.equal(stale.threw, null);
     assert.deepEqual(stale.adopted, [STALE_JOB, FREED_JOB.job_2], 'REGRESSION: the job as stored left unshown — the board still showed it as it was loaded');
@@ -1823,18 +1832,18 @@ test('§0.289 Part 6a: a stale job no longer on that technician is neither freed
     const NONE_IS = '1 job(s) returned to the queue — 1 no longer theirs';
     assert.deepEqual([seen(none)[5], none.bannerSets, none.selected], [NONE_IS, [''], ['job_2']], 'REGRESSION: "0 failed", or one no longer theirs counted as failed');
     // Red, over saveBlock as extracted with one line changed in memory: each line taken out is seen.
-    for (const line of [["else noLonger.push(jobId);", 'else notFreed.push({ id: jobId, words: w.words });'], ["(noLonger.length ? ` — ${noLonger.length} no longer theirs` : '') +", ''],
-        ['\n                        adopted.push(w.body.job);', ''], ['unassignJobIds.length - freed.length - noLonger.length', 'unassignJobIds.length - freed.length']]) {
+    for (const line of [["else noLonger.push(jobId);", 'else notFreed.push({ id: jobId, words: sent.words });'], ["(noLonger.length ? ` — ${noLonger.length} no longer theirs` : '') +", ''],
+        ['if (sent.job) adopted.push(sent); else if (sent.body)', 'if (sent.body)'], ['unassignJobIds.length - freed.length - noLonger.length', 'unassignJobIds.length - freed.length']]) {
         assert.notDeepEqual(seen(await timeOff({ ...MIXED, edit: line })), MIXED_IS, `taken out, it is red: ${line[0]}`);
     }
     assert.notEqual(seen(await timeOff({ ...MIXED, unassign: ['job_1', 'job_2'], edit: ['freed.length + noLonger.length !== unassignJobIds.length', 'freed.length !== unassignJobIds.length'] }))[5], NONE_IS, 'taken out, it is red: "0 failed"');
     const coTech = (edit) => timeOff({ unassign: ['job_1'], jobAnswers: { job_1: staleOf({ ...TJ1_RAW, assignedTechId: 'tech_2', coTechIds: '["tech_1"]' }) }, edit });
-    for (const line of [[", ...listOf(w.body.job.coTechIds)];", '];'], ['...listOf(w.body.job.coTechIds)]', '...(w.body.job.coTechIds || [])]'], ["w.words.replace(/ Nothing was saved\\.$/, '')", 'w.words']]) {
+    for (const line of [[', ...listOf(sent.job.coTechIds)]', ']'], ['...listOf(sent.job.coTechIds)]', '...(sent.job.coTechIds || [])]'], ["sent.words.replace(/ Nothing was saved\\.$/, '')", 'sent.words']]) {
         assert.deepEqual((await coTech(null)).bannerSets, ['', SAID]);
         assert.notDeepEqual((await coTech(line)).bannerSets, ['', SAID], `taken out, it is red: ${line[0]}`);
     }
     const lead = (edit) => timeOff({ unassign: ['job_1'], jobAnswers: { job_1: staleOf({ ...TJ1_RAW, coTechIds: ['tech_2'] }) }, edit });
-    assert.notDeepEqual((await lead(['const crew = [w.body.job.assignedTechId, ', 'const crew = ['])).bannerSets, ['', SAID], 'taken out, it is red: the lead');
+    assert.notDeepEqual((await lead(['if ([sent.job.assignedTechId, ', 'if (['])).bannerSets, ['', SAID], 'taken out, it is red: the lead');
 });
 
 test('Part 6b: a refused block save throws the server\'s words — a 403 the role\'s sentence — before any unassign; nothing set — RUN', async () => {
@@ -2000,7 +2009,7 @@ test('§0.291 Part 6b: a time off an earlier press made — as stored, said wher
     for (const [line, extra, held, rest] of [
         [["held = isNew ? heldCreate(res.status, refused.body, 'block', blk.id) : null;", ''], {}, HELD_BLOCK, {}],
         [['const data = held ? { block: held } :', 'const data ='], {}, HELD_BLOCK, {}],
-        [["setCreateSaid({ text: alreadySaid('The time off', 'created') });", ''], {}, SHORTER, {}],
+        [["sayAbove({ text: alreadySaid('The time off', 'created') });", ''], {}, SHORTER, {}],
         [['unassignJobIds = unassignJobIds.filter(id => inside.has(id));', ''], {}, SHORTER, { unassign: ['job_1', 'job_2', 'job_3'] }],
         [['jobsDuringBlock(jobs, held)', 'jobsDuringBlock(jobs, blk)'], {}, SHORTER, { unassign: ['job_1', 'job_2', 'job_3'] }],
         [['Time off ${(held || blk).startDate}–${(held || blk).endDate}', 'Time off ${blk.startDate}–${blk.endDate}'], {}, SHORTER, { unassign: ['job_1'] }],
@@ -2078,17 +2087,19 @@ test('§0.291 Part 6b: a time off changed since the press that made it — an ed
     // The dialog (ScheduleView): its own step and the conflict step, extracted and run over the throw as saveBlock makes it.
     const sv = between(dispatchSrc(), 'const ScheduleView = ', 'const ShiftPatternDialog = ');
     const step = async (name, thrown, edit = null) => {
-        const whole = between(sv, `    const ${name} = async () => {`, '\n    };') + '\n    };';
+        // Since §0.445 both send through the one `send` (whose words once left, tests/dispatch-forms.test.mjs DF5).
+        const whole = between(sv, '    const submit = async () => {', '\n    const remove = async () => {');
         if (edit) assert.equal(count(whole, edit[0]), 1, `the line taken out is there once: ${edit[0]}`);
         const did = { editing: [], conflict: [], err: [], busy: [], sent: [] };
         const editing = { ...NEW_BLOCK, notes: 'Back Wed' };
-        await new Function('editing', 'conflict', 'jobs', 'jobsDuringBlock', 'setErr', 'setConflict', 'setBusy', 'onSaveBlock', 'setEditing', 'thrownSaid', `${edit ? whole.replace(edit[0], () => edit[1]) : whole}\nreturn ${name};`)(
+        await new Function('editing', 'conflict', 'jobs', 'jobsDuringBlock', 'setErr', 'setConflict', 'setBusy', 'onSaveBlock', 'setEditing', 'thrownSaid', 'editBaseRef', 'hoursRefusal', 'ended', 'shownRef', 'sayOf', 'unknownOf', `${edit ? whole.replace(edit[0], () => edit[1]) : whole}\nreturn ${name};`)(
             editing, { block: editing, jobs: DAY_JOBS }, [], jobsDuringBlockReal(), (v) => did.err.push(v), (v) => did.conflict.push(v), (v) => did.busy.push(v),
-            async (...a) => { did.sent.push(a); if (thrown) throw thrown; }, (v) => did.editing.push(v), thrownSaid)();
+            async (...a) => { did.sent.push(a); if (thrown) throw thrown; }, (v) => did.editing.push(v), thrownSaid,
+            { current: JSON.stringify(editing) }, hoursRefusal, () => {}, { current: true }, () => assert.fail('REGRESSION: said above while the page stands'), unknownOf)();
         return did;
     };
     const heldThrown = (await heldPress({ notes: 'Back Wed' }, HELD_BLOCK, { unassign: ['job_1'] })).threw;
-    assert.deepEqual(await step('submit', heldThrown).then((d) => [d.editing, d.conflict, d.err, d.busy]), [[EDIT], [], ['', BLOCK_KEPT], [true, false]], 'REGRESSION: the dialog left a create — its next Save was refused for good');
+    assert.deepEqual(await step('submit', heldThrown).then((d) => [d.editing, d.conflict, d.err, d.busy]), [[EDIT], [null], ['', BLOCK_KEPT], [true, false]], 'REGRESSION: the dialog left a create — its next Save was refused for good');
     assert.deepEqual(await step('confirmWithUnassign', heldThrown).then((d) => [d.editing, d.conflict, d.err, d.busy]), [[EDIT], [null], ['', BLOCK_KEPT], [true, false]], 'REGRESSION: the conflict step left over the create it was asked about');
     assert.deepEqual((await step('confirmWithUnassign', heldThrown)).sent[0][1], ['job_1', 'job_2', 'job_3']);
     // Any other failure leaves the dialog and the conflict step as they are, said; one that landed closes both.
@@ -2099,7 +2110,7 @@ test('§0.291 Part 6b: a time off changed since the press that made it — an ed
     assert.deepEqual(await step('submit', null).then((d) => [d.editing, d.err]), [[null], ['']]);
     assert.deepEqual(await step('confirmWithUnassign', null).then((d) => [d.editing, d.conflict]), [[null], [null]]);
     // Red, each with its one line changed in memory.
-    for (const [name, line] of [['submit', ['if (e.editing) setEditing(e.editing);', '']], ['confirmWithUnassign', ['setConflict(null); setEditing(e.editing);', 'setEditing(e.editing);']], ['confirmWithUnassign', ['setConflict(null); setEditing(e.editing);', 'setConflict(null);']]]) {
+    for (const [name, line] of [['submit', ['if (e.editing) { setConflict(null); setEditing(e.editing); }', '']], ['confirmWithUnassign', ['setConflict(null); setEditing(e.editing);', 'setEditing(e.editing);']], ['confirmWithUnassign', ['setConflict(null); setEditing(e.editing);', 'setConflict(null);']]]) {
         const of = (d) => [d.editing, d.conflict, d.err];
         assert.notDeepEqual(of(await step(name, heldThrown, line)), of(await step(name, heldThrown)), `taken out, it is red: ${line[0]}`);
     }
@@ -2119,7 +2130,7 @@ test('§0.291 Part 6b: a time off changed since the press that made it — an ed
     }
     const CLEAR = ["if (keptBlock.current === blk.id) { keptBlock.current = null; setUnassignError(''); }", ''];
     assert.notDeepEqual(await next(EDIT, { blockAnswer: answerOf(200, { block: EDIT }), edit: CLEAR }), ['', null], 'taken out, it is red: the landed save\'s clear');
-    assert.notDeepEqual(await next({ ...NEW_BLOCK, id: 'dblk_7' }, { blockAnswer: answerOf(403, { error: 'Forbidden' }), unassign: ['job_2'], edit: [' keptBlock.current = null; }\n        let res;', ' }\n        let res;'] }), ['', null], 'taken out, it is red: what the banner was about kept past it');
+    assert.notDeepEqual(await next({ ...NEW_BLOCK, id: 'dblk_7' }, { blockAnswer: answerOf(403, { error: 'Forbidden' }), unassign: ['job_2'], edit: [' keptBlock.current = null; }\n        let res = null;', ' }\n        let res = null;'] }), ['', null], 'taken out, it is red: what the banner was about kept past it');
 });
 
 test('Part 6a/6b: WIRING — the banner above every view, kept until its Close; no omission; ScheduleView says failureWords', () => {
@@ -2141,42 +2152,26 @@ test('Part 6a/6b: WIRING — the banner above every view, kept until its Close; 
     // Moved in §0.289: and seenOf (the week drag names where the board saw the job), listOf (whose crew a stale job has),
     // appointmentDropped (the editor's refused appointment) and the statuses the app knows.
     // Moved in §0.441: and jobStatusLabel — a status as drawn, the quote card's too.
-    // Moved in §0.444: jobHolds gone — whether an earlier press's job stands as sent is newJobBody.js notSavedWords.
-    assert.ok(d.includes("import { jobChanges, scheduleFields, heldCrewFields, unassignFields, editorFields, rebaseDraft, appointmentDropped, jobAnswerOf, sentOf, seenOf, listOf, jobStatusLabel, JOB_STATUSES as KNOWN_STATUSES } from '../utils/jobChanges.js';"));
-    const save = between(d, '    const saveBlock = async (blk, unassignJobIds = []) => {', '\n    };');
+    // Moved in §0.445: jobHolds back (which of the Jobs editor's own presses the job holds) and jobNumbersRefused.
+    assert.ok(d.includes("import { jobChanges, scheduleFields, heldCrewFields, unassignFields, editorFields, rebaseDraft, appointmentDropped, jobAnswerOf, sentOf, seenOf, listOf, jobStatusLabel, jobHolds, jobNumbersRefused, JOB_STATUSES as KNOWN_STATUSES } from '../utils/jobChanges.js';"));
+    assert.ok(d.includes("import { pressJob } from '../utils/jobSend.js';"), 'one sender for the office presses (state §0.445)');
+    const save = between(d, '    const saveBlock = async (blk, unassignJobIds = [], here = () => true) => {', '\n    };');
     // Moved in §0.263 (the unknown-save rule, Part 4): a refusal carries whether it was the server's own (refusalError);
     // an unreadable landed block is said in full (saidError); an unassign refused in the server's words is notFreed, any
     // other answer or a throw maybeFreed — said after it, in the same banner.
     // Moved in §0.291: a save with jobs to return clears the banner and what it was about; a request that never answered, a
     // refusal that proves nothing and a landed answer unread each keep the body a create sent; a create answered with the block
     // an earlier press made is landed as stored (its RUN cases: the §0.291 test below) — nothing said or kept after an org switch.
-    order(save, "if (unassignJobIds.length) { setUnassignError(''); keptBlock.current = null; }", 'res = await dbFetch(', '} catch (e) { keepBody(); throw e; }', 'if (!res.ok) {', "const refused = await writeRefusalOf(res, 'Your role cannot change availability.');",
+    order(save, "if (unassignJobIds.length) { setUnassignError(''); keptBlock.current = null; }", 'if (body) try {', 'res = await dbFetch(', '} catch (e) { keepBody(); throw e; }', 'if (res && !res.ok) {', "const refused = await writeRefusalOf(res, 'Your role cannot change availability.');",
         'if (!stillOrg(askedOrg)) return;', "held = isNew ? heldCreate(res.status, refused.body, 'block', blk.id) : null;", 'if (!held) { if (!refused.heard) keepBody(); throw refusalError(refused.words, refused.heard); }',
-        'const data = held ? { block: held } : await res.json().catch(() => null);', 'if (!saved) keepBody();',
+        'const data = held ? { block: held } : res ? await res.json().catch(() => null) : ', 'if (!saved) keepBody();',
         'if (!saved && !unassignJobIds.length) throw saidError(unread);', 'if (!saved) { if (stillOrg(askedOrg)) setUnassignError(unread); }',
         'else setBlocks(', 'const freed = [], notFreed = [], maybeFreed = [], noLonger = [];',   // moved in §0.289: and those no longer theirs
-        // Moved in §0.286: only what the time off changes from the job as the board holds it (its `_raw`), the status it moves
-        // from named; a job needing no write freed without a request; a landed answer's job adopted; a 409 'already' is freed
-        // with its job, a 'stale' one adopted and said by name like any refusal in the server's words.
-        // Moved in §0.286's review: the status named whenever it sends (checkStatus); an unreadable landed answer kept as
-        // sent (asSent → the parent's keepSent, after the adoptions).
-        'const adopted = [];', 'const asSent = new Map();',
-        'const body = jobChanges((jobs.find(j => j.id === jobId) || {})._raw, unassignFields(), jobId, { checkStatus: true });',
-        'if (!body) { freed.push(jobId); continue; }', 'body: JSON.stringify(body),',
-        'if (r.ok) { freed.push(jobId); const saved = (await r.json().catch(() => ({}))).job; if (saved) adopted.push(saved); else asSent.set(jobId, sentOf(body)); }',
-        'const w = await writeRefusalOf(r);', 'const answer = jobAnswerOf(r.status, w.body, jobId);',
-        "if (answer === 'already') { freed.push(jobId); adopted.push(w.body.job); }",
-        // Moved in §0.289 (the review): a stale job is adopted, then read for the technician — still theirs, named without
-        // "Nothing was saved."; no longer, neither freed nor named; any other refusal as before.
-        "else if (answer === 'stale') {", 'adopted.push(w.body.job);', 'const crew = [w.body.job.assignedTechId, ...listOf(w.body.job.coTechIds)];',
-        "if (crew.includes(blk.techId)) notFreed.push({ id: jobId, words: w.words.replace(/ Nothing was saved\\.$/, '') });", 'else noLonger.push(jobId);',
-        '} else (w.heard ? notFreed : maybeFreed).push({ id: jobId, words: w.words });',
-        '} catch (e) { maybeFreed.push({ id: jobId, words: failureWords(e) }); }', '// and no audit row', 'adopted.forEach(adoptJob);',
-        'asSent.forEach((sent, id) => keepSent(id, sent));',
-        'setJobs(prev => prev.map(j => freed.includes(j.id) && !adopted.some(a => a.id === j.id)', 'const notFreedSaid = notFreed.length ? notFreedWords(notFreed, jobsWithBridge, techLabel, unassignJobIds.length)',
+        // Each job's own press is jobSend.js's since §0.445, its endings read here: the RUN tests above hold them.
+        'await pressJob({', '// and no audit row', 'const notFreedSaid = notFreed.length ? notFreedWords(notFreed, jobsWithBridge, techLabel, unassignJobIds.length)',
         'if (notFreed.length) setUnassignError(prev => (prev ? `${prev} ${notFreedSaid}` : notFreedSaid));',
         "const maybeFreedSaid = maybeFreed.length ? maybeFreedWords(maybeFreed, jobsWithBridge) : '';",
-        'if (maybeFreed.length) setUnassignError(prev => (prev ? `${prev} ${maybeFreedSaid}` : maybeFreedSaid));', "setView('queue');");
+        'if (maybeFreed.length) setUnassignError(prev => (prev ? `${prev} ${maybeFreedSaid}` : maybeFreedSaid));', "if (freed.length && here()) { setSelectedJobId(freed[0]); setView('queue'); }");
     assert.ok(!save.includes('notFreed.push({ id: jobId, words: failureWords(e) })'), 'REGRESSION: an unassign that threw said as not returned');
     assert.ok(!save.includes("'HTTP '"), 'REGRESSION: "HTTP N"');
     assert.ok(d.includes("const [unassignError, setUnassignError] = useState('');"));
@@ -2193,18 +2188,18 @@ test('Part 6a/6b: WIRING — the banner above every view, kept until its Close; 
     // Moved in §0.263 (the unknown-save rule, Part 4): through thrownSaid — the server's own refusal and words said in
     // full as they are (failureWords), any other failure as "The time off may have been saved/deleted".
     const sv = between(d, 'const ScheduleView = ', 'const ShiftPatternDialog = ');
-    assert.equal(count(sv, "setErr(thrownSaid(e, 'The time off', 'saved'))"), 2, 'Save, Accept & re-crew');
-    assert.equal(count(sv, "setErr(thrownSaid(e, 'The time off', 'deleted'))"), 1, 'Delete');
+    // Moved in §0.445: Save and Accept & re-crew send through one `send`; each ending is said on the page, else above every view.
+    assert.equal(count(sv, "setErr(thrownSaid(e, 'The time off', 'saved'))"), 1, 'Save, Accept & re-crew');
+    assert.equal(count(sv, "const words = thrownSaid(e, 'The time off', 'deleted');"), 1, 'Delete');
     assert.equal(count(sv, 'setErr(failureWords(e))'), 0, 'REGRESSION: a time off failure said as refused whatever its answer');
     assert.ok(!sv.includes('setErr(e.message)'), 'REGRESSION: a raw e.message in the time off dialogs');
     // Moved in §0.291: a block already made is taken as an edit first (run, in the §0.291 test below), the words after it.
-    order(between(sv, '    const submit = async () => {', '\n    };'), 'try { await onSaveBlock(editing); setEditing(null); }', "catch (e) { if (e.editing) setEditing(e.editing); setErr(thrownSaid(e, 'The time off', 'saved')); }");
+    order(between(sv, '    const send = async (block, jobIds) => {', '\n    };'), 'if (e.editing) { setConflict(null); setEditing(e.editing); }', "setErr(thrownSaid(e, 'The time off', 'saved'));");
     // The conflict step shares the dialog's error line: opening it clears the last attempt's words (pane, 11 Nov — a
     // refused Save's words stood in "Already scheduled" before anything there was pressed).
     assert.ok(between(sv, '    const submit = async () => {', '\n    };').includes("if (clashing.length + underWay.length > 0) { setErr(''); setConflict({ block: editing, jobs: clashing, underWay }); return; }"),
         'REGRESSION: the conflict step opens with the last refusal\'s words');
-    order(between(sv, '    const confirmWithUnassign = async () => {', '\n    };'), 'await onSaveBlock(conflict.block, conflict.jobs.map(j => j.id));', "} catch (e) { if (e.editing) { setConflict(null); setEditing(e.editing); } setErr(thrownSaid(e, 'The time off', 'saved')); }");
-    assert.ok(sv.includes("try { await onDeleteBlock(editing.id); setEditing(null); } catch (e) { setErr(thrownSaid(e, 'The time off', 'deleted')); }"));
+    assert.ok(sv.includes('const confirmWithUnassign = () => send(conflict.block, conflict.jobs.map(j => j.id));'));
 });
 
 // ── Part 7 ──────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -5077,21 +5072,21 @@ const crewSave = async ({ answer, held = null, switchAt = -1, job = SJOB, edit =
     if (held) {
         const writeHeldCrew = p10Edited(DISPATCH, '    const writeHeldCrew = async (ids) => {', '\n    };', edit,
             ['selectedJob', 'setScheduleError', 'setScheduleNotice', 'setSaving', 'requestOrg', 'dbFetch', 'stillOrg', 'readRefusal', 'crewNameOf', 'onHeld',
-                'setAddedTechs', 'showNotice', 'failureWords', ...U4_NAMES, 'jobChanges', 'heldCrewFields', 'jobAnswerOf', 'onAdopt', 'sentOf', 'setReseed'], 'writeHeldCrew')(
+                'setAddedTechs', 'showNotice', 'failureWords', ...U4_NAMES, 'jobChanges', 'heldCrewFields', 'pressJob', 'putJob', 'kept', 'onAdopt', 'sentOf', 'setReseed'], 'writeHeldCrew')(
             job, (v) => did.errors.push(v), () => {}, (v) => did.saving.push(v), () => 'org_a', fetch, stillOrg, readRefusal, crewNameOf,
-            (h) => did.heldSaid.push(h), (v) => did.added.push(v), (v) => did.notices.push(v), failureWords, ...U4, jobChanges, heldCrewFields, jobAnswerOf, onAdopt, sentOf, setReseed);
+            (h) => did.heldSaid.push(h), (v) => did.added.push(v), (v) => did.notices.push(v), failureWords, ...U4, jobChanges, heldCrewFields, pressJob, putJobOf(fetch), new Map(), onAdopt, sentOf, setReseed);
         await writeHeldCrew(held);
     } else {
         const handleSchedule = p10Edited(DISPATCH, '    const handleSchedule = async () => {', '\n    };', edit,
             ['addedTechs', 'selectedJob', 'scheduleDate', 'scheduleTime', 'setScheduleError', 'techs', 'shiftForDate', 'hhToNum', 'blocksOnDate', 'blocks',
                 'blockTypes', 'equipmentConflicts', 'jobs', 'equipUnits', 'describeConflict', 'pickEquipmentFor', 'overlappingRivals', 'setScheduleNotice',
                 'setSaving', 'requestOrg', 'dbFetch', 'stillOrg', 'readRefusal', 'candidates', 'onScheduled', 'showNotice', 'to12h', 'unitLabel',
-                'setAddedTechs', 'setScheduleTime', 'setScheduleDate', 'failureWords', ...U4_NAMES, 'jobChanges', 'scheduleFields', 'jobAnswerOf', 'onAdopt', 'sentOf', 'setReseed', 'crewNameOf',
+                'setAddedTechs', 'setScheduleTime', 'setScheduleDate', 'failureWords', ...U4_NAMES, 'jobChanges', 'scheduleFields', 'pressJob', 'putJob', 'kept', 'onAdopt', 'sentOf', 'setReseed', 'crewNameOf',
                 'allJobs', 'roster', 'scoreTech', 'skills', 'licenses', 'vehicles', 'accepted', 'setOverridePrompt'], 'handleSchedule')(   // §0.444: the crew judged — nothing against them here
             { tech_1: true }, job, '2026-11-16', '09:00', (v) => did.errors.push(v), techs, () => null, (s) => Number(String(s).split(':')[0]), () => [], [],
             [], () => [], [job], [], String, () => ({ picked: [] }), () => [], () => {},
             (v) => did.saving.push(v), () => 'org_a', fetch, stillOrg, readRefusal, [{ tech: techs[0], blockers: [] }], (s) => did.scheduled.push(s),
-            (v) => did.notices.push(v), (t) => t, (id) => id, (v) => did.added.push(v), () => {}, () => {}, failureWords, ...U4, jobChanges, scheduleFields, jobAnswerOf, onAdopt, sentOf, setReseed, crewNameOf,
+            (v) => did.notices.push(v), (t) => t, (id) => id, (v) => did.added.push(v), () => {}, () => {}, failureWords, ...U4, jobChanges, scheduleFields, pressJob, putJobOf(fetch), new Map(), onAdopt, sentOf, setReseed, crewNameOf,
             [job], techs, () => ({ blockers: [] }), [], [], [], { current: {} }, () => { throw new Error('asked'); });
         await handleSchedule();
     }
@@ -5101,9 +5096,10 @@ const crewSave = async ({ answer, held = null, switchAt = -1, job = SJOB, edit =
 test('Part 11: the schedule and the held crew — each refusal in the house words, a 403 the role\'s sentence; nothing scheduled — RUN', async () => {
     // Moved in §0.263 (the unknown-save rule, Part 4): the server's own refusal keeps its words (a 403 the role's sentence);
     // any other answer, and a throw, may have scheduled or held it — said so (thrownSaid), the picks kept, nothing shown done.
-    for (const [held, subject, verb] of [[null, 'The job', 'scheduled'], [['tech_1'], 'The held crew', 'saved'], [[], 'The release', 'saved']]) {
+    // Since §0.445 a refusal is named for its press, one that proves nothing never "Not …".
+    for (const [held, subject, verb, not] of [[null, 'The job', 'scheduled', 'Not scheduled'], [['tech_1'], 'The held crew', 'saved', 'Not held'], [[], 'The release', 'saved', 'Not released']]) {
         for (const [answer, words, heard] of p11Writes('Your role cannot schedule jobs.')) {
-            const said = heard ? words : maybeSaid(subject, verb, words);
+            const said = heard ? `${not} — ${words}` : maybeSaid(subject, verb, words);
             const did = await crewSave({ answer, held });
             assert.deepEqual(did.errors, ['', said], `${held ? 'held' : 'schedule'}: REGRESSION — "HTTP N", the ref dropped, "Failed to fetch", or an answer that proves nothing said as refused: ${said}`);
             assert.deepEqual([did.scheduled, did.heldSaid, did.notices, did.added], [[], [], [], []], 'nothing scheduled, held or said as done');
@@ -5119,7 +5115,7 @@ test('Part 11: the schedule and the held crew — each refusal in the house word
     assert.deepEqual([did.sent[0][0], did.sent[0][1]], ['/.netlify/functions/dispatch-jobs?id=job_1', 'PUT']);
     assert.deepEqual(did.sent[0][2], { id: 'job_1', status: 'scheduled', assignedTechId: 'tech_1', coTechIds: [], scheduledDate: '2026-11-16', scheduledStart: '09:00',
         scheduledEnd: '11:00', timeSlot: 'exact', assignedEquipmentIds: [], fromStatus: 'unscheduled',
-        fromAppointment: SJOB_SEEN, fromCrew: { assignedTechId: 'tech_9', coTechIds: [] } });
+        fromAppointment: SJOB_SEEN, fromCrew: { assignedTechId: 'tech_9', coTechIds: [] }, fromUnits: ['eq_1'] });
     // The hold and the release: the crew whole and the unit released by name. Moved in §0.286's review (checkStatus — it
     // pinned "the status unchanged, so neither it nor where it was"): a hold names the status and where it saw the job
     // even when unchanged — a job another member scheduled since, held over the screen's unscheduled copy, landed
@@ -5127,11 +5123,11 @@ test('Part 11: the schedule and the held crew — each refusal in the house word
     // appointment too, though neither sends one — a hold takes the job off the time it was seen at.
     const hold = await crewSave({ answer: onceOf(500, { error: 'x' }), held: ['tech_1'] });
     assert.deepEqual(hold.sent[0][2], { id: 'job_1', status: 'unscheduled', assignedTechId: 'tech_1', coTechIds: [], assignedEquipmentIds: [], fromStatus: 'unscheduled',
-        fromAppointment: SJOB_SEEN, fromCrew: { assignedTechId: 'tech_9', coTechIds: [] } },
+        fromAppointment: SJOB_SEEN, fromCrew: { assignedTechId: 'tech_9', coTechIds: [] }, fromUnits: ['eq_1'] },
         'REGRESSION: a hold over an unscheduled copy sent without the status, or the time, it saw');
     const release = await crewSave({ answer: onceOf(500, { error: 'x' }), held: [] });
     assert.deepEqual(release.sent[0][2], { id: 'job_1', status: 'unscheduled', assignedTechId: null, coTechIds: [], assignedEquipmentIds: [], fromStatus: 'unscheduled',
-        fromAppointment: SJOB_SEEN, fromCrew: { assignedTechId: 'tech_9', coTechIds: [] } });
+        fromAppointment: SJOB_SEEN, fromCrew: { assignedTechId: 'tech_9', coTechIds: [] }, fromUnits: ['eq_1'] });
     // Added in §0.286's review: a schedule over a copy already scheduled (another time, another crew) names the status and
     // where it saw it — 'scheduled' from 'scheduled' — so a job another member moved on since (en route) is refused.
     const SCHED_RAW = Object.freeze({ ...SJOB_RAW, status: 'scheduled', assignedTechId: 'tech_9', scheduledStart: '13:00', scheduledEnd: '15:00', timeSlot: 'exact', assignedEquipmentIds: [] });
@@ -5139,7 +5135,7 @@ test('Part 11: the schedule and the held crew — each refusal in the house word
     assert.deepEqual(resched.sent[0][2], { id: 'job_1', status: 'scheduled', assignedTechId: 'tech_1', coTechIds: [], scheduledDate: '2026-11-16', scheduledStart: '09:00',
         scheduledEnd: '11:00', timeSlot: 'exact', fromStatus: 'scheduled',
         // Moved in §0.289: and the time and the crew it was scheduled at.
-        fromAppointment: { scheduledDate: '2026-11-16', scheduledStart: '13:00', scheduledEnd: '15:00', timeSlot: 'exact', durationMinutes: '' }, fromCrew: { assignedTechId: 'tech_9', coTechIds: [] } },
+        fromAppointment: { scheduledDate: '2026-11-16', scheduledStart: '13:00', scheduledEnd: '15:00', timeSlot: 'exact', durationMinutes: '' }, fromCrew: { assignedTechId: 'tech_9', coTechIds: [] }, fromUnits: [] },
         'REGRESSION: a schedule over a scheduled copy sent without the status it saw');
     // Added in §0.289's review: the length it was seen at, a number; a co-technician list its ids; and a job the screen did
     // not see as stored — moved by a press whose answer proved nothing (`_maybe`), or with no copy of its own id — names neither.
@@ -5164,16 +5160,16 @@ test('Part 11: the schedule and the held crew — each refusal in the house word
 // nothing sends nothing.
 test('§0.286 Part 11: the schedule and the held crew — a 409 \'stale\' adopts the job and says the server\'s words by name; a 409 \'already\' is landed with its job; never another job\'s — RUN', async () => {
     const STALE_JOB = Object.freeze({ ...SJOB_RAW, status: 'en_route', assignedTechId: 'tech_2' });
-    const WORDS = 'This job is en route now — it changed since you opened it. Nothing was saved.';
-    for (const [held, subject] of [[null, 'schedule'], [['tech_1'], 'hold'], [[], 'release']]) {
+    const WORDS = 'This job is en route now — it changed since this screen loaded it. Nothing was saved.';
+    for (const [held, subject, not] of [[null, 'schedule', 'Not scheduled'], [['tech_1'], 'hold', 'Not held'], [[], 'release', 'Not released']]) {
         const stale = await crewSave({ answer: onceOf(409, { error: WORDS, code: 'stale', job: STALE_JOB }), held });
         assert.deepEqual(stale.adopted, [STALE_JOB], `${subject}: REGRESSION — the job as stored left unshown`);
-        assert.deepEqual(stale.errors, ['', `Boiler service: ${WORDS}`], `${subject}: the server's words, naming the job`);
+        assert.deepEqual(stale.errors, ['', `${not} — Boiler service: ${WORDS}`], `${subject}: the server's words, naming the job`);
         assert.deepEqual([stale.scheduled, stale.heldSaid, stale.notices, stale.added], [[], [], [], []], `${subject}: nothing shown as done`);
         // Added in §0.289 (the review): the picks and the start are seeded again from the job as it is — kept, the next press
         // wrote them over the other member's crew.
         assert.deepEqual(stale.reseeds, [4], `${subject}: REGRESSION — the picks kept over another member's crew`);
-        const kept = await crewSave({ answer: onceOf(409, { error: WORDS, code: 'stale', job: STALE_JOB }), held, edit: ['onAdopt(r.body.job); setReseed(n => n + 1);', 'onAdopt(r.body.job);'] });
+        const kept = await crewSave({ answer: onceOf(409, { error: WORDS, code: 'stale', job: STALE_JOB }), held, edit: ['onAdopt(sent.job, sent.location); setReseed(n => n + 1);', 'onAdopt(sent.job, sent.location);'] });
         assert.deepEqual([kept.reseeds, kept.adopted], [[], [STALE_JOB]], `${subject}: taken out, it is red`);
         assert.equal(stale.saving[stale.saving.length - 1], false);
         const already = await crewSave({ answer: onceOf(409, { error: 'This job holds what you sent already.', code: 'already', job: STORED_JOB }), held });
@@ -5183,7 +5179,7 @@ test('§0.286 Part 11: the schedule and the held crew — a 409 \'stale\' adopts
         // A 409 naming another job, or none: never adopted, the server's own refusal said as it is.
         for (const body of [{ error: 'Nope.', code: 'stale', job: { ...STALE_JOB, id: 'job_9' } }, { error: 'Nope.', code: 'already', job: { ...STORED_JOB, id: 'job_9' } }]) {
             const other = await crewSave({ answer: onceOf(409, body), held });
-            assert.deepEqual([other.adopted, other.errors, other.scheduled, other.heldSaid, other.reseeds], [[], ['', 'Nope.'], [], [], []], `${subject}: REGRESSION — a job not pressed adopted`);
+            assert.deepEqual([other.adopted, other.errors, other.scheduled, other.heldSaid, other.reseeds], [[], ['', `${not} — Nope.`], [], [], []], `${subject}: REGRESSION — a job not pressed adopted`);
         }
         // After an org switch: nothing adopted, nothing said.
         const moved = await crewSave({ answer: onceOf(409, { error: WORDS, code: 'stale', job: STALE_JOB }), held, switchAt: 0 });
@@ -5265,7 +5261,7 @@ test('§0.286 review Part 11: the schedule and the held crew — a landed answer
     // Moved in §0.289: and from the crew and the time it was sent with (tech_1 at 09:00, never tech_9 and none as loaded), named though unchanged.
     const next = await crewSave({ answer: onceOf(500, { error: 'x' }), held: ['tech_1'], job: p.jobs.value[0] });
     assert.deepEqual(next.sent[0][2], { id: 'job_1', status: 'unscheduled', fromStatus: 'scheduled',
-        fromAppointment: { scheduledDate: '2026-11-16', scheduledStart: '09:00', scheduledEnd: '11:00', timeSlot: 'exact', durationMinutes: '' }, fromCrew: { assignedTechId: 'tech_1', coTechIds: [] } },
+        fromAppointment: { scheduledDate: '2026-11-16', scheduledStart: '09:00', scheduledEnd: '11:00', timeSlot: 'exact', durationMinutes: '' }, fromCrew: { assignedTechId: 'tech_1', coTechIds: [] }, fromUnits: [] },
         'REGRESSION: the next press diffed against the job as loaded');
     // Schedule now again, the same: nothing to send — done as before.
     const again = await crewSave({ answer: onceOf(500, { error: 'x' }), job: p.jobs.value[0] });
@@ -5281,7 +5277,7 @@ test('§0.286 review Part 11: the schedule and the held crew — a landed answer
     assert.deepEqual(afterHold.sent[0][2], { id: 'job_1', status: 'scheduled', scheduledDate: '2026-11-16', scheduledStart: '09:00', scheduledEnd: '11:00', timeSlot: 'exact',
         fromStatus: 'unscheduled',
         // Moved in §0.289: from the crew as held, the time as it was.
-        fromAppointment: SJOB_SEEN, fromCrew: { assignedTechId: 'tech_1', coTechIds: [] } },
+        fromAppointment: SJOB_SEEN, fromCrew: { assignedTechId: 'tech_1', coTechIds: [] }, fromUnits: [] },
         'REGRESSION: the held crew and released unit sent again — the base left as loaded');
     // Landed with the job: adopted into both copies, nothing kept as sent, no guess over it.
     const STORED = Object.freeze({ ...SJOB_RAW, ...SENT, publicToken: 'tok_1', customerNotifications: [{ kind: 'scheduled' }] });
@@ -5319,10 +5315,10 @@ const custSave = async ({ answer, switchAt = -1, isNew = false, over = {}, unpro
     const fetch = p11Fetch(did, () => { did.outRef.push(savingRef.current); if (whileOut) draftNow.set((d) => ({ ...d, ...whileOut })); return answer; }, org, { switchAt });
     const save = p10Edited(DISPATCH, "    const save = async () => {\n        if (!draft || !(draft.name || '').trim())", '\n    };', edit,
         ['draft', 'setStatus', 'setSaving', 'requestOrg', 'dbFetch', 'stillOrg', 'readRefusal', 'onSaved', 'setDraft', 'setSelectedId', 'setEditing', 'failureWords', ...U4_NAMES,
-            'savingRef', 'heldCreate', 'overStored', 'alreadySaid', 'unproven', 'shownRef', 'adopting', 'onSaid', 'keptSaid', 'techChanges', 'opened', 'unsure'], 'save')(   // since §0.291 keptSaid — the words in one place; since §0.392 an edit sends its changes
+            'savingRef', 'heldCreate', 'overStored', 'alreadySaid', 'unproven', 'shownRef', 'adopting', 'onSaid', 'keptSaid', 'techChanges', 'opened', 'unsure', 'ended'], 'save')(   // since §0.291 keptSaid — the words in one place; since §0.392 an edit sends its changes
         draft, (v) => did.statuses.push(v), (v) => did.saving.push(v), () => 'org_a', fetch, (o) => o === org.now, readRefusal,
         (c) => did.saved.push(c), (u) => { draftNow.set(u); did.drafts.push(draftNow.value); }, (v) => did.selected.push(v), (v) => did.editing.push(v), failureWords, ...U4,
-        savingRef, heldCreate, overStored, alreadySaid, unproven, { current: shown }, adopting, (t) => did.said.push(t), keptSaid, techChanges, { current: null }, { current: {} });
+        savingRef, heldCreate, overStored, alreadySaid, unproven, { current: shown }, adopting, (t) => did.said.push(t), keptSaid, techChanges, { current: null }, { current: {} }, () => {});
     await save();
     return { ...did, unproven, held: savingRef.current, adopting: adopting.current };
 };
@@ -5334,10 +5330,10 @@ const techSave = async ({ answer, switchAt = -1, isNew = false, over = {}, unpro
     const draft = { ...(isNew ? { _isNew: true } : {}), id: 'dtech_1', firstName: 'Ann ', lastName: 'Lee', userId: '', assignedVehicleId: '', laborRate: '', overtimeRate: '', ...over };
     const save = p10Edited(DISPATCH, "    const save = async () => {\n        if (!draft || !(draft.firstName || '').trim()", '\n    };', edit,
         ['draft', 'setStatus', 'setSaving', 'savingRef', 'requestOrg', 'dbFetch', 'stillOrg', 'readRefusal', 'onSaved', 'setDraft', 'setSelectedId', 'failureWords', ...U4_NAMES,
-            'heldCreate', 'overStored', 'alreadySaid', 'keptSaid', 'unproven', 'shownRef', 'onSaid', 'techChanges', 'opened', 'unsure'], 'save')(
+            'heldCreate', 'overStored', 'alreadySaid', 'keptSaid', 'unproven', 'shownRef', 'onSaid', 'techChanges', 'opened', 'unsure', 'ended'], 'save')(
         draft, (v) => did.statuses.push(v), (v) => did.saving.push(v), savingRef, () => 'org_a', p11Fetch(did, answer, org, { switchAt }), (o) => o === org.now, readRefusal,
         (t) => did.saved.push(t), (v) => did.drafts.push(v), (v) => did.selected.push(v), failureWords, ...U4,
-        heldCreate, overStored, alreadySaid, keptSaid, unproven, { current: shown }, (t) => did.said.push(t), techChanges, { current: opened }, unsure);
+        heldCreate, overStored, alreadySaid, keptSaid, unproven, { current: shown }, (t) => did.said.push(t), techChanges, { current: opened }, unsure, () => {});
     await save();
     return { ...did, unproven, unsure, held: savingRef.current };
 };
@@ -5414,7 +5410,7 @@ test('§0.290 Part 11: the customer\'s Save — a create an earlier press made: 
     // Another member changed it since, this one did not: theirs stands, said.
     const THEIRS = Object.freeze({ ...STORED, name: 'Acme Inc', doNotService: true });
     const theirs = await press({}, THEIRS, { over: { doNotService: false } });
-    assert.deepEqual([theirs.saved, theirs.editing, theirs.statuses[1], theirs.said], [[THEIRS], [false], { kind: 'ok', msg: 'Saved.' }, [alreadySaid('The customer', 'created')]],
+    assert.deepEqual([theirs.saved, theirs.editing, theirs.statuses[1], theirs.said], [[THEIRS], [false], { kind: 'ok', msg: 'Saved.' }, [`Acme: ${alreadySaid('The customer', 'created')}`]],
         'REGRESSION: another member\'s change shown as this member\'s own, or not said');
     // This member changed it since: the form on the stored row with that over it — not saved, said; its next Save is an edit.
     const mine = await press({ notes: 'Gate code 41' }, THEIRS, { over: { doNotService: false } });
@@ -5431,7 +5427,7 @@ test('§0.290 Part 11: the customer\'s Save — a create an earlier press made: 
     // The form gone meanwhile (another view): listed as stored, what was changed since said above every view, nothing opened.
     const gone = await press({ notes: 'Gate code 41' }, THEIRS, { shown: false });
     assert.deepEqual([gone.saved, gone.drafts, gone.selected, gone.statuses, gone.said], [[THEIRS], [], [], [null],
-        [`${SAID} What you changed since was not saved — open the customer to change it.`]], 'REGRESSION: a change lost with nothing said');
+        [`Acme: ${SAID} What you changed since was not saved — open the customer to change it.`]], 'REGRESSION: a change lost with nothing said');
     // Never a row this press did not send, a body with none, an edit, or another status: the words, the form open, nothing listed.
     for (const [answer, isNew] of [[IN_USE({ ...STORED, id: 'cust_9' }), true], [IN_USE(null), true], [IN_USE(STORED), false], [onceOf(409, { error: 'That customer id is already in use.', customer: STORED }), true]]) {
         const did = await custSave({ answer, isNew });
@@ -5448,7 +5444,7 @@ test('§0.290 Part 11: the customer\'s Save — a create an earlier press made: 
     for (const [line, extra, rest] of [
         [["held = isNew ? heldCreate(res.status, r.body, 'customer', draft.id) : null;", 'held = null;'], {}, {}],
         [['const saved = data.customer || held || body;', 'const saved = data.customer || body;'], {}, {}],
-        [['if (shown.differs) onSaid(', 'if (false) onSaid('], {}, {}],
+        [['if (shown.differs) {', 'if (false) {'], {}, {}],
         [['if (shown.mine.length && !shownRef.current) {', 'if (false) {'], { notes: 'x' }, { shown: false }],
         [['if (sentNew && unknownOf(err)) (unproven', 'if (false) (unproven'], { notes: 'x' }, { forget: true }],
         [['setDraft(d => (d && d.id === held.id ?', 'setDraft(d => (true ?'], { notes: 'x' }, { whileOut: { id: 'cust_9' } }],
@@ -5524,7 +5520,7 @@ test('§0.291 Part 11: the technician\'s Save — a create an earlier press made
     const refusedFirst = await press({}, THEIRS, { sent: [onceOf(403, { error: 'Forbidden' })] });
     assert.deepEqual([refusedFirst.drafts, refusedFirst.statuses[1].kind], [[THEIRS], 'ok']);
     // The form gone meanwhile (another view): listed as stored, what it says above every view, no form opened.
-    for (const [extra, held, said] of [[{ notes: 'Nights' }, THEIRS, [`${SAID} What you changed since was not saved — open the technician to change it.`]], [{}, THEIRS, [alreadySaid('The technician', 'created')]], [{}, STORED, []]]) {
+    for (const [extra, held, said] of [[{ notes: 'Nights' }, THEIRS, [`Ann Lee: ${SAID} What you changed since was not saved — open the technician to change it.`]], [{}, THEIRS, [`Ann Lee: ${alreadySaid('The technician', 'created')}`]], [{}, STORED, ['Ann Lee: Technician created.']]]) {
         const gone = await press(extra, held, { shown: false });
         assert.deepEqual(seen(gone), [[held], [], [], [null], said, {}, 1, false, [true, false]], 'REGRESSION: a change lost with nothing said, or a form put behind another view');
     }
@@ -5549,8 +5545,8 @@ test('§0.291 Part 11: the technician\'s Save — a create an earlier press made
         [['delete unproven.current[draft.id];', ''], {}, STORED, {}],
         [['onSaved(held);', ''], {}, STORED, {}],
         [['if (!shownRef.current) {', 'if (false) {'], { notes: 'x' }, THEIRS, { shown: false }],
-        [['if (shown.mine.length) onSaid(', 'if (false) onSaid('], { notes: 'x' }, THEIRS, { shown: false }],
-        [['else if (shown.differs) onSaid(', 'else if (false) onSaid('], {}, THEIRS, { shown: false }],
+        [['sayLeft(shown.mine.length ?', 'sayLeft(false ?'], { notes: 'x' }, THEIRS, { shown: false }],
+        [[": shown.differs ? alreadySaid('The technician', 'created') : 'Technician created.');", ": 'Technician created.');"], {}, THEIRS, { shown: false }],
         [['setDraft(shown.draft); setSelectedId(held.id);', 'setSelectedId(held.id);'], { notes: 'x' }, THEIRS, {}],
         [['setDraft(shown.draft); setSelectedId(held.id);', 'setDraft(shown.draft);'], {}, STORED, {}],
         [["setStatus(shown.mine.length ? { kind: 'err', msg: keptSaid('The technician') }", "setStatus(false ? { kind: 'err', msg: keptSaid('The technician') }"], { notes: 'x' }, THEIRS, {}],
@@ -5655,9 +5651,9 @@ test('Part 11: the invoice panel\'s read — landed, the invoices and the live o
 const invoiceWrite = async ({ answer, done = 'created', method = 'POST' }) => {
     const did = { sent: [], errs: [], busy: [], adopted: [], unread: [] };
     const write = p10Fn(DISPATCH, '    const write = async (url, options, done) => {', '\n    };',
-        ['setBusy', 'setErr', 'setUnread', 'dbFetch', 'readRefusal', 'failureWords', 'adopt', ...U4_NAMES], 'write')(
+        ['setBusy', 'setErr', 'setUnread', 'dbFetch', 'readRefusal', 'failureWords', 'adopt', ...U4_NAMES, 'say', 'requestOrg', 'stillOrg', 'onEnded', 'from', 'createUnsure', 'shownRef'], 'write')(
         (v) => did.busy.push(v), (v) => did.errs.push(v), (v) => did.unread.push(v), p11Fetch(did, answer, { now: 'org_a' }), readRefusal, failureWords,
-        (d) => did.adopted.push(d), ...U4);
+        (d) => did.adopted.push(d), ...U4, (v) => did.errs.push(v), () => 'org_a', () => true, () => {}, 'inv:inv_2', { current: false }, { current: true });
     const r = await write('/.netlify/functions/invoices' + (method === 'POST' ? '' : '?id=inv_2'), { method, body: '{"jobId":"job_1"}' }, done);
     return { ...did, r };
 };
@@ -5745,514 +5741,38 @@ test('Part 11: the Invoices list — a refusal or an unreadable answer is said, 
     assert.deepEqual([late.errs, late.lists, late.loading], [[], [], []], 'a view left says nothing');
 });
 
-// The job record (JobsView): the address read (the effect) and the save.
-const SEL = Object.freeze({ id: 'job_1', title: 'Boiler service', customerId: 'cust_1', locationId: 'dloc_1' });
-const LOC = Object.freeze({ id: 'dloc_1', address: '1 Main St', city: 'Austin', state: 'TX', zip: '78701' });
-const addressRead = async ({ answer, selected = SEL, cancelFirst = false }) => {
-    const did = { sent: [], drafts: [], statuses: [], locs: [], unread: [], opened: { current: 'unset' } };
-    const gate = p11Gate();
-    // Since §0.286 the effect also takes the job as the editor opened it (`opened`, JobsView's ref) — what its Save diffs against.
-    const effect = p11Effect("() => {\n        setDraft(selected ? { ...selected } : null);", '\n    }, [selectedId]);',
-        ['selected', 'setDraft', 'setStatus', 'setLoc', 'setLocUnread', 'dbFetch', 'opened'])(
-        selected, (v) => did.drafts.push(v), (v) => did.statuses.push(v), (v) => did.locs.push(v), (v) => did.unread.push(v),
-        p11Fetch(did, answer, { now: 'org_a' }, { gate }), did.opened);
-    const cleanup = effect();
-    if (cancelFirst && cleanup) cleanup();
-    gate.release();
-    await settle();
-    return did;
-};
-
-test('Part 11 (Q20): the job\'s address — a read that failed says so in the panel\'s place, never a job with no address — RUN', async () => {
-    for (const answer of [onceOf(403, { error: 'Forbidden' }), onceOf(500, { error: 'Internal server error' }), P11_PAGE(), UNSENT(), P11_UNREADABLE(), onceOf(200, null)]) {
-        const did = await addressRead({ answer });
-        assert.deepEqual(did.unread, [false, true], 'REGRESSION: a failed read looked exactly like a job with no address');
-        assert.deepEqual(did.locs, [null], 'no address panel to fill in over a read that failed');
-        assert.deepEqual(did.sent.map(([u]) => u), ['/.netlify/functions/dispatch-customers?resource=locations&customerId=cust_1']);
-    }
-    // Landed: the job's location, or an empty panel where the customer has none — as before.
-    const landed = await addressRead({ answer: onceOf(200, { locations: [{ id: 'dloc_0', address: 'x' }, LOC] }) });
-    assert.deepEqual([landed.unread, landed.locs], [[false], [null, { ...LOC }]]);
-    const none = await addressRead({ answer: onceOf(200, { locations: [] }) });
-    assert.deepEqual([none.unread, none.locs], [[false], [null, { id: null, address: '', city: '', state: '', zip: '' }]]);
-    // A job with no customer reads nothing and shows nothing; no job, nothing.
-    const noCust = await addressRead({ answer: onceOf(500, {}), selected: { ...SEL, customerId: null } });
-    assert.deepEqual([noCust.sent, noCust.unread, noCust.locs], [[], [false], [null]]);
-    const noJob = await addressRead({ answer: onceOf(500, {}), selected: null });
-    assert.deepEqual([noJob.sent, noJob.unread, noJob.drafts], [[], [false], [null]]);
-    // Added in §0.286: the job as opened is taken as the editor opens it — a copy, never the list's row; no job, none.
-    assert.deepEqual([landed.opened.current, noJob.opened.current], [{ ...SEL }, null]);
-    assert.notEqual(landed.opened.current, SEL);
-    assert.notEqual(landed.opened.current, landed.drafts[0], 'the draft and the job as opened are two copies');
-    // Another job picked before the answer: nothing said on it.
-    for (const answer of [onceOf(500, { error: 'x' }), UNSENT()]) {
-        const late = await addressRead({ answer, cancelFirst: true });
-        assert.deepEqual([late.unread, late.locs], [[false], [null]], 'REGRESSION: a job switched away from said its address unread on the next');
-    }
-});
-
-// Since §0.263 (the unknown-save rule, Part 4) the save holds a new address's id per job (`newLocIds`, the component's
-// ref — handed in so presses can share it), and a landed address becomes the form's (`setLoc`, an updater over `loc`).
-// Since §0.286 the Save sends only what the draft changed from the job as the editor opened it (`opened`, JobsView's ref),
-// each side through editorFields: the job as opened here is unscheduled, and the default draft moves it to scheduled.
-const SEL_OPENED = Object.freeze({ ...SEL, durationMinutes: 120, crewSize: 1, status: 'unscheduled' });
-const SEL_SEEN = Object.freeze({ scheduledDate: '', scheduledStart: '', scheduledEnd: '', timeSlot: 'anytime', durationMinutes: 120 });   // where the editor saw it (§0.289)
-const jobSave = async ({ jobAnswer = onceOf(200, { job: STORED_JOB }), locAnswer = onceOf(200, { location: LOC }), loc = null, switchAt = -1,
-    newLocIds = { current: {} }, uuid = () => globalThis.crypto.randomUUID(), draft = { ...SEL, durationHrs: 2, crewSize: 1, status: 'scheduled' },
-    opened = { current: { ...SEL_OPENED } }, selected = { ...SEL_OPENED }, whileOut = null, switchDraft = null, edit = null,
-    maybeLocIds = { current: new Set() }, whileAddressOut = null }) => {
-    // Since §0.290 an address a press may have made already keeps its id (`maybeLocIds`, the component's ref — handed in so
-    // presses can share it); `whileAddressOut` runs as the address's request goes out (another job picked in the list).
-    const did = { sent: [], statuses: [], saving: [], saved: [], selected: [], locs: [], drafts: [], opened };
-    const org = { now: 'org_a' };
-    // Since §0.286's review setDraft is handed an updater (what was typed while the request was out is kept): the draft is
-    // held as React would hold it (`draftNow`) and each value it is set to recorded in `drafts`. `whileOut` is typed into it
-    // as the job's PUT goes out — the member's keystrokes while the request is out; `switchDraft` replaces it then (another
-    // job picked in the list: the selectedId effect's draft).
-    const draftNow = stateOf(draft);
-    const answerFor = (url) => {
-        if (url.includes('resource=locations')) { if (whileAddressOut) whileAddressOut(draftNow); return typeof locAnswer === 'function' ? locAnswer(did.sent.at(-1)) : locAnswer; }
-        if (whileOut) draftNow.set((d) => ({ ...d, ...whileOut }));
-        if (switchDraft) draftNow.set(switchDraft());
-        return jobAnswer;
-    };
-    // Moved in §0.286: addHoursHHMM is no longer DispatchTab's (the editor's end is editorFields'); the save takes the job as
-    // opened, jobChanges.js's helpers and setDraft (a stale refusal shows the job as stored with what was typed over it).
-    // Moved in §0.286's review: and `selected` (the job as the list holds it) and sentOf — a landed save whose answer
-    // cannot be read is kept as sent.
-    // Since §0.289 `edit` changes one line of the extracted source, in memory alone (the red runs).
-    const save = p10Edited(DISPATCH, "    const save = async () => {\n        if (!draft) return;\n        if (!(draft.title || '').trim())", '\n    };', edit,
-        ['draft', 'loc', 'setStatus', 'setSaving', 'requestOrg', 'dbFetch', 'readRefusal', 'stillOrg', 'onSaved', 'setSelectedId', 'failureWords',
-            'newLocIds', 'setLoc', 'crypto', ...U4_NAMES, 'opened', 'jobChanges', 'editorFields', 'rebaseDraft', 'jobAnswerOf', 'setDraft', 'selected', 'sentOf', 'appointmentDropped',
-            'maybeLocIds', 'heldCreate'], 'save')(
-        draft, loc, (v) => did.statuses.push(v), (v) => did.saving.push(v), () => 'org_a',
-        p11Fetch(did, answerFor, org, { switchAt }), readRefusal, (o) => o === org.now,
-        (j) => did.saved.push(j), (v) => did.selected.push(v), failureWords,
-        newLocIds, (u) => did.locs.push(typeof u === 'function' ? u(loc) : u), { randomUUID: uuid }, ...U4,
-        opened, jobChanges, editorFields, rebaseDraft, jobAnswerOf, (u) => { draftNow.set(u); did.drafts.push(draftNow.value); }, selected, sentOf, appointmentDropped,
-        maybeLocIds, heldCreate);
-    await save();
-    return { ...did, draftNow: draftNow.value };
-};
-
-test('Part 11: the job record\'s save — the job\'s refusal in the house words (a 403 the role\'s), the address\'s named; nothing saved — RUN', async () => {
-    // Moved in §0.263 (the unknown-save rule, Part 4): the server's own refusal keeps its words (the job's 403 the role's,
-    // the address's "The address was not saved — …"); any other answer, and a throw, may have saved it — said about the
-    // step it was out on: the address, or the job.
-    for (const [answer, words, heard] of p11Writes('Your role cannot edit jobs.')) {
+// The job record's save (JobsView) is one request since §0.445, its address in it, run on the mounted tab: what it sends and
+// what each answer leaves in tests/job-editor-save.test.mjs and tests/dispatch-board.test.mjs (DB23-DB29); its words here.
+test('Part 11: the job record\'s save — a refusal in the house words, a 403 the role\'s; one naming another job never adopted; nothing changed sends nothing — RUN', async () => {
+    const OTHER = { id: 'job_9', title: 'Another', status: 'en_route' };
+    const cases = [...p11Writes('Your role cannot edit jobs.'), [onceOf(409, { error: 'Nope.', code: 'stale', job: OTHER }), 'Nope.', true], [onceOf(409, { error: 'Nope.', code: 'already', job: OTHER }), 'Nope.', true]];
+    for (const [answer, words, heard] of cases) {
+        const st = await editing('Boiler', { jobs: [jobRow('j1', 'Boiler')], answer: (path, init) => (init.method === 'PUT' ? answer : undefined) }), { s } = st;
+        s.type(s.field('Title *'), 'Boiler 2');
+        await saveJob(st);
         const said = heard ? words : maybeSaid('The job', 'saved', words);
-        const did = await jobSave({ jobAnswer: answer });
-        assert.deepEqual(did.statuses, [null, { kind: 'err', msg: said }], `the job: REGRESSION — ${said}`);
-        assert.deepEqual([did.saved, did.sent.map(([, m]) => m)], [[], ['PUT']]);
+        assert.equal(savedAs(s), said, `REGRESSION — ${said}`);
+        assert.deepEqual([st.sent.length, s.field('Title *').props.value, s.field('Status').props.value], [1, 'Boiler 2', 'unscheduled'], 'the form as typed');
     }
-    for (const [answer, words, heard] of p11Writes()) {
-        const said = heard ? `The address was not saved — ${words}` : maybeSaid('The address', 'saved', words);
-        const did = await jobSave({ loc: LOC, locAnswer: answer });
-        assert.deepEqual(did.statuses, [null, { kind: 'err', msg: said }], `the address: REGRESSION — ${said}`);
-        assert.deepEqual([did.saved, did.sent.length, did.locs], [[], 1, []], 'the job is not sent after a refused address; the form\'s address as it was');
-    }
-    // A job refused after its address landed: about the job, never the address.
-    const after = await jobSave({ loc: LOC, jobAnswer: UNSENT() });
-    assert.deepEqual(after.statuses[1], { kind: 'err', msg: maybeSaid('The job', 'saved', 'The server could not be reached.') });
+    const st = await editing('Boiler', { jobs: [jobRow('j1', 'Boiler')] });
+    await saveJob(st);
+    assert.deepEqual([st.sent, savedAs(st.s)], [[], 'No changes to save.']);
+    // Landed: another member's field is shown as it stands, and the next Save writes nothing back over it.
+    st.jobs[0].priority = 'high';
+    st.s.type(st.s.field('Title *'), 'Boiler 2');
+    await saveJob(st);
+    assert.deepEqual([st.sent.map(([, , b]) => b), savedAs(st.s), st.s.field('Priority').props.value], [[{ id: 'j1', title: 'Boiler 2' }], 'Saved', 'high']);
+    await saveJob(st);
+    assert.deepEqual([st.sent.length, savedAs(st.s)], [1, 'No changes to save.']);
 });
 
-test('§0.263 Part 4: the job record\'s new address keeps one id across presses until it lands or the server refuses its first press in words; landed, the form takes its id — RUN', async () => {
-    // Moved in §0.290: the presses share the ids one may have made (maybeLocIds) beside the ids they hold.
-    const newLocIds = { current: {} }, maybeLocIds = { current: new Set() };
-    let n = 0;
-    const uuid = () => `u${n++}`;
-    const typed = { id: null, address: '9 Elm St', city: 'Austin', state: 'TX', zip: '' };
-    const press = (locAnswer, loc = typed) => jobSave({ loc, locAnswer, newLocIds, maybeLocIds, uuid });
-    const lost = await press(UNSENT());
-    assert.deepEqual([lost.sent[0][0], lost.sent[0][1], lost.sent[0][2].id], ['/.netlify/functions/dispatch-customers?resource=locations', 'POST', 'dloc_u0']);
-    assert.deepEqual(newLocIds.current, { job_1: 'dloc_u0' }, 'held for the job');
-    const page = await press(P11_PAGE());
-    assert.equal(page.sent[0][2].id, 'dloc_u0', 'REGRESSION: a fresh id after an answer that proved nothing — a second address each press (census-B (c))');
-    assert.deepEqual(page.statuses[1], { kind: 'err', msg: maybeSaid('The address', 'saved', 'The server returned 502.') });
-    // Reversed in §0.290 (it pinned the id given up here): a refusal after a press that may have made the address says nothing
-    // of that press — the id is kept, and the next press sends it again.
-    const refused = await press(onceOf(400, { error: 'City is required.' }));
-    assert.equal(refused.sent[0][2].id, 'dloc_u0');
-    assert.deepEqual([refused.statuses[1], newLocIds.current], [{ kind: 'err', msg: 'The address was not saved — City is required.' }, { job_1: 'dloc_u0' }],
-        'REGRESSION: the id given up after a press that may have made its address — the next press makes a second');
-    const kept = await press(onceOf(201, { location: { id: 'dloc_u0' } }));
-    assert.deepEqual([kept.sent[0][2].id, newLocIds.current, n], ['dloc_u0', {}, 1], 'the same id, landed and given up');
-    // The server's own refusal of the FIRST press: nothing made, the id given up — and no longer one that may have landed.
-    const first = await press(onceOf(400, { error: 'City is required.' }));
-    assert.deepEqual([first.sent[0][2].id, first.statuses[1], newLocIds.current, maybeLocIds.current.has('dloc_u1')],
-        ['dloc_u1', { kind: 'err', msg: 'The address was not saved — City is required.' }, {}, false], 'the server\'s own refusal: nothing made, the id given up');
-    const fresh = await press(onceOf(201, { location: { id: 'dloc_u2' } }));
-    assert.equal(fresh.sent[0][2].id, 'dloc_u2', 'a fresh id after the server\'s own refusal');
-    assert.deepEqual([newLocIds.current, fresh.locs, fresh.sent[1][2].locationId], [{}, [{ ...typed, id: 'dloc_u2' }], 'dloc_u2'],
-        'landed: the id given up, the form\'s address takes it, the job saved at it');
-    // The form holds the id now: a second Save sends a PUT for that address — never a second address.
-    const again = await press(onceOf(200, { location: { id: 'dloc_u2' } }), fresh.locs[0]);
-    assert.deepEqual([again.sent[0][0], again.sent[0][1], again.sent[0][2].id, n], ['/.netlify/functions/dispatch-customers?resource=locations&id=dloc_u2', 'PUT', 'dloc_u2', 3],
-        'REGRESSION: a second Save made another address');
-    // Landed with an answer that cannot be read: the id sent is the form's.
-    const unread = await jobSave({ loc: typed, locAnswer: P11_UNREADABLE(), newLocIds: { current: {} }, uuid: () => 'k' });
-    assert.deepEqual([unread.locs, unread.sent[1][2].locationId], [[{ ...typed, id: 'dloc_k' }], 'dloc_k']);
-    // After an org switch while the address was out: nothing said, the form left as it was.
-    const moved = await jobSave({ loc: typed, locAnswer: onceOf(201, { location: { id: 'dloc_m' } }), newLocIds: { current: {} }, uuid: () => 'm', switchAt: 0 });
-    assert.deepEqual([moved.locs, moved.statuses, moved.sent.length], [[], [null], 1]);
-});
-
-// Added in §0.290: the new address an earlier press made is taken as it is; typed otherwise since, saved onto it.
-test('§0.290 Part 11: the job record\'s new address an earlier press made — taken; corrected since, saved onto it; that refused, said and its id kept; another job picked meanwhile never takes it — RUN', async () => {
-    const LOCS = '/.netlify/functions/dispatch-customers?resource=locations', JOB_URL = '/.netlify/functions/dispatch-jobs?id=job_1';
-    const typed = { id: null, address: '9 Elm St', city: 'Austin', state: 'TX', zip: '' };
-    const STORED = Object.freeze({ id: 'dloc_k', customerId: 'cust_1', name: '9 Elm St', address: '9 Elm St', city: 'Austin', state: 'TX', zip: null, isDefault: false });
-    const IN_USE = (location, status = 409) => onceOf(status, { error: 'That location id is already in use.', code: 'idInUse', ...(location ? { location } : {}) });
-    // A press that may have made it, then `next`: the create answered with it as stored, a PUT answered `put`.
-    const pressed = async ({ loc = typed, stored = STORED, put = onceOf(200, { location: { ...STORED, ...loc, id: 'dloc_k' } }), first = [UNSENT()], ...extra } = {}) => {
-        const newLocIds = { current: {} }, maybeLocIds = { current: new Set() };
-        for (const locAnswer of first) await jobSave({ loc: typed, locAnswer, newLocIds, maybeLocIds, uuid: () => 'k' });
-        const did = await jobSave({ loc, locAnswer: ([, method]) => (method === 'POST' ? IN_USE(stored) : put), newLocIds, maybeLocIds, uuid: () => 'z', ...extra });
-        return { ...did, newLocIds, maybeLocIds };
-    };
-    const paths = (did) => did.sent.map(([u, m]) => [u, m]);
-    // As typed: taken as it is — no write to it, the job saved at it, the form's address takes its id.
-    const same = await pressed();
-    assert.deepEqual(paths(same), [[LOCS, 'POST'], [JOB_URL, 'PUT']], 'REGRESSION: the address an earlier press made said as refused, or written again');
-    assert.deepEqual([same.sent[0][2].id, same.sent[1][2].locationId, same.locs, same.newLocIds.current], ['dloc_k', 'dloc_k', [{ ...typed, id: 'dloc_k' }], {}]);
-    assert.deepEqual([same.statuses, same.saved], [[null, { kind: 'ok', msg: 'Saved' }], [STORED_JOB]]);
-    // Corrected since (each of its four fields): saved onto the one made, never a second.
-    for (const change of [{ address: '11 Elm St' }, { city: 'Dallas' }, { state: 'OK' }, { zip: '78702' }]) {
-        const did = await pressed({ loc: { ...typed, ...change } });
-        assert.deepEqual(paths(did), [[LOCS, 'POST'], [`${LOCS}&id=dloc_k`, 'PUT'], [JOB_URL, 'PUT']], `REGRESSION: the correction lost (${JSON.stringify(change)})`);
-        assert.deepEqual([did.sent[1][2], did.sent[2][2].locationId], [did.sent[0][2], 'dloc_k'], 'the address as typed now, under the id made');
-        assert.equal(did.sent[1][2][Object.keys(change)[0]], Object.values(change)[0]);
-        assert.deepEqual([did.locs, did.newLocIds.current, did.statuses[1]], [[{ ...typed, ...change, id: 'dloc_k' }], {}, { kind: 'ok', msg: 'Saved' }]);
-    }
-    // Spaces typed around it are no correction.
-    assert.deepEqual(paths(await pressed({ loc: { ...typed, address: ' 9 Elm St ', zip: ' ' } })), [[LOCS, 'POST'], [JOB_URL, 'PUT']]);
-    // The correction refused, or proving nothing: said about the address, the job not sent, its id kept for the next press.
-    for (const [put, words, heard] of p11Writes()) {
-        const did = await pressed({ loc: { ...typed, city: 'Dallas' }, put });
-        assert.deepEqual(paths(did), [[LOCS, 'POST'], [`${LOCS}&id=dloc_k`, 'PUT']], 'the job is not sent after a refused address');
-        assert.deepEqual([did.statuses, did.saved, did.locs], [[null, { kind: 'err', msg: heard ? `The address was not saved — ${words}` : maybeSaid('The address', 'saved', words) }], [], []], words);
-        assert.deepEqual([did.newLocIds.current, did.maybeLocIds.current.has('dloc_k')], [{ job_1: 'dloc_k' }, true], 'REGRESSION: its id given up — the next press makes a second address');
-        const next = await jobSave({ loc: { ...typed, city: 'Dallas' }, newLocIds: did.newLocIds, maybeLocIds: did.maybeLocIds, locAnswer: ([, m]) => (m === 'POST' ? IN_USE(STORED) : onceOf(200, { location: STORED })) });
-        assert.deepEqual([paths(next).length, next.sent[1][2].id, next.sent[2][2].locationId], [3, 'dloc_k', 'dloc_k']);
-    }
-    // Never a location it did not send, a body with none, or another status: a first press gives its id up.
-    for (const stored of [{ ...STORED, id: 'dloc_9' }, null]) {
-        const did = await pressed({ stored, first: [] });
-        assert.deepEqual([paths(did), did.statuses[1], did.locs, did.newLocIds.current], [[[LOCS, 'POST']], { kind: 'err', msg: 'The address was not saved — That location id is already in use.' }, [], {}],
-            'REGRESSION: a location that is not the one sent taken');
-    }
-    const broken = await jobSave({ loc: typed, locAnswer: IN_USE(STORED, 500), uuid: () => 'k' });
-    assert.deepEqual([broken.sent.length, broken.statuses[1]], [1, { kind: 'err', msg: maybeSaid('The address', 'saved', 'That location id is already in use.') }]);
-    // A PUT of the form's own address is never read as a create that landed.
-    const own = await jobSave({ loc: LOC, locAnswer: IN_USE({ ...LOC }) });
-    assert.deepEqual([own.sent.length, own.statuses[1]], [1, { kind: 'err', msg: 'The address was not saved — That location id is already in use.' }]);
-    // After an org switch, while the create or its correction was out: nothing said, no job sent, the form as it was.
-    for (const switchAt of [0, 1]) {
-        for (const put of [onceOf(200, { location: STORED }), onceOf(400, { error: 'x' })]) {
-            const did = await pressed({ loc: { ...typed, city: 'Dallas' }, put, switchAt });
-            assert.deepEqual([did.sent.length, did.statuses, did.locs, did.saved], [switchAt + 1, [null], [], []], 'REGRESSION: an answer from the org left said, or a request sent in the new one');
-        }
-    }
-    // Another job picked while the address was out (the list stays live): the address is never put on its form, and the job
-    // saved is the one pressed — diffed from that job as opened, never the one picked.
-    const J2 = Object.freeze({ id: 'job_2', title: 'Roof check', customerId: 'cust_2', locationId: 'dloc_2', durationMinutes: 60, crewSize: 2, status: 'completed', priority: 'high' });
-    const picked = async (edit = null, how = {}) => {
-        const opened = { current: { ...SEL_OPENED } };
-        const did = await pressed({ ...how, opened, edit, whileAddressOut: (draftNow) => { opened.current = { ...J2 }; draftNow.set({ ...J2 }); } });
-        return { locs: did.locs, body: did.sent.at(-1)[2], url: did.sent.at(-1)[0], draft: did.draftNow, opened: opened.current, newLocIds: did.newLocIds.current };
-    };
-    const BODY = { id: 'job_1', locationId: 'dloc_k', status: 'scheduled', fromStatus: 'unscheduled', fromAppointment: SEL_SEEN };
-    for (const how of [{}, { loc: { ...typed, city: 'Dallas' } }]) {
-        const p = await picked(null, how);
-        assert.deepEqual([p.locs, p.url, p.body], [[], JOB_URL, BODY], 'REGRESSION: another job\'s form given this address, or the job diffed from the one picked');
-        assert.deepEqual([p.draft, p.opened, p.newLocIds], [{ ...J2 }, { ...J2 }, { job_1: 'dloc_k' }], 'its id kept until a form takes it — its own job\'s next Save is answered with it, never a second address');
-    }
-    // Red, each over the Save as extracted with its one line changed in memory.
-    assert.equal((await picked(['if (stillOrg(askedOrg) && opened.current?.id === draft.id) {', 'if (stillOrg(askedOrg)) {'])).locs.length, 1, 'taken out, it is red');
-    assert.notDeepEqual((await picked(['jobChanges(editorFields(base, base.locationId),', 'jobChanges(editorFields(opened.current, opened.current.locationId),'])).body, BODY, 'the base read after the address step, it is red');
-    const seen = (did) => [paths(did), did.statuses, did.locs, did.newLocIds.current];
-    for (const [line, how] of [
-        [["heldCreate(lres.status, r.body, 'location', locId);", 'null;'], {}],
-        [["if (held && ['address', 'city', 'state', 'zip']", "if (false && ['address', 'city', 'state', 'zip']"], { loc: { ...typed, city: 'Dallas' } }],
-        [["lres = await sendAddress('PUT');", "lres = await sendAddress('POST');"], { loc: { ...typed, city: 'Dallas' } }],
-        [['return; held = null; }', 'return; }'], { loc: { ...typed, city: 'Dallas' }, put: () => onceOf(400, { error: 'x' }) }],
-        [['if (r.heard && !mayBe) {', 'if (r.heard) {'], { loc: { ...typed, city: 'Dallas' }, put: () => onceOf(400, { error: 'x' }) }],
-        [['if (!loc.id) maybeLocIds.current.add(locId);', ''], { stored: null }],
-    ]) {
-        const args = () => ({ ...how, ...(how.put ? { put: how.put() } : {}) });
-        const first = line[0].startsWith('if (!loc.id)');
-        const run = async (edit) => {
-            if (!first) return seen(await pressed({ ...args(), edit }));
-            const newLocIds = { current: {} }, maybeLocIds = { current: new Set() };
-            await jobSave({ loc: typed, locAnswer: UNSENT(), newLocIds, maybeLocIds, uuid: () => 'k', edit });
-            await jobSave({ loc: typed, locAnswer: onceOf(400, { error: 'x' }), newLocIds, maybeLocIds, uuid: () => 'k', edit });
-            return newLocIds.current;
-        };
-        assert.notDeepEqual(await run(line), await run(null), `taken out, it is red: ${line[0]}`);
-    }
-});
-
-test('Part 11: the job record\'s save — landed, as stored and the address\'s id; after an org switch nothing said, no job sent — RUN', async () => {
-    const landed = await jobSave({ loc: LOC });
-    assert.deepEqual(landed.sent.map(([u, m]) => [u, m]), [['/.netlify/functions/dispatch-customers?resource=locations&id=dloc_1', 'PUT'], ['/.netlify/functions/dispatch-jobs?id=job_1', 'PUT']]);
-    // Moved in §0.286 (it pinned `locationId: 'dloc_1'` in the whole job sent): only what the draft changed from the job as
-    // opened, the status it moves from named — the job already stands at dloc_1, so its location is not sent again (a new
-    // address's id is: §0.263 Part 4 above, 'dloc_u2' and 'dloc_k').
-    // Moved in §0.289's review: a save that puts the job on the schedule names the appointment it goes on at, sent or not.
-    assert.deepEqual(landed.sent[1][2], { id: 'job_1', status: 'scheduled', fromStatus: 'unscheduled', fromAppointment: SEL_SEEN });
-    assert.deepEqual(landed.locs, [{ ...LOC }], 'since §0.263 the form\'s address holds the id stored');
-    assert.deepEqual([landed.saved, landed.selected, landed.statuses], [[STORED_JOB], ['job_1'], [null, { kind: 'ok', msg: 'Saved' }]]);
-    assert.deepEqual(landed.opened.current, { ...STORED_JOB }, 'since §0.286 the job as saved is the job as opened — the next Save diffs against it');
-    // Added in §0.286's review: the draft rebased onto the job as stored (what the member changed kept over it).
-    assert.deepEqual(landed.drafts, [{ ...STORED_JOB }]);
-    // Moved in §0.286's review (it pinned nothing handed up — `saved` [] — "as before"): landed with no job read, the job
-    // is kept as sent — the list's row with the body over it — in both copies (onSaved), the base (opened) and the draft;
-    // the editor stays on the job (no setSelectedId without a job read). Still "Saved".
-    const unreadable = await jobSave({ jobAnswer: P11_UNREADABLE() });
-    const AS_SENT = { ...SEL_OPENED, status: 'scheduled' };
-    assert.deepEqual([unreadable.saved, unreadable.selected, unreadable.statuses[1]], [[AS_SENT], [], { kind: 'ok', msg: 'Saved' }],
-        'REGRESSION: a landed save whose answer cannot be read left both copies as loaded — the next press could send nothing and say done');
-    assert.deepEqual([unreadable.opened.current, unreadable.drafts], [AS_SENT, [AS_SENT]]);
-    for (const answer of [onceOf(403, { error: 'Forbidden' }), onceOf(500, { error: 'Internal server error' }), P11_PAGE(), onceOf(200, { job: STORED_JOB })]) {
-        const did = await jobSave({ jobAnswer: answer, switchAt: 0 });
-        assert.deepEqual([did.statuses, did.saved], [[null], []], 'the job: REGRESSION — an answer from the org left said or written');
-    }
-    for (const answer of [onceOf(403, { error: 'Forbidden' }), onceOf(500, { error: 'Internal server error' }), onceOf(200, { location: LOC })]) {
-        const did = await jobSave({ loc: LOC, locAnswer: answer, switchAt: 0 });
-        assert.deepEqual([did.statuses, did.sent.length], [[null], 1], 'the address: REGRESSION — said in the new org, or the job sent with its token');
-    }
-});
-
-// Added in §0.286 (Jeff, 22 Nov: "Do your recommended"): the job record's Save sends only what the draft changed; nothing
-// changed sends nothing; a 409 'stale' shows the job as stored with what was typed over it, the editor open; a 409 'already'
-// is saved with the job as stored; a 409 about another job is never adopted.
-test('§0.286 Part 11: the job record\'s save — only what changed, the status it moves from; nothing changed sends nothing; \'stale\' rebases the draft, \'already\' is saved — RUN', async () => {
-    // Each field the editor sends, changed alone, sends that field alone (the appointment whole, its end from the start).
-    const edited = await jobSave({ draft: { ...SEL_OPENED, durationHrs: 2, priority: 'high', title: 'Boiler service (annual)' } });
-    assert.deepEqual(edited.sent[0][2], { id: 'job_1', title: 'Boiler service (annual)', priority: 'high' }, 'REGRESSION: the whole job sent, an untouched status written back');
-    const timed = await jobSave({ draft: { ...SEL_OPENED, durationHrs: 2, scheduledDate: '2026-11-18', scheduledStart: '08:30' } });
-    // Moved in §0.289: the appointment it saw named beside the one it sends (none of one, as the job was opened).
-    assert.deepEqual(timed.sent[0][2], { id: 'job_1', scheduledDate: '2026-11-18', scheduledStart: '08:30', scheduledEnd: '10:30', timeSlot: 'exact',
-        fromAppointment: SEL_SEEN });
-    // Added in §0.289's review: the length sent alone names the appointment — every end is worked out from it.
-    const longer = await jobSave({ draft: { ...SEL_OPENED, durationHrs: 3 } });
-    assert.deepEqual(longer.sent[0][2], { id: 'job_1', durationMinutes: 180, fromAppointment: SEL_SEEN }, 'REGRESSION: a length sent over another member\'s reschedule');
-    // Nothing changed: no PUT — "No changes to save."; after an address that saved, "Saved".
-    const same = await jobSave({ draft: { ...SEL_OPENED, durationHrs: 2 } });
-    assert.deepEqual([same.sent, same.statuses, same.saved], [[], [null, { kind: 'ok', msg: 'No changes to save.' }], []], 'REGRESSION: a write that changes nothing sent');
-    const addressOnly = await jobSave({ draft: { ...SEL_OPENED, durationHrs: 2 }, loc: LOC });
-    assert.deepEqual([addressOnly.sent.map(([u]) => u), addressOnly.statuses[1]], [['/.netlify/functions/dispatch-customers?resource=locations&id=dloc_1'], { kind: 'ok', msg: 'Saved' }]);
-    // Stale: another member moved the job since the editor opened it. The job as stored is handed up (both copies), the draft
-    // shows it with what was typed over it (the status move kept, the stored title taken), the job as opened is the stored
-    // one, and the server's words are said — the editor stays open.
-    const STORED_NOW = Object.freeze({ ...SEL_OPENED, title: 'Boiler service — renamed', status: 'en_route', priority: 'high' });
-    const WORDS = 'This job is en route now — it changed since you opened it. Nothing was saved.';
-    const opened = { current: { ...SEL_OPENED } };
-    const draft = { ...SEL, durationHrs: 2, crewSize: 1, status: 'scheduled' };
-    const stale = await jobSave({ jobAnswer: onceOf(409, { error: WORDS, code: 'stale', job: STORED_NOW }), draft, opened });
-    assert.deepEqual(stale.sent[0][2], { id: 'job_1', status: 'scheduled', fromStatus: 'unscheduled', fromAppointment: SEL_SEEN });   // moved in §0.289, as above
-    assert.deepEqual(stale.saved, [STORED_NOW], 'REGRESSION: the job as stored left unshown');
-    assert.deepEqual(stale.statuses, [null, { kind: 'err', msg: WORDS }], 'the server\'s words, as they are');
-    assert.deepEqual(stale.selected, [], 'the editor stays on the job');
-    assert.deepEqual(stale.drafts, [{ ...STORED_NOW, status: 'scheduled' }], 'REGRESSION: the typed change lost, or the stale draft kept over the stored job');
-    assert.deepEqual(opened.current, { ...STORED_NOW }, 'the job as opened is the job as stored now');
-    // Its next Save sends the member's change from the job as it is — from en_route, never the old status.
-    const again = await jobSave({ draft: { ...stale.drafts[0], locationId: 'dloc_1' }, opened });
-    assert.deepEqual(again.sent[0][2], { id: 'job_1', status: 'scheduled', fromStatus: 'en_route', fromAppointment: SEL_SEEN });   // moved in §0.289, as above
-    // Already: an earlier press landed, its answer lost — saved with the job as stored.
-    const already = await jobSave({ jobAnswer: onceOf(409, { error: 'This job is scheduled already.', code: 'already', job: STORED_JOB }) });
-    // Moved in §0.286's review (drafts [] — the draft left as typed): a landed answer rebases the draft onto the job as stored.
-    assert.deepEqual([already.saved, already.selected, already.statuses, already.drafts], [[STORED_JOB], ['job_1'], [null, { kind: 'ok', msg: 'Saved' }], [{ ...STORED_JOB }]],
-        'REGRESSION: a press that landed said as not saved');
-    assert.deepEqual(already.opened.current, { ...STORED_JOB });
-    // A 409 naming another job, or none: never adopted, the server's own refusal said, the draft and the job as opened as they were.
-    for (const body of [{ error: 'Nope.', code: 'stale', job: { ...STORED_NOW, id: 'job_9' } }, { error: 'Nope.', code: 'already', job: { ...STORED_JOB, id: 'job_9' } }, { error: 'Nope.', code: 'stale' }]) {
-        const other = await jobSave({ jobAnswer: onceOf(409, body) });
-        assert.deepEqual([other.saved, other.drafts, other.selected, other.statuses], [[], [], [], [null, { kind: 'err', msg: 'Nope.' }]], `REGRESSION: a job not pressed adopted (${JSON.stringify(body)})`);
-        assert.deepEqual(other.opened.current, { ...SEL_OPENED });
-    }
-    // After an org switch while the job was out: nothing adopted, nothing said.
-    const moved = await jobSave({ jobAnswer: onceOf(409, { error: WORDS, code: 'stale', job: STORED_NOW }), switchAt: 0 });
-    assert.deepEqual([moved.saved, moved.drafts, moved.statuses, moved.opened.current], [[], [], [null], { ...SEL_OPENED }]);
-    // Added in §0.286's review: what the member typed while the stale request was out survives the rebase (functional setDraft).
-    const typedStale = await jobSave({ jobAnswer: onceOf(409, { error: WORDS, code: 'stale', job: STORED_NOW }), draft, opened: { current: { ...SEL_OPENED } },
-        whileOut: { description: 'Bring the ladder' } });
-    assert.deepEqual(typedStale.drafts, [{ ...STORED_NOW, status: 'scheduled', description: 'Bring the ladder' }], 'REGRESSION: keystrokes typed while the request was out lost');
-});
-
-// Added in §0.286's review: a landed Save rebases the draft onto the job as stored — a field another member changed since
-// the editor opened, untouched here, takes the stored value, so the next Save never sends the old one back (its status with a
-// fromStatus that passed); keystrokes typed while the request was out survive; an unreadable answer is kept as sent.
-test('§0.286 review Part 11: the job record\'s landed save rebases the draft onto the job as stored; the next Save sends only what is new; keystrokes typed meanwhile kept — RUN', async () => {
-    // A title-only edit lands; meanwhile another member moved the job en route and raised its priority.
-    const opened = { current: { ...SEL_OPENED } };
-    const TITLED = { ...SEL_OPENED, durationHrs: 2, title: 'Boiler service (annual)' };
-    const STORED_MOVED = Object.freeze({ ...SEL_OPENED, title: 'Boiler service (annual)', status: 'en_route', priority: 'high' });
-    const landed = await jobSave({ jobAnswer: onceOf(200, { job: STORED_MOVED }), draft: TITLED, opened });
-    assert.deepEqual(landed.sent[0][2], { id: 'job_1', title: 'Boiler service (annual)' }, 'a fields-only save names no status');
-    assert.deepEqual([landed.saved, landed.selected, landed.statuses[1]], [[STORED_MOVED], ['job_1'], { kind: 'ok', msg: 'Saved' }]);
-    assert.deepEqual(landed.drafts, [{ ...STORED_MOVED }], 'REGRESSION: the draft left as typed over the job as opened — the other member\'s status and priority lost on screen');
-    assert.deepEqual(opened.current, { ...STORED_MOVED });
-    // The next Save from the rebased draft: nothing changed — no PUT. The draft as it was (unrebased) sent the old status
-    // back from where it now stands — a write the server's fromStatus check passed.
-    const second = await jobSave({ draft: { ...landed.drafts[0] }, opened });
-    assert.deepEqual([second.sent, second.statuses[1]], [[], { kind: 'ok', msg: 'No changes to save.' }], 'REGRESSION: a second Save sent the old status');
-    assert.deepEqual(jobChanges(editorFields(opened.current, opened.current.locationId), editorFields(TITLED, TITLED.locationId), 'job_1'),
-        { id: 'job_1', status: 'unscheduled', priority: 'normal', fromStatus: 'en_route' }, 'the unrebased draft\'s next body — what the rebase prevents');
-    // A further edit sends that edit alone.
-    const third = await jobSave({ draft: { ...landed.drafts[0], description: 'Annual check' }, opened });
-    assert.deepEqual(third.sent[0][2], { id: 'job_1', description: 'Annual check' });
-    // Keystrokes typed while the request was out survive the rebase, and the next Save sends them.
-    const typedOpened = { current: { ...SEL_OPENED } };
-    const STORED_TITLED = Object.freeze({ ...SEL_OPENED, title: 'Boiler service (annual)' });
-    const typed = await jobSave({ jobAnswer: onceOf(200, { job: STORED_TITLED }), draft: TITLED, opened: typedOpened, whileOut: { description: 'Bring the ladder' } });
-    assert.deepEqual(typed.sent[0][2], { id: 'job_1', title: 'Boiler service (annual)' });
-    assert.deepEqual([typed.drafts, typed.draftNow], [[{ ...STORED_TITLED, description: 'Bring the ladder' }], { ...STORED_TITLED, description: 'Bring the ladder' }],
-        'REGRESSION: keystrokes typed while the request was out lost — the draft set from the press\'s copy');
-    const typedNext = await jobSave({ draft: { ...typed.draftNow }, opened: typedOpened });
-    assert.deepEqual(typedNext.sent[0][2], { id: 'job_1', description: 'Bring the ladder' });
-    // Landed with an answer that cannot be read: kept as sent over the list's row — another member's change the list holds
-    // (priority 'high', adopted since the editor opened) taken, untouched here — and the next Save sends nothing.
-    const unreadOpened = { current: { ...SEL_OPENED } };
-    const LISTED = Object.freeze({ ...SEL_OPENED, priority: 'high' });
-    const unread = await jobSave({ jobAnswer: P11_UNREADABLE(), draft: TITLED, opened: unreadOpened, selected: LISTED });
-    const KEPT = { ...LISTED, title: 'Boiler service (annual)' };
-    assert.deepEqual([unread.saved, unread.selected, unread.statuses[1], unreadOpened.current, unread.drafts], [[KEPT], [], { kind: 'ok', msg: 'Saved' }, KEPT, [KEPT]]);
-    const unreadNext = await jobSave({ draft: { ...unread.drafts[0] }, opened: unreadOpened });
-    assert.deepEqual(unreadNext.sent, [], 'REGRESSION: the base left as opened — the next Save re-sent what landed');
-    // No list row (the job gone from the list): kept as sent over the job as opened.
-    const noRow = await jobSave({ jobAnswer: P11_UNREADABLE(), draft: TITLED, opened: { current: { ...SEL_OPENED } }, selected: null });
-    assert.deepEqual(noRow.saved, [{ ...SEL_OPENED, title: 'Boiler service (annual)' }]);
-});
-
-// Added in §0.289 (Jeff, 23 Nov: "Next race finding"): the appointment the Save names is the job's AS OPENED — as stored —
-// never the form's reading of it (editorFields makes an end from the start and the duration, and any start's slot 'exact'):
-// the server compares what it names with the job's own columns, so a form's end named refused every such save as 'stale'.
-test('§0.289 Part 11: the job record\'s save names the appointment of the job as opened, never its form\'s — an end that is not start + duration, a null slot; no crew, and none on a save that sends no appointment — RUN', async () => {
-    const pressed = async (stored, typed, extra = {}) => jobSave({ opened: { current: { ...SEL_OPENED, ...stored } }, selected: { ...SEL_OPENED, ...stored },
-        draft: { ...SEL_OPENED, ...stored, durationHrs: 2, ...typed }, ...extra });
-    // A stored end that is not start + duration (13:00 + 2 h is 15:00; stored 17:00): the form's own is never named.
-    const LONG = { status: 'scheduled', scheduledDate: '2026-11-16', scheduledStart: '13:00', scheduledEnd: '17:00', timeSlot: 'exact' };
-    const LONG_SEEN = { scheduledDate: '2026-11-16', scheduledStart: '13:00', scheduledEnd: '17:00', timeSlot: 'exact', durationMinutes: 120 };
-    assert.equal(editorFields({ ...SEL_OPENED, ...LONG }, 'dloc_1').scheduledEnd, '15:00', 'the case holds: the form reads another end');
-    const LONG_BODY = { id: 'job_1', scheduledDate: '2026-11-16', scheduledStart: '14:00', scheduledEnd: '16:00', timeSlot: 'exact', fromAppointment: LONG_SEEN };
-    assert.deepEqual((await pressed(LONG, { scheduledStart: '14:00' })).sent[0][2], LONG_BODY, 'REGRESSION: the end named is the form\'s — the server refuses the save as stale, each time');
-    // A stored null slot under a start: none is the slot the database and every answer read, 'anytime' — the form's is 'exact'.
-    const NOSLOT = { status: 'scheduled', scheduledDate: '2026-11-16', scheduledStart: '09:00', scheduledEnd: null, timeSlot: null };
-    const NOSLOT_SEEN = { scheduledDate: '2026-11-16', scheduledStart: '09:00', scheduledEnd: '', timeSlot: 'anytime', durationMinutes: 120 };
-    const noSlotForm = editorFields({ ...SEL_OPENED, ...NOSLOT }, 'dloc_1');
-    assert.deepEqual([noSlotForm.timeSlot, noSlotForm.scheduledEnd], ['exact', '11:00'], 'the case holds: the form reads another slot and an end');
-    const NOSLOT_BODY = { id: 'job_1', scheduledDate: '2026-11-18', scheduledStart: '09:00', scheduledEnd: '11:00', timeSlot: 'exact', fromAppointment: NOSLOT_SEEN };
-    assert.deepEqual((await pressed(NOSLOT, { scheduledDate: '2026-11-18' })).sent[0][2], NOSLOT_BODY, 'REGRESSION: the slot named is the form\'s');
-    // No start and a slot of its own: named as stored. A start taken off names the one it had.
-    const MORNING = { scheduledDate: '2026-11-16', scheduledStart: null, scheduledEnd: null, timeSlot: 'morning' };
-    assert.deepEqual((await pressed(MORNING, { scheduledDate: '2026-11-17' })).sent[0][2], { id: 'job_1', scheduledDate: '2026-11-17', scheduledStart: null, scheduledEnd: null, timeSlot: 'morning',
-        fromAppointment: { scheduledDate: '2026-11-16', scheduledStart: '', scheduledEnd: '', timeSlot: 'morning', durationMinutes: 120 } });
-    assert.deepEqual((await pressed(LONG, { scheduledStart: '' })).sent[0][2], { id: 'job_1', scheduledDate: '2026-11-16', scheduledStart: null, scheduledEnd: null, timeSlot: 'anytime',
-        fromAppointment: LONG_SEEN });
-    // A save that sends no appointment names none — another member's reschedule stands beside its title or its status; and
-    // the editor never sends a crew, so it never names one, whatever crew the job holds.
-    const CREWED = { ...LONG, assignedTechId: 'tech_1', coTechIds: ['tech_2'] };
-    assert.deepEqual((await pressed(CREWED, { title: 'Boiler service (annual)' })).sent[0][2], { id: 'job_1', title: 'Boiler service (annual)' });
-    assert.deepEqual((await pressed(LONG, { status: 'paused' })).sent[0][2], { id: 'job_1', status: 'paused', fromStatus: 'scheduled' });
-    // Added in §0.289's review: put back on the schedule it names the time it goes on at (above, 'paused' names none); a job
-    // the list only guessed at (`_maybe`) names none.
-    assert.deepEqual((await pressed({ ...LONG, status: 'paused' }, { status: 'scheduled' })).sent[0][2], { id: 'job_1', status: 'scheduled', fromStatus: 'paused', fromAppointment: LONG_SEEN },
-        'REGRESSION: a job put on the schedule at a time nobody on this screen saw — the customer confirmed for it');
-    assert.deepEqual((await pressed({ ...LONG, _maybe: true }, { scheduledStart: '14:00' })).sent[0][2], { id: 'job_1', scheduledDate: '2026-11-16', scheduledStart: '14:00', scheduledEnd: '16:00', timeSlot: 'exact' });
-    assert.deepEqual((await pressed(CREWED, { scheduledStart: '14:00' })).sent[0][2], LONG_BODY, 'REGRESSION: a crew the editor does not send named');
-    // Refused as stale. Rewritten in §0.289's review (it pinned the typed start kept over the other member's day, an
-    // appointment nobody chose, sent by the next Save): the stored appointment is shown whole and said — "choose yours
-    // again" — what else was typed kept; the next Save sends none of it, and one chosen again names the stored one.
-    const WORDS = 'This job’s time changed since this screen loaded it. Nothing was saved.';
-    const DROPPED = ' Its time is shown as it is now — choose yours again.';
-    const NOW = Object.freeze({ ...SEL_OPENED, ...LONG, scheduledDate: '2026-11-20', scheduledStart: '08:00', scheduledEnd: '12:30' });
-    assert.equal(movedWords(NOW, { appointment: LONG_SEEN }), WORDS, 'the server\'s own words for it');
-    const opened = { current: { ...SEL_OPENED, ...LONG } };
-    const stale = await pressed(LONG, { scheduledStart: '14:00', title: 'Boiler service (annual)' }, { opened, jobAnswer: onceOf(409, { error: WORDS, code: 'stale', job: NOW }) });
-    assert.deepEqual([stale.saved, stale.selected, stale.statuses, opened.current], [[NOW], [], [null, { kind: 'err', msg: WORDS + DROPPED }], { ...NOW }]);
-    assert.deepEqual(stale.draftNow, { ...NOW, title: 'Boiler service (annual)' }, 'REGRESSION: a start typed for one day beside the day another member chose, or the title lost');
-    const again = await jobSave({ draft: { ...stale.draftNow }, opened, selected: { ...NOW } });
-    assert.deepEqual(again.sent[0][2], { id: 'job_1', title: 'Boiler service (annual)' }, 'REGRESSION: an appointment nobody chose sent by the next Save');
-    const chosen = await jobSave({ draft: { ...stale.draftNow, title: SEL.title, scheduledStart: '14:00' }, opened: { current: { ...NOW } }, selected: { ...NOW } });
-    assert.deepEqual(chosen.sent[0][2], { id: 'job_1', scheduledDate: '2026-11-20', scheduledStart: '14:00', scheduledEnd: '16:00', timeSlot: 'exact',
-        fromAppointment: { scheduledDate: '2026-11-20', scheduledStart: '08:00', scheduledEnd: '12:30', timeSlot: 'exact', durationMinutes: 120 } }, 'REGRESSION: the next Save named the appointment the editor opened with — refused again');
-    // No appointment typed — a length, a status — is never told to choose again, the stored time shown all the same; and one
-    // typed over an appointment that did not move (its crew, its length, its status did) is kept, nothing said of it.
-    const staleOf = (typed, job, extra = {}) => pressed(LONG, typed, { jobAnswer: onceOf(409, { error: WORDS, code: 'stale', job }), ...extra });
-    const untyped = await staleOf({ durationHrs: 3 }, NOW);
-    assert.deepEqual([untyped.statuses[1].msg, untyped.draftNow.scheduledDate, untyped.draftNow.scheduledStart, untyped.draftNow.scheduledEnd, untyped.draftNow.durationHrs], [WORDS, '2026-11-20', '08:00', '12:30', 3]);
-    const unmoved = await staleOf({ scheduledStart: '14:00' }, { ...SEL_OPENED, ...LONG, status: 'en_route' });
-    assert.deepEqual([unmoved.statuses[1].msg, unmoved.draftNow.scheduledStart, unmoved.draftNow.scheduledDate, unmoved.draftNow.status], [WORDS, '14:00', '2026-11-16', 'en_route'], 'REGRESSION: a time the member chose dropped with nothing moved under it');
-    // Typed while the refused request was out: the stored appointment is whole even so.
-    assert.deepEqual((await staleOf({ scheduledStart: '14:00' }, NOW, { whileOut: { scheduledDate: '2026-11-25', description: 'Bring the ladder' } })).draftNow, { ...NOW, description: 'Bring the ladder' });
-    // The address step landed first: "nothing" is the job's alone — with a time dropped, both are said; a server refusal that
-    // is no 'stale' keeps its words.
-    const ADDRESS = 'This job’s time changed since this screen loaded it. Its address was saved; nothing else was.';
-    const addressed = await staleOf({ scheduledStart: '14:00' }, NOW, { loc: LOC });
-    assert.deepEqual([addressed.sent.length, addressed.statuses[1]], [2, { kind: 'err', msg: ADDRESS + DROPPED }], 'REGRESSION: "Nothing was saved." over an address that was');
-    assert.equal((await staleOf({ durationHrs: 3 }, NOW, { loc: LOC })).statuses[1].msg, ADDRESS);
-    assert.equal((await pressed(LONG, { scheduledStart: '14:00' }, { loc: LOC, jobAnswer: onceOf(409, { error: 'Nope. Nothing was saved.' }) })).statuses[1].msg, 'Nope. Nothing was saved.');
-    // Red, each over the Save as extracted with its one line changed in memory.
-    const staleSeen = (st) => [st.statuses[1].msg, st.draftNow];
-    const red = async (typed, extra, line) => [staleSeen(await staleOf(typed, NOW, extra)), staleSeen(await staleOf(typed, NOW, { ...extra, edit: line }))];
-    for (const [extra, line] of [[{}, [', { refused: true })', ')']], [{}, ['if (appointmentDropped(base, draft, r.body.job)) dropped', 'if (false) dropped']], [{}, ['if (appointmentDropped(base, draft, r.body.job)) dropped', 'dropped']],
-        [{ loc: LOC }, ['addressSaved = true;', '']], [{}, [': r.words) + dropped :', ': r.words) :']], [{}, ['let addressSaved = false;', 'let addressSaved = true;']]]) {
-        const [as, out] = await red({ ...(line[1] === 'dropped' ? { durationHrs: 3 } : { scheduledStart: '14:00' }) }, extra, line);
-        assert.notDeepEqual(out, as, `taken out, it is red: ${line[0]}`);
-    }
-    // Landed, the next Save names the one stored; landed with an answer that cannot be read, the one sent.
-    const MOVED_LONG = { ...SEL_OPENED, ...LONG, scheduledStart: '14:00', scheduledEnd: '16:00' };
-    const SENT_SEEN = { scheduledDate: '2026-11-16', scheduledStart: '14:00', scheduledEnd: '16:00', timeSlot: 'exact', durationMinutes: 120 };
-    for (const answer of [onceOf(200, { job: MOVED_LONG }), P11_UNREADABLE()]) {
-        const ref = { current: { ...SEL_OPENED, ...LONG } };
-        const first = await pressed(LONG, { scheduledStart: '14:00' }, { opened: ref, jobAnswer: answer });
-        assert.deepEqual([first.saved, ref.current], [[MOVED_LONG], MOVED_LONG], 'REGRESSION: what its screen saw kept on the job as a field of it');
-        const next = await jobSave({ draft: { ...first.draftNow, scheduledStart: '15:00' }, opened: ref });
-        assert.deepEqual(next.sent[0][2], { id: 'job_1', scheduledDate: '2026-11-16', scheduledStart: '15:00', scheduledEnd: '17:00', timeSlot: 'exact', fromAppointment: SENT_SEEN });
-    }
-    // Red, over the Save as extracted with its one line changed in memory (p10Edited): the appointment not named; the form's
-    // reading of the job as opened named; the draft's named. The same source with its line unchanged is green.
-    const SEEN = 'draft.id, { seen: base });';
-    const bodiesOf = async (line) => [(await pressed(LONG, { scheduledStart: '14:00' }, { edit: [SEEN, line] })).sent[0][2], (await pressed(NOSLOT, { scheduledDate: '2026-11-18' }, { edit: [SEEN, line] })).sent[0][2]];
-    assert.deepEqual(await bodiesOf(SEEN), [LONG_BODY, NOSLOT_BODY]);
-    const { fromAppointment: _l, ...LONG_BARE } = LONG_BODY, { fromAppointment: _n, ...NOSLOT_BARE } = NOSLOT_BODY;
-    assert.deepEqual(await bodiesOf('draft.id);'), [LONG_BARE, NOSLOT_BARE], 'taken out, neither names its appointment');
-    for (const [line, why] of [['draft.id, { seen: editorFields(base, base.locationId) });', 'the form\'s'], ['draft.id, { seen: draft });', 'the draft\'s']]) {
-        const [long, noSlot] = await bodiesOf(line);
-        assert.notDeepEqual(long, LONG_BODY, `the stored end tells it apart: ${why}`);
-        assert.notDeepEqual(noSlot, NOSLOT_BODY, `the null slot tells it apart: ${why}`);
-    }
-});
-
-// Added in §0.286's review (FOUND — left red on purpose: a bug in the code, not the test). The editor's list stays live
-// while a Save is out (a row's onClick={() => setSelectedId(j.id)} is not held by `saving`), and the selectedId effect then
-// sets the draft and the job as opened to the job picked. The functional setDraft of the landed-unread and stale paths
-// rebases WHATEVER draft is current onto the SAVED job: the other job's typed fields over job_1's stored row, with job_1's
-// id, and opened.current set back to job_1 — so the editor, on job_2 in the list, shows a hybrid whose next Save PUTs
-// ?id=job_1 with job_2's title, priority, status… (the landed-with-job path jumps back to job_1 by setSelectedId, whose
-// effect resets the draft — no hybrid there). Expected: an answer for a job the editor has left changes neither the draft
-// nor the job as opened (the copies — onSaved — may still take it).
-test('§0.286 review Part 11 (FOUND): the job record\'s save — an answer for a job the editor left never rebases the job now open — RUN', async () => {
-    const J2 = Object.freeze({ id: 'job_2', title: 'Roof check', customerId: 'cust_2', locationId: 'dloc_2', durationMinutes: 60, crewSize: 2, status: 'scheduled', priority: 'high' });
-    const TITLED = { ...SEL_OPENED, durationHrs: 2, title: 'Boiler service (annual)' };
-    const STORED_NOW = Object.freeze({ ...SEL_OPENED, status: 'en_route' });
-    for (const [jobAnswer, path] of [[P11_UNREADABLE(), 'landed, its answer unread'], [onceOf(409, { error: 'Moved.', code: 'stale', job: STORED_NOW }), 'stale']]) {
-        const opened = { current: { ...SEL_OPENED } };
-        // The member picks job_2 while the PUT is out: the selectedId effect sets the draft and the job as opened to it.
-        const did = await jobSave({ jobAnswer, draft: TITLED, opened, whileOut: null, switchDraft: () => { opened.current = { ...J2 }; return { ...J2 }; } });
-        assert.deepEqual([did.draftNow, opened.current], [{ ...J2 }, { ...J2 }],
-            `${path}: REGRESSION — the job now open rebased onto the saved job (its next Save writes job_2's fields onto job_1)`);
-    }
-});
-
-// The shift pattern's Save and a technician's job card: a failure in the house words, never a raw e.message.
 test('Part 11: the shift pattern\'s Save and a technician\'s job card say failureWords — the server\'s words pass, never "Failed to fetch" — RUN', async () => {
     const src = dispatchSrc();
-    const press = new Function('setBusy', 'setErr', 'onSave', 'wh', 'failureWords', ...U4_NAMES,
-        `return ${between(src, "async () => { setBusy(true); setErr(''); try { await onSave(wh); }", ' finally { setBusy(false); } }')} finally { setBusy(false); } };`);
-    const run = p10Fn(DISPATCH, "    const run = async (patch) => {\n        setErr('');\n        try { await onUpdate(job.id, patch); }", '\n    };',
-        ['setErr', 'onUpdate', 'job', 'failureWords', ...U4_NAMES], 'run');
+    // Moved in §0.445: the pattern's `save` in the words of `hoursSaid`, its hours asked first; the card's words kept by the page (onCard).
+    const press = new Function('setBusy', 'setErr', 'onSave', 'wh', 'failureWords', ...U4_NAMES, 'weekRefusal', 'tech',
+        `${between(src, 'const hoursSaid = ', '\n')}\n${between(src, "    const save = async () => {\n        const off = weekRefusal(", '\n    };')}\n    };\nreturn save;`);
+    const run = p10Fn(DISPATCH, '    const run = async (patch, withNotes) => {', '\n    };',
+        ['onCard', 'onUpdate', 'job', 'failureWords', ...U4_NAMES, 'card', 'requestOrg', 'stillOrg', 'TECH_NOTES'], 'run');
     // Moved in §0.263 (the unknown-save rule, Part 4): the server's own refusal (thrown by its caller as refusalError,
     // heard) keeps its words — "Not saved — …" under the shift pattern; any other failure, or an error that does not say,
     // may have saved it: "The working hours may have been saved …", "The job may have been updated …".
@@ -6263,14 +5783,15 @@ test('Part 11: the shift pattern\'s Save and a technician\'s job card say failur
         [new SyntaxError("Unexpected token '<'"), 'Its answer could not be read.', false], [null, null, null]];
     for (const [fail, words, heard] of cases) {
         const errs = [], busy = [];
-        await press((v) => busy.push(v), (v) => errs.push(v), async () => { if (fail) throw fail; }, { mon: null }, failureWords, ...U4)();
+        await press((v) => busy.push(v), (v) => errs.push(v), async () => { if (fail) throw fail; }, { mon: null }, failureWords, ...U4, () => null, {})();
         const hoursSaid = heard ? `Not saved — ${words}` : maybeSaid('The working hours', 'saved', words, true);
         assert.deepEqual(errs, words ? ['', hoursSaid] : [''], `the shift pattern: REGRESSION — ${hoursSaid}`);
         assert.deepEqual(busy, [true, false]);
         const cardErrs = [];
-        await run((v) => cardErrs.push(v), async () => { if (fail) throw fail; }, { id: 'job_1' }, failureWords, ...U4)({ status: 'en_route' });
+        let kept = {};
+        await run((j, change) => { kept = change(kept); cardErrs.push(kept.err); }, async () => { if (fail) throw fail; }, { id: 'job_1' }, failureWords, ...U4, {}, () => 'org_a', () => true, [])({ status: 'en_route' });
         const cardSaid = heard ? words : maybeSaid('The job', 'updated', words);
-        assert.deepEqual(cardErrs, words ? ['', cardSaid] : [''], `the job card: REGRESSION — ${cardSaid}`);
+        assert.deepEqual(cardErrs, ['', words ? cardSaid : ''], `the job card: REGRESSION — ${cardSaid}`);
     }
 });
 
@@ -6290,7 +5811,7 @@ test('Part 11: WIRING — above recordVisit no "HTTP N", "check your connection"
     assert.equal(count(panel, '{!unread && <button onClick={create} disabled={busy} style={btn(true)}>Raise a new invoice</button>}'), 1,
         'REGRESSION: "Raise a new invoice" under "The invoice was created — …"');
     // One panel per job: a write landing after the job changed speaks on its own panel, gone — never on the next job's.
-    assert.equal(count(src, '{selected && <JobInvoicePanel key={selected.id} job={selected} showConfirm={showConfirm} onJobMirror={onSaved}/>}'), 1,
+    assert.equal(count(src, '{selected && <JobInvoicePanel key={selected.id} job={selected} showConfirm={showConfirm} onJobMirror={onSaved}'), 1,
         'REGRESSION: the invoice panel not keyed by job');
     // Each write names what it does, for "The invoice was not <done> — why".
     for (const call of ["const create = () => write(url(), post({ jobId: job.id, issueDate: invoiceToday() }), 'created');",
@@ -6303,9 +5824,6 @@ test('Part 11: WIRING — above recordVisit no "HTTP N", "check your connection"
     const list = between(src, 'const InvoicesView = (', 'const JobsView = (');
     assert.ok(list.includes("{!err && <span style={{ fontSize: 12, color: T.inkMid, fontFamily: T.sans }}>"), 'REGRESSION: $0.00 outstanding over a read that failed');
     assert.ok(list.includes('{!loading && !err && rows.length === 0 && ('), '"No invoices yet" only over a landed read');
-    // Q20: the address's words in its panel's place; the panel itself only over a landed read.
-    const jobs = between(src, 'const JobsView = (', 'const planWeek = (');
-    order(jobs, '{!loc && locUnread && (', '<div role="alert"', "The address couldn't be read.</div>", '{loc && (');
 });
 
 // ── Part 11 (second half): recordVisit to the end of DispatchTab.jsx, and the service plans panel ─────────────────────
@@ -6323,8 +5841,8 @@ const PV_OLD = Object.freeze({ id: 'pv_0', customerId: 'cust_1', planId: 'plan_1
 const PV_OTHER = Object.freeze({ id: 'pv_9', customerId: 'cust_2', planId: 'plan_1', dueDate: '2026-11-20', action: 'skipped' });
 const PV_NEW = Object.freeze({ id: 'pv_1', customerId: 'cust_1', planId: 'plan_1', dueDate: '2026-11-20', action: 'skipped' });
 const p11bRecordVisit = (did, answer, org, switchAt, visits) => p10Fn(DISPATCH, '    const recordVisit = async (', '\n    };',
-    ['setVisitActionError', 'requestOrg', 'dbFetch', 'readRefusal', 'stillOrg', 'failureWords', 'setPlanVisits', ...U4_NAMES], 'recordVisit')(
-    (v) => did.errors.push(v), () => 'org_a', p11Fetch(did, answer, org, { switchAt }), readRefusal, (o) => o === org.now, failureWords, visits.set, ...U4);
+    ['setVisitActionError', 'requestOrg', 'dbFetch', 'readRefusal', 'stillOrg', 'failureWords', 'setPlanVisits', ...U4_NAMES, 'sayVisit'], 'recordVisit')(
+    (v) => did.errors.push(v), () => 'org_a', p11Fetch(did, answer, org, { switchAt }), readRefusal, (o) => o === org.now, failureWords, visits.set, ...U4, (v) => did.errors.push(v));
 const visitAct = async ({ answer, action = 'skipped', switchAt = -1 }) => {
     const did = { sent: [], errors: [] };
     const org = { now: 'org_a' };
@@ -6342,7 +5860,7 @@ test('Part 11: Service due\'s skip and defer — each refusal and a failure said
             const said = heard ? `The visit was not ${action} — ${words}` : maybeSaid('The visit', action, words);
             const did = await visitAct({ answer, action });
             assert.deepEqual(did.errors, ['', said], `REGRESSION — "(HTTP N)", the ref dropped, offline an unhandled rejection said nowhere, or an answer that proves nothing said as not done: ${said}`);
-            assert.deepEqual([did.r, did.same], [false, true], 'false — the editor stays open; the exceptions as they were');
+            assert.deepEqual([did.r, did.same], [heard ? false : null, true], 'false, or null where it proves nothing (§0.445) — the editor stays open; the exceptions as they were');
             assert.deepEqual(did.sent.map(([u, m]) => [u, m]), [['/.netlify/functions/dispatch-plan-visits', 'POST']]);
             assert.deepEqual(did.sent[0][2], { customerId: 'cust_1', planId: 'plan_1', dueDate: '2026-11-20', action, reason: 'Declined' });
         }
@@ -6350,7 +5868,7 @@ test('Part 11: Service due\'s skip and defer — each refusal and a failure said
         for (const answer of [P11_UNREADABLE(), onceOf(201, {}), onceOf(201, null)]) {
             const did = await visitAct({ answer, action });
             assert.deepEqual(did.errors, ['', `The visit was ${action} — Its answer could not be read. Reload to see it.`], 'REGRESSION: a landed answer said as "(HTTP 200)"');
-            assert.deepEqual([did.r, did.same], [false, true]);
+            assert.deepEqual([did.r, did.same], [null, true]);
         }
     }
     // Landed: the server's row replaces the one for the same occurrence, as before.
@@ -6362,7 +5880,7 @@ test('Part 11: Service due\'s skip and defer — an answer after an org switch s
     for (const answer of [onceOf(403, { error: 'Forbidden' }), onceOf(500, { error: 'Internal server error', requestId: 'r1' }), P11_PAGE(), UNSENT(),
         P11_UNREADABLE(), onceOf(201, { visit: PV_NEW })]) {
         const did = await visitAct({ answer, switchAt: 0 });
-        assert.deepEqual([did.errors, did.r, did.same], [[''], false, true], 'REGRESSION: an answer from the org left said or adopted');
+        assert.deepEqual([did.errors, !!did.r, did.same], [[''], false, true], 'REGRESSION: an answer from the org left said or adopted');
     }
 });
 
@@ -6372,9 +5890,10 @@ test('Part 11: submitPending keeps the skip/defer editor open under the banner\'
         const visits = stateOf([]);
         const recordVisit = p11bRecordVisit(did, answer, { now: 'org_a' }, -1, visits);
         const rowKey = (r) => `${r.customer.id}:${r.plan.id}:${r.occurrence || r.due}`;
-        const submitPending = p10Fn(DISPATCH, '    const submitPending = async () => {', '\n    };', ['pending', 'rows', 'rowKey', 'setPending', 'onSkip', 'onDefer'], 'submitPending')(
-            { key: rowKey(PV_ROW), mode, date: '2026-12-01', reason: 'Away' }, [PV_ROW], rowKey, (v) => did.pending.push(v),
-            (row, opts) => recordVisit(row, 'skipped', opts), (row, opts) => recordVisit(row, 'deferred', opts));
+        const open = { key: rowKey(PV_ROW), mode, date: '2026-12-01', reason: 'Away' };
+        const submitPending = p10Fn(DISPATCH, '    const submitPending = async () => {', '\n    };', ['pending', 'rows', 'rowKey', 'setPending', 'onSkip', 'onDefer', 'ended', 'pressed'], 'submitPending')(
+            open, [PV_ROW], rowKey, (v) => did.pending.push(typeof v === 'function' ? v(open) : v),   // only its own editor (state §0.445)
+            (row, opts) => recordVisit(row, 'skipped', opts), (row, opts) => recordVisit(row, 'deferred', opts), () => {}, { current: null });
         await submitPending();
         return did;
     };
@@ -6402,9 +5921,9 @@ const renewIt = async ({ answer, switchAt = -1 }) => {
     const custs = stateOf(start);
     let go = null;
     const renewAgreement = p10Fn(DISPATCH, '    const renewAgreement = (row) => {', '\n    };',
-        ['renewedExpiry', 'todayYmd', 'setVisitActionError', 'requestOrg', 'dbFetch', 'readRefusal', 'stillOrg', 'failureWords', 'setCustomers', 'showConfirm', ...U4_NAMES], 'renewAgreement')(
+        ['renewedExpiry', 'todayYmd', 'setVisitActionError', 'requestOrg', 'dbFetch', 'readRefusal', 'stillOrg', 'failureWords', 'setCustomers', 'showConfirm', ...U4_NAMES, 'dueOnce', 'sayVisit'], 'renewAgreement')(
         () => '2027-12-01', '2026-11-12', (v) => did.errors.push(v), () => 'org_a', p11Fetch(did, answer, org, { switchAt }), readRefusal, (o) => o === org.now, failureWords,
-        custs.set, (msg, g) => { did.asked.push(msg); go = g; }, ...U4);
+        custs.set, (msg, g) => { did.asked.push(msg); go = g; }, ...U4, (f) => f, (v) => did.errors.push(v));
     renewAgreement({ customer: PV_CUST });
     await go();
     return { ...did, custs: custs.value, same: custs.value === start };
@@ -6435,7 +5954,7 @@ test('Part 11: Renew — each refusal and a failure said in the house words on t
 });
 
 test('§0.263 Part 4: Undo a skip or deferral — the server\'s own refusal "Not undone"; an answer that proves nothing may have undone it, the row kept — RUN', async () => {
-    const undo = p10Fn(DISPATCH, '    const undoVisit = async (row, visit) => {', '\n    };', ['planVisits', 'setVisitActionError', 'dbWrite', 'setPlanVisits', ...U4_NAMES], 'undoVisit');
+    const undo = p10Fn(DISPATCH, '    const undoVisit = async (row, visit) => {', '\n    };', ['planVisits', 'setVisitActionError', 'dbWrite', 'setPlanVisits', ...U4_NAMES, 'sayVisit', 'customers'], 'undoVisit');
     for (const [answer, said, left] of [
         [{ ok: false, status: 403, error: 'You do not have permission to make this change.', unknown: false }, 'Not undone — You do not have permission to make this change.', 2],
         [{ ok: false, status: 502, error: 'The server returned 502.', unknown: true }, 'It may have been undone — reload the page to see whether it was: The server returned 502.', 2],
@@ -6449,21 +5968,22 @@ test('§0.263 Part 4: Undo a skip or deferral — the server\'s own refusal "Not
     ]) {
         const visits = stateOf([PV_OLD, PV_OTHER]);
         const errors = [], sent = [];
-        await undo([PV_OLD, PV_OTHER], (v) => errors.push(v), async (url, opts) => { sent.push([url, opts.method]); return answer; }, visits.set, ...U4)(PV_ROW);
+        await undo([PV_OLD, PV_OTHER], (v) => errors.push(v), async (url, opts) => { sent.push([url, opts.method]); return answer; }, visits.set, ...U4, (v) => errors.push(v), [])(PV_ROW);
         assert.deepEqual([errors, visits.value.length], [said ? ['', said] : [''], left], said || 'undone');
         // Moved in §0.271: the occurrence it undoes travels with the id.
         assert.deepEqual(sent, [['/.netlify/functions/dispatch-plan-visits?id=pv_0&customerId=cust_1&planId=plan_1&dueDate=2026-11-20', 'DELETE']]);
     }
 });
 
-// The main load (the effect on mount), extracted and run over eight answers by URL.
+// The main load (the effect on mount), extracted and run over nine answers by URL (the addresses since §0.445).
 const LOAD_LANDED = () => ({
     'dispatch-technicians': { technicians: [{ id: 'dtech_1', firstName: 'Ann' }] }, 'dispatch-vehicles': { vehicles: [{ id: 'veh_1' }] },
     'dispatch-equipment': { equipment: [{ id: 'eq_1' }] }, 'dispatch-customers': { customers: [{ id: 'cust_1', name: 'Acme' }] },
     'dispatch-jobs': { jobs: [{ id: 'job_1', title: 'Boiler service', customerId: 'cust_1', status: 'unscheduled' }] }, 'dispatch-schedule-blocks': { blocks: [{ id: 'blk_1' }] },
     'dispatch-service-plans': { plans: [{ id: 'plan_1' }] }, 'dispatch-plan-visits': { visits: [{ id: 'pv_1' }] },
+    'dispatch-customers?resource=locations': { locations: [{ id: 'dloc_1', address: '1 Main St', city: 'Austin' }] },
 });
-const loadAll = async ({ answers = {}, cancelFirst = false } = {}) => {
+const loadAll = async ({ answers = {}, cancelFirst = false, isTech = false } = {}) => {
     const did = { sent: [], loading: [], errors: [], set: {} };
     const gate = p11Gate();
     const landed = LOAD_LANDED();
@@ -6473,10 +5993,10 @@ const loadAll = async ({ answers = {}, cancelFirst = false } = {}) => {
         // Moved in §0.286: the jobs' mapping is boardJobOf (module scope, the real one — it reads normalisePriority and
         // queueWindow itself, so the effect no longer does).
         ['setLoading', 'setLoadError', 'waitForToken', 'dbFetch', 'readRefusal', 'failureWords', 'normaliseTech', 'fromYmd', 'boardJobOf',
-            'setTechs', 'setTechsRaw', 'setVehicles', 'setEquipment', 'setServicePlans', 'setPlanVisits', 'setCustomers', 'setJobs', 'setJobsRaw', 'setBlocks', 'console'])(
+            'setTechs', 'setTechsRaw', 'setVehicles', 'setEquipment', 'setServicePlans', 'setPlanVisits', 'setCustomers', 'setJobs', 'setJobsRaw', 'setBlocks', 'setLocations', 'isTech', 'console', 'listsRefused', 'setMine'])(
         (v) => did.loading.push(v), (v) => did.errors.push(v), async () => {}, p11Fetch(did, answerFor, { now: 'org_a' }, { gate }), readRefusal, failureWords,
         (t) => ({ ...t }), (s) => new Date(`${s}T00:00:00`), boardJobOfReal(),
-        setter('techs'), setter('techsRaw'), setter('vehicles'), setter('equipment'), setter('plans'), setter('visits'), setter('customers'), setter('jobs'), setter('jobsRaw'), setter('blocks'), quiet);
+        setter('techs'), setter('techsRaw'), setter('vehicles'), setter('equipment'), setter('plans'), setter('visits'), setter('customers'), setter('jobs'), setter('jobsRaw'), setter('blocks'), setter('locations'), isTech, quiet, new Function('readRefusal', `${between(dispatchSrc(), 'const listsRefused = ', '\n};')}\n};\nreturn listsRefused;`)(readRefusal), () => {});
     const cleanup = effect();
     if (cancelFirst) cleanup();
     gate.release();
@@ -6499,13 +6019,13 @@ test('Part 11: the main load — each list\'s refusal in the server\'s words, a 
         assert.deepEqual(did.errors, ['', `Dispatch data failed to load — ${words}${TAIL}`], `REGRESSION — the status alone, or "Unexpected token '<'" drawn as the tab: ${words}`);
         assert.deepEqual(did.set, {}, 'nothing adopted — a failed read is never an empty list');
         assert.deepEqual(did.loading, [true, false]);
-        assert.equal(did.sent.length, 8, 'the eight lists asked');
+        assert.equal(did.sent.length, 9, 'the nine lists asked');
     }
-    // Each of the eight refused alone (the review of §0.248): its own name said, nothing adopted — a list left out of the
+    // Each of the nine refused alone (the review of §0.248): its own name said, nothing adopted — a list left out of the
     // check reads its refusal's body as an empty list.
     for (const [key, name] of [['dispatch-technicians', 'technicians'], ['dispatch-vehicles', 'vehicles'], ['dispatch-equipment', 'equipment'],
         ['dispatch-customers', 'customers'], ['dispatch-jobs', 'jobs'], ['dispatch-schedule-blocks', 'schedule'],
-        ['dispatch-service-plans', 'service plans'], ['dispatch-plan-visits', 'plan visits']]) {
+        ['dispatch-service-plans', 'service plans'], ['dispatch-plan-visits', 'plan visits'], ['dispatch-customers?resource=locations', 'addresses']]) {
         const did = await loadAll({ answers: { [key]: () => onceOf(500, { error: 'x' }) } });
         assert.deepEqual(did.errors, ['', `Dispatch data failed to load — ${name}: x.${TAIL}`], `REGRESSION: ${name}'s refusal read as an empty list`);
         assert.deepEqual(did.set, {}, `${name}: nothing adopted`);
@@ -6516,8 +6036,12 @@ test('Part 11: the main load — each list\'s refusal in the server\'s words, a 
 test('Part 11: the main load — landed, every list as before; a tab left before the answer says nothing — RUN', async () => {
     const did = await loadAll();
     assert.deepEqual(did.errors, ['']);
-    assert.deepEqual(Object.keys(did.set).sort(), ['blocks', 'customers', 'equipment', 'jobs', 'jobsRaw', 'plans', 'techs', 'techsRaw', 'vehicles', 'visits']);
+    assert.deepEqual(Object.keys(did.set).sort(), ['blocks', 'customers', 'equipment', 'jobs', 'jobsRaw', 'locations', 'plans', 'techs', 'techsRaw', 'vehicles', 'visits']);
     const landed = LOAD_LANDED();
+    assert.deepEqual(did.set.locations, landed['dispatch-customers?resource=locations'].locations);
+    // A technician's page is never asked for the addresses.
+    const tech = await loadAll({ isTech: true });
+    assert.deepEqual([tech.errors, tech.sent.length, tech.set.locations], [[''], 4, []]);   // §0.445: the four lists their page draws
     assert.deepEqual([did.set.vehicles, did.set.plans, did.set.visits, did.set.blocks, did.set.customers], [landed['dispatch-vehicles'].vehicles,
         landed['dispatch-service-plans'].plans, landed['dispatch-plan-visits'].visits, landed['dispatch-schedule-blocks'].blocks, landed['dispatch-customers'].customers]);
     assert.deepEqual([did.set.jobs.length, did.set.jobs[0].id, did.set.jobs[0].customer, did.set.jobs[0].title, 'hoursThisWeek' in did.set.techs[0]], [1, 'job_1', 'Acme', did.set.jobsRaw[0].title || '', false]);   // §0.444: hours are counted when drawn, never kept
@@ -6547,11 +6071,11 @@ const newJob = async ({ form = {}, answers, switchAt = -1, newJobId = { current:
     const answerNow = () => { const a = queue.shift(); return typeof a === 'function' ? a(did.sent.at(-1)[2]) : a; };
     const handle = p10Edited(DISPATCH, '    const handleSaveNewJob = async () => {', '\n    };', edit,
         ['newJobForm', 'newJobBody', 'notSavedWords', 'dealHoldOf', 'customerForText', 'customers', 'accounts', 'typedCustomerRefusal', 'setNewJobError', 'newJobId', 'maybeSent', 'crypto',
-            'setNewJobSaving', 'setCreateSaid', 'requestOrg', 'stillOrg', 'saveDroppingRefused', 'dbFetch', 'heldCreate', 'setDealHoldOf', 'refusalWords', 'setCustomers', 'boardJobOf',
-            'setJobs', 'setJobsRaw', 'setSelectedJobId', 'setNewJobForm', 'EMPTY_JOB', 'setAppliedTemplate', 'setShowNewJobForm', ...U4_NAMES], 'handleSaveNewJob')(
+            'setNewJobSaving', 'sayAbove', 'requestOrg', 'stillOrg', 'saveDroppingRefused', 'dbFetch', 'heldCreate', 'setDealHoldOf', 'refusalWords', 'setCustomers', 'boardJobOf',
+            'setJobs', 'setJobsRaw', 'setSelectedJobId', 'setNewJobForm', 'EMPTY_JOB', 'setAppliedTemplate', 'setShowNewJobForm', ...U4_NAMES, 'adoptPlace', 'locations'], 'handleSaveNewJob')(
         { ...NJ_FORM, ...form }, newJobBody, notSavedWords, { read: false, dealId: '', hold: null }, customerForText, custsListed, [], typedCustomerRefusal, (v) => did.errors.push(v), newJobId, maybeSent, { randomUUID: uuid },
         (v) => did.saving.push(v), (v) => did.said.push(v), () => 'org_a', (o) => o === org.now, saveDroppingRefused, p11Fetch(did, answerNow, org, { switchAt }), heldCreate, (v) => did.holds.push(v), refusalWords, custs.set, boardJobOfReal(),
-        jobs.set, raw.set, (v) => did.selected.push(v), (v) => did.forms.push(v), NJ_FORM, () => {}, (v) => did.shown.push(v), ...U4);
+        jobs.set, raw.set, (v) => did.selected.push(v), (v) => did.forms.push(v), NJ_FORM, () => {}, (v) => did.shown.push(v), ...U4, () => {}, []);   // §0.445: its address into the list — run in tests/dispatch-board.test.mjs
     await handle();
     return { ...did, jobs: jobs.value, jobsSame: jobs.value === listed, custs: custs.value, custsSame: custs.value === custsListed, raw: raw.value, rawSame: raw.value === rawListed };
 };
@@ -6581,7 +6105,7 @@ test('Part 11: New Job — the job\'s refusal in the server\'s words with their 
     assert.deepEqual([landed.raw[0].id, landed.raw[1]], ['djob_1', { id: 'job_0', jobNumber: 'J-0' }], 'REGRESSION: the Jobs view lists the new job only after a reload');
     const again = await newJob({ answers: [onceOf(201, { job: { id: 'job_0', jobNumber: 'J-0', title: 'As stored' } })] });
     assert.deepEqual([again.raw, again.jobs.map((j) => j.id)], [[{ id: 'job_0', jobNumber: 'J-0', title: 'As stored' }], ['job_0']], 'a job it already lists is listed once, as stored');
-    assert.deepEqual([landed.said, again.said], [[null], [null]], 'since §0.290: a create of its own says nothing, an earlier one\'s words cleared');
+    assert.deepEqual([landed.said, again.said], [[], []], 'since §0.290: a create of its own says nothing; an earlier one\'s words stand until their Close (§0.445)');
     // Landed with no job read: as sent, under the id sent — in Jobs too (moved in §0.444: it listed none there until a reload).
     const unread = await newJob({ form: { customerId: '', customer: 'New Co' }, answers: [P11_UNREADABLE()] });
     assert.deepEqual([unread.errors, unread.jobs[0].id, unread.jobs[0].customer, unread.raw[0].id, unread.raw[0].title, unread.shown], [[''], unread.sent[0][2].id, 'New Co', unread.sent[0][2].id, 'Boiler service', [false]]);
@@ -6591,7 +6115,7 @@ test('Part 11: New Job — the job\'s refusal in the server\'s words with their 
 test('Part 11: New Job — an answer after an org switch says and lists nothing — RUN', async () => {
     for (const answer of [onceOf(403, { error: 'Forbidden' }), onceOf(500, { error: 'x', requestId: 'r1' }), P11_PAGE(), UNSENT(), onceOf(201, { job: { id: 'djob_1' } }), NJ_GONE(), (b) => NJ_IN_USE(NJ_STORED(b, { title: 'x' }))]) {
         const did = await newJob({ form: { accountId: 'acc_gone' }, answers: [answer], switchAt: 0 });
-        assert.deepEqual([did.errors, did.jobsSame, did.rawSame, did.custsSame, did.shown, did.said, did.sent.length], [[''], true, true, true, [], [null], 1], 'REGRESSION: an answer from the org left said or listed, or a second request sent on the new org\'s token');
+        assert.deepEqual([did.errors, did.jobsSame, did.rawSame, did.custsSame, did.shown, did.said, did.sent.length], [[''], true, true, true, [], [], 1], 'REGRESSION: an answer from the org left said or listed, or a second request sent on the new org\'s token');
     }
 });
 
@@ -6637,29 +6161,29 @@ test('§0.290: New Job — the job an earlier press made, as stored: as sent, no
     assert.deepEqual(as.jobs, [boardJobOfReal()(as.stored, [NJ_CUST]), NJ_JOB0], 'REGRESSION: a row built from the form, not the job as stored');
     assert.deepEqual([as.jobs[0]._raw, as.jobs[0].customer, as.jobs[0].jobNumber], [as.stored, 'Acme', 'JOB-2026-0007'], 'the next sender diffs against the job as stored');
     assert.deepEqual(as.raw, [as.stored, { id: 'job_0', jobNumber: 'J-0' }]);
-    assert.deepEqual([as.errors, as.said, as.selected, as.shown, as.saving], [[''], [null], [as.stored.id], [false], [true, false]]);
+    assert.deepEqual([as.errors, as.said, as.selected, as.shown, as.saving], [[''], [], [as.stored.id], [false], [true, false]]);
     assert.deepEqual([as.forms, as.sent.length, as.newJobId.current, as.maybeSent.current], [[NJ_FORM], 1, '', []], 'the form emptied, its id given up: the next New Job is another job');
     // Scheduled by another member since: theirs stands, on both lists; said, its record a press away; never picked or moved to.
     const SCHED = { status: 'scheduled', assignedTechId: 'tech_1', coTechIds: ['tech_2'], scheduledStart: '13:30', scheduledEnd: '15:30', timeSlot: 'exact' };
     const sched = await heldJobPress({ over: SCHED });
-    assert.deepEqual([sched.said, sched.selected], [[null, { text: alreadySaid('The job', 'created'), jobId: sched.stored.id }], []], 'REGRESSION: another member\'s schedule shown with nothing said, or the job picked in the queue it left');
+    assert.deepEqual([sched.said, sched.selected], [[{ text: alreadySaid('The job', 'created'), jobId: sched.stored.id }], []], 'REGRESSION: another member\'s schedule shown with nothing said, or the job picked in the queue it left');
     assert.deepEqual([sched.jobs[0].status, sched.jobs[0].start, sched.jobs[0].assignedTechIds, sched.raw[0]], ['scheduled', 13.5, ['tech_1', 'tech_2'], sched.stored],
         'REGRESSION: the job put back in the queue on this screen — its next press saved over theirs');
     // Corrected between the presses: what the stored job does not hold is named (§0.444).
     const fixed = await heldJobPress({ then: { title: 'Filter swap', priority: 'high' } });
-    assert.deepEqual([fixed.said[1], fixed.selected, fixed.raw[0].title], [{ text: 'The job was already created by an earlier press. Not saved: title, priority — open it to change them.', jobId: fixed.stored.id }, [fixed.stored.id], 'Boiler service']);
-    assert.deepEqual((await heldJobPress({ first: P11_PAGE() })).said, [null]);
+    assert.deepEqual([fixed.said[0], fixed.selected, fixed.raw[0].title], [{ text: 'The job was already created by an earlier press. Not saved: title, priority — open it to change them.', jobId: fixed.stored.id }, [fixed.stored.id], 'Boiler service']);
+    assert.deepEqual((await heldJobPress({ first: P11_PAGE() })).said, []);
     // Listed already (a reload of the lists between the presses): once on each, as stored.
     const dupe = await newJob({ answers: [(b) => NJ_IN_USE(NJ_STORED(b, SCHED))], uuid: () => 'k', listed: [NJ_JOB0, { id: 'djob_k', status: 'unscheduled' }], rawListed: [{ id: 'djob_k', status: 'unscheduled' }, { id: 'job_0' }] });
     assert.deepEqual([dupe.jobs.map((j) => [j.id, j.status]), dupe.raw.map((j) => [j.id, j.status])], [[['djob_k', 'scheduled'], ['job_0', undefined]], [['djob_k', 'scheduled'], ['job_0', undefined]]],
         'REGRESSION: the job listed twice');
     // A link dropped in this very press, the id the same: held is read of the body last sent.
     const dropped = await newJob({ form: { accountId: 'acc_gone' }, answers: [NJ_GONE(), (b) => NJ_IN_USE(NJ_STORED(b))] });
-    assert.deepEqual([dropped.sent.length, dropped.sent[1][2].accountId, dropped.sent[0][2].id === dropped.sent[1][2].id, dropped.said, dropped.jobs[0].id], [2, null, true, [null], dropped.sent[0][2].id]);
+    assert.deepEqual([dropped.sent.length, dropped.sent[1][2].accountId, dropped.sent[0][2].id === dropped.sent[1][2].id, dropped.said, dropped.jobs[0].id], [2, null, true, [], dropped.sent[0][2].id]);
     // Never another job, a body with none, or another status: the words, the form open, nothing listed or said above.
     for (const answer of [(b) => NJ_IN_USE(NJ_STORED(b, { id: 'djob_9' })), () => NJ_IN_USE(null), (b) => onceOf(409, { error: 'That job id is already in use.', job: NJ_STORED(b) })]) {
         const did = await newJob({ answers: [answer] });
-        assert.deepEqual([did.errors, did.jobsSame, did.rawSame, did.shown, did.selected, did.said, did.forms], [['', 'That job id is already in use.'], true, true, [], [], [null], []], 'REGRESSION: a job not proven this create\'s taken');
+        assert.deepEqual([did.errors, did.jobsSame, did.rawSame, did.shown, did.selected, did.said, did.forms], [['', 'That job id is already in use.'], true, true, [], [], [], []], 'REGRESSION: a job not proven this create\'s taken');
     }
     const broken = await newJob({ answers: [(b) => NJ_IN_USE(NJ_STORED(b), 500)] });
     assert.deepEqual([broken.errors[1], broken.jobsSame], [maybeSaid('The job', 'created', 'That job id is already in use.'), true]);
@@ -6667,39 +6191,24 @@ test('§0.290: New Job — the job an earlier press made, as stored: as sent, no
     const seen = (d) => JSON.stringify([d.errors, d.said, d.selected, d.shown, d.jobs.map((j) => [j.status, j.customer, j.start]), d.raw.map((j) => [j.jobNumber, j.status])]).split(d.stored.id).join('ID');
     for (const [line, over] of [
         [["held = heldCreate(r.status, refused, 'job', body.id);", 'held = null;'], {}],
-        [['if (words) setCreateSaid(', 'if (true) setCreateSaid('], {}], [['if (words) setCreateSaid(', 'if (false) setCreateSaid('], SCHED],
+        [['if (words) sayAbove(', 'if (true) sayAbove('], {}], [['if (words) sayAbove(', 'if (false) sayAbove('], SCHED],
         [["if (stored.status === 'unscheduled') setSelectedJobId(stored.id);", 'setSelectedJobId(stored.id);'], SCHED],
         [["if (stored.status === 'unscheduled') setSelectedJobId(stored.id);", ''], {}],
         [['setJobsRaw(prev => [stored, ...prev.filter(j => j.id !== stored.id)]);', ''], {}],
-        [['if (held) { data = refused; return { ok: true, status: r.status }; }', ''], {}], [['setCreateSaid(null);', ''], {}],
+        [['if (held) { data = refused; return { ok: true, status: r.status }; }', ''], {}],
     ]) assert.notEqual(seen(await heldJobPress({ over, edit: line })), seen(await heldJobPress({ over })), `taken out, it is red: ${line[0]}`);
 });
 
 test('§0.290: New Job\'s banner — a create answered with a job that stands otherwise, above every view until its Close; Open job closes it and opens the record; the Save itself never moves the view — RUN and WIRING', () => {
     const d = dispatchSrc();
-    const banner = between(d, '{createSaid && (', '{/* Main content */}');
-    order(banner, '<div role="status"', '{createSaid.text}</span>', '{createSaid.jobId && (', 'Open job', '</button>', '<button onClick={() => setCreateSaid(null)}', 'Close', '</button>');
-    order(d, '{unassignError && (', '{createSaid && (', '{/* Main content */}', "{view === 'board' ? (");
-    assert.equal(count(d, '{createSaid && ('), 1);
-    assert.ok(d.includes('const [createSaid, setCreateSaid] = useState(null);'));
-    // Cleared as a Save begins, set by the job held, Open job, Close, and the Customers view's words — none else, and no timer.
-    // Moved in §0.291 (5 -> 7): and a time off already made that stands otherwise, and the Technicians view's words.
-    assert.equal(count(d, 'setCreateSaid('), 7);
-    assert.ok(between(d, '<TechniciansView techsRaw={techsRaw}', 'onSaved={saved').includes('onSaid={text => setCreateSaid({ text })}'), 'the Technicians view\'s words, with no job');
-    assert.ok(d.includes("setCreateSaid({ text: alreadySaid('The time off', 'created') });"), 'the time off\'s');
-    assert.ok(!/setTimeout\([^;]*setCreateSaid/.test(d), 'REGRESSION: the banner closed on a timer');
-    assert.ok(between(d, '<CustomersView customers={customers}', 'onSaved={saved').includes('onSaid={text => setCreateSaid({ text })}'), 'the Customers view\'s words, with no job');
-    // Open job: the banner closed, the record opened — run, over the tab's own openJobRecord.
-    const press = between(banner, '{createSaid.jobId && (\n                        <button onClick={', '}\n                            style=');
-    const openSrc = between(d, '    const openJobRecord = (id) => {', '\n');
-    const did = { said: [], opened: [], views: [] };
-    const openJobRecord = new Function('setOpenJobRequest', 'setView', `${openSrc}\nreturn openJobRecord;`)((v) => did.opened.push(v), (v) => did.views.push(v));
-    new Function('createSaid', 'setCreateSaid', 'openJobRecord', `return ${press.slice('{createSaid.jobId && (\n                        <button onClick={'.length)};`)({ text: 'x', jobId: 'djob_k' }, (v) => did.said.push(v), openJobRecord)();
-    assert.deepEqual([did.said, did.opened.map((o) => o.id), did.views], [[null], ['djob_k'], ['jobs']]);
+    // Moved in §0.445: a list, each saying until its own Close, Open job the record once opened — run, tests/dispatch-forms.test.mjs DF5.
+    order(d, '{unassignError && (', '{saidAbove.map((said, i) => (', '{/* Main content */}', "{view === 'board' ? (");
+    assert.equal(count(d, '{saidAbove.map('), 1);
+    assert.ok(!/setTimeout\([^;]*(sayAbove|setSaidAbove)/.test(d), 'REGRESSION: the banner closed on a timer');
     // The Save never moves the view: what stands behind New Job may hold unsaved work.
     const save = between(d, '    const handleSaveNewJob = async () => {', '\n    };');
     assert.ok(!/setView\(|openJobRecord\(|setOpenJobRequest\(/.test(save), 'REGRESSION: the Save moves the view');
-    order(save, "setNewJobError('');", 'setCreateSaid(null);', 'const askedOrg = requestOrg();');
+    order(save, "setNewJobError('');", 'const askedOrg = requestOrg();');
     // Moved in §0.444: one request, by one body — no customer or address made on its own (the ids: run above).
     assert.equal(count(save, 'dbFetch('), 1);
 });
@@ -6720,18 +6229,21 @@ const massRun = async (answers, { board = [MJ_1, MJ_2], switchAt = -1, planned =
     const jobs = stateOf(board);
     const raw = stateOf(board.map((j) => j._raw));
     const org = { now: 'org_a' };
+    const send = p11Fetch(did, () => queue.shift(), org, { switchAt });
     const plan = { proposals: planned.map((job) => ({ job, tech: { id: 'tech_1' }, crew: [{ id: 'tech_1' }], dateStr: '2026-11-16', startHr: 9 })),
         skipped: [], fromStr: '2026-11-16', toStr: '2026-11-22' };
     // Since §0.286: jobChanges.js's helpers and the parent's adoptJob (the real one, over these setters, recorded); since
     // §0.286's review sentOf and the parent's keepSent (likewise real, recorded in `kept`).
     const confirm = p10Edited(DISPATCH, '    const confirmMassSchedule = async () => {', '\n    };', edit,
         ['massPlan', 'setMassSaving', 'setMassProg', 'requestOrg', 'stillOrg', 'pickEquipmentFor', 'equipment', 'overlappingRivals', 'jobs', 'hhmm', 'dbFetch',
-            'readRefusal', 'failureWords', 'setJobs', 'addAudit', 'setMassPlan', ...U4_NAMES, 'jobChanges', 'scheduleFields', 'jobAnswerOf', 'adoptJob', 'sentOf', 'keepSent'], 'confirmMassSchedule')(
-        plan, (v) => did.saving.push(v), (v) => did.prog.push(v), () => 'org_a', (o) => o === org.now, () => ({ picked: [] }), [], () => [], jobs.value,
-        (h) => `${String(h).padStart(2, '0')}:00`, p11Fetch(did, () => queue.shift(), org, { switchAt }), readRefusal, failureWords, jobs.set,
+            'readRefusal', 'failureWords', 'setJobs', 'addAudit', 'setMassPlan', ...U4_NAMES, 'jobChanges', 'scheduleFields', 'adoptJob', 'sentOf', 'keepSent',
+            // Since §0.445 each write is pressJob's (the real one, and the tab's own putJob), its lost answers kept in one Map; the jobs as the pass leaves them drawn by boardJobOf.
+            'pressJob', 'putJob', 'kept', 'boardJobOf', 'customers', 'locations'], 'confirmMassSchedule')(
+        plan, (v) => did.saving.push(v), (v) => did.prog.push(v), () => 'org_a', (o) => o === org.now, () => ({ picked: [], short: [] }), [], () => [], jobs.value,
+        (h) => `${String(h).padStart(2, '0')}:00`, send, readRefusal, failureWords, jobs.set,
         (...a) => did.audits.push(a), (u) => did.plans.push(typeof u === 'function' ? u(plan) : u), ...U4,
-        jobChanges, scheduleFields, jobAnswerOf, adoptJobOf({ setJobsRaw: raw.set, setJobs: jobs.set, adopted: did.adopted }),
-        sentOf, keepSentOf({ setJobsRaw: raw.set, setJobs: jobs.set, kept: did.kept }));
+        jobChanges, scheduleFields, adoptJobOf({ setJobsRaw: raw.set, setJobs: jobs.set, adopted: did.adopted }),
+        sentOf, keepSentOf({ setJobsRaw: raw.set, setJobs: jobs.set, kept: did.kept }), pressJob, putJobOf(send), new Map(), boardJobOfReal(), [], []);
     await confirm();
     return { ...did, last: did.prog[did.prog.length - 1], jobs: jobs.value, raw: raw.value };
 };
@@ -6758,9 +6270,9 @@ test('Part 11: the mass schedule — the first refusal or failure said with its 
 });
 
 // Added in §0.286 (Jeff, 22 Nov: "Do your recommended"): each job's write sends only what the plan changes from the job as
-// the board holds it NOW, the status it moves from named; the jobs answered adopted; a job moved since the plan was made
+// the plan read it (§0.445: it was the board's newer copy, whose own move no refusal could name), the status it moves from named; the jobs answered adopted; a job moved since the plan was made
 // (409 'stale') is adopted and leaves the panel; one that landed earlier (409 'already') is done.
-test('§0.286 Part 11: the mass schedule — only what the plan changes, from the job as the board holds it now; \'stale\' adopted and out of the panel; \'already\' done — RUN', async () => {
+test('§0.286 Part 11: the mass schedule — only what the plan changes, from the job as the plan read it; \'stale\' adopted and out of the panel; \'already\' done — RUN', async () => {
     const STORED_1 = Object.freeze({ ...MJ_1_RAW, status: 'scheduled', assignedTechId: 'tech_1', scheduledDate: '2026-11-16', scheduledStart: '09:00', scheduledEnd: '11:00', timeSlot: 'exact' });
     const STORED_2 = Object.freeze({ ...STORED_1, id: 'job_2', title: '', scheduledEnd: '10:00' });
     const landed = await massRun([onceOf(200, { job: STORED_1 }), onceOf(200, { job: STORED_2 })]);
@@ -6768,38 +6280,27 @@ test('§0.286 Part 11: the mass schedule — only what the plan changes, from th
         ['/.netlify/functions/dispatch-jobs?id=job_1', 'PUT', { id: 'job_1', status: 'scheduled', assignedTechId: 'tech_1', coTechIds: [], scheduledDate: '2026-11-16',
             scheduledStart: '09:00', scheduledEnd: '11:00', timeSlot: 'exact', fromStatus: 'unscheduled',
             // Moved in §0.289: and the appointment and the crew it saw.
-            fromAppointment: MJ_SEEN, fromCrew: MJ_CREW }],
+            fromAppointment: MJ_SEEN, fromCrew: MJ_CREW, fromUnits: [] }],
         ['/.netlify/functions/dispatch-jobs?id=job_2', 'PUT', { id: 'job_2', status: 'scheduled', assignedTechId: 'tech_1', coTechIds: [], scheduledDate: '2026-11-16',
             scheduledStart: '09:00', scheduledEnd: '10:00', timeSlot: 'exact', fromStatus: 'unscheduled',
-            fromAppointment: MJ_SEEN, fromCrew: MJ_CREW }],
+            fromAppointment: MJ_SEEN, fromCrew: MJ_CREW, fromUnits: [] }],
     ], 'REGRESSION: the whole job sent, or the status, appointment or crew it moved from left out');
     assert.deepEqual([landed.adopted, landed.raw], [[STORED_1, STORED_2], [STORED_1, STORED_2]], 'REGRESSION: the Jobs view\'s copy left as loaded');
     assert.deepEqual(landed.jobs.map((j) => [j._raw, j.status, j.assignedTechIds, j.start, j.window]), [[STORED_1, 'scheduled', ['tech_1'], 9, '09:00'], [STORED_2, 'scheduled', ['tech_1'], 9, '09:00']]);
     assert.deepEqual([landed.last, landed.plans], [{ done: 2, total: 2, failed: 0, error: '' }, [null]]);
-    // The board holds job_1 newer than the plan: its write is from the job as it stands — from en_route; one already
-    // holding the plan sends nothing and is done.
+    // The board holds job_1 newer than the plan: what goes is the plan's change from the copy it was made on, never from the
+    // newer one — its status, time, crew and units named as the plan saw them, so the server refuses the job moved since (§0.445).
     const EN_ROUTE = { board: [{ ...MJ_1, _raw: { ...STORED_1, status: 'en_route', assignedTechId: 'tech_2' } }, MJ_2] };
     const enRoute = await massRun([onceOf(500, { error: 'x' }), onceOf(200, { job: STORED_2 })], EN_ROUTE);
-    // Moved in §0.289: the appointment and the crew it relies on are named, sent or not — and (its review) as the PLAN saw
-    // them, the copy its shifts and clashes were checked against, never the board's newer one: the job moved since is refused.
-    assert.deepEqual(enRoute.sent[0][2], { id: 'job_1', status: 'scheduled', assignedTechId: 'tech_1', coTechIds: [], fromStatus: 'en_route', fromAppointment: MJ_SEEN, fromCrew: MJ_CREW },
-        'REGRESSION: the plan\'s old copy diffed — the status it moved from not the board\'s, or the appointment it already holds sent — or a time the plan never saw named as seen');
-    // Added in §0.289's review: red, the plan's copy not named; a plan's job with no copy of its own names the board's.
-    const unseen = await massRun([onceOf(500, { error: 'x' }), onceOf(200, { job: STORED_2 })], { ...EN_ROUTE, edit: ['{ checkStatus: true, seen: pr.job._raw || held });', '{ checkStatus: true });'] });
-    assert.deepEqual([unseen.sent[0][2].fromAppointment.scheduledStart, unseen.sent[0][2].fromCrew.assignedTechId], ['09:00', 'tech_2'], 'taken out, it is red: the board\'s newer copy named');
-    const noCopy = await massRun([onceOf(500, { error: 'x' }), onceOf(200, { job: STORED_2 })], { ...EN_ROUTE, planned: [{ ...MJ_1, _raw: undefined }, MJ_2] });
-    assert.deepEqual(noCopy.sent[0][2], { id: 'job_1', status: 'scheduled', assignedTechId: 'tech_1', coTechIds: [], fromStatus: 'en_route',
-        fromAppointment: { scheduledDate: '2026-11-16', scheduledStart: '09:00', scheduledEnd: '11:00', timeSlot: 'exact', durationMinutes: '' }, fromCrew: { assignedTechId: 'tech_2', coTechIds: [] } });
-    const unseenNoCopy = massRun([onceOf(500, { error: 'x' }), onceOf(200, { job: STORED_2 })], { ...EN_ROUTE, planned: [{ ...MJ_1, _raw: undefined }, MJ_2], edit: ['seen: pr.job._raw || held });', 'seen: pr.job._raw || {} });'] });
-    assert.equal('fromCrew' in (await unseenNoCopy).sent[0][2], false, 'taken out, it is red: nothing named');
-    const placed = await massRun([onceOf(200, { job: STORED_2 })], { board: [{ ...MJ_1, _raw: STORED_1 }, MJ_2] });
+    assert.deepEqual(enRoute.sent[0][2], landed.sent[0][2], 'REGRESSION: a job another member moved since the plan sent as if the plan had seen it there');
+    const newer = await massRun([onceOf(500, { error: 'x' }), onceOf(200, { job: STORED_2 })], { ...EN_ROUTE, edit: ['base: pr.job._raw, kept,', 'base: jobs.find(j => j.id === pr.job.id)._raw, kept,'] });
+    assert.equal(newer.sent[0][2].fromStatus, 'en_route', 'taken out, it is red: the board\'s newer copy named');
+    // A job the plan read there already sends nothing and is done.
+    const placed = await massRun([onceOf(200, { job: STORED_2 })], { planned: [{ ...MJ_1, _raw: STORED_1 }, MJ_2] });
     assert.deepEqual([placed.sent.map(([u]) => u), placed.last], [['/.netlify/functions/dispatch-jobs?id=job_2'], { done: 2, total: 2, failed: 0, error: '' }], 'REGRESSION: a write that changes nothing sent');
-    // Added in §0.286's review (checkStatus): a job the board holds scheduled at another time — the status unchanged — still
-    // names it and where it saw the job, so one another member moved on since is refused.
-    const later = await massRun([onceOf(500, { error: 'x' }), onceOf(200, { job: STORED_2 })], { board: [{ ...MJ_1, _raw: { ...STORED_1, scheduledStart: '13:00', scheduledEnd: '15:00' } }, MJ_2] });
-    // Moved in §0.289: and the appointment and the crew the plan saw (none of either), though the board's copy is newer.
-    assert.deepEqual(later.sent[0][2], { id: 'job_1', status: 'scheduled', scheduledDate: '2026-11-16', scheduledStart: '09:00', scheduledEnd: '11:00', timeSlot: 'exact', fromStatus: 'scheduled',
-        fromAppointment: MJ_SEEN, fromCrew: MJ_CREW },
+    // Added in §0.286's review (checkStatus): one it read scheduled at another time — the status unchanged — still names it.
+    const later = await massRun([onceOf(500, { error: 'x' }), onceOf(200, { job: STORED_2 })], { planned: [{ ...MJ_1, _raw: { ...STORED_1, scheduledStart: '13:00', scheduledEnd: '15:00' } }, MJ_2] });
+    assert.deepEqual([later.sent[0][2].fromStatus, later.sent[0][2].fromAppointment.scheduledStart, later.sent[0][2].status], ['scheduled', '13:00', 'scheduled'],
         'REGRESSION: a schedule over a scheduled copy sent without the status it saw');
     // Added in §0.286's review: landed with an answer that cannot be read — kept as sent in both copies (the parent's
     // keepSent, after the adoptions), so a press after it sends nothing for that job.
@@ -6810,12 +6311,12 @@ test('§0.286 Part 11: the mass schedule — only what the plan changes, from th
     assert.deepEqual(unread.raw, [{ ...MJ_1_RAW, ...SENT_1 }, STORED_2], 'REGRESSION: the Jobs view\'s copy left as loaded');
     assert.deepEqual([unread.jobs[0]._raw, unread.jobs[0].status, unread.jobs[0].assignedTechIds, unread.jobs[0].start], [{ ...MJ_1_RAW, ...SENT_1 }, 'scheduled', ['tech_1'], 9],
         'the board row moved as sent, its base with it');
-    const unreadNext = await massRun([], { board: unread.jobs });
+    const unreadNext = await massRun([], { board: unread.jobs, planned: [unread.jobs[0], { ...MJ_2, _raw: STORED_2 }] });
     assert.deepEqual([unreadNext.sent, unreadNext.last], [[], { done: 2, total: 2, failed: 0, error: '' }], 'REGRESSION: the base left as loaded — a press after it re-sent the plan');
     // Stale: another member moved job_1 since the plan was made — adopted, said by name, out of the panel (a press again
     // would only be refused again); job_2 landed.
     const MOVED = Object.freeze({ ...STORED_1, assignedTechId: 'tech_2' });
-    const WORDS = 'This job is scheduled now — it changed since you opened it. Nothing was saved.';
+    const WORDS = 'This job is scheduled now — it changed since this screen loaded it. Nothing was saved.';
     const stale = await massRun([onceOf(409, { error: WORDS, code: 'stale', job: MOVED }), onceOf(200, { job: STORED_2 })]);
     assert.deepEqual(stale.last, { done: 1, total: 2, failed: 1, error: `Boiler service: ${WORDS}` });
     assert.deepEqual(stale.adopted, [MOVED, STORED_2]);
@@ -6855,8 +6356,8 @@ test('Part 11: the shift pattern\'s save and the job card\'s update throw the ho
         const start = [{ id: 'job_1', status: 'scheduled' }, { id: 'job_2' }];
         const raw = stateOf(start);
         // Moved in §0.278: landedBefore bound — a 409 'already' is done, the job as stored.
-        const fn = p10Fn(DISPATCH, '    const updateMyJob = async (jobId, patch) => {', '\n    };', ['setTechBusyId', 'dbFetch', 'readRefusal', 'setJobsRaw', ...U4_NAMES, 'landedBefore'], 'updateMyJob')(
-            (v) => did.busy.push(v), p11Fetch(did, answer, { now: 'org_a' }), readRefusal, raw.set, ...U4, landedBefore);
+        const fn = p10Fn(DISPATCH, '    const updateMyJob = async (jobId, patch) => {', '\n    };', ['setTechBusyIds', 'dbFetch', 'readRefusal', 'setJobsRaw', ...U4_NAMES, 'landedBefore', 'presses'], 'updateMyJob')(
+            (f) => did.busy.push(f(did.busy.at(-1) || [])), p11Fetch(did, answer, { now: 'org_a' }), readRefusal, raw.set, ...U4, landedBefore, { current: 0 });
         let thrown = null;
         try { await fn('job_1', { status: 'en_route' }); } catch (e) { thrown = e; }
         return { ...did, said: thrown ? failureWords(thrown) : null, unknown: thrown ? unknownOf(thrown) : null, raw: raw.value, same: raw.value === start };
@@ -6869,24 +6370,24 @@ test('Part 11: the shift pattern\'s save and the job card\'s update throw the ho
     }
     for (const [answer, words, heard] of p11Writes()) {
         const c = await card(answer);
-        assert.deepEqual([c.said, c.unknown, c.same, c.busy], [words, !heard, true, ['job_1', null]], `the job card: REGRESSION — ${words}`);
+        assert.deepEqual([c.said, c.unknown, c.same, c.busy], [words, !heard, true, [['job_1'], []]], `the job card: REGRESSION — ${words}`);
     }
     // §0.278: a press beaten by one in flight that made the same change (409 'already') is done — nothing said, the job as
     // stored put in the list; without the job, the list as it was. A 409 with no code is still said (above).
     const stored = { id: 'job_1', status: 'en_route' };
     const al = await card(onceOf(409, { error: 'This job is en route already.', code: 'already', job: stored }));
-    assert.deepEqual([al.said, al.raw, al.busy], [null, [stored, { id: 'job_2' }], ['job_1', null]], 'REGRESSION: a change that landed said as not saved');
+    assert.deepEqual([al.said, al.raw, al.busy], [null, [stored, { id: 'job_2' }], [['job_1'], []]], 'REGRESSION: a change that landed said as not saved');
     const bare = await card(onceOf(409, { error: 'This job holds what you sent already.', code: 'already' }));
     assert.deepEqual([bare.said, bare.same], [null, true]);
     const hl = await hours(onceOf(200, { technician: { id: 'dtech_1', workingHours: { mon: null } } }));
     assert.deepEqual([hl.said, hl.raw[0].workingHours, hl.sent[0][2]], [null, { mon: null }, { id: 'dtech_1', workingHours: { mon: null } }]);
     assert.deepEqual(hl.board, [{ id: 'dtech_1', name: 'Ann', workingHours: { mon: null } }, { id: 'dtech_2' }], 'REGRESSION: the board read the old shift until a reload');
     const hu = await hours(P11_UNREADABLE());
-    assert.deepEqual([hu.said, hu.same], [null, true], 'landed with no answer read: nothing changes, as before');
+    assert.deepEqual([hu.said, hu.unknown, hu.same], ['The hours were saved, but the answer couldn’t be read. Refresh to see them.', true, true], 'landed with no answer read: said, never in silence (§0.445)');
     const cl = await card(onceOf(200, { job: { id: 'job_1', status: 'en_route' } }));
     assert.deepEqual([cl.said, cl.raw[0].status], [null, 'en_route']);
     const cu = await card(P11_UNREADABLE());
-    assert.deepEqual([cu.said, cu.same], [null, true]);
+    assert.deepEqual([cu.said, cu.raw[0]], [null, stored], 'landed with no answer read: the job as sent (§0.445)');
 });
 
 // The week board's move (handleWeekMove's commit).
@@ -6896,7 +6397,7 @@ const WM_RAW = Object.freeze({ id: 'job_1', title: 'Boiler service', status: 'sc
 // keepSent patches with what a move sent.
 const WM_JOB = Object.freeze({ id: 'job_1', title: 'Boiler service', scheduledDate: '2026-11-16', assignedTechIds: ['tech_1'], window: '09:00', assignedEquipment: [], _raw: WM_RAW });
 const WM_SEEN = Object.freeze({ fromStatus: 'scheduled', fromAppointment: { scheduledDate: '2026-11-16', scheduledStart: '09:00', scheduledEnd: '11:00', timeSlot: 'exact', durationMinutes: 120 },
-    fromCrew: { assignedTechId: 'tech_1', coTechIds: [] } });
+    fromCrew: { assignedTechId: 'tech_1', coTechIds: [] }, fromUnits: [] });   // the units it saw since §0.445
 // Since §0.289 the payload is the plan's with where the board saw the job — handleWeekMove's own lines, extracted, over the
 // real seenOf and the statuses the app knows; and the commit reads the refusal by jobAnswerOf (the real one): 'already' is
 // done, 'stale' adopted. `edit` changes one line of the extracted source, in memory alone (the red runs).
@@ -7003,7 +6504,7 @@ test('§0.289 Part 11: the week board\'s move — names the status, appointment 
     // copy of the job — or one it only guessed at — names nothing.
     assert.deepEqual(weekPayload({ ...WM_JOB, _raw: { ...WM_RAW, status: null, scheduledEnd: null, timeSlot: null, durationMinutes: null, coTechIds: ['tech_2'] } }, { id: 'job_1' }),
         { id: 'job_1', fromStatus: 'unscheduled', fromAppointment: { scheduledDate: '2026-11-16', scheduledStart: '09:00', scheduledEnd: '', timeSlot: 'anytime', durationMinutes: '' },
-            fromCrew: { assignedTechId: 'tech_1', coTechIds: ['tech_2'] } });
+            fromCrew: { assignedTechId: 'tech_1', coTechIds: ['tech_2'] }, fromUnits: [] });
     const PLANNED = Object.freeze({ id: 'job_1', scheduledDate: '2026-11-17' });
     const GUESSED = [undefined, null, {}, { ...WM_RAW, _maybe: true }, { ...WM_RAW, id: undefined }].map((_raw) => ({ ...WM_JOB, _raw }));
     for (const row of GUESSED) assert.deepEqual(weekPayload(row, { ...PLANNED }), PLANNED, `REGRESSION: a job the board only guessed at named as seen (${JSON.stringify(row._raw)})`);
@@ -7051,10 +6552,10 @@ test('§0.289 Part 11: the week board\'s move — names the status, appointment 
     }
     // Red, over the commit as extracted with one line changed in memory (p10Edited): stale not adopted; stale not named;
     // already left a refusal.
-    for (const line of [["if (answer === 'stale') adoptJob(r.body.job);", ''], ["answer === 'stale' ? `${name}: ${r.words}` : r.words", 'r.words']]) {
+    for (const line of [["if (answer === 'stale') adoptJob(r.body.job, r.body.location);", ''], ["answer === 'stale' ? `${name}: ${r.words}` : r.words", 'r.words']]) {
         assert.notDeepEqual(staleSeen(await weekCommit({ answer: STALE(), edit: line })), STALE_IS, `taken out, it is red: ${line[0]}`);
     }
-    for (const line of [["if (answer === 'already') { data = { job: r.body.job }; already = true; }", 'if (false) { data = {}; }'], ['if (addAudit && !already) {', 'if (addAudit) {'], [' already = true; }', ' }']]) {
+    for (const line of [["if (answer === 'already') { data = r.body; already = true; }", 'if (false) { data = {}; }'], ['if (addAudit && !already) {', 'if (addAudit) {'], [' already = true; }', ' }']]) {
         assert.notDeepEqual(alreadySeen(await weekCommit({ answer: ALREADY(), edit: line })), ALREADY_IS, `taken out, it is red: ${line[0]}`);
     }
 });
@@ -7072,9 +6573,9 @@ test('Part 11: WIRING — recordVisit to the end of DispatchTab: no "HTTP N", "c
     const banner = between(src, '{actionError && (', '            )}');
     order(banner, 'role="alert"', '{actionError}', '<button onClick={onCloseActionError}', 'Close');
     assert.ok(src.includes("actionError={visitActionError} onCloseActionError={() => setVisitActionError('')}"), 'REGRESSION: the banner\'s Close wired to nothing');
-    // The main load: the whole-tab words stay, the eight lists read only after their check.
+    // The main load: the whole-tab words stay, the nine lists read only after their check (a technician's page asks eight, so one may be none).
     const load = between(src, "        (async () => {\n            setLoading(true);", '\n    }, []);');
-    order(load, '].filter(([, r]) => !r.ok);', 'if (failed.length) {', 'await readRefusal(r)', 'throw new Error(', 'techsRes.json(),', 'setLoadError(`Dispatch data failed to load — ${failureWords(err)} Reload the page to try again.`);');
+    order(load, '].filter(([, r]) => r && !r.ok);', 'if (failed.length) throw await listsRefused(failed);', 'techsRes.json(),', 'setLoadError(`Dispatch data failed to load — ${failureWords(err)} Reload the page to try again.`);');
 });
 
 // The service plans panel (DispatchServicePlansDetail.jsx): its load, save, delete and the legacy seed.
@@ -12952,7 +12453,7 @@ test('Part 12 fixes, round 4 (G4): WIRING — THE GUARD\'s floors are the counts
     const iii = between(s, "test('(iii) under src/,", "test('(iii) self-test (§0.248)");
     // Moved in §0.287: 192 -> 228, 187 -> 188 — refusals-said's floors raised to the counts measured 23 Nov (a floor with room
     // to spare passes a deletion: the scoped run's survivor). Moved in §0.411: 216 -> 229, 242 -> 360, measured.
-    assert.ok(p12fxG4Floor(iii, 'assert.ok(reads >= ') >= 232, 'REGRESSION: scan (iii)\'s floor below the 232 body reads measured in §0.417');
+    assert.ok(p12fxG4Floor(iii, 'assert.ok(reads >= ') >= 227, 'REGRESSION: scan (iii)\'s floor below the 227 body reads measured in §0.445');   // five of them are one now: jobSend.js
     assert.ok(p12fxG4Floor(iii, 'assert.ok(SWEPT.length >= ') >= P12FXG4_SOURCES, 'REGRESSION: scan (iii) no longer held at the 365 sources under src/');
     assert.ok(p12fxG4Floor(iii, 'assert.ok(bad <= ') <= 49, 'REGRESSION: scan (iii)\'s ceiling above the 49 reads made on a refused answer measured in §0.433');
     order(iii, 'for (const f of SWEPT) {', 'assert.ok(SWEPT.length >= ', 'assert.ok(reads >= ');
@@ -13713,7 +13214,8 @@ test('§0.266 / §0.290 / §0.291 Dispatch: a create sent again writes nothing, 
     // tests/job-create.test.mjs (JC1, JC10, JC11); held here: the look before the links, and the audits before the notice.
     order(jobPost, "return { statusCode: 400, headers, body: JSON.stringify({ error: 'id, customerId, title required' }) };", '\n            const landed = await heldJob(orgId, data.id);\n            if (landed) return landed;',
         'await checkLinks(JOB_LINKS, data, null, orgId);', 'if (linked.error) return', 'await withNumberRetry(async () => {', 'db.insert(dispatchJobs).values(row).returning(),',
-        'const beside = await heldJob(orgId, data.id);', 'if (beside) return beside;', 'if (lost instanceof JobIdTaken) return { statusCode: 409,', 'await writeAudits(orgId, userId, [', 'await notifyCustomer({ orgId, before: null, after: written,');   // the audit row before the notice since §0.439
+        'const beside = await heldJob(orgId, data.id);', 'if (beside) return beside;', 'if (lost instanceof JobIdTaken) return { statusCode: 409,', 'await streamAudit(orgId, stored.audits);', 'await notifyCustomer({ orgId, before: null, after: written,');   // the audit before the notice since §0.439, its rows in the batch since §0.445
+    order(jobPost, 'await db.batch([', 'db.insert(dispatchJobs).values(row).returning(),', 'auditsWith(orgId, userId, callerName, [', 'const beside = await heldJob(orgId, data.id);');
     assert.equal(count(jobPost, "'Job created'"), 1, 'REGRESSION: a status-history write the re-POST makes');
     // Who made it is the caller; nothing is taken from a row it would have written over.
     order(jobPost, 'createdBy:        userId ?? null,', 'dispatchedBy:     null,');
@@ -13826,50 +13328,55 @@ test('§0.268 THE CLASS — no Dispatch POST or PUT reads its row again after it
         // Moved in §0.289 (its argument was fromStatus alone, `seen` the status condition): it takes all the save's screen saw
         // (`saw`), and the locked read finds the job only while its status, its appointment — each column — and its crew stand
         // as named, one not named never compared; the crew's list compared as the list it is, however stored (coCrew).
-        const ow = between(code(read('netlify/functions/dispatch-jobs.mjs')), 'async function officeWrite(orgId, id, updates, saw = {}, pair = null) {', '\n}\n');
-        // Since §0.444 the job's customer and deal too, as the save judged them (`pair`; RUN in tests/job-create.test.mjs JC12).
-        order(ow, 'const a = saw.appointment, c = saw.crew;', 'const seen = and(', 'pair ? sql`${dispatchJobs.customerId} is not distinct from', ' : undefined,', "saw.status === undefined ? undefined : textIs(dispatchJobs.status, 'unscheduled', saw.status),",
+        // Moved in §0.445: the conditions are asSeen's — the units it saw and the job's links as it was judged on too — and the
+        // statement is handed them, sent alone or as the last of a batch with the address it makes; replacedIn reads its answer.
+        const src = code(read('netlify/functions/dispatch-jobs.mjs'));
+        const ow = between(src, 'const officeWrite = (orgId, id, updates, still) => {', '\n};\n') + between(src, '\nfunction replacedIn([row]) {', '\n}\n');
+        order(between(src, 'const asSeen = (saw = {}, links) => {', '\n};\n'), 'const a = saw.appointment, c = saw.crew, u = saw.units && JSON.stringify(saw.units);', 'return and(', 'links === undefined ? undefined : sql`${LINKS} = ${links}`,', "saw.status === undefined ? undefined : textIs(dispatchJobs.status, 'unscheduled', saw.status),",
             "a && and(textIs(dispatchJobs.scheduledDate, '', a.scheduledDate), textIs(dispatchJobs.scheduledStart, '', a.scheduledStart),",
             // Moved in §0.289's review: and the length every end, shift and clash is worked out from, as text — none is ''.
             "textIs(dispatchJobs.scheduledEnd, '', a.scheduledEnd), textIs(dispatchJobs.timeSlot, 'anytime', a.timeSlot),",
             "sql`coalesce(${dispatchJobs.durationMinutes}::text, '') = ${String(a.durationMinutes)}`),",
-            "c && and(textIs(dispatchJobs.assignedTechId, '', c.assignedTechId), sql`${coCrew} = ${JSON.stringify(c.coTechIds)}::jsonb`));",
-            "const was = db.$with('replaced').as(db.select({", ".where(and(eq(dispatchJobs.id, id), eq(dispatchJobs.orgId, orgId), seen)).for('update'));",
-            'const [row] = await db.with(was).update(dispatchJobs).set({ ...updates, ...besideOf(updates) }).from(was)',
+            "c && and(textIs(dispatchJobs.assignedTechId, '', c.assignedTechId), sql`${idsIn(dispatchJobs.coTechIds)} = ${JSON.stringify(c.coTechIds)}::jsonb`),",
+            'u && sql`${idsIn(dispatchJobs.assignedEquipmentIds)} @> ${u}::jsonb and ${idsIn(dispatchJobs.assignedEquipmentIds)} <@ ${u}::jsonb`);');
+        order(ow, "const was = db.$with('replaced').as(db.select({", ".where(and(eq(dispatchJobs.id, id), eq(dispatchJobs.orgId, orgId), still)).for('update'));",
+            'return db.with(was).update(dispatchJobs).set({ ...updates, ...besideOf(updates) }).from(was)',
             '.where(and(eq(dispatchJobs.id, id), eq(dispatchJobs.orgId, orgId), eq(dispatchJobs.id, was.wasId)))',
             '.returning({ ...getTableColumns(dispatchJobs), wasStatus: was.wasStatus,', 'if (!row) return { before: null, written: null };');
     }
     // Moved in §0.289's review: the list read first (coList — a list; a text that is no JSON, one id; JSON text of a list, or of
-    // one id; anything else none), then its ids alone compared (coCrew — text and not empty, in order), as jobChanges.js crewOf reads them.
-    order(code(read('netlify/functions/dispatch-jobs.mjs')), "const textIs = (col, none, v) => sql`coalesce(nullif(${col}, ''), ${none}) = ${v}`;", 'const co = dispatchJobs.coTechIds;',
-        "const coList = sql`case when jsonb_typeof(${co}) = 'array' then ${co}", "when jsonb_typeof(${co}) <> 'string' then '[]'::jsonb",
+    // one id; anything else none), then its ids alone compared (idsIn, the units by it too since §0.445 — text and not empty, in order), as jobChanges.js crewOf reads them.
+    order(code(read('netlify/functions/dispatch-jobs.mjs')), "const textIs = (col, none, v) => sql`coalesce(nullif(${col}, ''), ${none}) = ${v}`;",
+        "const coList = (co) => sql`case when jsonb_typeof(${co}) = 'array' then ${co}", "when jsonb_typeof(${co}) <> 'string' then '[]'::jsonb",
         "when not ((${co} #>> '{}') is json) then jsonb_build_array(${co} #>> '{}')", "when jsonb_typeof((${co} #>> '{}')::jsonb) = 'array' then (${co} #>> '{}')::jsonb",
         "when jsonb_typeof((${co} #>> '{}')::jsonb) = 'string' then jsonb_build_array((${co} #>> '{}')::jsonb)", "else '[]'::jsonb end`;",
-        "const coCrew = sql`coalesce((select jsonb_agg(t.e order by t.n) from jsonb_array_elements(${coList}) with ordinality as t(e, n) where jsonb_typeof(t.e) = 'string' and t.e <> '\"\"'::jsonb), '[]'::jsonb)`;",
-        'async function officeWrite(');
+        "const idsIn = (co) => sql`coalesce((select jsonb_agg(t.e order by t.n) from jsonb_array_elements(${coList(co)}) with ordinality as t(e, n) where jsonb_typeof(t.e) = 'string' and t.e <> '\"\"'::jsonb), '[]'::jsonb)`;",
+        'const officeWrite = (');
     // Moved in §0.278: the field update's miss is read again (missedTechJob — the job gone is a 404 there, before its history
     // and notice, THE GUARD tests/owner-writes.test.mjs). Moved in §0.286: the office's too (missedOfficeJob) — the job gone
     // a 404 there, before anything else it says; the bare 404 line it replaced is gone (count 1 -> 0, the office's alone held it).
     assert.equal(count(code(read('netlify/functions/dispatch-jobs.mjs')), "if (!written) return { statusCode: 404, headers, body: JSON.stringify({ error: 'Not found' }) };"), 0, 'the office\'s miss is missedOfficeJob\'s');
     // Moved in §0.289: handed what the save's screen saw (named.seen), for its words.
-    assert.equal(count(code(read('netlify/functions/dispatch-jobs.mjs')), 'if (!written) return await missedOfficeJob(orgId, id, updates, named.seen);'), 1, 'REGRESSION: an office update whose job went goes on to its history and notice');
+    assert.equal(count(code(read('netlify/functions/dispatch-jobs.mjs')), 'if (!written) return await missedOfficeJob(orgId, id, updates, named.seen, data.newLocation);'), 1, 'REGRESSION: an office update whose job went goes on to its history and notice');
     assert.equal(count(code(read('netlify/functions/dispatch-jobs.mjs')), 'if (!written) return await missedTechJob(orgId, id, myTechId, data);'), 1, 'REGRESSION: a field update whose job went goes on to its history and notice');
     {
         // missedOfficeJob: a read of the job as it stands (never a write), the job gone a 404 first, then 'already', then
         // 'stale' — no status history, customer notice or audit in it (each is after the write that landed).
         // Moved in §0.289: it takes what the save's screen saw, and 'stale' says what moved (movedWords).
-        const missed = between(code(read('netlify/functions/dispatch-jobs.mjs')), 'async function missedOfficeJob(orgId, id, updates, saw) {', '\n}\n');
+        const missed = between(code(read('netlify/functions/dispatch-jobs.mjs')), 'async function missedOfficeJob(orgId, id, updates, saw, typed = null) {', '\n}\n');
         order(missed, 'const [now] = await db.select().from(dispatchJobs).where(and(eq(dispatchJobs.id, id), eq(dispatchJobs.orgId, orgId)));',
             "if (!now) return { statusCode: 404, headers, body: JSON.stringify({ error: 'Not found' }) };",
             // Moved in §0.289's review: 'already' needs every named group as it was seen too (pressLanded, over jobHolds).
-            "if (pressLanded(now, updates, saw)) return { statusCode: 409, headers, body: JSON.stringify({", "code: 'already' }) };",
+            // Since §0.445 never while the address it typed is not the job's (RUN in tests/job-office-put.test.mjs); the job's address goes with either answer.
+            ': pressLanded(now, updates, saw);', 'if (landed) return { statusCode: 409, headers, body: JSON.stringify({', "job, location, code: 'already' }) };",
 
-            "return { statusCode: 409, headers, body: JSON.stringify({", 'error: movedWords(now, saw), job, ', "code: 'stale' }) };");
+            "return { statusCode: 409, headers, body: JSON.stringify({", 'error: movedWords(now, saw), job, location, ', "code: 'stale' }) };");
         assert.ok(!/recordStatusChange|notifyCustomer|auditAs|db\.(insert|update|delete)\(/.test(missed), 'REGRESSION: a save that wrote nothing records, tells or writes');
     }
     const jobs = code(read('netlify/functions/dispatch-jobs.mjs'));
     const notice = between(jobs, 'async function jobAfterNotice(orgId, jobId, written) {', '\n}\n');
-    order(notice, 'try {', 'return after || written;', '} catch (e) {', 'return written;');
+    order(notice, 'try {', 'return after || null;', '} catch (e) {', 'return written;');   // no row since §0.445: the job was deleted, and each says so
+    assert.equal(count(jobs, 'return goneSince();'), 3, 'REGRESSION: a job deleted while it was saved answered as saved');
     assert.equal(count(jobs, 'await jobAfterNotice('), 3, 'the create, the field update and the update — each answers the job as written when its read fails');
     // A job another org holds still writes nothing past its insert: refused before the status history.
     // Moved in §0.290: the insert is a create alone (it was an upsert). What it reads after a write is only ever after one that
@@ -13877,7 +13384,7 @@ test('§0.268 THE CLASS — no Dispatch POST or PUT reads its row again after it
     // a write that landed still answers from itself.
     // Moved in §0.444: the insert, its history with it, is a batch; its loss reads the job it met, and no write follows one.
     order(jobs, 'db.insert(dispatchJobs).values(row).returning(),', "db.insert(dispatchJobStatusHistory).values(statusRow(orgId, data.id, null, row.status, userId, 'Job created')),",
-        '\n            } catch (lost) {', 'const beside = await heldJob(orgId, data.id);', "if (lost instanceof JobIdTaken) return { statusCode: 409, headers, body: JSON.stringify({ error: 'That job id is already in use.' }) };", 'await writeAudits(orgId, userId, [');
+        '\n            } catch (lost) {', 'const beside = await heldJob(orgId, data.id);', "if (lost instanceof JobIdTaken) return { statusCode: 409, headers, body: JSON.stringify({ error: 'That job id is already in use.' }) };", 'await streamAudit(orgId, stored.audits);');
     // An update whose row went since it was read: 404 before its status history or notice — each path by its own lines (the
     // §0.268 review: 12-space needles also matched the field path's 16-space lines, so a 404 moved after the dispatcher's
     // notice passed). A needle's leading newline holds it to its own indent.
@@ -13886,9 +13393,9 @@ test('§0.268 THE CLASS — no Dispatch POST or PUT reads its row again after it
     // (gone a 404, else 'already' or 'stale') — still before the history and the notice.
     // Moved in §0.289: handed all the screen saw (named.seen — seenIn's, its refusal a 400 before any write), its miss too.
     order(jobs, '\n            const named = seenIn(data);', '\n            if (named.error) return { statusCode: 400, headers, body: JSON.stringify({ error: named.error, field: named.field }) };',
-        '\n            const { before: replaced, written } = await officeWrite(orgId, id, updates, named.seen, pair);');
-    const dispatcherPut = between(jobs, '\n            const { before: replaced, written } = await officeWrite(orgId, id, updates, named.seen, pair);', '\n            const updated = await jobAfterNotice(orgId, id, written);');
-    order(dispatcherPut, '\n            if (!written) return await missedOfficeJob(orgId, id, updates, named.seen);',
+        '\n            const still = asSeen(named.seen, linksNamed ? read.links : undefined);', '\n            const { before: replaced, written } = replacedIn(rows);');
+    const dispatcherPut = between(jobs, '\n            const { before: replaced, written } = replacedIn(rows);', '\n            const updated = await jobAfterNotice(orgId, id, written);');
+    order(dispatcherPut, '\n            if (!written) return await missedOfficeJob(orgId, id, updates, named.seen, data.newLocation);',
         '\n            const fromStatus = replaced.status;', '\n            if (toStatus && toStatus !== fromStatus) {', '\n            await notifyCustomer({ orgId, before: replaced, after: written,');
     const fieldPut = between(jobs, '\n                const [written] = await db.update(dispatchJobs).set(updates)', '\n                const updatedRow = await jobAfterNotice(orgId, id, written);');
     // Moved in §0.278: the field update's miss is missedTechJob's — gone, off the job or changed, all before the history.
@@ -13926,13 +13433,14 @@ test('§0.269 quote → job: the customer it makes, the job, its lines and its h
     // Since §0.444 what opens it holds the org's customers as read, or the customer it takes, too (`opening`).
     order(batch, '...opening,', "...(customerCreated ? [db.insert(dispatchCustomers).values({", 'db.insert(dispatchJobs).values({', '}).returning(),',
         '...(rows.length ? [db.insert(dispatchJobLineItems).values(rows)] : []),', 'db.insert(dispatchJobStatusHistory).values({');
-    assert.ok(post.includes('return made[opening.length + (customerCreated ? 1 : 0)][0];'), 'the job, from its own insert — after the customer when one is made');
+    assert.ok(post.includes('return { written: made[opening.length + (customerCreated ? 1 : 0)][0], audits: made.at(-1) };'), 'the job, from its own insert — after the customer when one is made');
     // Both numbers are taken inside the retry, so a collision runs the whole batch again on fresh numbers.
     // Moved in §0.318: `written` is declared before a try — the index's refusal of the customer it makes said (JOB_CUSTOMER_RACE).
-    const retry = between(post, 'written = await withNumberRetry(async () => {', "}, { label: 'job or customer number' });");
+    const retry = between(post, 'stored = await withNumberRetry(async () => {', "}, { label: 'job or customer number' });");
     order(retry, 'const customerNumber = customerCreated ? await nextCustomerNumber(orgId) : null;', 'const jobNumber = await nextJobNumber(orgId, requestYear(event));', 'const opening = [...oneJobOf(orgId, quote.id),', 'const made = await db.batch([');
-    // The audits only after it all landed.
-    order(post, "}, { label: 'job or customer number' });", "if (customerCreated) await auditAs(orgId, userId, { action: 'dispatch_customer.created'", "action: 'dispatch_job.created_from_quote'");
+    // Its audits in the batch, all or none (§0.445), sent on once it landed.
+    order(batch, 'db.insert(dispatchJobStatusHistory).values({', 'auditsWith(orgId, userId, callerName, [', "customerCreated && { action: 'dispatch_customer.created'", "action: 'dispatch_job.created_from_quote'");
+    order(post, "}, { label: 'job or customer number' });", 'await streamAudit(orgId, stored.audits);');
 });
 
 // ── §0.270: a merge answers its survivor from its own batch (OPEN_ITEMS §4.8, census-D §2C; Jeff, 19 Nov: "Merges' re-read") ──
@@ -14021,7 +13529,7 @@ test('§0.271 THE CLASS — each delete-like server says "gone already" with a c
     for (const [file, line] of [
         ['src/Tabs/settings/integrations/WebhooksDetail.jsx', 'if (!res.ok) { const r = await writeRefusalOf(res); if (!landedBefore(res.status, r.body)) throw refusalError(r.words, r.heard); }\n            setWebhooks(prev => prev.filter(w => w.id !== wh.id));'],
         ['src/Tabs/settings/integrations/ApiKeysDetail.jsx', 'if (!res.ok) { const r = await writeRefusalOf(res); if (!landedBefore(res.status, r.body)) throw refusalError(r.words, r.heard); }'],
-        ['src/Tabs/DispatchTab.jsx', "if (!r.ok && !r.landed) { setVisitActionError(r.unknown ? maybeSaid('It', 'undone', r.error) : `Not undone — ${r.error}`); return; }"],
+        ['src/Tabs/DispatchTab.jsx', "if (!r.ok && !r.landed) { sayVisit(r.unknown ? maybeSaid('It', 'undone', r.error) : `Not undone — ${r.error}`, customers.find(c => c.id === target.customerId)?.name); return; }"],
         ['src/Tabs/settings/people/UsersDetail.jsx', '        if (landedBefore(res.status, r.body)) return null;'],
         ['src/components/layout/AppHeader.jsx', '                if (!landedBefore(res.status, body)) {'],
         ['src/Tabs/settings/company/CompanyCalendarDetail.jsx', "if (!r.ok && !r.landed) { setCalError(r.unknown ? maybeSaid('The calendar', 'disconnected', r.error) : `Calendar not disconnected — ${r.error}`); return; }"],

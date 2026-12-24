@@ -13,6 +13,7 @@
 //
 // Pure, no database: the endpoints all import db/index.js (TypeScript) and
 // load only under `tsx`, outside the gates. Same reasoning as _bulk.mjs.
+import { isDeepStrictEqual } from 'node:util';
 import { roleLabelOf } from '../../src/utils/roles.js';
 import { OWNER_NAME_KEYS } from '../../src/utils/recordOwner.js';
 
@@ -114,7 +115,7 @@ const FROM_TO = { opportunity: 'stage', lead: 'status', task: 'status', dispatch
 const CREATED_WITH = { opportunity: ['account', 'stage'], account: ['industry'], contact: ['company'], lead: ['company', 'source'], task: ['type'] };
 
 const blank = (v) => v === null || v === undefined || v === '' || v === false || (Array.isArray(v) && !v.length);
-const same = (a, b) => (blank(a) && blank(b)) || JSON.stringify(a) === JSON.stringify(b);
+const same = (a, b) => (blank(a) && blank(b)) || JSON.stringify(a) === JSON.stringify(b) || isDeepStrictEqual(a, b);   // jsonb keeps its own order of keys (state §0.445)
 const shown = (v) => (blank(v) ? 'none' : [...String(v)].slice(0, 60).join(''));
 // A column as a person reads it: verticalMarket -> "vertical market", opportunityId -> "opportunity".
 const worded = (entityType, k) => (k === 'ownerId' || k === OWNER_NAME_KEYS[entityType] ? 'owner'

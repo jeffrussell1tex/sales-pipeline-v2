@@ -24,8 +24,10 @@ const AUDIT = { audit_log: [{ id: 'aud_1', ...o, action: 'update', entityType: '
 
 // Who the Dispatch gate lets in, per method: a rep refused, Admin, Manager and Dispatcher in, a Technician and ReadOnly
 // reading only; then a rep let in where the org opens Dispatch to reps. own: the table a create asks whether the org holds its
-// id already (state §0.290, §0.291) — its reads answer none and its insert the row made.
-const creating = (own, rows) => (own ? ({ kind, table }) => (kind === 'select' && table === own ? [] : rows[table] || []) : rows);
+// id already (state §0.290, §0.291) — its reads answer none and its insert the row made, which a read after it finds (a job
+// read again after its notice is not one deleted since, state §0.445).
+const made = (own) => globalThis.__gates.ops.some((op) => op.kind === 'insert' && op.table === own);
+const creating = (own, rows) => (own ? ({ kind, table }) => (kind === 'select' && table === own && !made(own) ? [] : rows[table] || []) : rows);
 const gate = (what, rows, { post, put, del, get = {}, own } = {}) => [
     { what: `${what}: Dispatch on - reads`, method: 'GET', qs: get, rows: { ...ON, ...TECH, ...JOB, ...rows } },
     ...(post ? [{ what: `${what}: Dispatch on - creates`, method: 'POST', qs: {}, body: post, rows: creating(own, { ...ON, ...TECH, ...rows }) }] : []),

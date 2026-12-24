@@ -3,13 +3,14 @@
 // editor's save all read it here, so they cannot answer one deal two ways. And the hold a batch that MAKES a customer opens
 // with: two of them at once each read no customer of the name, and made two.
 import { db } from '../../db/index.js';
-import { opportunities, dispatchCustomers, accounts } from '../../db/schema.js';
+import { opportunities, dispatchCustomers, dispatchServiceLocations, accounts, auditLog } from '../../db/schema.js';
 import { eq, and, sql } from 'drizzle-orm';
 import { crmReadScope } from '../../src/utils/roles.js';
 import { fitColumn } from '../../src/utils/columnFit.js';
 import { survivorOf } from '../../src/utils/pickLink.js';
 import { customerForDeal, jobDealCustomer, dealCustomerRefusal, typedCustomerRefusal } from '../../src/utils/dispatchCustomer.js';
-import { getCallerId, rowLock } from './_lib.mjs';
+import { ADDRESS } from '../../src/utils/jobAddress.js';
+import { auditValues, getCallerId, rowLock } from './_lib.mjs';
 
 // The org's customers as the rule reads them, in one value: any customer made, renamed, linked or deleted since changes it.
 const MARK = sql`md5(string_agg(jsonb_build_array(${dispatchCustomers.id}, ${dispatchCustomers.name}, ${dispatchCustomers.accountId})::text, ',' order by ${dispatchCustomers.id}))`;
@@ -27,6 +28,14 @@ export async function customerLists(orgId) {
 
 /** The account of this id the org holds live, or null: a link names no other (one deleted since, or merged away). */
 export const liveAccountOf = (lists, id) => (id ? lists.accounts.find((a) => a.id === id && a.mergeArchived !== true) || null : null);
+
+/** The live account a customer links to, by its id, or null: a job moved to that customer takes it (state §0.445). */
+export async function accountOfCustomer(orgId, customerId) {
+    const [held] = await db.select({ accountId: dispatchCustomers.accountId }).from(dispatchCustomers).where(and(eq(dispatchCustomers.id, customerId), eq(dispatchCustomers.orgId, orgId)));
+    const [account] = held?.accountId
+        ? await db.select({ id: accounts.id }).from(accounts).where(and(eq(accounts.id, held.accountId), eq(accounts.orgId, orgId), sql`${accounts.mergeArchived} is not true`)) : [];
+    return account?.id ?? null;
+}
 
 /** A deal's customer (opp: its row, or null): `found` — customerForDeal's answer — with the live account a customer made for
  * the deal links to (`account`; `linkTo`, its id or null), and the lists it was read from. */
@@ -116,3 +125,16 @@ export const stillThere = (table, id, orgId, customerId = null) => [
     rowLock(table, id, orgId),
     db.execute(sql`select 1 / (case when exists (select 1 from ${table} where ${table.id} = ${id} and ${table.orgId} = ${orgId}${customerId ? sql` and ${table.customerId} = ${customerId}` : sql``}) then 1 else 0 end)`),
 ];
+
+/** An address of the org a save stands on, held likewise, and still as it was read — its customer's, its street, city, state and
+ * ZIP: one corrected in between would send this job to another street (state §0.445). */
+export const placeAsRead = (orgId, row) => [
+    rowLock(dispatchServiceLocations, row.id, orgId),
+    db.execute(sql`select 1 / (case when exists (select 1 from ${dispatchServiceLocations} where ${dispatchServiceLocations.id} = ${row.id} and ${dispatchServiceLocations.orgId} = ${orgId}
+        and ${dispatchServiceLocations.customerId} = ${row.customerId} and ${sql.join(ADDRESS.map((k) => sql`${dispatchServiceLocations[k]} is not distinct from ${row[k] ?? null}::text`), sql` and `)}) then 1 else 0 end)`),
+];
+
+/** The audit rows of a batch that makes records, its last statement (state §0.445): written after the commit, one that failed
+ * left a customer or a job nobody was said to have made. Each text cut to its column — here one too long would undo the rest. */
+export const auditsWith = (orgId, userId, userName, list) => db.insert(auditLog).values(list.filter(Boolean).map((f) =>
+    Object.fromEntries(Object.entries(auditValues(orgId, { ...f, userId, userName })).map(([k, v]) => [k, fitColumn(auditLog[k], v)])))).returning();

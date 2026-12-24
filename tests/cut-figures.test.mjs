@@ -240,6 +240,7 @@ const HELD = [
     ['src/Tabs/LeadsTab.jsx', 'loadByRep.length', 'The {loadByRep.length} lightest-loaded of {loadAll.length} reps shown', 'says how many rows the rail draws, beside the count of all'],
     ['src/Tabs/LeadsTab.jsx', 'loadByRep.length', 'const loadHeld = loadAll.length - loadByRep.length;', 'the reps the rail leaves out: every rep less the rows drawn'],
     ['src/components/documents/atoms.jsx', 'shown.length', 'const extra = links.length - shown.length;', 'the "+N" chip: every link less the chips drawn'],
+    ['src/Tabs/DispatchTab.jsx', 'finished', 'const drawn = new Set([...earlier, ...today, ...upcoming, ...finished]', 'the jobs a technician\'s page draws: one past the last five is not among them, and its words are said above (§0.445)'],
     ['src/Tabs/DispatchTab.jsx', 'candidates.some', 'did not reach the shortlist', 'asks whether the preferred technician is on the shortlist drawn — the cut is what it is about'],
     ['src/Tabs/ReportsTab.jsx', 'actRows.length', '<CutNote shown={actRows.length} all={actRowsAll.length}', 'says how many rows the activity mix draws, beside the count of all'],
     ['src/Tabs/ReportsTab.jsx', 'lossReasons.length', '<CutNote shown={lossReasons.length} all={lossReasonsAll.length}', 'says how many rows Why we lost draws, beside the count of all'],

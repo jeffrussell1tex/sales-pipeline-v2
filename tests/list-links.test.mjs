@@ -39,7 +39,7 @@ const call = async (fn, method, body, { lists = LISTS, rows = {}, role = 'Admin'
         if (op.table === 'settings') return [{ orgId: 'org_a', extra, productTypes: extra.productTypes }];
         if (op.kind === 'insert') return [op.given];
         if (op.kind === 'update') return [{ ...rows[op.table]?.[0], ...op.given }];
-        return rows[op.table] || [];
+        return rows[op.table] || G.ops.filter((o) => o.kind === 'insert' && o.table === op.table).map((o) => o.given);   // the row it made, read back (state §0.445)
     };
     const res = await FN[fn]({ httpMethod: method, headers: {}, queryStringParameters: { id: 'x1' }, path: `/.netlify/functions/${fn}`, body: JSON.stringify(body) }, {});
     return { status: res.statusCode, body: JSON.parse(res.body), ops: G.ops, written: (table) => G.ops.filter((o) => ['insert', 'update'].includes(o.kind) && o.table === table).map((o) => o.given) };
@@ -68,7 +68,7 @@ test("LL1 a technician's skills and certifications named anew are entries of the
     const chip = await make({ skills: [{ id: 'sk_gas' }] });
     assert.deepEqual([chip.status, chip.body.field, chip.written(T)], [400, 'skills', []], 'a skill is its id, never a record');
     const row = landed(await make({ skills: ['sk_gas'], certifications: ['cert_epa'] }), T);
-    assert.deepEqual([JSON.parse(row.skills), JSON.parse(row.certifications)], [['sk_gas'], ['cert_epa']]);
+    assert.deepEqual([row.skills, row.certifications], [['sk_gas'], ['cert_epa']]);
     for (const none of [{}, { skills: [], certifications: [] }, { skills: null, certifications: null }]) landed(await make(none), T, JSON.stringify(none));
 
     const edit = (more, held) => call('dispatch-technicians', 'PUT', more, { rows: tech(held) });
@@ -83,11 +83,11 @@ test('LL2 what a technician holds is never asked again: a dead id, an old certif
     const edit = (more, held, lists) => call('dispatch-technicians', 'PUT', more, { rows: tech(held), lists });
     for (const lists of [LISTS, EMPTY, {}]) {
         const held = { skills: ['hvac_install', 'gas_line'], certifications: OLD };
-        assert.deepEqual(JSON.parse(landed(await edit({ skills: held.skills }, held, lists), T).skills), held.skills, 'as held');
-        assert.deepEqual(JSON.parse(landed(await edit({ skills: ['gas_line'] }, held, lists), T).skills), ['gas_line'], 'one taken off');
-        assert.deepEqual(JSON.parse(landed(await edit({ certifications: OLD }, held, lists), T).certifications), OLD);
+        assert.deepEqual(landed(await edit({ skills: held.skills }, held, lists), T).skills, held.skills, 'as held');
+        assert.deepEqual(landed(await edit({ skills: ['gas_line'] }, held, lists), T).skills, ['gas_line'], 'one taken off');
+        assert.deepEqual(landed(await edit({ certifications: OLD }, held, lists), T).certifications, OLD);
         const moved = [{ ...OLD[0], expiresAt: '2028-01-01' }, OLD[1]];
-        assert.deepEqual(JSON.parse(landed(await edit({ certifications: moved }, held, lists), T).certifications), moved, 'its expiry moved');
+        assert.deepEqual(landed(await edit({ certifications: moved }, held, lists), T).certifications, moved, 'its expiry moved');
     }
     // A dead one kept beside a listed one added; an object held by its id, its date moved; one the row held as a number.
     landed(await edit({ skills: ['gas_line', 'sk_gas'] }, { skills: ['gas_line'] }), T);
@@ -105,7 +105,7 @@ test('LL3 a list the org has not filled asks nothing: a technician and a job are
         landed(await call('dispatch-technicians', 'POST', { ...NEW_TECH, skills: ['hvac_install'], certifications: ['epa'] }, { lists }), T);
         // New Job sends none of the three; the columns' own defaults named save too.
         const none = landed(await call('dispatch-jobs', 'POST', { ...NEW_JOB, trade: null, jobType: null, needSkills: [] }, { lists, rows: C1 }), J);
-        assert.deepEqual([none.trade, none.jobType, none.needSkills], ['', '', '[]']);
+        assert.deepEqual([none.trade, none.jobType, none.needSkills], ['', '', []]);
         const dflt = landed(await call('dispatch-jobs', 'POST', { ...NEW_JOB, trade: 'hvac', jobType: 'repair', needSkills: ['gas_line'] }, { lists, rows: C1 }), J);
         assert.deepEqual([dflt.trade, dflt.jobType], ['hvac', 'repair']);
         landed(await call('dispatch-jobs', 'PUT', { trade: 'plumbing' }, { lists, rows: { ...C1, ...job({ trade: 'hvac' }) } }), J);
@@ -128,7 +128,7 @@ test("LL4 a job's category, type and required skills named anew are the org's; w
     const chip = await make({ needSkills: [{ id: 'sk_gas' }] });
     assert.deepEqual([chip.status, chip.body.field, chip.written(J)], [400, 'needSkills', []]);
     const row = landed(await make({ trade: 'cat_hvac', jobType: 'jt_fix', needSkills: ['sk_gas'] }), J);
-    assert.deepEqual([row.trade, row.jobType, row.needSkills], ['cat_hvac', 'jt_fix', '["sk_gas"]']);
+    assert.deepEqual([row.trade, row.jobType, row.needSkills], ['cat_hvac', 'jt_fix', ['sk_gas']]);
     for (const none of [{ trade: null, jobType: null }, { trade: '', jobType: '', needSkills: [] }]) landed(await make(none), J, JSON.stringify(none));
 
     const held = { trade: 'hvac', jobType: 'maintenance', needSkills: ['gas_line'] };
@@ -235,7 +235,7 @@ const opened = async (view, props, row, words) => {
         sent.push(body);
         return json(200, { technician: { ...row, ...body }, job: { ...row, ...body } });
     };
-    const screen = mount(() => h(B[view], { ...props, onSaved() {}, onSaid() {}, showConfirm() {}, confirmDiscard() {} }));
+    const screen = mount(() => h(B[view], { ...props, locations: [], kept: new Map(), onOpened() {}, onSaved() {}, onSaid() {}, showConfirm() {}, confirmDiscard() {} }));
     const picks = screen.all((n) => n.type === 'div' && n.props.onClick && screen.textOf(n).includes(words));
     screen.press(picks[0]);
     await screen.turns(6);
@@ -335,8 +335,8 @@ test("LL11 a plan's visit says whether its template is gone from the list or it 
     const src = TAB.slice(from, TAB.indexOf('\n    };\n', from) + 7);
     const words = (visitTemplateId) => {
         let said = null;
-        new Function('settings', 'EMPTY_JOB', 'applyJobTemplate', 'templateLabel', 'skills', 'licLevels', 'equipCategories', 'vehicleTypes', 'setNewJobForm', 'setAppliedTemplate', 'setNewJobError', 'setShowNewJobForm',
-            `${src}\nreturn startPlanVisit;`)({ dispatchJobTemplates: [{ id: 'tp_1', name: 'Visit' }] }, {}, (form) => ({ next: form, applied: [], skipped: [] }), (t) => t.name, [], [], [], [], () => {}, () => {}, (w) => { said = w; }, () => {})(
+        new Function('settings', 'EMPTY_JOB', 'applyJobTemplate', 'templateLabel', 'skills', 'licLevels', 'equipCategories', 'vehicleTypes', 'setNewJobForm', 'setAppliedTemplate', 'setNewJobError', 'setShowNewJobForm', 'withAddress', 'serviceOf',
+            `${src}\nreturn startPlanVisit;`)({ dispatchJobTemplates: [{ id: 'tp_1', name: 'Visit' }] }, {}, (form) => ({ next: form, applied: [], skipped: [] }), (t) => t.name, [], [], [], [], () => {}, () => {}, (w) => { said = w; }, () => {}, (form) => form, () => ({}))(
             { customer: { id: 'c1', name: 'Acme' }, plan: { id: 'p1', name: 'Gold', visitTemplateId }, due: '2026-12-22' });
         return said;
     };

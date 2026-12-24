@@ -3,6 +3,7 @@
 // it moved from. src/utils/jobChanges.js, run: one rule per column (a list held as JSON text, a decimal, none and false),
 // the body each press sends, the editor's form as it always was, a stale editor rebased, and the server's 'already'.
 // And §0.289 (§0.286's found (a); Jeff, 23 Nov: "Next race finding"): the appointment and the crew a save relied on, named.
+// And §0.445: the reserved units too, and a duration or a crew size that is none.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -10,7 +11,7 @@ import { parse } from '@babel/parser';
 import {
     JOB_STATUSES, listOf, sameJobValue, jobChanges, scheduleFields, heldCrewFields, unassignFields, editorFields,
     rebaseDraft, jobHolds, jobAnswerOf, sentOf, seenOf, seenIn, movedWords, sameAppointment, sameCrew,
-    pressLanded, appointmentDropped,
+    pressLanded, appointmentDropped, sameUnits, jobNumbersRefused,
 } from '../src/utils/jobChanges.js';
 
 const STORED = {   // a job as the server holds it (normaliseJob's shape, lists as drizzle hands them back)
@@ -74,7 +75,7 @@ test('J3b — a press whose meaning is a status names it and where it saw the jo
     assert.deepEqual(jobChanges(queued, heldCrewFields(['t1']), 'j4', { checkStatus: true }),
         // Moved in §0.289: the time and the crew it was seen with too.
         { id: 'j4', status: 'unscheduled', assignedTechId: 't1', coTechIds: [], fromStatus: 'unscheduled',
-            fromAppointment: { scheduledDate: '', scheduledStart: '', scheduledEnd: '', timeSlot: 'anytime', durationMinutes: '' }, fromCrew: { assignedTechId: '', coTechIds: [] } },
+            fromAppointment: { scheduledDate: '', scheduledStart: '', scheduledEnd: '', timeSlot: 'anytime', durationMinutes: '' }, fromCrew: { assignedTechId: '', coTechIds: [] }, fromUnits: [] },
         'REGRESSION: a hold over a job held unscheduled names no status — scheduled since by another, it lands unchecked');
     assert.deepEqual(jobChanges(queued, heldCrewFields(['t1']), 'j4'), { id: 'j4', assignedTechId: 't1', coTechIds: [] }, 'without it: the fields alone');
     assert.equal(jobChanges(queued, unassignFields(), 'j4', { checkStatus: true }), null, 'a job already back with no crew: still nothing to send');
@@ -173,21 +174,26 @@ test('THE GUARD — every Dispatch office save of a job sends a jobChanges body;
         }
     };
     walk(ast.program, null);
-    const NAMED = { updateMyJob: 'the technician\'s card — its own rule (techMoves.js, §0.281)', commit: 'the week move — weekDrop.js\'s partial payload, never a status' };
-    const office = puts.filter((p) => !NAMED[p.fn]);
-    assert.equal(puts.length, 7, `the job PUTs found: ${puts.map((p) => p.fn).join(', ')}`);
-    assert.deepEqual(office.map((p) => p.body), Array(office.length).fill('JSON.stringify(body)'), 'REGRESSION: an office save sends a body not built by jobChanges');
-    for (const fn of ['handleSchedule', 'writeHeldCrew', 'save', 'confirmMassSchedule', 'saveBlock']) {
-        // The Jobs view's save (three components declare a `save`).
-        const at = src.indexOf(`const ${fn} = async`, fn === 'save' ? src.indexOf('const JobsView = (') : 0);
-        assert.ok(at >= 0, fn);
-        const end = src.indexOf('\n    };\n', at);
-        assert.ok(end > at, `${fn}: its end`);
-        const body = src.slice(at, end);
-        assert.ok(/const body = jobChanges\(/.test(body), `REGRESSION: ${fn}: its body is not jobChanges'`);
-        // A literal status stays only in a board row kept as sent when an answer cannot be read — never in what is sent.
-        assert.ok(!/body:\s*JSON\.stringify\(\{[^)]*status:/.test(body), `REGRESSION: ${fn} sends a literal status`);
-    }
+    // Moved in §0.445: the five office presses go through one sender (src/utils/jobSend.js, RUN in tests/job-send.test.mjs), its PUT putJob.
+    assert.equal(puts[0]?.body, 'JSON.stringify(body)');
+    assert.deepEqual(puts.map((p) => p.fn), ['putJob', 'updateMyJob', 'commit'],
+        `the technician's card (its own rule, techMoves.js) and the week move (weekDrop.js's partial payload, never a status) beside it — found: ${puts.map((p) => p.fn).join(', ')}`);
+    const pressed = [];
+    const presses = (n, fn) => {
+        if (!n || typeof n.type !== 'string') return;
+        const here = (n.type === 'VariableDeclarator' && n.id.type === 'Identifier' && /Function/.test(n.init?.type || '')) ? n.id.name : fn;
+        if (n.type === 'CallExpression' && n.callee.name === 'pressJob') {
+            const bodyOf = n.arguments[0].properties.find((p) => p.key.name === 'bodyOf').value;
+            pressed.push([here, src.slice(bodyOf.body.start, bodyOf.body.end).split('(')[0], src.slice(bodyOf.body.start, bodyOf.body.end).endsWith('{ checkStatus: true })')]);
+        }
+        for (const k of Object.keys(n)) { if (k !== 'loc' && k !== 'extra') for (const c of [n[k]].flat()) if (c && typeof c.type === 'string') presses(c, here); }
+    };
+    presses(ast.program, null);
+    assert.deepEqual(pressed, [['handleSchedule', 'jobChanges', true], ['writeHeldCrew', 'jobChanges', true], ['save', 'editorBody', false], ['confirmMassSchedule', 'jobChanges', true], ['saveBlock', 'jobChanges', true]],
+        'REGRESSION: an office save sends a body not built by jobChanges, or a press names no status it saw');
+    assert.equal(src.split('putJob(').length - 1, pressed.length, 'no press goes round the one sender');
+    // The editor's body: tests/dispatch-board.test.mjs mounts it; here, that it names what it saw.
+    assert.ok(src.includes('jobChanges(editorFields(base, base.locationId), editorFields(mine, base.locationId), base.id, { seen: base, also: again });'), 'REGRESSION: the Jobs editor names no appointment it saw');
 });
 
 // The review: the parent's adoption had no test — onScheduled's adoptJob and onAdopt={adoptJob} could each be removed with
@@ -196,16 +202,15 @@ test('THE GUARD — every Dispatch office save of a job sends a jobChanges body;
 test('THE GUARD — the parent adopts every job a press is answered with, and keeps an unreadable one as sent; the senders guard their status', () => {
     const d = readFileSync(new URL('../src/Tabs/DispatchTab.jsx', import.meta.url), 'utf8').split('\r\n').join('\n');
     const inOrder = (...needles) => { let at = 0; for (const n of needles) { const i = d.indexOf(n, at); assert.ok(i >= 0, `REGRESSION: missing or out of order — ${n}`); at = i + n.length; } };
-    inOrder('const adoptJob = (row) => {', 'prev.map(j => (j.id === row.id ? row : j)) : [row, ...prev]));', 'prev.map(j => (j.id === row.id ? { ...j, ...boardJobOf(row, customers) } : j)) : [boardJobOf(row, customers), ...prev]));',
+    // Moved in §0.445: a job is adopted with its address, and the senders are one (jobSend.js; the guard above).
+    inOrder('const adoptJob = (row, at) => {', 'const drawn = boardJobOf(row, customers, at ? [at] : locations);', 'prev.map(j => (j.id === row.id ? row : j)) : [row, ...prev]));', 'prev.map(j => (j.id === row.id ? { ...j, ...drawn } : j)) : [drawn, ...prev]));',
         'const keepSent = (id, sent) => {', 'setJobsRaw(prev => prev.map(j => (j.id === id ? { ...j, ...sent } : j)));', "_raw: { ...(j._raw || {}), ...sent } }");
-    inOrder('onSaved={saved => { adoptJob(saved);', 'onAdopt={adoptJob}', 'onHeld={({ jobId, jobName, techIds, crewNames, serverJob, sent }) => {', 'if (serverJob) adoptJob(serverJob);', 'else keepSent(jobId, sent);',
-        'onScheduled={({', 'if (serverJob) adoptJob(serverJob);', 'else keepSent(jobId, sent);');
-    for (const call of ['units: reservedUnits }), selectedJob.id, { checkStatus: true });', 'heldCrewFields(ids), selectedJob.id, { checkStatus: true });',
-        'units: pr.assignedEquipment }), pr.job.id, { checkStatus: true, seen: pr.job._raw || held });', 'unassignFields(), jobId, { checkStatus: true });']) assert.ok(d.includes(call), `REGRESSION: a status press unguarded — ${call}`);
-    inOrder('setDraft(d => (d && d.id === draft.id ? rebaseDraft(base, { ...d, locationId }, r.body.job, { refused: true }) : d));', 'const stored = data.job || { ...(selected || base), ...sentOf(body) };', 'setDraft(d => (d && d.id === draft.id ? rebaseDraft(base, { ...d, locationId }, stored) : d));', 'if (opened.current?.id === draft.id) opened.current = { ...stored };');
-    inOrder('if (saved) adopted.push(saved); else asSent.set(pr.job.id, sentOf(body));', 'asSent.forEach((sent, id) => keepSent(id, sent));');
-    inOrder('else asSent.set(jobId, sentOf(body)); }', 'asSent.forEach((sent, id) => keepSent(id, sent));');
-    inOrder('if (saved) adoptJob(saved); else { moveRow(); keepSent(job.id, sentOf(payload)); }', 'if (unknownOf(e)) { moveRow(); keepSent(job.id, { ...sentOf(payload), _maybe: true });');
+    inOrder('onSaved={adoptJob}', 'onAdopt={adoptJob}', 'onHeld={({ jobId, jobName, techIds, crewNames, serverJob, location, sent }) => {', 'if (serverJob) adoptJob(serverJob, location);', 'else keepSent(jobId, sent);',
+        'onScheduled={({', 'if (serverJob) adoptJob(serverJob, location);', 'else keepSent(jobId, sent);');
+    inOrder('onSaved(job, location);', 'if (opened.current?.id !== job.id) return;', 'setDraft(d => (d && d.id === job.id ? rebaseDraft(since.draft, d, job, { refused }) : d));', 'opened.current = { ...job };',
+        'adopt(sent, was, true);', 'adopt(sent.job ? sent : { ...sent, job: { ...(selected || was.opened), ...sentOf(sent.body), ...(sent.location === undefined ? {} : { locationId: sent.location?.id ?? null }) } }, was, false);');
+    for (const id of ['pr.job.id', 'jobId']) inOrder(`if (sent.job) adopted.push(sent); else if (sent.body) asSent.set(${id}, sentOf(sent.body));`, 'adopted.forEach(({ job, location }) => adoptJob(job, location));', 'asSent.forEach((sent, id) => keepSent(id, sent));');
+    inOrder('if (saved) adoptJob(saved, data.location); else { moveRow(); keepSent(job.id, sentOf(payload)); }', 'if (unknownOf(e)) { moveRow(); keepSent(job.id, { ...sentOf(payload), _maybe: true });');
 });
 
 // The server's two refusals before any write (§0.286 and its review): a fromStatus that is no status, and a status that is
@@ -216,7 +221,7 @@ test("the job endpoint refuses a fromStatus or a status outside the job statuses
     // Each line once in the file, by its position against the write (the line items' own PUT comes first in the file).
     const at = (n) => { const i = f.indexOf(n); assert.ok(i >= 0, `REGRESSION: missing — ${n}`); assert.equal(f.indexOf(n, i + 1), -1, `once: ${n}`); return i; };
     // Moved in §0.289: seenIn reads all three (its own refusals: J8).
-    const write = at('const { before: replaced, written } = await officeWrite(orgId, id, updates, named.seen, pair);');
+    const write = at('if (!place?.held && !customerAnew && !locationAnew) rows = await officeWrite(orgId, id, updates, still);');   // moved in §0.445
     const from = at("const named = seenIn(data);\n            if (named.error) return { statusCode: 400, headers, body: JSON.stringify({ error: named.error, field: named.field }) };");
     const st = at("if ('status' in data && !JOB_STATUSES.includes(data.status)) {\n                return { statusCode: 400, headers, body: JSON.stringify({ error: `status is one of: ${JOB_STATUSES.join(', ')}.`, field: 'status' }) };");
     const officeLinks = f.lastIndexOf('const linked = await checkLinks(JOB_LINKS, data, current, orgId);');
@@ -228,9 +233,10 @@ test("the job endpoint refuses a fromStatus or a status outside the job statuses
     const steps = ['const landed = await heldJob(orgId, data.id);\n            if (landed) return landed;', 'const linked = await checkLinks(JOB_LINKS, data, null, orgId);',
         // Moved in §0.444: the job and its history are one batch, and the look again is over whatever refused it.
         'db.insert(dispatchJobs).values(row).returning(),', "db.insert(dispatchJobStatusHistory).values(statusRow(orgId, data.id, null, row.status, userId, 'Job created')),",
-        'const beside = await heldJob(orgId, data.id);\n                if (beside) return beside;\n',
+        // Moved in §0.445: the audit rows are the batch's last — a job stored, its row not, was a failure after the commit.
+        "action: 'dispatch_job.created'", 'const beside = await heldJob(orgId, data.id);\n                if (beside) return beside;\n',
         "if (lost instanceof JobIdTaken) return { statusCode: 409, headers, body: JSON.stringify({ error: 'That job id is already in use.' }) };",
-        "action: 'dispatch_job.created'", 'await notifyCustomer({ orgId, before: null, after: written, actorName: await getCallerName(userId, orgId) });'].map(at);   // the audit row before the notice since §0.439
+        'await notifyCustomer({ orgId, before: null, after: written, actorName: callerName });'].map(at);
     assert.ok(p < steps[0], 'the create refuses before it reads or writes');
     for (let i = 1; i < steps.length; i++) assert.ok(steps[i - 1] < steps[i], `REGRESSION: the create's steps out of order — ${i}`);
     // Reversed in §0.290: POST was an upsert that kept the number and the maker of the job it found; a create writes neither over one.
@@ -245,10 +251,10 @@ const APPT = { scheduledDate: '2026-11-26', scheduledStart: '08:00', scheduledEn
 const CREW = { assignedTechId: 't1', coTechIds: ['t2'] };
 
 test('J8 — what a screen saw: the appointment and the crew as stored — none of a field is empty, a slot never set is anytime, a crew list however it is held', () => {
-    assert.deepEqual(seenOf(STORED), { fromAppointment: APPT, fromCrew: CREW });
-    assert.deepEqual(seenOf({ ...STORED, coTechIds: '["t2"]' }), { fromAppointment: APPT, fromCrew: CREW }, 'a list held as JSON text');
+    assert.deepEqual(seenOf(STORED), { fromAppointment: APPT, fromCrew: CREW, fromUnits: ['u1'] });
+    assert.deepEqual(seenOf({ ...STORED, coTechIds: '["t2"]' }), { fromAppointment: APPT, fromCrew: CREW, fromUnits: ['u1'] }, 'a list held as JSON text');
     for (const bare of [{ id: 'j0' }, { id: 'j0', scheduledDate: null, scheduledStart: '', scheduledEnd: undefined, timeSlot: null, assignedTechId: null, coTechIds: null }]) {
-        assert.deepEqual(seenOf(bare), { fromAppointment: { scheduledDate: '', scheduledStart: '', scheduledEnd: '', timeSlot: 'anytime', durationMinutes: '' }, fromCrew: { assignedTechId: '', coTechIds: [] } });
+        assert.deepEqual(seenOf(bare), { fromAppointment: { scheduledDate: '', scheduledStart: '', scheduledEnd: '', timeSlot: 'anytime', durationMinutes: '' }, fromCrew: { assignedTechId: '', coTechIds: [] }, fromUnits: [] });
     }
     // The review: a job not seen as stored names nothing — none held, a row with no job behind it, one moved by a press whose answer proved nothing.
     for (const none of [null, undefined, {}, { status: 'scheduled', ...CREW }, { ...STORED, _maybe: true }]) assert.deepEqual(seenOf(none), {}, JSON.stringify(none));
@@ -259,7 +265,7 @@ test('J8 — what a screen saw: the appointment and the crew as stored — none 
     assert.ok(sameCrew({ coTechIds: '[]' }, { assignedTechId: '' }) && !sameCrew(STORED, { ...STORED, coTechIds: ['t3'] }) && !sameCrew(STORED, { ...STORED, assignedTechId: 't9' }));
     // The server's reading of a body: each named one, read the same way; none named, none asked.
     assert.deepEqual(seenIn({ title: 'x' }), { seen: {} });
-    assert.deepEqual(seenIn({ fromStatus: 'scheduled', ...seenOf(STORED) }), { seen: { status: 'scheduled', appointment: APPT, crew: CREW } });
+    assert.deepEqual(seenIn({ fromStatus: 'scheduled', ...seenOf(STORED) }), { seen: { status: 'scheduled', appointment: APPT, crew: CREW, units: ['u1'] } });
     assert.deepEqual(seenIn({ fromAppointment: {} }), { seen: { appointment: { scheduledDate: '', scheduledStart: '', scheduledEnd: '', timeSlot: 'anytime', durationMinutes: '' } } });
     assert.equal(seenIn({ fromAppointment: { durationMinutes: '240' } }).seen.appointment.durationMinutes, 240);
     assert.equal(seenIn({ fromStatus: 'gone' }).field, 'fromStatus');
@@ -279,11 +285,11 @@ test('J9 — a save that sends the appointment or the crew names the one it saw,
     assert.deepEqual(jobChanges(STORED, { assignedTechId: 't9', coTechIds: ['t2'] }, 'j1', { seen: STORED }), { id: 'j1', assignedTechId: 't9', coTechIds: ['t2'], fromCrew: CREW });
     // A press: Schedule now for another crew at the time it saw — the time not sent, and named.
     const sch = jobChanges(STORED, scheduleFields({ leadId: 't9', coIds: [], date: '2026-11-26', start: '08:00', end: '10:00', units: ['u1'] }), 'j1', { checkStatus: true });
-    assert.deepEqual(sch, { id: 'j1', status: 'scheduled', assignedTechId: 't9', coTechIds: [], fromStatus: 'scheduled', fromAppointment: APPT, fromCrew: CREW },
+    assert.deepEqual(sch, { id: 'j1', status: 'scheduled', assignedTechId: 't9', coTechIds: [], fromStatus: 'scheduled', fromAppointment: APPT, fromCrew: CREW, fromUnits: ['u1'] },
         'REGRESSION: a crew given for a time another member has since moved lands at the new time');
     // Every press means both: a hold takes the job off the time it was seen at (the review).
-    assert.deepEqual(Object.keys(jobChanges(STORED, heldCrewFields(['t1', 't2']), 'j1', { checkStatus: true })).filter((k) => k.startsWith('from')), ['fromStatus', 'fromAppointment', 'fromCrew']);
-    assert.deepEqual(Object.keys(jobChanges(STORED, unassignFields(), 'j1', { checkStatus: true })).filter((k) => k.startsWith('from')), ['fromStatus', 'fromAppointment', 'fromCrew']);
+    assert.deepEqual(Object.keys(jobChanges(STORED, heldCrewFields(['t1', 't2']), 'j1', { checkStatus: true })).filter((k) => k.startsWith('from')), ['fromStatus', 'fromAppointment', 'fromCrew', 'fromUnits']);
+    assert.deepEqual(Object.keys(jobChanges(STORED, unassignFields(), 'j1', { checkStatus: true })).filter((k) => k.startsWith('from')), ['fromStatus', 'fromAppointment', 'fromCrew', 'fromUnits']);
     assert.equal(jobChanges({ ...STORED, status: 'unscheduled', assignedTechId: null, coTechIds: [], scheduledStart: null, scheduledEnd: null, assignedEquipmentIds: [] }, unassignFields(), 'j1', { checkStatus: true }), null, 'nothing to change: nothing sent');
     // The review: an editor that puts the job on the schedule names the appointment it goes on at; one that takes it off does not.
     const queued = { ...STORED, status: 'unscheduled' };
@@ -303,8 +309,8 @@ test('J9 — a save that sends the appointment or the crew names the one it saw,
 
 test('J10 — a refusal says what moved, the status first', () => {
     const seen = { status: 'scheduled', appointment: APPT, crew: CREW };
-    assert.equal(movedWords({ ...STORED, status: 'en_route', scheduledDate: 'x' }, seen), 'This job is en route now — it changed since you opened it. Nothing was saved.');
-    assert.equal(movedWords({ ...STORED, status: null }, { status: 'scheduled' }), 'This job is unscheduled now — it changed since you opened it. Nothing was saved.');
+    assert.equal(movedWords({ ...STORED, status: 'en_route', scheduledDate: 'x' }, seen), 'This job is en route now — it changed since this screen loaded it. Nothing was saved.');
+    assert.equal(movedWords({ ...STORED, status: null }, { status: 'scheduled' }), 'This job is unscheduled now — it changed since this screen loaded it. Nothing was saved.');
     assert.equal(movedWords({ ...STORED, scheduledDate: '2026-12-01' }, seen), 'This job’s time changed since this screen loaded it. Nothing was saved.');
     assert.equal(movedWords({ ...STORED, durationMinutes: 240 }, seen), 'This job’s time changed since this screen loaded it. Nothing was saved.');
     assert.equal(movedWords({ ...STORED, coTechIds: [] }, seen), 'This job’s crew changed since this screen loaded it. Nothing was saved.');
@@ -338,40 +344,85 @@ test('J12 — an editor refused over another appointment shows the stored one wh
     assert.deepEqual([shown.title, shown.scheduledDate, shown.scheduledStart, shown.scheduledEnd, shown.timeSlot], ['Mine', '2026-12-01', null, null, 'morning'],
         'REGRESSION: a start typed for one day beside the day another member moved it to');
     assert.ok(appointmentDropped(STORED, draft, stored));
+    // State §0.445: the very time another member moved it to is the one typed — shown, and nothing to choose again.
+    const theirs = { ...STORED, scheduledStart: '13:00', scheduledEnd: '15:00' };
+    assert.ok(!appointmentDropped(STORED, { ...STORED, scheduledStart: '13:00' }, theirs), 'REGRESSION: "choose yours again" said over the time they had typed');
+    assert.ok(!appointmentDropped(STORED, { ...STORED, scheduledStart: '13:00', durationHrs: 3 }, theirs), 'the length typed is kept, not dropped');
+    assert.ok(appointmentDropped(STORED, { ...STORED, scheduledStart: '13:00', scheduledDate: '2026-11-27' }, theirs), 'the day typed is not theirs');
+    assert.ok(appointmentDropped(STORED, { ...STORED, scheduledStart: '', scheduledEnd: '', timeSlot: 'morning' }, theirs), 'a window typed over a start');
     assert.ok(!appointmentDropped(STORED, { ...STORED, title: 'Mine' }, stored), 'no time typed: none dropped');
     assert.ok(!appointmentDropped(STORED, draft, { ...STORED, assignedTechId: 't9' }), 'the appointment stands: none dropped');
     assert.equal(rebaseDraft(STORED, draft, { ...STORED, assignedTechId: 't9' }, { refused: true }).scheduledStart, '13:00');
     assert.equal(rebaseDraft(STORED, draft, stored).scheduledStart, '13:00', 'a save that landed keeps what was typed while it was out');
 });
 
+// ── §0.445: the reserved units, the address, and a number that is none ──
+
+test('J13 — the reserved units are named like the crew: a set, whenever a save sends them or is a press; one changed since is refused and said', () => {
+    assert.deepEqual(seenOf({ ...STORED, assignedEquipmentIds: '["u2","u1","u2",null,5]' }).fromUnits, ['u2', 'u1'], 'held as JSON text: its ids, once each');
+    assert.ok(sameUnits({ assignedEquipmentIds: ['u1', 'u2'] }, { assignedEquipmentIds: '["u2","u1"]' }) && sameUnits({}, { assignedEquipmentIds: '[]' }), 'the order says nothing');
+    assert.ok(!sameUnits(STORED, { assignedEquipmentIds: ['u1', 'u2'] }) && !sameUnits(STORED, { assignedEquipmentIds: ['u2'] }) && !sameUnits(STORED, {}));
+    assert.deepEqual(jobChanges(STORED, { assignedEquipmentIds: ['u2'] }, 'j1', { seen: STORED }), { id: 'j1', assignedEquipmentIds: ['u2'], fromUnits: ['u1'] }, 'REGRESSION: units given over ones another member reserved since');
+    assert.deepEqual(seenIn({ fromUnits: [] }), { seen: { units: [] } });
+    for (const u of [null, undefined, 'u1', {}, [1], [null]]) {
+        assert.deepEqual(seenIn({ fromUnits: u }), { field: 'fromUnits', error: 'fromUnits is the reserved equipment the job was seen with — a list.' }, JSON.stringify(u));
+    }
+    // The words: after the time's and the crew's.
+    const now = { ...STORED, assignedEquipmentIds: ['u1', 'u9'] };
+    const seen = { status: 'scheduled', appointment: APPT, crew: CREW, units: ['u1'] };
+    assert.equal(movedWords(now, seen), 'This job’s reserved equipment changed since this screen loaded it. Nothing was saved.');
+    assert.equal(movedWords({ ...now, coTechIds: [] }, seen), 'This job’s crew changed since this screen loaded it. Nothing was saved.');
+    assert.equal(movedWords(STORED, seen), 'This job changed since this screen loaded it. Nothing was saved.');
+    // An earlier press landed: the units it sent, or as it saw them.
+    assert.ok(pressLanded({ ...STORED, scheduledDate: '2026-11-27' }, { scheduledDate: '2026-11-27' }, seen));
+    assert.ok(!pressLanded({ ...now, scheduledDate: '2026-11-27' }, { scheduledDate: '2026-11-27' }, seen), 'REGRESSION: other units by another member, said done');
+    assert.ok(pressLanded(now, { assignedEquipmentIds: '["u1","u9"]' }, seen), 'the units it sent, held');
+});
+
+test('J14 — what a body sets leaves out what its screen saw and the address it carries', () => {
+    assert.deepEqual(sentOf({ id: 'j1', title: 'x', fromStatus: 'scheduled', ...seenOf(STORED), newLocation: { address: '1 Main' }, fromAddress: null }), { title: 'x' }, 'REGRESSION: an address drawn onto the job as fields of its own');
+    assert.deepEqual(sentOf({ id: 'j1', locationId: null, fromAddress: {} }), { locationId: null }, 'an address cleared is the job’s');
+});
+
+test('J15 — a duration or a crew size that is none is refused where it is named anew, never where the job holds it', () => {
+    const D = { field: 'durationMinutes', error: 'Duration must be more than 0.' }, C = { field: 'crewSize', error: 'Crew size must be 1 or more.' };
+    for (const v of [-1, 0, '-30', '0', 0.4, 'x']) assert.deepEqual(jobNumbersRefused({ durationMinutes: v }, STORED), D, String(v));
+    for (const v of [-2, 0, '0', 1.5, 'x']) assert.deepEqual(jobNumbersRefused({ crewSize: v }, STORED), C, String(v));
+    assert.deepEqual(jobNumbersRefused({ durationMinutes: 0, crewSize: 0 }, null), D, 'a create: nothing is held');
+    assert.deepEqual(jobNumbersRefused({ crewSize: 0 }), C);
+    for (const fine of [{}, { durationMinutes: 1, crewSize: '1' }, { durationMinutes: null, crewSize: '' }, undefined]) assert.equal(jobNumbersRefused(fine, STORED), null);
+    assert.equal(jobNumbersRefused({ durationMinutes: '-1', crewSize: -2 }, { durationMinutes: -1, crewSize: -2 }), null, 'as stored: never asked again');
+});
+
 // The database's half, by its lines (tests/integration/dispatch-race.itest.mjs runs them; this file is the harness's).
-test('THE GUARD — the office write finds the job only where the save saw it: its status, its appointment and its crew, in the locked read; a miss is said by what moved', () => {
+test('THE GUARD — the office write finds the job only where the save saw it: its status, its appointment, its crew and its units, in the locked read; a miss is said by what moved', () => {
     const f = readFileSync(new URL('../netlify/functions/dispatch-jobs.mjs', import.meta.url), 'utf8').split('\r\n').join('\n');
-    const at = f.indexOf('async function officeWrite(orgId, id, updates, saw = {}, pair = null) {');
-    assert.ok(at > 0);
-    const write = f.slice(at, f.indexOf('\n}\n', at));
+    const fn = (from, to) => { const at = f.indexOf(from); assert.ok(at > 0, `REGRESSION: missing — ${from}`); return f.slice(at, f.indexOf(to, at)); };
+    // Moved in §0.445: what a save saw is one condition (asSeen), asked by the statement and by the batch an address goes in.
+    const seen = fn('const asSeen = (saw = {}, links) => {', '\n};\n');
     for (const line of ["saw.status === undefined ? undefined : textIs(dispatchJobs.status, 'unscheduled', saw.status),",
         "a && and(textIs(dispatchJobs.scheduledDate, '', a.scheduledDate), textIs(dispatchJobs.scheduledStart, '', a.scheduledStart),",
         "textIs(dispatchJobs.scheduledEnd, '', a.scheduledEnd), textIs(dispatchJobs.timeSlot, 'anytime', a.timeSlot),",
         "sql`coalesce(${dispatchJobs.durationMinutes}::text, '') = ${String(a.durationMinutes)}`),",
-        "c && and(textIs(dispatchJobs.assignedTechId, '', c.assignedTechId), sql`${coCrew} = ${JSON.stringify(c.coTechIds)}::jsonb`));",
-        ".where(and(eq(dispatchJobs.id, id), eq(dispatchJobs.orgId, orgId), seen)).for('update'));"]) assert.ok(write.includes(line), `REGRESSION: missing — ${line}`);
+        "c && and(textIs(dispatchJobs.assignedTechId, '', c.assignedTechId), sql`${idsIn(dispatchJobs.coTechIds)} = ${JSON.stringify(c.coTechIds)}::jsonb`),",
+        "u && sql`${idsIn(dispatchJobs.assignedEquipmentIds)} @> ${u}::jsonb and ${idsIn(dispatchJobs.assignedEquipmentIds)} <@ ${u}::jsonb`);"]) assert.ok(seen.includes(line), `REGRESSION: missing — ${line}`);
+    assert.ok(fn('const officeWrite = (orgId, id, updates, still) => {', '\n};\n').includes(".where(and(eq(dispatchJobs.id, id), eq(dispatchJobs.orgId, orgId), still)).for('update'));"));
+    assert.ok(f.includes('const still = asSeen(named.seen, linksNamed ? read.links : undefined);'));
     assert.ok(f.includes("const textIs = (col, none, v) => sql`coalesce(nullif(${col}, ''), ${none}) = ${v}`;"));
-    assert.ok(f.includes('if (!written) return await missedOfficeJob(orgId, id, updates, named.seen);'));
-    assert.ok(f.includes("JSON.stringify({ error: movedWords(now, saw), job, code: 'stale' })"));
+    assert.ok(f.includes('if (!written) return await missedOfficeJob(orgId, id, updates, named.seen, data.newLocation);'));
+    assert.ok(f.includes("JSON.stringify({ error: movedWords(now, saw), job, location, code: 'stale' })"));
     const d = readFileSync(new URL('../src/Tabs/DispatchTab.jsx', import.meta.url), 'utf8').split('\r\n').join('\n');
-    assert.ok(d.includes('editorFields(draft, locationId), draft.id, { seen: base });'), 'REGRESSION: the Jobs editor names no appointment it saw');
     assert.ok(d.includes("if (seenOf(job._raw).fromCrew) payload = { ...payload, ...(KNOWN_STATUSES.includes(at) ? { fromStatus: at } : {}), ...seenOf(job._raw) };"), 'REGRESSION: the week drag names nothing it saw');
-    assert.ok(f.includes('if (pressLanded(now, updates, saw)) return { statusCode: 409,'));
+    assert.ok(f.includes('const landed = typed ? sameText(typed, at) && (!setsAny(rest) || pressLanded(now, rest, saw)) : pressLanded(now, updates, saw);'));
     // The crew list as stored, read as the screen reads it: a list, JSON text of one, one id, JSON text of nothing.
-    for (const line of ["const coList = sql`case when jsonb_typeof(${co}) = 'array' then ${co}",
+    for (const line of ["const coList = (co) => sql`case when jsonb_typeof(${co}) = 'array' then ${co}",
         "when jsonb_typeof(${co}) <> 'string' then '[]'::jsonb",
         "when not ((${co} #>> '{}') is json) then jsonb_build_array(${co} #>> '{}')",
         "when jsonb_typeof((${co} #>> '{}')::jsonb) = 'array' then (${co} #>> '{}')::jsonb",
         "when jsonb_typeof((${co} #>> '{}')::jsonb) = 'string' then jsonb_build_array((${co} #>> '{}')::jsonb)",
         "else '[]'::jsonb end`;",
-        "const coCrew = sql`coalesce((select jsonb_agg(t.e order by t.n) from jsonb_array_elements(${coList}) with ordinality as t(e, n) where jsonb_typeof(t.e) = 'string' and t.e <> '\"\"'::jsonb), '[]'::jsonb)`;",
-        "updates.coTechIds    = JSON.stringify(data.coTechIds || []);"]) assert.ok(f.includes(line), `REGRESSION: missing — ${line}`);
-    for (const line of ["if (answer === 'stale' && onAdopt) { onAdopt(r.body.job); setReseed(n => n + 1); }\n", "if (answer === 'stale' && onAdopt) { onAdopt(r.body.job); setReseed(n => n + 1); }   // the job as stored", '}, [selectedJob?.id, reseed]);',
-        "if (appointmentDropped(base, draft, r.body.job)) dropped = ' Its time is shown as it is now — choose yours again.';", 'if (crew.includes(blk.techId)) notFreed.push({ id: jobId,', 'else noLonger.push(jobId);']) assert.ok(d.includes(line), `REGRESSION: missing — ${line}`);
+        "const idsIn = (co) => sql`coalesce((select jsonb_agg(t.e order by t.n) from jsonb_array_elements(${coList(co)}) with ordinality as t(e, n) where jsonb_typeof(t.e) = 'string' and t.e <> '\"\"'::jsonb), '[]'::jsonb)`;",
+        "for (const f of ['coTechIds', 'needSkills', 'equipmentIds', 'tags']) if (f in data) updates[f] = data[f] || [];"]) assert.ok(f.includes(line), `REGRESSION: missing — ${line}`);
+    for (const line of ['onAdopt(sent.job, sent.location); setReseed(n => n + 1);', '}, [selectedJob?.id, reseed]);',
+        "(dropped ? ' Its time is shown as it is now — choose yours again.' : '')", '.includes(blk.techId)) notFreed.push({ id: jobId,', 'else noLonger.push(jobId);']) assert.ok(d.includes(line), `REGRESSION: missing — ${line}`);
 });

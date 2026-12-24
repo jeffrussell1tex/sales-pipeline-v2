@@ -7,6 +7,7 @@ import { dispatchGate } from './_dispatchGate.mjs';
 import { serverErrorBody, getCallerName, auditAs, stampAsRead, stampStill } from './_lib.mjs';
 import { updateAudit } from './_audit.mjs';
 import { isDay } from '../../src/utils/dateLocal.js';
+import { hoursRefusal } from '../../src/utils/dayHours.js';
 import { resolveTechnicianId } from './_techScope.mjs';
 import { checkLinks } from './_links.mjs';
 import { blockTypeTooLong, blockTypeUnstorable } from '../../src/utils/blockTypes.js';
@@ -40,6 +41,11 @@ const endsFirst = () => ({ statusCode: 400, headers, body: JSON.stringify({ erro
 const hoursOf = (b) => {
     const partial = b.allDay === false && !!(b.startTime && b.endTime);
     return { allDay: !partial, startTime: partial ? b.startTime : null, endTime: partial ? b.endTime : null };
+};
+// The 400 for hours, named anew, that end before they start (state §0.445): stored, and they blocked nothing.
+const hoursBackwards = (b, stored) => {
+    const words = b.startTime !== stored?.startTime || b.endTime !== stored?.endTime ? hoursRefusal(b.startTime, b.endTime) : null;
+    return words ? { statusCode: 400, headers, body: JSON.stringify({ error: words, field: 'endTime' }) } : null;
 };
 // An edit that found its block not as it was judged: gone, or changed meanwhile.
 async function missedBlock(orgId, id) {
@@ -156,7 +162,7 @@ export const handler = async (event) => {
 
             // Answered from its own write (state §0.268): a read after it could fail with the write landed, a 500 over a save that
             // took (census-D §2C).
-            const misfit = fitRefusal(dispatchScheduleBlocks, row, headers);
+            const misfit = fitRefusal(dispatchScheduleBlocks, row, headers) || hoursBackwards(row, null);
             if (misfit) return misfit;
             const [inserted] = await db.insert(dispatchScheduleBlocks).values(row).onConflictDoNothing({ target: dispatchScheduleBlocks.id }).returning();
             // Nothing written: the same create landed beside this one, or another org holds the id — the words alone (state §0.166).
@@ -211,6 +217,8 @@ export const handler = async (event) => {
                 else if (after.endDate < after.startDate) return endsFirst();
             }
             if (hours) Object.assign(updates, hoursOf({ ...stored, ...updates }));
+            const backwards = hours ? hoursBackwards(updates, stored) : null;
+            if (backwards) return backwards;
             // Judged on the block as read: one changed since is not written over.
             const [updated] = await db.update(dispatchScheduleBlocks).set(updates)
                 .where(and(eq(dispatchScheduleBlocks.id, id), eq(dispatchScheduleBlocks.orgId, orgId), days || hours ? stampStill(dispatchScheduleBlocks, stored.stamp) : undefined)).returning();

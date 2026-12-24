@@ -15,6 +15,7 @@ import { loginAsked, loginDecided } from '../../src/utils/techLogin.js';
 
 const techName = (t) => [t?.firstName, t?.lastName].filter(Boolean).join(' ') || t?.email || 'Technician';
 import { defaultWorkWeek } from '../../src/utils/workWeek.js';
+import { weekRefusal } from '../../src/utils/dayHours.js';
 
 // A technician's vehicle: a live vehicle of this org when a write names it anew (state §0.201).
 const TECH_LINKS = [{ key: 'assignedVehicleId', kind: 'vehicle' }];
@@ -24,6 +25,16 @@ const TECH_LISTS = [{ key: 'skills', kind: 'skill', shape: 'many' }, { key: 'cer
 
 // The shape of its lists: none of these columns refuses another (state §0.439).
 const TECH_SHAPES = { serviceZones: 'words', skills: 'words', certifications: 'list', workingHours: 'records' };
+
+const JSON_FIELDS = ['serviceZones', 'skills', 'certifications', 'workingHours'];
+// A row with those columns as the values they are: rows from before §0.445 hold JSON text, and a list saved over its own text
+// was audited as changed.
+const asValues = (row) => ({ ...row, ...Object.fromEntries(JSON_FIELDS.filter((k) => typeof row[k] === 'string').map((k) => { try { return [k, JSON.parse(row[k])]; } catch { return [k, row[k]]; } })) });
+// The 400 for a shift that ends before it starts, on a day named anew (state §0.445), or null.
+const weekWrong = (data, stored) => {
+    const words = 'workingHours' in data ? weekRefusal(data.workingHours, stored) : null;
+    return words ? { statusCode: 400, headers, body: JSON.stringify({ error: words, field: 'workingHours' }) } : null;
+};
 
 // The login a write names (state §0.201): { keep } — the row keeps the one it holds — { userId } to store, or
 // a refusal. A member of THIS org, by their app id (the screen's pick) or their Clerk identity; stored as the
@@ -144,7 +155,7 @@ export const handler = async (event) => {
             // A create only (state §0.291): an id this org holds is answered with its row before any link is asked.
             const landed = await heldTechnician(orgId, data.id);
             if (landed) return landed;
-            const shaped = shapeRefusal(TECH_SHAPES, data, headers);
+            const shaped = shapeRefusal(TECH_SHAPES, data, headers) || weekWrong(data, null);
             if (shaped) return shaped;
             const word = wordsRefused(TECH_WORDS, data, null);
             if (word) return { statusCode: 400, headers, body: JSON.stringify(word) };
@@ -171,12 +182,12 @@ export const handler = async (event) => {
                 status:           data.status           ?? 'active',
                 homeZip:          data.homeZip          ?? null,
                 licenseLevel:     data.licenseLevel     ?? null,
-                serviceZones:     JSON.stringify(data.serviceZones     ?? []),
-                skills:           JSON.stringify(data.skills           ?? []),
-                certifications:   JSON.stringify(data.certifications   ?? []),
+                serviceZones:     data.serviceZones     ?? [],
+                skills:           data.skills           ?? [],
+                certifications:   data.certifications   ?? [],
                 // A new technician starts rostered Mon–Fri 08:00–17:00 unless the
                 // create carries a pattern; an explicit {} is "no working days" (§0.113).
-                workingHours:     JSON.stringify(data.workingHours     ?? defaultWorkWeek()),
+                workingHours:     data.workingHours     ?? defaultWorkWeek(),
                 laborRate:        data.laborRate        ?? null,
                 overtimeRate:     data.overtimeRate     ?? null,
                 assignedVehicleId: data.assignedVehicleId ?? null,
@@ -219,6 +230,8 @@ export const handler = async (event) => {
             const [current] = await db.select()
                 .from(dispatchTechnicians).where(and(eq(dispatchTechnicians.id, id), eq(dispatchTechnicians.orgId, orgId)));
             if (!current) return { statusCode: 404, headers, body: JSON.stringify({ error: 'Not found' }) };
+            const badWeek = weekWrong(data, current.workingHours);
+            if (badWeek) return badWeek;
             const word = wordsRefused(TECH_WORDS, data, current);
             if (word) return { statusCode: 400, headers, body: JSON.stringify(word) };
             // A licence level named anew is one of the org's; the one the technician holds is never asked again — a form opened
@@ -240,8 +253,7 @@ export const handler = async (event) => {
             ];
             fields.forEach(f => { if (f in data) updates[f] = data[f]; });
 
-            const jsonFields = ['serviceZones','skills','certifications','workingHours'];
-            jsonFields.forEach(f => { if (f in data) updates[f] = JSON.stringify(data[f]); });
+            JSON_FIELDS.forEach(f => { if (f in data) updates[f] = data[f] ?? (f === 'workingHours' ? {} : []); });
             const misfit = fitRefusal(dispatchTechnicians, updates, headers);
             if (misfit) return misfit;
             // The member its login names, read before the write (state §0.268): nothing read after it.
@@ -258,7 +270,7 @@ export const handler = async (event) => {
             // own — it is whose jobs, customers and addresses a member reads.
             const login0 = current.userId || null, login1 = updated.userId || null;
             // Only what this save wrote: another member's, landed between the read and the write, is on their own row.
-            const said = updateAudit('dispatch_technician', current, updated, { keys: Object.keys(updates).filter((k) => k !== 'userId'), role: auth.userRole,
+            const said = updateAudit('dispatch_technician', asValues(current), asValues(updated), { keys: Object.keys(updates).filter((k) => k !== 'userId'), role: auth.userRole,
                 more: [!('userId' in updates) || login0 === login1 ? null : !login0 ? 'sign-in linked' : !login1 ? 'sign-in unlinked' : 'sign-in moved to another member'] });
             if (said) await auditAs(orgId, userId, { ...said, action: 'dispatch_technician.updated' });
             // A login the save kept, moved by another save between this one's read and its write (§0.268 review): the member
