@@ -4,6 +4,7 @@ import { eq, and, isNull, sql } from 'drizzle-orm';
 import { verifyAuth, requireRole } from './auth.mjs';
 import { isRecordId } from './_inputs.mjs';   // an id that is an id, values their columns hold (state §0.419)
 import { serverErrorBody, auditAs, getCallerName } from './_lib.mjs';
+import { faultOf } from './_faults.mjs';
 import { ownIdTaken } from './_lib.mjs';   // a create's taken id, this org's (state §0.261)
 // A schedule runs (state §0.342; OPEN_ITEMS §1 item 7.4 part 4e; Jeff, 8 Dec: "Picked Admins", "Stored, emailed link",
 // "Next slot after save", "It stops", "Yes, once"): what a save may write is one pure rule (src/utils/exportSchedule.js
@@ -54,7 +55,7 @@ function savedWords(row, roster, { takeover = null } = {}) {
 // stands, the screen reads the list again.
 async function scheduleAfter(orgId, id) {
     try { return (await schedulesOut(orgId, [id]))[0] || null; }
-    catch (e) { console.warn('export-schedules: the saved schedule could not be read back:', e?.message); return null; }
+    catch (e) { console.warn('export-schedules: the saved schedule could not be read back:', faultOf(e)); return null; }
 }
 
 export const handler = async (event) => {
@@ -101,8 +102,8 @@ export const handler = async (event) => {
             let run = null;
             try {
                 [run] = await runsOut(orgId, { ids: [result.runId], limit: 1 });
-                if (run) { try { [run] = await runsNamed([run], orgId); } catch (e) { console.warn('export-schedules: the run\'s maker could not be named:', e?.message); } }
-            } catch (e) { console.warn('export-schedules: the run could not be read back:', e?.message); }
+                if (run) { try { [run] = await runsNamed([run], orgId); } catch (e) { console.warn('export-schedules: the run\'s maker could not be named:', faultOf(e)); } }
+            } catch (e) { console.warn('export-schedules: the run could not be read back:', faultOf(e)); }
             const schedule = await scheduleAfter(orgId, data.id);
             return answer(200, { outcome: result.outcome, words: result.words || null, run: run || null, schedule });
         }
@@ -187,7 +188,6 @@ export const handler = async (event) => {
         return { statusCode: 405, headers: HEADERS, body: JSON.stringify({ error: 'Method not allowed' }) };
 
     } catch (err) {
-        console.error('export-schedules error:', err.message);
         return { statusCode: 500, headers: HEADERS, body: serverErrorBody(err, 'export-schedules') };
     }
 };

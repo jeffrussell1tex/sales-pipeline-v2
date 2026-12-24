@@ -17,6 +17,7 @@ import { FINISHED_STATUSES } from '../../src/utils/customerNotifications.js';
 import { endAt, endKept } from './_visitEnd.mjs';
 import { dispatchGate } from './_dispatchGate.mjs';
 import { serverErrorBody, withNumberRetry, getCallerName, auditAs, ownIdTaken, rowLock, batchLost, violatesIndex, CUSTOMER_ACCOUNT_INDEX } from './_lib.mjs';
+import { faultOf } from './_faults.mjs';
 // Customer-facing notifications (state §0.111): decided and sent AFTER the row
 // is written, from the stored before/after rows; never changes the response.
 import { notifyCustomer } from './_customerNotify.mjs';
@@ -163,7 +164,7 @@ async function jobAfterNotice(orgId, jobId, written) {
         const [after] = await db.select().from(dispatchJobs).where(and(eq(dispatchJobs.id, jobId), eq(dispatchJobs.orgId, orgId)));
         return after || null;
     } catch (e) {
-        console.warn('[dispatch-jobs] the job after its notice could not be read; answered as written', e?.message);
+        console.warn('[dispatch-jobs] the job after its notice could not be read; answered as written', faultOf(e));
         return written;
     }
 }
@@ -188,7 +189,7 @@ async function recordStatusChange(orgId, jobId, ...moved) {
         await db.execute(sql`insert into ${dispatchJobStatusHistory} (id, org_id, job_id, from_status, to_status, changed_by, note)
             select ${r.id}::text, ${dispatchJobs.orgId}, ${dispatchJobs.id}, ${r.fromStatus}::text, ${r.toStatus}::text, ${r.changedBy}::text, ${r.note}::text
             from ${dispatchJobs} where ${dispatchJobs.id} = ${jobId} and ${dispatchJobs.orgId} = ${orgId} for share`);
-    } catch (e) { console.error('dispatch-jobs: a status move was not recorded:', e?.message); }
+    } catch (e) { console.error('dispatch-jobs: a status move was not recorded:', faultOf(e)); }
 }
 
 // Human-readable job number, JOB-2026-0042. Same rules as customerNumber:
@@ -489,7 +490,6 @@ export const handler = async (event) => {
     // A read that fails is this handler's 500, in our words (state §0.439): it threw past it, before the try.
     let myTechId = null;
     try { if (tech) myTechId = await resolveTechnicianId(orgId, userId); } catch (err) {
-        console.error('dispatch-jobs error:', err.message);
         return { statusCode: 500, headers, body: serverErrorBody(err, 'dispatch-jobs') };
     }
     if (tech && !myTechId) {
@@ -1097,7 +1097,6 @@ export const handler = async (event) => {
         return { statusCode: 405, headers, body: JSON.stringify({ error: 'Method not allowed' }) };
 
     } catch (err) {
-        console.error('dispatch-jobs error:', err.message);
         return { statusCode: 500, headers, body: serverErrorBody(err, 'dispatch-jobs') };
     }
 };

@@ -81,6 +81,7 @@ import { backups, backupSchedule, auditLog } from '../../db/schema.js';
 import { and, eq, inArray, asc, desc, ne, like, or, sql } from 'drizzle-orm';
 import { dispatchJob } from './_jobDispatch.mjs';
 import { writeAudit, auditValues, recordAudit as record } from './_lib.mjs';
+import { faultOf } from './_faults.mjs';
 import { streamAudit } from './_auditStream.mjs';
 import { randomUUID } from 'node:crypto';
 import { DELIVERY_TIMEOUT_MS } from './_auditPayload.mjs';
@@ -214,7 +215,7 @@ async function mailFailure(orgId, schedule, { slotWhen, startedWhen, attempt }) 
         await sendEmail({ to, ...emailTemplates.backupFailed({ orgName, slotWhen, startedWhen, attempt, maxAttempts: MAX_ATTEMPTS, orgId }), signal: AbortSignal.timeout(MAIL_TIMEOUT_MS) });
         return true;
     } catch (e) {
-        console.error(`backup-runs: org ${orgId}: the failure mail did not go —`, e?.message);
+        console.error(`backup-runs: org ${orgId}: the failure mail did not go —`, faultOf(e));
         return false;
     }
 }
@@ -380,7 +381,7 @@ export async function sweepRetention(orgId, retentionDays, { left = () => Infini
         done++;
         if (r.objectKey) {
             try { await storeRemove(orgId, r.id, r.objectKey); removed.add(r.id); }
-            catch (e) { kept++; console.warn(`backup-runs: org ${orgId}: ${r.id}'s file was not removed —`, e?.message); continue; }
+            catch (e) { kept++; console.warn(`backup-runs: org ${orgId}: ${r.id}'s file was not removed —`, faultOf(e)); continue; }
         }
         gone.push(r);
     }
@@ -404,7 +405,7 @@ export async function sweepRetention(orgId, retentionDays, { left = () => Infini
                 auditInsert(auditRow(orgId, { action: 'backup.expired', entityType: 'backup', entityId: `sched_${orgId}`, entityName: 'Backup schedule', detail })),
             ]);
         } catch (e) {
-            console.error(`backup-runs: org ${orgId}: retention removed the files of ${taken}; their rows and record were not written — kept for the next pass —`, e?.message);
+            console.error(`backup-runs: org ${orgId}: retention removed the files of ${taken}; their rows and record were not written — kept for the next pass —`, faultOf(e));
             throw e;
         }
         await streamAudit(orgId, said);
@@ -529,7 +530,7 @@ async function claimAndTake(orgId, { slot, schedule, stored, notes, left, deadli
             .returning({ id: backups.id }), { schedule, stored, left, counts });
         // Not running when set failed: its settle landed though its answer was lost (the sixth review's #1) — not a
         // failure; its row stands as stored, its file with it.
-        if (!set.length) { console.warn(`backup-runs: org ${orgId}: the slot's snapshot answered "${e?.message}" but its row was no longer running — not said as failed`); return null; }
+        if (!set.length) { console.warn(`backup-runs: org ${orgId}: the slot's snapshot answered "${faultOf(e)}" but its row was no longer running — not said as failed`); return null; }
         counts.failed = 1;
         return e;
     }
@@ -559,10 +560,10 @@ export async function runBackups({ now = new Date(), orgIds = null, clock = Date
         try {
             const { counts, failure } = await backUpOrg(orgId, { now, data, overdue, deadline, clock, putTimeoutMs });
             for (const k of COUNT_KEYS) total[k] += counts[k];
-            if (failure) { total.orgsFailed++; console.error(`backup-runs: org ${orgId}: failed —`, failure?.message); }
+            if (failure) { total.orgsFailed++; console.error(`backup-runs: org ${orgId}: failed —`, faultOf(failure)); }
         } catch (e) {
             total.orgsFailed++;
-            console.error(`backup-runs: org ${orgId} failed —`, e?.message);
+            console.error(`backup-runs: org ${orgId} failed —`, faultOf(e));
         }
     }
     if (total.orgsFailed) return { statusCode: 500, body: JSON.stringify({ ...total, error: `${total.orgsFailed} org(s) failed — each is tried again on the next run` }) };

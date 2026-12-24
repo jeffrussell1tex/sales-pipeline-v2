@@ -416,7 +416,6 @@ export const handler = async (event) => {
     } catch (err) {
         const amb = ambiguousOwnerResponse(err, headers);
         if (amb) return amb;
-        console.error('Leads error:', err.message);
         return { statusCode: 500, headers, body: serverErrorBody(err, 'leads') };
     }
 };

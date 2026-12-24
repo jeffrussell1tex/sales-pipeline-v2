@@ -23,6 +23,7 @@ import { eq, and, sql, getTableColumns } from 'drizzle-orm';
 import { verifyAuth, requireWrite } from './auth.mjs';
 import { sendEmail } from './send-email.mjs';
 import { serverErrorBody, auditAs, ownerWriteFilter, ownerClaim, claimRefused, rowAsRead, getCallerId } from './_lib.mjs';
+import { faultOf } from './_faults.mjs';
 import { dealAccess } from './_dealAccess.mjs';
 import { getApprovalTiers } from './quotes.mjs';
 import { quoteTransitionRefusal, quoteNeedsApproval } from '../../src/utils/quoteRules.js';
@@ -322,7 +323,7 @@ export const handler = async (event) => {
                 signal: AbortSignal.timeout(MAIL_TIMEOUT_MS),
             });
         } catch (e) {
-            console.error('quote-email: the send was not confirmed:', e.message);
+            console.error('quote-email: the send was not confirmed:', faultOf(e));
             if (outcomeOfSend(e) !== 'refused') {
                 await auditAs(orgId, userId, { action: 'quote.sent', entityType: 'quote', entityId: quoteId, entityName: quoteNum, detail: `To ${customerEmail} · ${accountName} · the mail service did not confirm the email, so it may have gone` });
                 return { statusCode: 504, headers: responseHeaders, body: JSON.stringify({ error: 'The email may have been sent — the mail service did not confirm it. The quote is marked sent; check with the customer before sending it again.' }) };
@@ -331,7 +332,7 @@ export const handler = async (event) => {
                 .set({ status: quote.status, sentAt: quote.sentAt ?? null, updatedAt: new Date() })
                 .where(and(eq(quotes.id, quoteId), eq(quotes.orgId, orgId), eq(quotes.status, 'Sent to Customer'), eq(quotes.sentAt, sentAt)))
                 .returning({ id: quotes.id })
-                .catch((undo) => { console.error('quote-email: the send failed and the quote could not be put back —', undo.message); return []; });
+                .catch((undo) => { console.error('quote-email: the send failed and the quote could not be put back —', faultOf(undo)); return []; });
             const why = e.notSent ? 'The app could not hand it to the mail service.' : e.status === 429 ? 'The mail service is taking no more messages for the moment; try again in a minute.' 
                 : e.status === 400 || e.status === 422 ? 'The mail service refused it; check the customer’s email address.' : 'The mail service refused it.';
             return { statusCode: 424, headers: responseHeaders, body: JSON.stringify({ error: `The email was not sent. ${why}${back.length ? '' : ' The quote may still show as sent.'}` }) };
@@ -351,7 +352,6 @@ export const handler = async (event) => {
         };
 
     } catch (err) {
-        console.error('quote-email error:', err.message);
         return { statusCode: 500, headers: responseHeaders, body: serverErrorBody(err, 'quote-email') };
     }
 };

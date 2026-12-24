@@ -15,6 +15,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { namedByMaker } from '../src/utils/reportMaker.js';
 import { historyReportOf } from '../src/utils/reportQuery.js';
+import { faultOf } from '../netlify/functions/_faults.mjs';
 import { readRefusal, failureWords, refusalWords, heardRefusal, landedBefore, maybeSaid } from '../src/utils/refusalWords.js';
 
 const read = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
@@ -95,7 +96,7 @@ test('saved-reports.mjs: every answer names the maker by ONE org-scoped roster r
         'try {',
         'roster = await db.select({ clerkUserId: users.clerkUserId, name: users.name }).from(users).where(eq(users.orgId, orgId));',
         '} catch (e) {',
-        "console.warn('saved-reports makers:', e.message);",
+        "console.warn('saved-reports makers:', faultOf(e));",
         'return rows;',
         'return namedByMaker(rows, roster);');
     assert.ok(!/\b(insert|update|delete)\(/.test(named), 'read-only');
@@ -119,8 +120,8 @@ const makersNamedOf = (db) => {
     const s = code(read('netlify/functions/saved-reports.mjs'));
     const fn = between(s, 'const makersNamed = async (rows, orgId) => {', '\n};') + '\n};';
     const warned = [];
-    const run = new Function('db', 'users', 'eq', 'namedByMaker', 'console', `${fn}\nreturn makersNamed;`)(
-        db, USERS, (a, b) => ['eq', a, b], namedByMaker, { warn: (...a) => warned.push(a) });
+    const run = new Function('db', 'users', 'eq', 'namedByMaker', 'console', 'faultOf', `${fn}\nreturn makersNamed;`)(
+        db, USERS, (a, b) => ['eq', a, b], namedByMaker, { warn: (...a) => warned.push(a) }, faultOf);
     return { run, warned };
 };
 const stubDb = (answer) => {
@@ -147,12 +148,13 @@ test('makersNamed: one read of THIS org\'s roster names the makers; a roster rea
     assert.deepEqual(landed.asked[0].w, ['eq', USERS.orgId, 'org_A'], 'REGRESSION: the roster read is not THIS org\'s');
     assert.deepEqual(ok.warned, []);
     // The read fails (rejected, or thrown before it is sent): the rows as stored, the failure logged, no throw.
-    const failed = stubDb(new Error('connection reset'));
+    const failed = stubDb(Object.assign(new Error('Failed query — params: org_A'), { code: '57P01' }));
     const bad = makersNamedOf(failed.db);
     const kept = await bad.run(ROWS, 'org_A');
     assert.equal(kept, ROWS, 'REGRESSION (§0.250): a failed roster read throws — a landed create or save answers 500, the GET loses the library');
     assert.deepEqual(kept.map((r) => r.ownerName), ['Karen Old', null], 'the stored names');
-    assert.deepEqual(bad.warned, [['saved-reports makers:', 'connection reset']]);
+    assert.match(bad.warned.join(), /^saved-reports makers:,Error 57P01/);
+    assert.doesNotMatch(bad.warned.join(), /params/, 'REGRESSION: a statement in the log');
     const sync = makersNamedOf({ select: () => { throw new Error('no pool'); } });
     assert.equal(await sync.run(ROWS, 'org_A'), ROWS, 'a read that throws before it is sent');
     // No org, or no row: nothing read.

@@ -9,6 +9,7 @@ import { users } from '../../db/schema.js';
 import { and, eq } from 'drizzle-orm';
 import { sendSms, smsTemplates, normalizePhone } from './send-sms.mjs';
 import { resolveCaller } from './_lib.mjs';
+import { faultOf } from './_faults.mjs';
 import { mailsOwner } from './_dealMail.mjs';
 import { outcomeOfSend } from '../../src/utils/sendOutcome.js';
 import { SMS_TIMEOUT_MS } from '../../src/utils/jobTime.js';
@@ -28,7 +29,7 @@ async function textOwner(record, { orgId, userId }, words) {
         if (!phone) return console.warn(`member text: no number that reads for ${owner.id}`);
         await sendSms({ to: phone, body: words({ repName: owner.name || 'there', by: me.name || 'Someone' }), signal: AbortSignal.timeout(SMS_TIMEOUT_MS) });
     } catch (err) {
-        console.error(`member text about ${record.id}: ${outcomeOfSend(err)} —`, err.message);
+        console.error(`member text about ${record.id}: ${outcomeOfSend(err)} —`, faultOf(err));
     }
 }
 

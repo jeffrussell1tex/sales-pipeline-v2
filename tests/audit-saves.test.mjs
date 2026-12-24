@@ -266,7 +266,8 @@ test('AS8 a caller whose name cannot be read has their save recorded all the sam
         await writeAudits('org_a', 'user_me', [{ action: 'a', entityType: 't', entityId: '1' }]);
         await writeAudit('org_a', { action: 'a', entityType: 't', entityId: '1', userName: null });
     } finally { console.warn = was; }
-    assert.deepEqual(warned.filter((w) => w.startsWith('writeAudit')), ['writeAudits error: 57014', 'writeAudit error: 57014'], 'REGRESSION: a person\'s address in the function log');
+    assert.deepEqual(warned.filter((w) => w.startsWith('writeAudit')).map((w) => w.split(' at ')[0]), ['writeAudits error: Error 57014', 'writeAudit error: Error 57014']);
+    assert.ok(!warned.join().includes('ann@private.example'), 'REGRESSION: a person\'s address in the function log');
 });
 
 // ── what a screen may still send: Dispatch's own entries ─────────────────────
@@ -351,10 +352,12 @@ test('AS11 a failed read or write of a destination logs its code alone — a sta
         invalidateAuditStream();
         Object.assign(G, { ops: [], outbound: () => ({ outcome: 'answered', status: 200 }), rows: (op) => { if (op.kind === 'update') throw Object.assign(new Error('Failed query: update … params: https://in.example.com/v1?k=SECRET'), { cause: { code: '57014' } }); return [destOf()]; } });
         await settled(streamAudit('org_a', { id: 'x', orgId: 'org_a', action: 'a', entityType: 't', entityId: '1', timestamp: new Date() }));
-        assert.deepEqual(warned, ['audit-stream: could not record delivery state: 57014']);
+        assert.deepEqual(warned.map((w) => w.split(' at ')[0]), ['audit-stream: could not record delivery state: Error 57014']);
+        assert.ok(!warned.join().includes('SECRET'));
         warned.length = 0; invalidateAuditStream();
         Object.assign(G, { ops: [], outbound: () => ({ outcome: 'answered', status: 500 }), rows: (op) => { if (op.kind === 'insert') throw Object.assign(new Error('Failed query SECRET'), { cause: { code: '57014' } }); return op.kind === 'update' ? [{ id: 'asd_1' }] : [destOf()]; } });
         await settled(streamAudit('org_a', { id: 'x', orgId: 'org_a', action: 'a', entityType: 't', entityId: '1', timestamp: new Date() }));
-        assert.deepEqual(warned, ['audit-stream: the pause was not recorded: 57014']);
+        assert.deepEqual(warned.map((w) => w.split(' at ')[0]), ['audit-stream: the pause was not recorded: Error 57014']);
+        assert.ok(!warned.join().includes('SECRET'));
     } finally { console.warn = was; G.outbound = null; }
 });

@@ -33,6 +33,7 @@ import { eq, and, desc, sql } from 'drizzle-orm';
 import { verifyAuth, requireRole } from './auth.mjs';
 import { createHmac, randomBytes } from 'crypto';
 import { serverErrorBody, auditAs, writeAudit, claimRefused } from './_lib.mjs';
+import { faultOf } from './_faults.mjs';
 import { postOutbound } from './_outbound.mjs';
 import { isRecordId } from './_inputs.mjs';   // an id that is an id, values their columns hold (state §0.419)
 import { outboundDelivered, outboundCounted, outboundSaid, outboundSentence, pausedWords, MAX_CONSECUTIVE_FAILURES } from '../../src/utils/outboundOutcome.js';
@@ -99,9 +100,7 @@ async function recordPost(orgId, sub, sent) {
             });
         }
     } catch (err) {
-        // Fixed words and the driver's code alone: a failed statement's message lists its parameters, the address among
-        // them (review fix, §0.347 — a path or query can carry a key).
-        console.warn(`webhook ${sub.id}: its delivery could not be recorded`, err?.cause?.code ?? err?.code ?? '');
+        console.warn(`webhook ${sub.id}: its delivery could not be recorded`, faultOf(err));
     }
 }
 
@@ -156,7 +155,7 @@ export const dispatchWebhook = async (orgId, eventType, data, { outside = false 
             await recordPost(orgId, sub, sent);
         }));
     } catch (err) {
-        console.error('dispatchWebhook error', err?.cause?.code ?? err?.code ?? '');   // never a statement's message (review fix, §0.347)
+        console.error('dispatchWebhook error', faultOf(err));
     }
 };
 
@@ -370,8 +369,6 @@ export const handler = async (event) => {
 
         return { statusCode: 405, headers, body: JSON.stringify({ error: 'Method not allowed.' }) };
     } catch (err) {
-        // Never the statement's message: it lists its parameters — a signing secret, an address's path and query (review
-        // fix, §0.347). The driver's code alone is logged, with the request id the caller is handed.
-        return { statusCode: 500, headers, body: serverErrorBody({ message: `a webhooks statement failed (${err?.cause?.code ?? err?.code ?? 'no code'})` }, 'webhooks') };
+        return { statusCode: 500, headers, body: serverErrorBody(err, 'webhooks') };
     }
 };

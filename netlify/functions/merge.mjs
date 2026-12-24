@@ -8,6 +8,7 @@ import { treeLock } from './_links.mjs';   // the org's accounts, one tree write
 import { verifyAuth } from './auth.mjs';
 import { fitRefusal } from './_inputs.mjs';   // an id that is an id, values their columns hold (state §0.419)
 import { serverErrorBody, auditAs, getCallerName, CUSTOMER_ACCOUNT_INDEX, violatesIndex, memberNamesOf } from './_lib.mjs';
+import { faultOf } from './_faults.mjs';
 import { rosterById } from '../../src/utils/recordOwner.js';
 import { mergeCustomerRefusal, MERGE_CUSTOMER_CHANGED, undoCustomerRefusal, customerMovedOf, customerLabel } from '../../src/utils/dispatchCustomer.js';
 import { UNDO_CHANGED, undoRefusal, upIdOf, orgChartUnion, survivorRestore, undoPlaces, dealsByIdOf, dealsByNameOn, survivorRowsOf, undoKept, undoDetail, invoicesLeftWords } from '../../src/utils/mergeUndo.js';
@@ -431,8 +432,6 @@ export const handler = async (event) => {
 
         return { statusCode: 200, headers, body: JSON.stringify({ account: updatedSurvivor, archivedId, mergeLogId: logId, rewriteSummary: summary, invoicesLeft, customerMoved }) };
     } catch (err) {
-        console.error('Merge error:', err.message);
-        console.error('Merge error stack:', err.stack);
         return { statusCode: 500, headers, body: serverErrorBody(err, 'merge') };
     }
 };
@@ -822,7 +821,7 @@ async function rescoreLogged(rewrites, orgId) {
     try {
         const on = await db.select({ dealId: activities.opportunityId }).from(activities).where(and(eq(activities.orgId, orgId), inArray(activities.id, ids)));
         await rescoreDeals(orgId, on.map((a) => a.dealId));
-    } catch (e) { console.warn('deal scores not kept after a merge:', e.message); }
+    } catch (e) { console.warn('deal scores not kept after a merge:', faultOf(e)); }
 }
 
 // An Undo of either kind: read, refuse, then the one batch; the audit line, and the answer — the record back, and what

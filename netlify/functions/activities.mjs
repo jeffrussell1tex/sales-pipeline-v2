@@ -12,6 +12,7 @@ import {
     ambiguousOwnerResponse, resolveCaller, rosterUserById,
     ownIdTaken, ownerWriteFilter, missedWrite,
 } from './_lib.mjs';
+import { faultOf } from './_faults.mjs';
 // Who an activity is by: the member who logs it, by app id (state §0.369; BRIEF item 14).
 import { activityOwnerOf } from '../../src/utils/activityOwner.js';
 import { ownerColumnOf, ownerKeyFor } from './_ownership.mjs';
@@ -167,7 +168,7 @@ export const handler = async (event) => {
             if (!inserted) return { statusCode: 409, headers, body: JSON.stringify({ error: 'That activity id is already in use.' }) };
             // One put back is said (state §0.416); one logged is not — it is itself a dated, authored record, the most written of all.
             if (restoring) await writeAudit(orgId, createAudit('activity', inserted, { restored: true, role: userRole, userId }));
-            if (inserted.leadId) { try { await rescoreLead(orgId, inserted.leadId); } catch (e) { console.warn('lead rescore (post) failed:', e.message); } }
+            if (inserted.leadId) { try { await rescoreLead(orgId, inserted.leadId); } catch (e) { console.warn('lead rescore (post) failed:', faultOf(e)); } }
             return { statusCode: 201, headers, body: JSON.stringify({ activity: inserted, dealScores: await scoresSeen(auth, await rescoreDeals(orgId, [inserted.opportunityId])) }) };
         }
         if (event.httpMethod === 'PUT') {
@@ -218,7 +219,7 @@ export const handler = async (event) => {
                 .where(and(eq(activities.id, data.id), eq(activities.orgId, orgId), mine)).returning();
             if (!upserted) return await missedWrite({ table: activities, id: data.id, orgId, headers, gone: { statusCode: 404, headers, body: JSON.stringify({ error: 'Activity not found in your organization' }) } });
             await writeAudits(orgId, userId, [updateAudit('activity', target, upserted, { keys: Object.keys(fields), role: userRole, userId })]);   // what it changed (state §0.416)
-            if (upserted.leadId) { try { await rescoreLead(orgId, upserted.leadId); } catch (e) { console.warn('lead rescore (put) failed:', e.message); } }
+            if (upserted.leadId) { try { await rescoreLead(orgId, upserted.leadId); } catch (e) { console.warn('lead rescore (put) failed:', faultOf(e)); } }
             // The deal it names now, and the one it named before when the edit moved it.
             return { statusCode: 200, headers, body: JSON.stringify({ activity: upserted, dealScores: await scoresSeen(auth, await rescoreDeals(orgId, [upserted.opportunityId, target.opportunityId])) }) };
         }
@@ -233,7 +234,7 @@ export const handler = async (event) => {
                     entityName: 'All activities', detail: `Cleared ${deleted.length} activities via clear=true`, userId,
                 });
                 // Every deal's score reads its activities (state §0.376). The clear has landed: a failure is the night's to catch up.
-                try { await scoreOrgDeals(orgId, { train: false }); } catch (e) { console.warn('deal scores not kept after a clear:', e.message); }
+                try { await scoreOrgDeals(orgId, { train: false }); } catch (e) { console.warn('deal scores not kept after a clear:', faultOf(e)); }
                 return { statusCode: 200, headers, body: JSON.stringify({ success: true, cleared: true, count: deleted.length }) };
             }
             const id = event.queryStringParameters?.id;
@@ -258,14 +259,13 @@ export const handler = async (event) => {
             // check: still here, the ownership refusal (missedWrite); gone, the 404.
             if (!deletedRow) return await missedWrite({ table: activities, id, orgId, headers, gone: { statusCode: 404, headers, body: JSON.stringify({ error: 'Not found', code: 'gone' }) } });   // none of this id in this org: a Delete pressed after one that landed reads it as done (state §0.273)
             await writeAudit(orgId, deletionAudit('activity', deletedRow, { userId, byRole: roleLabelOf(userRole) }));
-            if (delActy?.leadId) { try { await rescoreLead(orgId, delActy.leadId); } catch (e) { console.warn('lead rescore (del) failed:', e.message); } }
+            if (delActy?.leadId) { try { await rescoreLead(orgId, delActy.leadId); } catch (e) { console.warn('lead rescore (del) failed:', faultOf(e)); } }
             return { statusCode: 200, headers, body: JSON.stringify({ success: true, createdAtText: deletedRow.createdAtText, dealScores: await scoresSeen(auth, await rescoreDeals(orgId, [deletedRow.opportunityId])) }) };   // the Undo re-sends createdAtText (state §0.317)
         }
         return { statusCode: 405, headers, body: JSON.stringify({ error: 'Method not allowed' }) };
     } catch (err) {
         const amb = ambiguousOwnerResponse(err, headers);
         if (amb) return amb;
-        console.error('Activities error:', err.message);
         return { statusCode: 500, headers, body: serverErrorBody(err, 'activities') };
     }
 };

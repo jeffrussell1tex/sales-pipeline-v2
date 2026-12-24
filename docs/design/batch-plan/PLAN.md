@@ -2130,7 +2130,7 @@ From Jeff: Clerk CI user.
 
 ### 111. Error tracking and alerts
 
-*ops · L · medium*
+*ops · L · medium* · **FIRST OF TWO BUILT 24 Dec 2026 (§0.449, the function log, Q106 A; harness deferred; not pushed)**
 
 Error tracking.
 
@@ -2168,7 +2168,7 @@ A planning sitting: Clerk B2B add-on vs 20 members; dev on its own Neon branch, 
 - `6/cors-allow-list` — CORS allow-list (parked) *(§6 line 5736)* Decided 15 Dec: ANSWERS-2.md Q105 A (it stays parked).
 - `2.4/schema-users-name-unique-idx` — Schema: unique index on users (org + normalized name) to close §0.196's race *(§2.4 line 1273)* Decided 15 Dec: ANSWERS-2.md Q62 A (built with step 75's indexes, applied to main in step 95).
 - `4.4/webhook-secret-plaintext` — Webhook signing secret is stored in plain text *(§4.4 line 3302 (Left by §0.347 (d)))* Decided 15 Dec: ANSWERS-2.md Q71 A (encrypt them: a new column, every row written back encrypted, the plain column retired; a batch with a set deploy order and a database step of Jeff's, which has no step of its own in this plan yet).
-- `4.4/server-error-body-logs` — serverErrorBody logs drizzle's whole message (bound values) at 62 call sites in 58 functions *(§4.4 line 3302 (Left by §0.347 (g)))* Decided 15 Dec: ANSWERS-2.md Q106 A (the code and the request id only; its build has no step of its own in this plan yet).
+- `4.4/server-error-body-logs` — serverErrorBody logs drizzle's whole message (bound values) at 62 call sites in 58 functions *(§4.4 line 3302 (Left by §0.347 (g)))* Decided 15 Dec: ANSWERS-2.md Q106 A (the code and the request id only). **BUILT in §0.449**, with step 111.
 - `4.4/close-org` — Closing an org is not built: no cancellation record, no purge of live rows, files or audit log, and schedules and backups keep running *(§4.4 line 3307 (Left by §0.342 (a)); line 3308 (Left by §0.341 (a)))* Decided 15 Dec: ANSWERS-2.md Q107 A (built in the app: a cancelled mark, everything stopped at once, the data deleted at 90 days; a large batch with no step of its own in this plan yet); ANSWERS-2.md Q108 A (only Jeff marks one cancelled, on the customer's written request); ANSWERS-2.md Q109 B (the audit log is the customer's data: no age limit, deleted with the rest; the build reading Claude's, for Jeff to correct before the build; the policy's new wording waits on Jeff's legal review).
 
 ### 115. Feature: report schedules, prompt gaps and a Pipeline dimension

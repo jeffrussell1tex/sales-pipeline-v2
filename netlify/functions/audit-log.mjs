@@ -3,6 +3,7 @@ import { auditLog, dispatchJobs, dispatchTechnicians } from '../../db/schema.js'
 import { desc, and, eq, or, like, inArray, notInArray, sql } from 'drizzle-orm';
 import { verifyAuth, requireRole } from './auth.mjs';
 import { serverErrorBody, getCallerName, memberNamesOf } from './_lib.mjs';
+import { faultOf } from './_faults.mjs';
 import { SECURITY_PREFIXES, SECURITY_ACTIONS, NOT_SECURITY } from '../../src/utils/auditTrail.js';
 import { streamAudit } from './_auditStream.mjs';
 import { dispatchGate } from './_dispatchGate.mjs';
@@ -38,7 +39,7 @@ async function withNames(orgId, entries) {
     if (!entries.some((e) => e.userId && !e.userName)) return entries;
     let names = new Map();
     try { names = new Map((await memberNamesOf(orgId)).filter((m) => m.clerkUserId && m.name).map((m) => [m.clerkUserId, m.name])); }
-    catch (e) { console.warn('audit-log: the members were not read:', e.message); }
+    catch (e) { console.warn('audit-log: the members were not read:', faultOf(e)); }
     return entries.map((e) => (e.userId && !e.userName && names.has(e.userId) ? { ...e, userName: names.get(e.userId) } : e));
 }
 
@@ -146,7 +147,6 @@ export const handler = async (event) => {
         }
         return { statusCode: 405, headers, body: JSON.stringify({ error: 'Method not allowed' }) };
     } catch (err) {
-        console.error('Audit log error:', err.message);
         return { statusCode: 500, headers, body: serverErrorBody(err, 'audit-log') };
     }
 };

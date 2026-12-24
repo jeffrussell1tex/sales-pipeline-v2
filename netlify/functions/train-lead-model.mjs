@@ -61,7 +61,6 @@ export const handler = async (event) => {
             }),
         };
     } catch (err) {
-        console.error('train-lead-model error:', err.message);
         return { statusCode: 500, headers: HEADERS, body: serverErrorBody(err, 'train-lead-model') };
     }
 };

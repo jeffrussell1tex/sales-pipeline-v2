@@ -33,7 +33,7 @@ test('pipeline-alerts: a renewal pass per org — recipients are that org\'s Adm
     const sec = "    const section = (failed, plan) => { if (failed.has(orgId)) return; try { items.push(...plan()); } catch (err) { failed.add(orgId);";
     assert.ok(s.includes(sec) && s.indexOf('section(run.dealOrgsFailed, () => planDeals(', s.indexOf(sec)) >= 0 && s.indexOf('section(run.renewalOrgsFailed, () => planRenewals(', s.indexOf(sec)) > s.indexOf('section(run.dealOrgsFailed, () => planDeals(', s.indexOf(sec)), 'renewals planned after the deals, in their own try');
     // Since §0.311 each org on its own, and a failure said: counted, the run a 500 — never a 200 over it.
-    assert.ok(s.includes("            renewalsUnread = true;\n            console.error('pipeline-alerts: agreement renewals failed:', err.message);"), 'a read of every org\'s customers or plans that fails is said');
+    assert.ok(s.includes("            renewalsUnread = true;\n            console.error('pipeline-alerts: agreement renewals failed:', faultOf(err));"), 'a read of every org\'s customers or plans that fails is said');
     const words = ['            run.unreadOrgs.size && `momentum not judged for ${run.unreadOrgs.size} org(s): their stages could not be read`,',
         "            overdueUnread && 'the overdue-task scan could not read the rules or the tasks: no org\\'s overdue rules ran',",
         "            renewalsUnread && 'the renewal scan could not read the customers or the plans: no org\\'s renewals were said',",

@@ -3,6 +3,7 @@ import { recommendationLog, opportunities, activities, users } from '../../db/sc
 import { eq, and, desc, gte, lte, notInArray, notLike, sql } from 'drizzle-orm';
 import { verifyAuth, canSeeAll } from './auth.mjs';
 import { serverErrorBody, resolveCaller } from './_lib.mjs';
+import { faultOf } from './_faults.mjs';
 // A next step's window, an alert's wait, a stage day within a window (AI scoring batch 3 — src/utils/nextSteps.js).
 import { NEXT_STEP_DAYS, ALERT_WAIT_DAYS, NOT_RECOMMENDED, stageMovedWithin } from '../../src/utils/nextSteps.js';
 
@@ -103,7 +104,7 @@ async function checkResolved(log, orgId) {
                 return false;
         }
     } catch (err) {
-        console.error('checkResolved error:', err.message);
+        console.error('checkResolved error:', faultOf(err));
         throw err;
     }
 }
@@ -145,7 +146,7 @@ export async function judgePending(orgId, repName = null, now = new Date()) {
         return { id: log.id, outcome };
     }));
     const failed = updates.filter((r) => r.status === 'rejected');
-    if (failed.length) throw new Error(`${failed.length} of ${pending.length} recommendations could not be judged: ${failed[0].reason?.message}`);
+    if (failed.length) throw new Error(`${failed.length} of ${pending.length} recommendations could not be judged`, { cause: failed[0].reason });
     return updates.filter((r) => r.value).map((r) => r.value);
 }
 
@@ -206,7 +207,6 @@ export const handler = async (event) => {
         return { statusCode: 405, headers, body: JSON.stringify({ error: 'Method not allowed' }) };
 
     } catch (err) {
-        console.error('Recommendation-log error:', err.message);
         return { statusCode: 500, headers, body: serverErrorBody(err, 'recommendation-log') };
     }
 };

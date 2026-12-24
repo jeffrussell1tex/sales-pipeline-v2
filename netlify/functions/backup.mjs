@@ -14,6 +14,7 @@ import { eq, and, desc, getTableColumns, inArray, sql } from 'drizzle-orm';
 import { randomUUID } from 'crypto';
 import { verifyAuth, requireRole } from './auth.mjs';
 import { serverErrorBody, auditAs, memberNamesOf, getCallerName } from './_lib.mjs';
+import { faultOf } from './_faults.mjs';
 import { streamAudit, STREAM_MS } from './_auditStream.mjs';
 import { DELIVERY_TIMEOUT_MS } from '../../src/utils/outboundOutcome.js';
 // One name per member of an org (state §0.196).
@@ -93,8 +94,6 @@ function entitiesRead(entities) {
     return { ...read(entities), ...(dispatch && typeof dispatch === 'object' && !Array.isArray(dispatch) ? { dispatch: read(dispatch) } : {}) };
 }
 
-// What went wrong, for the function log: the database's code, never its words — they quote a row's values (state §0.436).
-const causeOf = (e) => sqlStateOf(e) || e?.cause?.message || e?.message;
 // A column's name in the file, from the name the database gives it.
 const fieldOf = (table) => (name) => Object.entries(getTableColumns(table)).find(([, c]) => c.name === name)?.[0] ?? null;
 const SILENT_MAX = 4;   // statements in a row with no answer, and the restore stops sending
@@ -102,7 +101,7 @@ const SILENT_MAX = 4;   // statements in a row with no answer, and the restore s
 // requestId alone was read as one that may have written records.
 const notStarted = (e, what = null) => {
     const ref = randomUUID();
-    console.error(`[backup] a restore did not start ${ref}:`, causeOf(e));
+    console.error(`[backup] a restore did not start ${ref}:`, faultOf(e));
     const silent = isSilent(e);
     const why = what || (silent ? 'the database did not answer while this workspace was being read' : 'this workspace could not be read');
     return { statusCode: silent || what ? 503 : 500, headers, body: JSON.stringify({ code: 'notStarted', error: `Nothing was restored — ${why}. Try again.${silent && !what ? '' : ` If it happens again, the reference is ${ref}.`}` }) };
@@ -410,7 +409,7 @@ async function restoreRun(orgId, userId, payload, { source = null, sizeBytes = 0
             // after, and did not before, this restore wrote. A read that fails sends every row, or leaves the count as answered.
             async function landRows(table, rows) {
                 const ids = [...new Set(rows.map((r) => r?.id).filter(isRecordId))];
-                const held = () => idsHeld(table, ids).catch((e) => { console.warn('backup: which rows are here could not be read:', causeOf(e)); return null; });
+                const held = () => idsHeld(table, ids).catch((e) => { console.warn('backup: which rows are here could not be read:', faultOf(e)); return null; });
                 const before = stopped() === 'gone' ? null : await held();
                 const fresh = before ? rows.filter((r) => !before.has(r?.id)) : rows;
                 const count = await upsertChunked(table, fresh);
@@ -467,7 +466,7 @@ async function restoreRun(orgId, userId, payload, { source = null, sizeBytes = 0
                 const { refused = 0, ours = 0 } = tally.get(table) || {}, u = (unanswered.get(table) || []).length, left = (unsent.get(table) || []).length;
                 if (refused || ours || u || left) {
                     notWritten.push({ label, table, refused: refused + ours, unreached: u, unsent: left });
-                    console.warn('backup: rows not restored', label, { refused, ours, unreached: u, unsent: left }, faults.get(table) || firstCause.get(table)?.code || '');
+                    console.warn('backup: rows not restored', label, { refused, ours, unreached: u, unsent: left }, faults.get(table) || faultOf(firstCause.get(table) ?? {}));
                 }
                 if (refused) errs.push(refusedWords(label, refused, firstCause.get(table)));
                 if (ours) errs.push(appFaultWords(label, ours, faults.get(table)));
@@ -496,7 +495,7 @@ async function restoreRun(orgId, userId, payload, { source = null, sizeBytes = 0
                 // A deal's histories land only as entries in the shape the server writes (state §0.239; Jeff's Q4): a
                 // file's junk or a bare entry never lands — the shape is checked, not who made it.
                 try { imported += await landRows(table, key === 'settings' ? ownSettings(rows) : key === 'opportunities' ? rows.map(restoredDeal) : rows); }
-                catch (e) { console.error('backup: a table was not restored', key, causeOf(e)); errs.push(`${key}: not restored — its records could not be read.`); }
+                catch (e) { console.error('backup: a table was not restored', key, faultOf(e)); errs.push(`${key}: not restored — its records could not be read.`); }
                 sayRefused(key, table);
             }
             // Members restored: this function's caller cache is dropped, as after any write of users in a request (state
@@ -559,7 +558,7 @@ async function restoreRun(orgId, userId, payload, { source = null, sizeBytes = 0
                             unlinkedIds = linked.unlinkedIds;
                             strayIds = linked.strayIds;
                         } catch (e) {   // their accounts could not be read: none is sent, the next run sends them (state §0.436)
-                            console.warn('backup: the customers\' accounts could not be read:', causeOf(e));
+                            console.warn('backup: the customers\' accounts could not be read:', faultOf(e));
                             add(unsent, table, idsOf(rows.filter((r) => isRecordId(r?.id))));
                             tally.set(table, { sent: unsent.get(table).length, written: 0, refused: 0, ours: 0 });
                             sayRefused(`dispatch.${key}`, table);
@@ -567,7 +566,7 @@ async function restoreRun(orgId, userId, payload, { source = null, sizeBytes = 0
                         }
                     }
                     try { imported += await landRows(table, rows); }
-                    catch (e) { console.error('backup: a table was not restored', key, causeOf(e)); errs.push(`dispatch.${key}: not restored — its records could not be read.`); }
+                    catch (e) { console.error('backup: a table was not restored', key, faultOf(e)); errs.push(`dispatch.${key}: not restored — its records could not be read.`); }
                     if (unlinkedIds.length || strayIds.length || followedIds.length) {
                         const written = new Set(restored.get(table) || []);
                         const n = unlinkedIds.filter((id) => written.has(id)).length;
@@ -634,14 +633,14 @@ async function restoreRun(orgId, userId, payload, { source = null, sizeBytes = 0
                 if (swept.timeOffTypesOff) notes.push(`${swept.timeOffTypesOff} time-off entr${swept.timeOffTypesOff === 1 ? 'y has a reason' : 'ies have a reason'} your list no longer has — each shows as "Unlisted type" until its reason is changed.`);
                 if (swept.failed.length) errs.push(`links: not checked on ${swept.failed.join(', ')} — the restore stands, those links as the file had them.`);
                 if (swept.shelfFailed) errs.push('equipment: the units whose holder was cleared could not be marked available — they show as checked out to no one. Set them to Available in Settings → Dispatch → Vehicles & equipment.');
-            } catch (e) { console.error('backup: the restored links could not be checked:', causeOf(e)); errs.push('links: not checked — the restore stands, each link as the file had it.'); }
+            } catch (e) { console.error('backup: the restored links could not be checked:', faultOf(e)); errs.push('links: not checked — the restore stands, each link as the file had it.'); }
             const visitsBack = (restored.get(dispatchPlanVisits) || []).length;
             if (visitsBack) notes.push(`${visitsBack} plan visit${visitsBack === 1 ? ' is' : 's are'} skipped or deferred again, as in the backup — check Service due.`);
             // What names a record merged into another since the backup names that one now (state §0.435; Jeff, 15 Dec, Q83).
             let merged = { followed: 0, atTop: 0, failed: true };
             const hadAccount = new Set([ents.contacts, ents.opportunities].flatMap((rows) => (Array.isArray(rows) ? rows : []).filter((r) => r?.accountId).map((r) => r.id)));
             try { merged = await followMerged(orgId, restored, hadAccount); }
-            catch (e) { console.warn('backup: links to merged records could not be moved:', e?.cause?.message || e?.message); }
+            catch (e) { console.warn('backup: links to merged records could not be moved:', faultOf(e)); }
             if (merged.failed) {
                 errs.push('links: those to a record merged into another since were not all moved — the restore stands. Open the restored records and pick the one it was merged into.');
             }
@@ -667,7 +666,7 @@ async function restoreRun(orgId, userId, payload, { source = null, sizeBytes = 0
                     const said = restoredLevelsWords(levelsOff);
                     if (said) notes.push(said);
                 } catch (e) {
-                    console.warn('backup: the restored licence levels could not be checked:', e?.cause?.message || e?.message);
+                    console.warn('backup: the restored licence levels could not be checked:', faultOf(e));
                     errs.push('licence levels: not checked — the restore stands, each level as the file had it.');
                 }
             }
@@ -691,7 +690,7 @@ async function restoreRun(orgId, userId, payload, { source = null, sizeBytes = 0
                     if (stagesOff) notes.push(stagesOffWords(stagesOff));
                     if (pipelinesOff) notes.push(pipelinesOffWords(pipelinesOff));
                 } catch (e) {
-                    console.warn('backup: the restored deals\' stages could not be checked:', e?.cause?.message || e?.message);
+                    console.warn('backup: the restored deals\' stages could not be checked:', faultOf(e));
                     errs.push('deals: their stages and pipelines were not checked — the restore stands, each as the file had it.');
                 }
             }
@@ -700,7 +699,7 @@ async function restoreRun(orgId, userId, payload, { source = null, sizeBytes = 0
             ownersOffCount = owners.cleared;
             if (ownersOffCount) notes.push(ownersOffWords(ownersOffCount));
             if (owners.failed.length) errs.push(`owners: not checked on ${owners.failed.join(', ')} — the restore stands, each owner there as the file had it.`);
-            const renamed = await ownersRenamed(orgId, restored, filedMembers).catch((e) => { console.warn('backup: the renamed members could not be read:', causeOf(e)); return { moved: 0, failed: ['each record'] }; });
+            const renamed = await ownersRenamed(orgId, restored, filedMembers).catch((e) => { console.warn('backup: the renamed members could not be read:', faultOf(e)); return { moved: 0, failed: ['each record'] }; });
             if (renamed.moved) notes.push(`${renamed.moved} restored record${renamed.moved === 1 ? ' of a renamed member carries' : 's of renamed members carry'} the new name.`);
             if (renamed.failed.length) errs.push(`owners: not checked on ${renamed.failed.join(', ')} for a renamed member's old name — the restore stands; it may still show there.`);
             // The members it brought back, by name: each inactive, with no sign-in (revision 1).
@@ -725,7 +724,7 @@ async function restoreRun(orgId, userId, payload, { source = null, sizeBytes = 0
             // (restoredDeal), and the org's deals are scored on its model as stored. A failure leaves them for the
             // nightly pass and says so.
             try { await scoreOrgDeals(orgId, { train: false }); }
-            catch (e) { console.warn('backup: the restored deals could not be scored:', causeOf(e)); errs.push(SCORES_WAIT_WORDS); }
+            catch (e) { console.warn('backup: the restored deals could not be scored:', faultOf(e)); errs.push(SCORES_WAIT_WORDS); }
             clock.until = startedAt + RESTORE_END_MS;   // the restore's own record
 
             // Settle the restore's own row, written 'running' before its first insert (state §0.340, revision 7): ready, or
@@ -735,7 +734,7 @@ async function restoreRun(orgId, userId, payload, { source = null, sizeBytes = 0
                 await db.update(backups)
                     .set({ status: errs.length ? (imported === 0 ? 'failed' : 'partial') : 'ready', recordCount: imported, durationMs: Date.now() - startMs })
                     .where(and(eq(backups.id, snapId), eq(backups.orgId, orgId)));
-            } catch (e) { console.warn('backup: the restore\'s row could not be settled:', e?.cause?.message || e?.message); }
+            } catch (e) { console.warn('backup: the restore\'s row could not be settled:', faultOf(e)); }
             // A restore writes rows into every table it names — the most consequential
             // write an Admin can make, and the one the log must carry (§0.143).
             // The links it cleared and the rows it left are the log's too (§0.143), not only the answer's.
@@ -792,7 +791,7 @@ async function restoreRun(orgId, userId, payload, { source = null, sizeBytes = 0
         clock.until = startedAt + RESTORE_END_MS;
         // A restore that threw is settled 'failed', never left 'running' (which the list reads as failed after 15 minutes).
         try { await db.update(backups).set({ status: 'failed', durationMs: Date.now() - startMs }).where(and(eq(backups.id, snapId), eq(backups.orgId, orgId))); }
-        catch (f) { console.warn('backup: the restore\'s row could not be marked failed:', f?.message); }
+        catch (f) { console.warn('backup: the restore\'s row could not be marked failed:', faultOf(f)); }
         throw e;
     }
 }
@@ -862,7 +861,7 @@ export const handler = async (event) => {
             let names = new Map();
             try {
                 for (const m of await memberNamesOf(orgId)) { if (m.clerkUserId) names.set(m.clerkUserId, m.name); names.set(m.id, m.name); }
-            } catch (e) { names = new Map(); console.warn('backup: the makers\' names could not be read:', e?.message); }
+            } catch (e) { names = new Map(); console.warn('backup: the makers\' names could not be read:', faultOf(e)); }
             const sources = new Map();
             const importIds = rows.filter((r) => r.type === 'import').map((r) => r.id);
             if (importIds.length) {
@@ -870,7 +869,7 @@ export const handler = async (event) => {
                     const said = await db.select({ entityId: auditLog.entityId, entityName: auditLog.entityName }).from(auditLog)
                         .where(and(eq(auditLog.orgId, orgId), eq(auditLog.action, 'backup.restored'), inArray(auditLog.entityId, importIds)));
                     for (const a of said) sources.set(a.entityId, sourceOfName(a.entityName));
-                } catch (e) { console.warn('backup: the restores\' sources could not be read:', e?.message); }
+                } catch (e) { console.warn('backup: the restores\' sources could not be read:', faultOf(e)); }
             }
             const stored = schedRows[0] || null;
             const shown = stored ? Object.fromEntries(SCHEDULE_FIELDS.map((k) => [k, stored[k] ?? null])) : { ...DEFAULT_SCHEDULE };
@@ -962,8 +961,6 @@ export const handler = async (event) => {
         return { statusCode: 405, headers, body: JSON.stringify({ error: 'Method not allowed' }) };
 
     } catch (err) {
-        console.error('Backup error:', err.message);
-        console.error('Backup error stack:', err.stack);
         return { statusCode: 500, headers, body: serverErrorBody(err, 'backup') };
     }
 };

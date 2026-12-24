@@ -9,6 +9,7 @@
 import { stampTriggerError } from './_heartbeat.mjs';
 import { signTrigger, JOB_TRIGGERS, backgroundPathOf } from './_jobTrigger.mjs';
 import { jobsEnabled, siteKey } from '../../src/utils/jobHealth.js';
+import { faultOf } from './_faults.mjs';
 
 /**
  * @param {string} job  a key of JOB_TRIGGERS ('backup-runs', 'export-schedule-runs', 'pipeline-alerts' — state §0.348)
@@ -24,7 +25,7 @@ export async function dispatchJob(job, { env = process.env, fetchFn = fetch, now
     const site = siteKey(env);
     const stamp = async (words) => {
         try { await stampTriggerError(site, job, now, words); }
-        catch (e) { console.error(`${job}@${site}: the trigger's error stamp failed —`, e?.message); }
+        catch (e) { console.error(`${job}@${site}: the trigger's error stamp failed —`, faultOf(e)); }
     };
     const notStarted = async (why) => {
         const error = `The background run was not started: ${why}`;

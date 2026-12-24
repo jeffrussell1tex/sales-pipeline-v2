@@ -15,6 +15,7 @@ import { eq, and, asc } from 'drizzle-orm';
 import { verifyAuth, requireRole } from './auth.mjs';
 import { encrypt } from './crypto.mjs';
 import { serverErrorBody, writeAudit, getCallerName } from './_lib.mjs';
+import { faultOf } from './_faults.mjs';
 import { invalidateAuditStream, sendTestEvent } from './_auditStream.mjs';
 import { isRecordId } from './_inputs.mjs';   // an id that is an id, values their columns hold (state §0.419)
 import {
@@ -40,7 +41,7 @@ const bodyOf = (event) => {
 // 503 for the same reason and so does this.
 const sealed = (secret) => {
     try { return { ciphertext: encrypt(secret) }; }
-    catch (err) { console.error('[audit-stream] encrypt failed:', err?.message); return { error: json(503, { error: 'Key encryption is not available. Contact your administrator.' }) }; }
+    catch (err) { console.error('[audit-stream] encrypt failed:', faultOf(err)); return { error: json(503, { error: 'Key encryption is not available. Contact your administrator.' }) }; }
 };
 
 export const handler = async (event) => {

@@ -13,6 +13,7 @@ import { decideOwner, ownerReads, rowsRefusal, ambiguousWords, importBlankOf } f
 import { streamAudit } from './_auditStream.mjs';
 // One name per member of an org (state §0.196) — the pure rule the screens share.
 import { firstFreeName, numbered } from '../../src/utils/memberName.js';
+import { faultOf } from './_faults.mjs';
 
 // Browser origins allowed to call the API. Kept in sync with the Clerk
 // authorizedParties list in auth.mjs. Exported for the CORS follow-up; any
@@ -42,12 +43,12 @@ export async function ownIdTaken(table, id, orgId) {
     return !!row;
 }
 
-// Standardized 500 body: logs the real error server-side with a correlation id
+// Standardized 500 body: logs what failed (faultOf — never a record's values, state §0.449) with a correlation id
 // and returns ONLY a generic message + that id to the client, so DB driver text
 // and stack traces never leak. Returns the JSON string for use as a 500 body.
 export function serverErrorBody(err, label = 'function') {
     const requestId = randomUUID();
-    console.error(`[${label}] error ${requestId}:`, err?.message, err?.stack);
+    console.error(`[${label}] error ${requestId}:`, faultOf(err));
     return JSON.stringify({ error: 'Internal server error', requestId });
 }
 
@@ -82,9 +83,6 @@ export const profileWith = (keys) => sql`(case when jsonb_typeof(${users.profile
 // eighteen calls left the log to draw the id). None on a failed read — the row is written all the same.
 const auditName = async (orgId, { userId = null, userName }) => (userName !== undefined ? userName : userId ? await getCallerName(userId, orgId) : null);
 
-// A failed statement's message lists its parameters, a person's address among them: its code alone is logged (state §0.416).
-const codeOf = (e) => e?.cause?.code ?? e?.code ?? '';
-
 // Best-effort audit-log writer shared by entity endpoints. Never throws —
 // an audit failure must not fail (or roll back the visibility of) the
 // operation being audited; it is logged server-side instead.
@@ -106,7 +104,7 @@ export async function writeAudit(orgId, { action, entityType, entityId, entityNa
         }).returning();
         await streamAudit(orgId, row, { started });
     } catch (e) {
-        console.warn('writeAudit error:', codeOf(e));
+        console.warn('writeAudit error:', faultOf(e));
     }
 }
 
@@ -120,7 +118,7 @@ export async function writeAudits(orgId, userId, list) {
         const rows = await db.insert(auditLog).values(due.map((f) => auditValues(orgId, { ...f, userId, userName }))).returning();
         await streamAudit(orgId, rows);
     } catch (e) {
-        console.warn('writeAudits error:', codeOf(e));
+        console.warn('writeAudits error:', faultOf(e));
     }
 }
 
@@ -243,7 +241,7 @@ export async function getCallerName(clerkUserId, orgId, opts) {
     try {
         return (await resolveCaller(clerkUserId, orgId, opts)).name;
     } catch (e) {
-        console.warn('getCallerName: the caller could not be read:', e.message);
+        console.warn('getCallerName: the caller could not be read:', faultOf(e));
         return null;
     }
 }
@@ -868,7 +866,7 @@ export async function ensureRosterRow({ clerkUserId, orgId, clerkUser, orgRole }
                 const { createClerkClient } = await import('@clerk/backend');
                 cu = await createClerkClient({ secretKey: process.env.CLERK_SECRET_KEY }).users.getUser(clerkUserId);
             } catch (e) {
-                console.warn('_lib.ensureRosterRow: Clerk could not be read:', e.message);
+                console.warn('_lib.ensureRosterRow: Clerk could not be read:', faultOf(e));
                 return null;
             }
         }
@@ -902,7 +900,7 @@ export async function ensureRosterRow({ clerkUserId, orgId, clerkUser, orgRole }
         const [raced] = await db.select().from(users).where(and(eq(users.clerkUserId, clerkUserId), eq(users.orgId, orgId)));
         return raced || null;
     } catch (e) {
-        console.warn('_lib.ensureRosterRow:', e.message);
+        console.warn('_lib.ensureRosterRow:', faultOf(e));
         throw e;
     }
 }

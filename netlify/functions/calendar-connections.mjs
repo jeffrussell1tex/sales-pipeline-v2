@@ -155,7 +155,6 @@ export const handler = async (event) => {
 
         return { statusCode: 405, headers, body: JSON.stringify({ error: 'Method not allowed' }) };
     } catch (err) {
-        console.error('calendar-connections error:', err.message);
         return { statusCode: 500, headers, body: serverErrorBody(err, 'calendar-connections') };
     }
 };

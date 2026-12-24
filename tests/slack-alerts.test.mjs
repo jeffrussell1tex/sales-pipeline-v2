@@ -109,7 +109,7 @@ test('the deal save posts the events the moment a stage changes, naming who move
     // The owner read for it is a label after the save has landed: its own catch, "—" on a failure (state §0.307; guide §18b138 rule 3).
     // A deal with no owner reads no row and is "Unassigned" by the one rule — never the name it carries.
     assert.ok(s.includes('async function repLabelOf(deal, orgId) {\n    if (!deal?.ownerId) return ownerLabel(deal, null, orgId);\n    try {'), 'REGRESSION: a deal with no owner posted the name it carries');
-    assert.ok(s.includes("    try { return ownerLabel(deal, await dealOwnerRow(deal.ownerId, orgId), orgId); }\n    catch (err) { console.error('slack rep: the deal\\'s owner could not be read:', err.message); return '—'; }"), 'the read keeps its own catch');
+    assert.ok(s.includes("    try { return ownerLabel(deal, await dealOwnerRow(deal.ownerId, orgId), orgId); }\n    catch (err) { console.error('slack rep: the deal\\'s owner could not be read:', faultOf(err)); return '—'; }"), 'the read keeps its own catch');
     // The mover is the caller's member name, or Someone — never the deal's rep (§0.305): with no name known, the rep was said to have moved it.
     const slack = read('netlify/functions/send-slack.mjs');
     assert.ok(slack.includes("const ctx = { mover: mover || 'Someone',   // the caller's member name") && !/mover:\s*mover\s*\|\|\s*after\?\.salesRep/.test(slack), 'REGRESSION: the deal\'s rep named as the mover');

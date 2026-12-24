@@ -24,6 +24,7 @@ import { verifyAuth, requireWrite, isAdmin } from './auth.mjs';
 import { crmReadScope, isAppRole } from '../../src/utils/roles.js';
 import { isRecordId, fitRefusal } from './_inputs.mjs';   // an id that is an id, values their columns hold (state §0.419)
 import { serverErrorBody, auditAs, getCallerName } from './_lib.mjs';
+import { faultOf } from './_faults.mjs';
 import { ownIdTaken } from './_lib.mjs';   // a create's taken id, this org's (state §0.261)
 import { cleanDelivery, deliverySummary } from '../../src/utils/reportDelivery.js';
 import { noAddresses, TEMPLATE_NOT_SENT } from '../../src/utils/reportDelivery.js';
@@ -82,7 +83,7 @@ const makersNamed = async (rows, orgId) => {
     try {
         roster = await db.select({ clerkUserId: users.clerkUserId, name: users.name }).from(users).where(eq(users.orgId, orgId));
     } catch (e) {
-        console.warn('saved-reports makers:', e.message);
+        console.warn('saved-reports makers:', faultOf(e));
         return rows;
     }
     return namedByMaker(rows, roster);
@@ -256,7 +257,6 @@ export const handler = async (event) => {
 
         return { statusCode: 405, headers, body: JSON.stringify({ error: 'Method not allowed' }) };
     } catch (err) {
-        console.error('saved-reports error:', err.message);
         return { statusCode: 500, headers, body: serverErrorBody(err, 'saved-reports') };
     }
 };

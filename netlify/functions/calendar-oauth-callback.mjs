@@ -22,6 +22,7 @@ import { neon } from '@netlify/neon';
 import { encrypt } from './crypto.mjs';
 import { calendarReturnUrl } from '../../src/utils/calendarReturn.js';
 import { verifyState, peekState, stateSecret, cookieFrom, clearNonceCookie } from './_oauthState.mjs';
+import { faultOf, codeIn } from './_faults.mjs';
 
 // Use raw SQL to avoid Drizzle ORM cold-start issues in redirect callbacks
 function getDb() {
@@ -76,8 +77,7 @@ async function exchangeCodeForTokens(provider, code) {
     });
 
     if (!res.ok) {
-        const body = await res.text();
-        throw new Error(`Token exchange failed for ${provider}: ${body}`);
+        throw Object.assign(new Error(`Token exchange failed for ${provider}`), { status: res.status, code: codeIn(await res.text()) });
     }
 
     return res.json(); // { access_token, refresh_token, token_type, expires_in, ... }
@@ -115,7 +115,7 @@ export const handler = async (event) => {
 
     // Provider denied access
     if (error) {
-        console.error('OAuth provider returned error:', error);
+        console.error('OAuth provider returned error:', faultOf({ code: error }));   // from the address bar: its code alone
         return back('error', 'provider_denied');
     }
 
@@ -223,7 +223,7 @@ export const handler = async (event) => {
         return back('success');
 
     } catch (err) {
-        console.error('calendar-oauth-callback error:', err.message);
+        console.error('calendar-oauth-callback error:', faultOf(err));
         return back('error', 'server_error');
     }
 };

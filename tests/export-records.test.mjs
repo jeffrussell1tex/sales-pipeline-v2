@@ -306,7 +306,7 @@ test('RUNS: the POST refuses a body naming the run and a format it does not make
     // The GET names each maker; a failed name read still answers the runs, drawn "Not known" (the review: it was a 500
     // that emptied the page's schedules, runs and requests).
     order(s, '            let shown = rows;',
-        "            try { shown = await runsNamed(rows, orgId); } catch (e) { console.warn('export-runs: the makers could not be named:', e.message); }",
+        "            try { shown = await runsNamed(rows, orgId); } catch (e) { console.warn('export-runs: the makers could not be named:', faultOf(e)); }",
         '            return { statusCode: 200, headers: HEADERS, body: JSON.stringify({ runs: shown }) };');
     assert.ok(!s.includes('runs: await runsNamed('), 'REGRESSION: the name read awaited inside the answer');
     const ui = read('src/Tabs/settings/data/ExportDetail.jsx');

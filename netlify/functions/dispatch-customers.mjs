@@ -255,7 +255,6 @@ export const handler = async (event) => {
     // A read that fails is this handler's 500, in our words (state §0.439): it threw past it, before the try.
     let techScope = null;
     try { if (gate.access === 'tech') techScope = await techScopeOf(orgId, auth.userId); } catch (err) {
-        console.error('dispatch-customers error:', err.message);
         return { statusCode: 500, headers, body: serverErrorBody(err, 'dispatch-customers') };
     }
     if (gate.access === 'tech' && !techScope) {
@@ -488,7 +487,6 @@ export const handler = async (event) => {
         return { statusCode: 405, headers, body: JSON.stringify({ error: 'Method not allowed' }) };
 
     } catch (err) {
-        console.error('dispatch-customers error:', err.message);
         return { statusCode: 500, headers, body: serverErrorBody(err, 'dispatch-customers') };
     }
 };

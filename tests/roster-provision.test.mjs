@@ -22,7 +22,7 @@ test('ensureRosterRow: our id, the Clerk id in its column, a rep\'s role but for
     assert.ok(s.includes('export async function ensureRosterRow({ clerkUserId, orgId, clerkUser, orgRole } = {}) {'));
     assert.ok(s.includes('        if (byId) return byId;'), 'an existing row by Clerk id is returned untouched');
     assert.ok(s.includes('            if (byEmail) return byEmail.clerkUserId ? null : byEmail;'), 'an invited (unlinked) row by email is returned, not duplicated, not linked here — one linked to another identity is never handed over (§0.173)');
-    const fn = s.slice(s.indexOf('export async function ensureRosterRow('), s.indexOf("console.warn('_lib.ensureRosterRow:', e.message);"));
+    const fn = s.slice(s.indexOf('export async function ensureRosterRow('), s.indexOf("console.warn('_lib.ensureRosterRow:', faultOf(e));"));
     assert.ok(!/publicMetadata/.test(fn), 'REGRESSION (§0.163): a new row takes Clerk\'s user-level role again — an Admin of one org carried into the next');
     assert.ok(s.includes("        let role = 'User';"), 'a new row is a rep');
     assert.ok(s.includes("        if (orgRole === 'org:admin') {"), 'the one bootstrap: the org\'s Clerk admin, from the verified token');
@@ -32,8 +32,8 @@ test('ensureRosterRow: our id, the Clerk id in its column, a rep\'s role but for
     assert.ok(s.includes("            active: true, profile: { status: 'Active', userType: role }, updatedAt: new Date(),"), 'the shape users-sync.mjs creates');
     assert.ok(s.includes('        }).onConflictDoNothing().returning();'), 'a race on the per-org unique index is not an error');
     assert.ok(s.includes('        invalidateRoster(orgId);'), 'the cached views of the users table are dropped (a "no roster row" answer among them until §0.295)');
-    assert.ok(s.includes("        console.warn('_lib.ensureRosterRow:', e.message);\n        throw e;\n"), 'REGRESSION (§0.292): a failed roster read is a caller with no profile');
-    assert.ok(s.includes("                console.warn('_lib.ensureRosterRow: Clerk could not be read:', e.message);\n                return null;"), 'Clerk unreadable: no row made of nothing read');
+    assert.ok(s.includes("        console.warn('_lib.ensureRosterRow:', faultOf(e));\n        throw e;\n"), 'REGRESSION (§0.292): a failed roster read is a caller with no profile');
+    assert.ok(s.includes("                console.warn('_lib.ensureRosterRow: Clerk could not be read:', faultOf(e));\n                return null;"), 'Clerk unreadable: no row made of nothing read');
 });
 
 test('the self-profile GET provisions when nothing matched; the request function provisions an unrostered requester', () => {

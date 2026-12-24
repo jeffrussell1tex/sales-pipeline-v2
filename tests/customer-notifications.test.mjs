@@ -134,7 +134,7 @@ test('_customerNotify: the token is random and issued once, SMS without credenti
     assert.ok(s.includes("else if (!smsConfigured()) entry(type, 'sms', to, false, { error: 'SMS not configured on this site' });"));
     assert.ok(s.includes('.where(and(eq(dispatchCustomers.id, after.customerId), eq(dispatchCustomers.orgId, orgId)));'), 'the customer by org');
     assert.ok(s.includes('.where(and(eq(dispatchTechnicians.id, after.assignedTechId), eq(dispatchTechnicians.orgId, orgId)))'), 'the technician by org');
-    assert.ok(s.includes("console.error('customer-notify:', err.message);"), 'a failure is logged and the dispatcher\'s save still succeeds');
+    assert.ok(s.includes("console.error('customer-notify:', faultOf(err));"), 'a failure is logged and the dispatcher\'s save still succeeds');
     assert.ok(!s.includes('throw '), 'never throws');
 });
 

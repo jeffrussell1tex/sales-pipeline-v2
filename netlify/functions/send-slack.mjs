@@ -471,7 +471,7 @@ async function postTest(webhookUrl, orgName) {
         await sendSlack({ webhookUrl, ...slackTemplates.test({ orgName }) });
         return null;
     } catch (e) {
-        console.error('send-slack: the test was not confirmed:', e.message);
+        console.error('send-slack: the test was not confirmed:', faultOf(e));
         if (e?.status === 429) return answer(424, 'Slack is taking no more messages for the moment (429). Wait a minute and send the test again.');
         if (outcomeOfSend(e) === 'refused') return answer(424, `Slack refused the message (${e.status}). Check that the webhook is still active in Slack.`);
         return answer(504, 'Slack did not confirm the message.');
@@ -524,7 +524,6 @@ export const handler = async (event) => {
 
         return { statusCode: 200, headers: HEADERS, body: JSON.stringify({ success: true }) };
     } catch (err) {
-        console.error('send-slack handler error:', faultOf(err));
         return { statusCode: 500, headers: HEADERS, body: serverErrorBody(err, 'send-slack') };
     }
 };

@@ -395,7 +395,6 @@ export const handler = async (event) => {
     } catch (err) {
         const amb = ambiguousOwnerResponse(err, headers);
         if (amb) return amb;
-        console.error('Contacts error:', err.message);
         return { statusCode: 500, headers, body: serverErrorBody(err, 'contacts') };
     }
 };

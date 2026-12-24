@@ -69,6 +69,7 @@ import { isOpenDeal }                                 from '../../src/utils/stag
 // Each member's own hour and day (state §0.424, guide §18b238).
 import { dueDayOf }                                   from '../../src/utils/localHour.js';
 import { calendarDays, dayInZone }                    from '../../src/utils/dateLocal.js';
+import { faultOf } from './_faults.mjs';
 
 const DEDUP_DAYS = 7;
 export const ALERTS_JOB = 'pipeline-alerts';
@@ -119,13 +120,13 @@ async function trySendSms(to, body, label) {
         const phone = normalizePhone(to);
         if (!phone) { console.warn(`pipeline-alerts SMS: invalid phone for ${label}`); return 'failed'; }
         await sendSms({ to: phone, body, signal: AbortSignal.timeout(SMS_TIMEOUT_MS) });
-        console.log(`SMS sent → ${phone} (${label})`);
+        console.log(`SMS sent (${label})`);
         return 'sent';
     } catch (err) {
         // How it ended, by the one reader (sendOutcome.js): refused (a 4xx, or no service here) — known not sent; any other
         // throw — no answer in time, a 5xx, a dropped connection — may have gone (the review of §0.348).
         const unknown = outcomeOfSend(err) === 'unknown';
-        console.error(`pipeline-alerts SMS ${unknown ? 'may have gone' : 'not sent'} (${label}):`, err.message);
+        console.error(`pipeline-alerts SMS ${unknown ? 'may have gone' : 'not sent'} (${label}):`, faultOf(err));
         return unknown ? 'unknown' : 'failed';
     }
 }
@@ -194,7 +195,7 @@ async function logAlert(orgId, repName, actionType, opp, signal, run = null) {
             dismissedAt:   new Date(),
         });
     } catch (err) {
-        console.error('pipeline-alerts: logAlert failed:', err.message);
+        console.error('pipeline-alerts: logAlert failed:', faultOf(err));
         if (run) run.unrecorded++;
     }
 }
@@ -423,7 +424,7 @@ async function mailMember(msg, run) {
     catch (err) {
         if (err.notSent || err.status === 429 || outcomeOfSend(err) !== 'refused') throw err;
         run.emailsRefused++;
-        console.error('pipeline-alerts: a member\'s email was refused —', err.message);
+        console.error('pipeline-alerts: a member\'s email was refused —', faultOf(err));
         return false;
     }
 }
@@ -448,15 +449,15 @@ async function sendDealAlert(it, run) {
             const { daysSilent } = it;
             try {
                 await mailRep(emailTemplates.dealSilent({ orgId, repName, dealName: name, account: opp.account, arr, stage: opp.stage, daysSilent, opportunityId: opp.id }));
-                await textRep(smsTemplates.dealSilent({ opportunityId: opp.id, orgId, dealName: name, daysSilent }), `dealSilent/${repName}`);
+                await textRep(smsTemplates.dealSilent({ opportunityId: opp.id, orgId, dealName: name, daysSilent }), `dealSilent/${opp.id}`);
                 await logAlert(orgId, repName, 'stale', opp, `No activity in ${daysSilent} days`, run);
                 await sendSlackToOrg(orgId, slackTemplates.dealSilent({ opportunityId: opp.id, orgId, repName, dealName: name, account: opp.account, arr, stage: opp.stage, daysSilent }), 'dealSilent');
                 await dispatchAutomations(orgId, 'opportunity.silent', dealEventData(opp, { days_silent: daysSilent }), { deadline: run.orgEnd - followMs(it), clock: run.clock, rules: run.orgRules });
-                console.log(`dealSilent → ${repUser.email} (${name}, ${daysSilent}d)`);
+                console.log(`dealSilent → ${repUser.id} (${opp.id})`);
                 await mailManager(emailTemplates.managerDealAlert({ orgId, managerName: manager?.name, repName, dealName: name, account: opp.account, arr, stage: opp.stage, alertType: 'silent', detail: `No activity in ${daysSilent} days`, opportunityId: opp.id }));
-                await textManager(smsTemplates.managerDealAlert({ opportunityId: opp.id, orgId, repName, dealName: name, alertType: 'silent' }), `managerAlert-silent/${manager?.name}`);
+                await textManager(smsTemplates.managerDealAlert({ opportunityId: opp.id, orgId, repName, dealName: name, alertType: 'silent' }), `managerAlert-silent/${opp.id}`);
             } catch (err) {
-                console.error(`dealSilent error (${name}):`, err.message);
+                console.error(`dealSilent error (${opp.id}):`, faultOf(err));
             }
             return;
         }
@@ -464,15 +465,15 @@ async function sendDealAlert(it, run) {
             const { daysInStage } = it;
             try {
                 await mailRep(emailTemplates.dealStuck({ orgId, repName, dealName: name, account: opp.account, arr, stage: opp.stage, daysInStage, avgDays: avgForStage, opportunityId: opp.id }));
-                await textRep(smsTemplates.dealStuck({ opportunityId: opp.id, orgId, dealName: name, stage: opp.stage, daysInStage }), `dealStuck/${repName}`);
+                await textRep(smsTemplates.dealStuck({ opportunityId: opp.id, orgId, dealName: name, stage: opp.stage, daysInStage }), `dealStuck/${opp.id}`);
                 await logAlert(orgId, repName, 'stuck', opp, `${daysInStage} days in ${opp.stage}${avgForStage ? ` (avg ${avgForStage}d)` : ''}`, run);
                 await sendSlackToOrg(orgId, slackTemplates.dealStuck({ opportunityId: opp.id, orgId, repName, dealName: name, account: opp.account, arr, stage: opp.stage, daysInStage, avgDays: avgForStage }), 'dealStuck');
                 await dispatchAutomations(orgId, 'opportunity.stuck', dealEventData(opp, { days_in_stage: daysInStage, avg_days_in_stage: avgForStage }), { deadline: run.orgEnd - followMs(it), clock: run.clock, rules: run.orgRules });
-                console.log(`dealStuck → ${repUser.email} (${name}, ${daysInStage}d)`);
+                console.log(`dealStuck → ${repUser.id} (${opp.id})`);
                 await mailManager(emailTemplates.managerDealAlert({ orgId, managerName: manager?.name, repName, dealName: name, account: opp.account, arr, stage: opp.stage, alertType: 'stuck', detail: `${daysInStage} days in ${opp.stage}${avgForStage ? ` (avg ${avgForStage}d)` : ''}`, opportunityId: opp.id }));
-                await textManager(smsTemplates.managerDealAlert({ opportunityId: opp.id, orgId, repName, dealName: name, alertType: 'stuck' }), `managerAlert-stuck/${manager?.name}`);
+                await textManager(smsTemplates.managerDealAlert({ opportunityId: opp.id, orgId, repName, dealName: name, alertType: 'stuck' }), `managerAlert-stuck/${opp.id}`);
             } catch (err) {
-                console.error(`dealStuck error (${name}):`, err.message);
+                console.error(`dealStuck error (${opp.id}):`, faultOf(err));
             }
             return;
         }
@@ -480,15 +481,15 @@ async function sendDealAlert(it, run) {
             const { daysLapsed } = it;
             try {
                 await mailRep(emailTemplates.closeDateLapsed({ orgId, repName, dealName: name, account: opp.account, arr, stage: opp.stage, daysLapsed, originalCloseDate: opp.forecastedCloseDate, opportunityId: opp.id }));
-                await textRep(smsTemplates.closeDateLapsed({ opportunityId: opp.id, orgId, dealName: name, daysLapsed }), `closeLapsed/${repName}`);
+                await textRep(smsTemplates.closeDateLapsed({ opportunityId: opp.id, orgId, dealName: name, daysLapsed }), `closeLapsed/${opp.id}`);
                 await logAlert(orgId, repName, 'lapsed', opp, `Close date ${opp.forecastedCloseDate} passed ${daysLapsed} days ago`, run);
                 await sendSlackToOrg(orgId, slackTemplates.closeDateLapsed({ opportunityId: opp.id, orgId, repName, dealName: name, account: opp.account, arr, stage: opp.stage, daysLapsed, originalCloseDate: opp.forecastedCloseDate }), 'closeLapsed');
                 await dispatchAutomations(orgId, 'opportunity.close_lapsed', dealEventData(opp, { days_lapsed: daysLapsed }), { deadline: run.orgEnd - followMs(it), clock: run.clock, rules: run.orgRules });
-                console.log(`closeLapsed → ${repUser.email} (${name}, ${daysLapsed}d overdue)`);
+                console.log(`closeLapsed → ${repUser.id} (${opp.id})`);
                 await mailManager(emailTemplates.managerDealAlert({ orgId, managerName: manager?.name, repName, dealName: name, account: opp.account, arr, stage: opp.stage, alertType: 'lapsed', detail: `Close date ${opp.forecastedCloseDate} passed ${daysLapsed} days ago`, opportunityId: opp.id }));
-                await textManager(smsTemplates.managerDealAlert({ opportunityId: opp.id, orgId, repName, dealName: name, alertType: 'lapsed' }), `managerAlert-lapsed/${manager?.name}`);
+                await textManager(smsTemplates.managerDealAlert({ opportunityId: opp.id, orgId, repName, dealName: name, alertType: 'lapsed' }), `managerAlert-lapsed/${opp.id}`);
             } catch (err) {
-                console.error(`closeLapsed error (${name}):`, err.message);
+                console.error(`closeLapsed error (${opp.id}):`, faultOf(err));
             }
             return;
         }
@@ -498,9 +499,9 @@ async function sendDealAlert(it, run) {
                 await logAlert(orgId, repName, 'velocity', opp, `${stageCount} stages in ${createdDays} days`, run);
                 await sendSlackToOrg(orgId, slackTemplates.dealMomentum({ opportunityId: opp.id, orgId, repName, dealName: name, account: opp.account, arr, stage: opp.stage, stageCount, daysSinceCreated: createdDays }), 'dealMomentum');
                 await dispatchAutomations(orgId, 'opportunity.momentum', dealEventData(opp, { stage_count: stageCount, days_since_created: createdDays }), { deadline: run.orgEnd - followMs(it), clock: run.clock, rules: run.orgRules });
-                console.log(`dealMomentum → ${repUser.email} (${name})`);
+                console.log(`dealMomentum → ${repUser.id} (${opp.id})`);
             } catch (err) {
-                console.error(`dealMomentum error (${name}):`, err.message);
+                console.error(`dealMomentum error (${opp.id}):`, faultOf(err));
             }
             return;
         }
@@ -546,10 +547,10 @@ async function sendDealAlert(it, run) {
                 await sendSlackToOrg(orgId, slackTemplates.scoreDrop({ opportunityId: opp.id, orgId, repName, dealName: name, account: opp.account, arr, stage: opp.stage, score: winScore.score, verdict: fall.band }), 'scoreDropAlert');
                 // The trigger's key stays (saved automations keep working); `score` is the win chance, `verdict` the band.
                 await dispatchAutomations(orgId, 'opportunity.score_drop', dealEventData(opp, { score: winScore.score, verdict: 'Critical' }), { deadline: run.orgEnd - followMs(it), clock: run.clock, rules: run.orgRules });
-                console.log(`scoreDropAlert → ${repUser.email} (${name}, win chance ${winScore.score}%)`);
+                console.log(`scoreDropAlert → ${repUser.id} (${opp.id})`);
                 await mailManager(emailTemplates.managerDealAlert({ orgId, managerName: manager?.name, repName, dealName: name, account: opp.account, arr, stage: opp.stage, alertType: 'score-critical', detail: `Win chance ${winScore.score}% — ${fall.band} (the stage's usual is ${winScore.weight}%): ${fall.why}`, opportunityId: opp.id }));
             } catch (err) {
-                console.error(`scoreDropAlert error (${name}):`, err.message);
+                console.error(`scoreDropAlert error (${opp.id}):`, faultOf(err));
             }
             return;
         }
@@ -576,9 +577,9 @@ async function sendOverdue(it, run) {
             `Overdue ${daysOverdue} day${daysOverdue === 1 ? '' : 's'} (due ${task.dueDate})`, run);
         await dispatchAutomations(orgId, 'task.overdue', taskEventData(task, { days_overdue: daysOverdue }), { deadline: run.orgEnd, clock: run.clock, rules: run.orgRules });
         run.overdueFired++;
-        console.log(`taskOverdue → rule (${task.title}, ${daysOverdue}d, ${assignee.name})`);
+        console.log(`taskOverdue → rule (${task.id})`);
     } catch (err) {
-        console.error(`taskOverdue error (${task.title}):`, err.message);
+        console.error(`taskOverdue error (${task.id}):`, faultOf(err));
     }
 }
 
@@ -590,7 +591,7 @@ async function sendRenewal(it, run) {
         if (await mailMember({ to: u.email, ...emailTemplates.agreementRenewal({ orgId, recipientName: u.name, ...detail }) }, run)) run.renewalsSent++;
         await logAlert(orgId, u.name, 'renewal', asOpp, signal, run);
     } catch (err) {
-        console.error(`agreementRenewal error (${cust.name}):`, err.message);
+        console.error(`agreementRenewal error (${cust.id}):`, faultOf(err));
     }
 }
 
@@ -632,7 +633,7 @@ async function alertOrg(orgId, run, snap) {
     const roster = rosterOf(orgId, orgUsers);
 
     const items = [];
-    const section = (failed, plan) => { if (failed.has(orgId)) return; try { items.push(...plan()); } catch (err) { failed.add(orgId); console.error(`pipeline-alerts: a pass of ${orgId} failed —`, err.message); } };
+    const section = (failed, plan) => { if (failed.has(orgId)) return; try { items.push(...plan()); } catch (err) { failed.add(orgId); console.error(`pipeline-alerts: a pass of ${orgId} failed —`, faultOf(err)); } };
     section(run.dealOrgsFailed, () => planDeals(orgId, { opps: orgOpps, roster, avgDays: snap.avgDaysByOrg.get(orgId), actsByDeal: activitiesByDeal(orgActs), rulesOf }, run.at));
     // The rule is the switch (state §0.132): an org whose task.overdue rule went off since the first read has no overdue tasks.
     if (orgRules.some(r => r.triggerEvent === 'task.overdue')) section(run.taskOrgsFailed, () => planTasks(orgId, { tasks: orgTasks, roster, rulesOf }, run.at));
@@ -646,7 +647,7 @@ async function alertOrg(orgId, run, snap) {
             if (!run.lateByOrg.has(orgId)) {
                 if (!fits(DB_STEP_MS)) return run.outOfTime(orgId, items.slice(i));
                 try { run.lateByOrg.set(orgId, new Set(commitStagesOf({ funnelStages: await funnelInOrg(orgId) }))); }
-                catch (err) { run.lateByOrg.set(orgId, null); run.unreadOrgs.add(orgId); console.error(`pipeline-alerts: the stages of ${orgId} could not be read:`, err.message); }
+                catch (err) { run.lateByOrg.set(orgId, null); run.unreadOrgs.add(orgId); console.error(`pipeline-alerts: the stages of ${orgId} could not be read:`, faultOf(err)); }
             }
             const late = run.lateByOrg.get(orgId);
             if (!late || late.has(it.opp.stage)) continue;
@@ -702,7 +703,7 @@ export const runPipelineAlerts = async ({ now = new Date(), orgIds = null, clock
             if (orgsWithRule.size > 0) allTasks = await db.select().from(tasks).where(inArray(tasks.orgId, [...orgsWithRule]));   // assigned only once read
         } catch (err) {
             overdueUnread = true;
-            console.error('pipeline-alerts: task overdue scan failed:', err.message);
+            console.error('pipeline-alerts: task overdue scan failed:', faultOf(err));
         }
 
         // The renewal scan's reads (state §0.110): every org's customers and plans. A read that fails ends the scan: said,
@@ -714,7 +715,7 @@ export const runPipelineAlerts = async ({ now = new Date(), orgIds = null, clock
             [allCustomers, allPlans] = [customersRead, plansRead];   // both read, or neither: no renewal is judged on half
         } catch (err) {
             renewalsUnread = true;
-            console.error('pipeline-alerts: agreement renewals failed:', err.message);
+            console.error('pipeline-alerts: agreement renewals failed:', faultOf(err));
         }
 
         // The run's state: its counts, its words, the org now in its turn.
@@ -746,7 +747,7 @@ export const runPipelineAlerts = async ({ now = new Date(), orgIds = null, clock
         for (const orgId of orgsOf) {
             const roster = rosters.get(orgId);
             const items = [];
-            const section = (failed, plan) => { try { items.push(...plan()); } catch (err) { failed.add(orgId); console.error(`pipeline-alerts: a pass of ${orgId} failed —`, err.message); } };
+            const section = (failed, plan) => { try { items.push(...plan()); } catch (err) { failed.add(orgId); console.error(`pipeline-alerts: a pass of ${orgId} failed —`, faultOf(err)); } };
             section(run.dealOrgsFailed, () => planDeals(orgId, { opps: oppsByOrg.get(orgId) || [], roster, avgDays: avgDaysByOrg.get(orgId), actsByDeal, rulesOf: unpriced }, at));
             section(run.taskOrgsFailed, () => planTasks(orgId, { tasks: tasksByOrg.get(orgId) || [], roster, rulesOf: unpriced }, at));
             section(run.renewalOrgsFailed, () => planRenewals(orgId, { customers: custsByOrg.get(orgId) || [], plans: plansByOrg.get(orgId) || [], users: allUsers }, at));
@@ -770,7 +771,7 @@ export const runPipelineAlerts = async ({ now = new Date(), orgIds = null, clock
             } catch (err) {
                 // A read of the org's own rows that failed: its turn ends, said; every other org goes on.
                 run.turnOrgsFailed.add(orgId);
-                console.error(`pipeline-alerts: the turn of ${orgId} failed —`, err.message);
+                console.error(`pipeline-alerts: the turn of ${orgId} failed —`, faultOf(err));
             }
         }
 
@@ -800,8 +801,8 @@ export const runPipelineAlerts = async ({ now = new Date(), orgIds = null, clock
         return { statusCode: 200, body: JSON.stringify(body) };
 
     } catch (err) {
-        console.error('pipeline-alerts: fatal error:', err.message);
-        return { statusCode: 500, body: err.message };
+        console.error('pipeline-alerts: fatal error:', faultOf(err));
+        return { statusCode: 500, body: faultOf(err) };
     }
 };
 

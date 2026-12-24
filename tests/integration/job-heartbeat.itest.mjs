@@ -133,10 +133,11 @@ test('a run that answers 500 is on record as an error, with the body as the reas
 
 test('a run that throws is stamped as an error and STILL throws', async () => {
     const wrapped = withHeartbeat(JOB_THROW, async () => { throw new Error('kaboom'); });
-    await assert.rejects(() => onSite(SITE_A_URL, () => wrapped({}, {})), /kaboom/);
+    await assert.rejects(() => onSite(SITE_A_URL, () => wrapped({}, {})), (e) => /^Error at /.test(e.message) && !e.message.includes('kaboom'));
     const row = await rowOf(SITE_A, JOB_THROW);
     assert.equal(row.lastStatus, 'error');
-    assert.equal(row.lastError, 'kaboom');
+    assert.match(row.lastError, /^Error at /);
+    assert.ok(!row.lastError.includes('kaboom'), 'its kind and place, never its words (state §0.449)');
     assert.equal(row.errorCount, 1);
 });
 

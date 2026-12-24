@@ -180,7 +180,6 @@ export const handler = async (event) => {
 
         return reply(405, { error: 'Method not allowed' });
     } catch (err) {
-        console.error('coaching-notes error:', err.message);
         return { statusCode: 500, headers, body: serverErrorBody(err, 'coaching-notes') };
     }
 };

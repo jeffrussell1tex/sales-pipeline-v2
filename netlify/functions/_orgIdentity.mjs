@@ -18,7 +18,7 @@ export async function clerkOrgName(orgId) {
             .organizations.getOrganization({ organizationId: orgId });
         return String(org?.name || '');
     } catch (e) {
-        console.warn('orgIdentity: could not read the org name from Clerk:', e.message);
+        console.warn('orgIdentity: could not read the org name from Clerk:', faultOf(e));
         return '';
     }
 }

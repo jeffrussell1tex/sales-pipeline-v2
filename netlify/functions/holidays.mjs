@@ -1,5 +1,6 @@
 import { verifyAuth } from './auth.mjs';
 import { toLocalDay } from '../../src/utils/dateLocal.js';
+import { faultOf } from './_faults.mjs';
 
 // An entry of the service's answer this app can show (state §0.409): a public holiday with a name and a real day.
 const isHoliday = (h) => !!h && Array.isArray(h.types) && h.types.includes('Public')
@@ -38,7 +39,7 @@ export const handler = async (event) => {
     try {
         apiRes = await fetch(`https://date.nager.at/api/v3/PublicHolidays/${year}/US`, { signal: AbortSignal.timeout(8000) });   // one that never answers is the 502 below (state §0.409)
     } catch (fetchErr) {
-        console.error('holidays.mjs fetch error:', fetchErr.message);
+        console.error('holidays.mjs fetch error:', faultOf(fetchErr));
         return { statusCode: 502, headers, body: JSON.stringify({ error: 'Failed to reach holiday API' }) };
     }
 

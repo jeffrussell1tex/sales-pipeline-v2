@@ -15,6 +15,7 @@ import { and, eq, inArray, sql } from 'drizzle-orm';
 // path and the single-record path disagreeing -- which is exactly what happened.
 import { mayMutate, isAppUserId } from './_ownership.mjs';
 import { misfitOf } from '../../src/utils/columnFit.js';
+import { faultOf } from './_faults.mjs';
 
 export const BULK_CHUNK = 400;
 
@@ -124,9 +125,9 @@ export async function bulkInsert({ table, rows, orgId, budgetMs = BULK_INSERT_BU
                 return;
             }
             if (slice.length === 1) {
-                // The message is the driver's own and can carry column values: logged in full, and
-                // answered in the app's words alone (state §0.419).
-                console.error('bulkInsert row failed', slice[0]?.id, err?.message);
+                // The message is the driver's own and can carry column values: its kind and code are logged
+                // (faultOf, state §0.449), and it is answered in the app's words alone (state §0.419).
+                console.error('bulkInsert row failed', slice[0]?.id, faultOf(err));
                 failed.push({ id: slice[0]?.id ?? null, error: String(err?.cause?.code || err?.code || '') === '23505' ? 'That id is already in use.' : 'This row could not be saved.' });
                 return;
             }

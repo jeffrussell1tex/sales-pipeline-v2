@@ -3,6 +3,7 @@ import { dispatchJobs, dispatchCustomers, dispatchServiceLocations, dispatchTech
 import { eq, and } from 'drizzle-orm';
 import { placeShown } from '../../src/utils/jobAddress.js';
 import { esc, whenText, customerStatusLabel, statusLinkExpired } from '../../src/utils/customerNotifications.js';
+import { faultOf } from './_faults.mjs';
 
 // dispatch-status.mjs — the customer's public job-status page (state §0.111,
 // guide §18b35). The ONLY unauthenticated read of dispatch data in the app.
@@ -106,7 +107,7 @@ ${rows}
 <p class="foot">This page shows the current status of your visit and updates as it changes. Questions? Reply to your confirmation email or call ${esc(company)}.</p>`;
         return { statusCode: 200, headers, body: page(`${job.title || 'Service visit'} — ${company}`, body) };
     } catch (err) {
-        console.error('dispatch-status error:', err.message);
+        console.error('dispatch-status error:', faultOf(err));
         return { statusCode: 500, headers, body: page('Temporarily unavailable', '<h1>Temporarily unavailable</h1><p class="foot">Please try again in a moment.</p>') };
     }
 };

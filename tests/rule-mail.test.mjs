@@ -481,7 +481,7 @@ test('RUN R5b ENGINE §0.343 review #1: a send that never reached the mail servi
     assert.deepEqual(r.mails, [], 'nothing reached the service');
     assert.equal(r.runs[0].error, 'send_email: may have been sent to the To typed — the mail service did not confirm it');
     assert.ok(!/@|fetch failed|ECONNRESET/.test(JSON.stringify(r.runs)), 'neither the address nor the service\'s words on the run');
-    assert.ok(logged.some((l) => l.includes('Automation auto_r1 send_email failed:') && l.includes('fetch failed') && l.includes('ECONNRESET')), `the cause in the function log: ${JSON.stringify(logged)}`);
+    assert.ok(logged.some((l) => l.startsWith('Automation auto_r1 send_email failed: TypeError ECONNRESET')), `the cause in the function log: ${JSON.stringify(logged)}`);
 });
 
 test('RUN R6 WIRING §0.343: the engine says the send\'s outcome by the one rule, and keeps each failed action', () => {

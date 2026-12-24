@@ -1054,8 +1054,11 @@ test('ES-R9 the time (U11): nothing leaves the app when the mark would not fit โ
         G.execute = settles();
         const deadline = E.exportRunMs(6_000);
         const put = () => G.ops.some((o) => o.kind === 'store' && o.table === 'PutObjectCommand');
-        let r = await slotRun({ deadline, putTimeoutMs: 6_000, clock: () => (put() ? deadline - 2 * S.STORE_TIMEOUT_MS : 0) });
+        const lines = [], was = console.error; console.error = (...a) => lines.push(a.join(' '));
+        let r;
+        try { r = await slotRun({ deadline, putTimeoutMs: 6_000, clock: () => (put() ? deadline - 2 * S.STORE_TIMEOUT_MS : 0) }); } finally { console.error = was; }
         assert.equal(r.outcome, 'retrying');
+        assert.ok(lines.some((l) => /^export: org org_a: run \S+ failed \(deadline\)/.test(l)), `REGRESSION: a run out of time says no why in the log (ยง0.449): ${lines}`);
         assert.ok(!G.ops.some((o) => o.kind === 'fetch') && G.ops.some((o) => o.kind === 'store' && o.table === 'DeleteObjectCommand'), 'nothing sent, the file removed');
         assert.ok(!G.ops.some((o) => o.kind === 'update' && o.given?.mailState === 'marked'), 'never marked');
         // Marked, then no time for a mail: none tried.

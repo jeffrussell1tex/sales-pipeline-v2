@@ -38,6 +38,7 @@ import { withHeartbeat } from './_heartbeat.mjs';
 import { teamRepsOf } from './_jobRoster.mjs';
 // Who can be mailed (state §0.306): active, an address that is no placeholder.
 import { reachable } from '../../src/utils/approvalNotices.js';
+import { faultOf } from './_faults.mjs';
 
 const DEFAULT_PREFS = {
     stageChanged:        { enabled: true,  mode: 'instant' },
@@ -72,9 +73,9 @@ async function trySendSms(to, body, label) {
         const phone = normalizePhone(to);
         if (!phone) { console.warn(`digest SMS: invalid phone for ${label}`); return; }
         await sendSms({ to: phone, body, signal: AbortSignal.timeout(SMS_TIMEOUT_MS) });
-        console.log(`digest SMS sent → ${phone} (${label})`);
+        console.log(`digest SMS sent (${label})`);
     } catch (err) {
-        console.error(`digest SMS error (${label}):`, err.message);
+        console.error(`digest SMS error (${label}):`, faultOf(err));
     }
 }
 
@@ -113,7 +114,7 @@ async function sendDigest(row, kind, day, run, mail, text = null) {
     try {
         await sendEmail({ to: row.email, ...mail, signal: AbortSignal.timeout(MAIL_TIMEOUT_MS) });
     } catch (err) {
-        console.error(`digest: the ${kind} of ${row.id} was not sent —`, err.message);
+        console.error(`digest: the ${kind} of ${row.id} was not sent —`, faultOf(err));
         if (err.notSent || err.status === 429) { run.givenBack++; await giveBack(row, kind, day); }
         return;
     }
@@ -270,7 +271,7 @@ export const runDigest = async ({ now = new Date(), clock = Date.now, until = In
             } catch (err) {
                 if (err === OUT_OF_TIME) { left++; continue; }
                 membersFailed++;
-                console.error(`digest: member ${user.id} (${user.orgId}) could not be read —`, err.message);
+                console.error(`digest: member ${user.id} (${user.orgId}) could not be read —`, faultOf(err));
             }
         }
 
@@ -463,22 +464,22 @@ export const runDigest = async ({ now = new Date(), clock = Date.now, until = In
             } catch (err) {
                 if (err === OUT_OF_TIME) { left++; continue; }
                 managersFailed++;
-                console.error(`managerTeamDigest error for ${mgr.email}:`, err.message);
+                console.error(`managerTeamDigest error for ${mgr.id}:`, faultOf(err));
             }
         }
 
         const { givenBack } = run;
         if (membersFailed || managersFailed || left || givenBack) {
-            const error = `${membersFailed} member digest(s) and ${managersFailed} team digest(s) could not be read${left ? `; ${left} left for the next pass: no time` : ''}${givenBack ? `; ${givenBack} not mailed: the email service is not set up, or is busy` : ''}`;
-            console.error('digest:', error);
-            return { statusCode: 500, body: JSON.stringify({ error, membersFailed, managersFailed, left, givenBack }) };
+            const unreadWords = `${membersFailed} member digest(s) and ${managersFailed} team digest(s) could not be read${left ? `; ${left} left for the next pass: no time` : ''}${givenBack ? `; ${givenBack} not mailed: the email service is not set up, or is busy` : ''}`;
+            console.error('digest:', unreadWords);
+            return { statusCode: 500, body: JSON.stringify({ error: unreadWords, membersFailed, managersFailed, left, givenBack }) };
         }
         console.log('digest: complete');
         return { statusCode: 200, body: 'Digest complete' };
 
     } catch (err) {
-        console.error('digest error:', err.message);
-        return { statusCode: 500, body: err.message };
+        console.error('digest error:', faultOf(err));
+        return { statusCode: 500, body: faultOf(err) };
     }
 };
 

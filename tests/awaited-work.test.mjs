@@ -210,7 +210,7 @@ test('AW4 RUN §0.358: a public API read has recorded its key\'s last use when i
         let landed = 0;
         G.ops = [];
         G.rows = (op) => {
-            if (op.table === 'api_keys' && op.kind === 'update') return turns(25).then(() => { landed++; if (fails) throw new Error('connection terminated'); return []; });
+            if (op.table === 'api_keys' && op.kind === 'update') return turns(25).then(() => { landed++; if (fails) throw Object.assign(new Error('connection terminated'), { code: '57P01' }); return []; });
             return op.table === 'api_keys' ? [{ id: 'key_1', orgId: 'org_a', name: 'K', scopes: ['read'], revokedAt: null }] : [{ total: 0 }];
         };
         console.error = (...w) => logged.push(w.join(' '));
@@ -218,7 +218,7 @@ test('AW4 RUN §0.358: a public API read has recorded its key\'s last use when i
             const res = await settled(handler({ httpMethod: 'GET', headers: { authorization: `Bearer ${KEY}` }, queryStringParameters: { resource: 'opportunities' }, path: '/.netlify/functions/public-api', body: null }, {}));
             assert.equal(res.statusCode, 200, 'REGRESSION: a last use not recorded refused the caller');
             assert.equal(landed, 1, 'REGRESSION: the function answered with the write still running');
-            assert.deepEqual(logged, fails ? ['lastUsedAt update failed: connection terminated'] : []);
+            assert.deepEqual(logged.map((l) => l.split(' at ')[0]), fails ? ['lastUsedAt update failed: Error 57P01'] : []);
         } finally { Object.assign(G, was); console.error = said; }
     }
 });
@@ -258,10 +258,10 @@ test('AW7 RUN §0.358: a deal\'s answer is the deal as its rules left it — nev
     // the answer never comes to be read after its rules.
     const given = await rep('usr_rep', { salesRep: 'Ray Rep' });
     assert.deepEqual([given.status, given.body.code, given.body.opportunity], [403, 'ownerGate', undefined], 'a rep hands no deal on (§0.365)');
-    for (const [what, then] of [['gone', () => []], ['unread', () => { throw new Error('connection terminated'); }]]) {
+    for (const [what, then] of [['gone', () => []], ['unread', () => { throw Object.assign(new Error('connection terminated'), { code: '57P01' }); }]]) {
         const r = await moved(then);
         assert.deepEqual([r.status, r.body.opportunity.id, r.body.opportunity.nextSteps ?? null, r.body.opportunity.ownerId], [200, DEAL.id, null, null], what);
-        assert.equal(r.logged.some((l) => l === 'the saved row could not be read after its rules: connection terminated'), what === 'unread', what);
+        assert.equal(r.logged.some((l) => l.startsWith('the saved row could not be read after its rules: Error 57P01')), what === 'unread', what);
     }
     // A save that moves no stage fires no rule: nothing is read again.
     const plainSave = await moved(() => [AFTER], { body: { id: DEAL.id, arr: 5 } });

@@ -20,6 +20,7 @@ import { withHeartbeat } from './_heartbeat.mjs';
 // The model is written as the lead scoring rules alone, with a new revision token (state §0.224 — batch 4b-3, step B).
 import { revsMinted } from '../../src/utils/settingsRevs.js';
 import { mintRev, extraPatched } from './_settingsRevs.mjs';
+import { faultOf } from './_faults.mjs';
 
 /** The engine refuses to train on fewer rows than this (trainLeadModel returns null). */
 export const MODEL_MIN_ROWS = 20;
@@ -33,7 +34,7 @@ async function storedOrRead(orgId, newRevs, write) {
     try { return await write(); }
     catch (e) {
         const [row] = await db.select({ extra: settingsTable.extra }).from(settingsTable).where(eq(settingsTable.orgId, orgId))
-            .catch(() => { throw new ModelUnread(`the model may have been stored: ${e.message}`); });
+            .catch(() => { throw new ModelUnread('the model may have been stored', { cause: e }); });
         if (row?.extra?.revs?.leadScoring === newRevs.leadScoring) return [{ id: orgId }];
         throw e;
     }
@@ -105,7 +106,7 @@ export async function scoreOrg(orgId, { force = false, beforeWrite = null, until
                 if (landed.length) { cfg = trained; modelTrained = true; revs = newRevs; }
                 else reason = 'config-changed';
             } else reason = 'below-engine-floor';
-        } catch (e) { if (e instanceof ModelUnread) throw e; console.warn('lead model training failed for org', orgId, e.message); reason = 'training-failed'; }
+        } catch (e) { if (e instanceof ModelUnread) throw e; console.warn('lead model training failed for org', orgId, faultOf(e)); reason = 'training-failed'; }
     }
     // Outside the training's own catch (state §0.292): rules that moved and cannot be read again are never the replaced ones.
     if (reason === 'config-changed') {
@@ -141,7 +142,7 @@ export async function scoreOrg(orgId, { force = false, beforeWrite = null, until
         const tried = Math.min(WRITES_AT_ONCE, changed.length - at);
         leadsFailed += failed.length;
         leadsUpdated += tried - failed.length;
-        if (failed.length) console.error('leads of org', orgId, 'not rescored:', failed.length, 'of', tried, '—', failed[0].reason?.message);
+        if (failed.length) console.error('leads of org', orgId, 'not rescored:', failed.length, 'of', tried, '—', faultOf(failed[0].reason));
         if (failed.length === tried) break;
     }
     return { leadsUpdated, leadsFailed, leadsLeft: changed.length - leadsUpdated - leadsFailed, decided: decided.length, threshold, modelTrained, reason, leadScoring: cfg, revs };
@@ -171,13 +172,13 @@ const run = async () => {
                 if (r.leadsFailed || r.leadsLeft || r.reason === 'training-failed') orgsFailed++;
             } catch (e) {
                 orgsFailed++;
-                console.error('score-leads-batch: org', orgId, 'failed —', e.message);
+                console.error('score-leads-batch: org', orgId, 'failed —', faultOf(e));
             }
         }
         console.log(`score-leads-batch: ${orgsProcessed} orgs, ${leadsUpdated} leads, ${modelsTrained} models trained, ${orgsFailed} failed in ${Date.now() - started}ms`);
         return { statusCode: orgsFailed ? 500 : 200, body: JSON.stringify({ ok: !orgsFailed, orgsProcessed, leadsUpdated, modelsTrained, orgsFailed }) };
     } catch (err) {
-        console.error('score-leads-batch error:', err.message);
+        console.error('score-leads-batch error:', faultOf(err));
         return { statusCode: 500, body: JSON.stringify({ error: 'batch failed' }) };
     }
 };

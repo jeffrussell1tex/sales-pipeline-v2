@@ -43,7 +43,7 @@
  * Since state §0.428: an assignee picked by an id of no member here hands the task to the record's owner, never to whoever
  * bears the name; {{sales_rep}} and {{assigned_to}} — in a message, a condition and a webhook — are the owner's name now;
  * a rule's email to the To typed or to a lead is the org's (its name, its support email to reply to), one to the record's
- * owner the app's; an error's own text goes to the function log, the run says it in fixed words.
+ * owner the app's; an error's own text goes nowhere: the log has its kind and code (faultOf), the run fixed words.
  */
 
 import { db }          from '../../db/index.js';
@@ -227,10 +227,9 @@ const executeAction = async (action, orgId, triggerEvent, data, rule = {}, outsi
                 replyTo: oneAddress(org?.email),   // one the mail service would refuse is left off: the mail goes
                 signal: AbortSignal.timeout(MAIL_TIMEOUT_MS),   // every rule's mail is bounded, as ACTION_MS prices it (the alert job's, state §0.348; an event's, §0.358)
             }).catch((e) => {
-                // Whom, never the address, on the run (state §0.343). The send's own words — a refusal's body, which the sender
-                // logs too, or a send that never reached the service (fetch's own failure, which it does not) — go to the
-                // function log alone.
-                console.error(`Automation ${rule.id} send_email failed:`, e?.message, e?.cause?.code ?? '');
+                // Whom, never the address, on the run (state §0.343). What failed goes to the function log alone, by its
+                // kind and code (faultOf): a refusal's body quotes the address.
+                console.error(`Automation ${rule.id} send_email failed:`, faultOf(e));
                 throw saidError(mailRunWords(who.kind, outcomeOfSend(e), e?.status));
             });
             return { type: 'send_email', status: 'ok', note: mailRunWords(who.kind) };

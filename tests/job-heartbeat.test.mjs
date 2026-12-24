@@ -208,12 +208,12 @@ test('the wrapper stamps start and finish, never breaks the job, and returns or 
     const scan = read('tests/org-scoping.test.mjs');
     assert.ok(scan.includes("'_heartbeat.mjs']"), 'the exemption is declared beside its reason');
     assert.ok(s.includes('        const site = siteKey(process.env);'), 'the site is read per run, from the env the process runs in');
-    assert.ok(s.includes("try { await stampStart(site, job, startedAt); } catch (e) { console.error(`heartbeat(${job}@${site}): start stamp failed:`, e.message); }"), 'a failed start stamp is logged, not thrown');
+    assert.ok(s.includes("try { await stampStart(site, job, startedAt); } catch (e) { console.error(`heartbeat(${job}@${site}): start stamp failed:`, faultOf(e)); }"), 'a failed start stamp is logged, not thrown');
     assert.ok(s.includes('        try { res = await run(event, context, { startedAt }); }'), 'the run is handed when the handler began — before its start stamp');
     assert.ok(s.includes('const startedAt = new Date();') && s.indexOf('const startedAt = new Date();') < s.indexOf('await stampStart(site, job, startedAt)'), 'startedAt is taken before the start stamp');
-    assert.ok(s.includes('        catch (err) { thrown = err; }'));
+    assert.ok(s.includes('        catch (err) { thrown = new Error(faultOf(err)); }'));
     assert.ok(s.includes('        const fin = finishValues(res, thrown);'));
-    assert.ok(s.includes("try { await stampFinish(site, job, new Date(), fin); } catch (e) { console.error(`heartbeat(${job}@${site}): finish stamp failed:`, e.message); }"));
+    assert.ok(s.includes("try { await stampFinish(site, job, new Date(), fin); } catch (e) { console.error(`heartbeat(${job}@${site}): finish stamp failed:`, faultOf(e)); }"));
     assert.ok(s.includes('        if (thrown) throw thrown;'), 'a throw is still a throw');
     assert.ok(s.includes('        return res;'), 'the result is the handler\'s own');
     assert.ok(s.includes('.onConflictDoUpdate({ target: [siteJobHeartbeats.site, siteJobHeartbeats.job],'), 'one row per site AND job');

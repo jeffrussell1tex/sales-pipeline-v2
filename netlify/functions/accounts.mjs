@@ -876,9 +876,6 @@ export const handler = async (event) => {
     } catch (err) {
         const amb = ambiguousOwnerResponse(err, headers);
         if (amb) return amb;
-        console.error('Accounts error:', err.message);
-        console.error('Accounts error stack:', err.stack);
-        console.error('Accounts error detail:', JSON.stringify({ method: event.httpMethod, body: event.body?.slice(0, 500) }));
         return { statusCode: 500, headers, body: serverErrorBody(err, 'accounts') };
     }
 };

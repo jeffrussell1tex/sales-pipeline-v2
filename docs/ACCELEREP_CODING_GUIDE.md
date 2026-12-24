@@ -1,6 +1,6 @@
 # Accelerep — Claude Coding Guide
 
-**Updated:** December 21, 2026 · rules current through **§18b260** (§18b153 rules 5, 8-12 added by §0.443) (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
+**Updated:** December 21, 2026 · rules current through **§18b261** (§18b153 rules 5, 8-12 added by §0.443) (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
 A missing date line here is why a reader once judged this file stale from its
 header while the body was current — check the highest §18b number, not the date.
 
@@ -275,8 +275,8 @@ export const handler = async (event) => {
         }
         if (event.httpMethod === 'DELETE') { ... }
     } catch (err) {
-        // serverErrorBody (from _lib.mjs) logs the real error + stack server-side
-        // with a correlation id and returns ONLY a generic message to the client —
+        // serverErrorBody (from _lib.mjs) logs what failed (faultOf: its kind, code and
+        // place, never a value) with a correlation id and returns ONLY a generic message —
         // never leak err.message / err.stack in a response.
         return { statusCode: 500, headers, body: serverErrorBody(err, 'entity') };
     }
@@ -289,7 +289,7 @@ Key rules:
 - PUT uses `onConflictDoUpdate` for upsert, and **must** be org-scoped: `onConflictDoUpdate({ target: table.id, setWhere: eq(table.orgId, orgId), set: {...} })`. Without `setWhere`, a request carrying another org's id can overwrite that row (cross-tenant write). Conflict on `id` alone is unsafe.
 - All queries include `.where(eq(table.orgId, orgId))` for multi-tenant scoping
 - The `sanitize()` helper strips unknown fields before DB insert
-- **Never return `err.message` / `err.stack` in a response.** Use `serverErrorBody(err, label)`; intentional 4xx messages (validation, conflicts) are fine.
+- **Never return `err.message` / `err.stack` in a response.** Use `serverErrorBody(err, label)`; intentional 4xx messages (validation, conflicts) are fine. Nor log one: `faultOf(err)`, and nothing beside `serverErrorBody` (§18b261).
 - CORS: `allowOrigin(event)` (in `_lib.mjs`) echoes an allow-listed origin; currently most functions still send `'*'` (safe with bearer-token auth — tighten if moving to cookie auth or a new platform).
 - **Role enforcement (core entity endpoints — see §17):** a ReadOnly mutation gate sits immediately after the auth destructure; `clear=true` branches are Admin-only via `requireRole()` + `writeAudit()`; rep-role PUT/DELETE-by-id run a name-based ownership check via `getCallerName()` (Admin/Manager skip it).
 - **PUT is strictly an update:** unknown ids return **404** — never create via PUT. Creation is POST-only. Order inside PUT: existence check → ownership check → write. The upsert *write* form (`onConflictDoUpdate` + `setWhere`) is still used, but only after existence is proven.
@@ -1018,7 +1018,7 @@ Before this existed, the Settings role selector wrote only the mirror and change
 | Cross-tenant write via upserts | `onConflictDoUpdate` keyed on `id` only — another org's id could overwrite a row | Added `setWhere: eq(table.orgId, orgId)` to every upsert (see §8) |
 | Weak / collision-prone record IDs | `Date.now() + Math.random()` — predictable + collisions under bulk import | Migrated all client-side ID generation to `crypto.randomUUID()` (see §10) |
 | Full table scans on every query | 37 tables, no indexes; all reads filter `org_id` | Declared `org_id` (+ composite) indexes in `schema.ts`; applied via `CREATE INDEX CONCURRENTLY` |
-| Error responses leaked internals | 42 functions returned raw `err.message` / `err.stack` | `serverErrorBody()` in `_lib.mjs` — generic message + correlation id to client, full detail logged server-side |
+| Error responses leaked internals | 42 functions returned raw `err.message` / `err.stack` | `serverErrorBody()` in `_lib.mjs` — generic message + correlation id to client, its code and place logged (§18b261) |
 | Any member could wipe org data (`?clear=true`) | Six entity DELETEs ran org-wide delete with only membership auth | Admin-only via `requireRole()` + `writeAudit` row + count; `users.mjs` tightened Manager→Admin; ContactsTab per-id fallback for non-admins |
 | Plaintext API key sent to every member | `settings.mjs` GET decrypted and returned `anthropicApiKey`; localStorage cached it | GET returns presence boolean only (last-4 for Admins); whole PUT Admin-gated + audited; `useSettings` scrubs cache |
 | Second, *unencrypted* copy of the API key | AI panel bound its key input to `aiSettings.byokProvider` — stored as plaintext JSONB in a blob GET returns to every member, rendered in card text, and written to exported config. BYOK was also non-functional: `ai-score.mjs` reads `extra.anthropicApiKey`, which that UI never set | Write-only key input → encrypted field; `scrubAiSettings()` on GET+PUT; `extractLegacyKey()` one-time migration; export scrubs key-shaped values |
@@ -4943,6 +4943,20 @@ THE GUARD: tests/gate-matrix.test.mjs.
 
 THE GUARD: tests/failed-reads.test.mjs (every function as every role, the caller's read rejected; each other read rejected alone); tests/integration/failed-reads.itest.mjs.
 
+## 18b261. The Function Log Holds No Record's Values (hard rule)
+
+**Origin (§0.449, Dec 2026; the batch plan's step 111; Jeff, 15 Dec, Q106 A).** 299 values in 95 function files went to the platform's log that were no id, count or word of the code, most of them an error's own message. Drizzle's message is the statement and every value it was to write.
+
+1. **A failure is `faultOf(err)`** (netlify/functions/_faults.mjs): its kind, code, status, table, column, constraint and up to three places in our own code. Never a message, a detail or a stack as text.
+2. **One line a failure.** A catch that answers `serverErrorBody(err, label)` logs nothing else: that line holds the request id the member is shown.
+3. **A service's refusal is its status and its code** (`codeIn(body)`; on an error thrown for it, as `status` and `code`), never its words: they quote the address or the number.
+4. **Who or what it was about is its id**, never a name, a title, an address or a number.
+5. **A job that throws is stamped, and thrown on, as `new Error(faultOf(err))`**: its row and the platform's own line hold no values.
+6. **An error thrown over another carries it as `cause`**, never in its words.
+7. **The guard reads names, not values**: a variable called `id` that holds a name is not seen. Do not make one.
+
+THE GUARD: tests/function-log.test.mjs — every argument of every `console` call in a function, and every error text read elsewhere, is one of these or is named there with why.
+
 ## 18b260. Nothing Is Declared That Nothing Reads (hard rule)
 
 **Origin (§0.448, Dec 2026; the batch plan's steps 108 and 109; Jeff, 15 Dec, Q42 A and Q114 A).** 386 names stood that nothing read, among them 42 keys App handed to every screen. Some read as working code: eleven sentences had never been drawn, for the card they were handed to takes them by another name.
@@ -6089,7 +6103,7 @@ THE GUARD: tests/alert-share.test.mjs (AS1-AS18: the plan, the arithmetic, an or
 7. **One status, read by every screen** (`subscriptionStatusOf(row)` → `{ kind, label, reason }`, the row as the endpoint hands it — `failures` as stored): an address the rule refuses first, paused or not ("Not sent", or "Paused" when paused; its words + "Delete this endpoint and add it again with a public https address." — a resume would only refuse again); paused by its own failures (inactive with `pausedAt`: "Paused", the stored words + ". Resume to send again."); paused by an Admin ("Paused"); failing (its stored words; a row no post has recorded on since §0.347 — `failures` none — by its status alone: 0 "The last post was not answered", else the sender's words for that status); resumed since its last post failed (a count, no words: "Active", "Resumed — it sends again with the next event." — never read by the old row's fallback); active; never fired. Not delivering is three kinds (`FAILING_KINDS`, `subscriptionFailing`): the screen's callout and the Settings card's count read it, and no other file reads a subscription's `lastStatus`. The screen shows the word in its Status column and the reason under the address, wrapping; the New endpoint window checks the address by the one rule and says `DESTINATION_HELP` and `DELIVERY_TERMS` (built from `DELIVERY_TIMEOUT_MS` and `MAX_CONSECUTIVE_FAILURES` — no copy) beneath the box; "Send test event" is gone; the boxes are grouped from `WEBHOOK_EVENTS`, the one list (the endpoint re-exports it).
 8. **A failed statement is logged in fixed words and its driver's code**, never its message — drizzle's lists the statement's parameters, here a signing secret and an address's path and query: the record's catch, `dispatchWebhook`'s, and the handler's (`serverErrorBody` handed fixed words, the request id the caller is given).
 9. **The columns** (db/apply-webhook-failures.mjs — nullable, no default, applied before any code that names them runs): `failures` integer (none read as 0), `last_error` text, `paused_at` timestamp. No backfill: a row recorded before reads by its status (rule 7).
-10. **Left:** a cap on subscriptions per org and a refusal of a duplicate address, the two events never fired (`task.overdue`, `spiff.claimed`), the signing secret stored in plain text, editing a subscription's address on the screen, the audit stream's own pause audit row, and every other endpoint handing `serverErrorBody` the whole error (its statement's parameters logged) — OPEN_ITEMS "Left by §0.347".
+10. **Left:** a cap on subscriptions per org and a refusal of a duplicate address, the two events never fired (`task.overdue`, `spiff.claimed`), the signing secret stored in plain text, editing a subscription's address on the screen, and the audit stream's own pause audit row — OPEN_ITEMS "Left by §0.347".
 
 THE GUARD: tests/webhook-subs.test.mjs (WB1 the write rule, WB2 the status, WB3 the record's SQL, WB4 WIRING, WB5 `dispatchWebhook` on the gate engine, WB6 the endpoint on the gate engine — its refusals, a row gone before the write, the logs); tests/outbound.test.mjs OUT13 (one post, no fetch); tests/refusal-sweep.test.mjs Part 8, 9a, 9g (the screen's Pause / Resume, the card's count, every reader of the endpoint's keys, the API page); tests/audit-coverage.test.mjs (`webhook.paused`); tests/gates/rows.mjs (the GET's fields); tests/integration/webhook-subs.itest.mjs (IT-SUB1-IT-SUB6 on the test database: the tenth failure pauses once; posts at once each count and one audit row; a delivery after a pause keeps it; a lookup failure not counted; an edit in flight records nothing; a resume and a new address; every save refused whole; org B never touched or shown).
 

@@ -30,6 +30,7 @@ import { settings, users } from '../../db/schema.js';
 import { eq, and, sql } from 'drizzle-orm';
 import { verifyAuth, requireRole } from './auth.mjs';
 import { writeAudit, serverErrorBody, ensureRosterRow } from './_lib.mjs';
+import { faultOf } from './_faults.mjs';
 import { sendEmail } from './send-email.mjs';
 import { requestableApp, cleanNote } from '../../src/utils/integrationCatalog.js';
 import { DEFAULT_SETTINGS } from '../../src/utils/settingsDefaults.js';
@@ -88,7 +89,7 @@ async function notifyOwner({ app, orgId, orgName, requester, note, requestedAt, 
         });
         return true;
     } catch (err) {
-        console.error('integration-requests: mail not sent —', err.message);
+        console.error('integration-requests: mail not sent —', faultOf(err));
         return false;
     }
 }

@@ -26,6 +26,7 @@ import { users, auditLog } from '../../db/schema.js';
 import { eq, and } from 'drizzle-orm';
 import { verifyAuth, requireRole } from './auth.mjs';
 import { serverErrorBody, invalidateRoster, isOpenInvitationRow, clerkAddressesOf } from './_lib.mjs';
+import { faultOf } from './_faults.mjs';
 import { streamAudit } from './_auditStream.mjs';
 import { randomUUID } from 'crypto';
 // One name per member of an org (state §0.196).
@@ -243,7 +244,7 @@ export const handler = async (event) => {
                 timestamp:  new Date(),
             }).returning();
             await streamAudit(orgId, row);   // state §0.87
-        } catch (e) { console.warn('users-sync audit failed:', e.message); }
+        } catch (e) { console.warn('users-sync audit failed:', faultOf(e)); }
 
         return {
             statusCode: 200,
@@ -268,7 +269,6 @@ export const handler = async (event) => {
             }),
         };
     } catch (err) {
-        console.error('users-sync error:', err.message);
         return { statusCode: 500, headers: CORS, body: serverErrorBody(err, 'users-sync') };
     }
 };

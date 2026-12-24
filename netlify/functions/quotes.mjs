@@ -4,6 +4,7 @@ import { eq, ne, asc, and, desc, sql, inArray, gte, getTableColumns } from 'driz
 import { verifyAuth, requireWrite, requireRole } from './auth.mjs';
 import { isRecordId, fitRefusal } from './_inputs.mjs';   // an id that is an id, values their columns hold (state §0.419)
 import { serverErrorBody, withNumberRetry, auditAs, getCallerName, getCallerId, resolveCaller, ownerWriteFilter, ownerClaim, claimRefused, rowAsRead } from './_lib.mjs';
+import { faultOf } from './_faults.mjs';
 import { rescoreDeals, withDealScore } from './_dealScore.mjs';
 import { ownIdTaken, violatesIndex } from './_lib.mjs';   // a create's taken id, this org's (state §0.261); a version taken (§0.441)
 import { fitColumn } from '../../src/utils/columnFit.js';   // a quote's name cut to its column (state §0.335)
@@ -759,7 +760,7 @@ export const handler = async (event) => {
                         note: sendBack ? stamps.approvalNote : null,
                     });
                 } catch (e) {
-                    console.error('quotes: approval notices failed —', e.message);
+                    console.error('quotes: approval notices failed —', faultOf(e));
                 }
             }
             return { statusCode: 200, headers, body: JSON.stringify({ quote: updated, ...(deal ? { deal } : {}) }) };
@@ -781,7 +782,6 @@ export const handler = async (event) => {
 
         return { statusCode: 405, headers, body: JSON.stringify({ error: 'Method not allowed' }) };
     } catch (err) {
-        console.error('quotes error:', err.message);
         return { statusCode: 500, headers, body: serverErrorBody(err, 'quotes') };
     }
 };

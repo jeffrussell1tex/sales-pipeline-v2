@@ -24,6 +24,7 @@ import { readExportCadence, exportDueSlot, exportSlotDue, EXPORT_FILE_DAYS } fro
 import { EXPORT_JOB_MAKER, EXPORT_MAX_ATTEMPTS } from '../../src/utils/exportRun.js';
 import { instantOfText } from '../../src/utils/backupRestore.js';
 import { dayInZone } from '../../src/utils/dateLocal.js';
+import { faultOf } from './_faults.mjs';
 
 export const EXPORT_JOB = 'export-schedule-runs';
 export const COUNT_KEYS = Object.freeze(['due', 'deferred', 'taken', 'changed', 'sent', 'partial', 'failed', 'retrying', 'stopped',
@@ -140,10 +141,10 @@ export async function runExportSchedules({ now = new Date(), orgIds = null, cloc
         try {
             const { counts, failure } = await exportOrg(orgId, { due, now, deadline, clock, putTimeoutMs });
             for (const k of COUNT_KEYS) total[k] += counts[k];
-            if (failure) { total.orgsFailed++; console.error(`${EXPORT_JOB}: org ${orgId}: failed —`, failure?.message); }
+            if (failure) { total.orgsFailed++; console.error(`${EXPORT_JOB}: org ${orgId}: failed —`, faultOf(failure)); }
         } catch (e) {
             total.orgsFailed++;
-            console.error(`${EXPORT_JOB}: org ${orgId} failed —`, e?.message);
+            console.error(`${EXPORT_JOB}: org ${orgId} failed —`, faultOf(e));
         }
     }
     if (total.orgsFailed) return { statusCode: 500, body: JSON.stringify({ ...total, error: `${total.orgsFailed} org(s) failed — each is tried again on the next run` }) };

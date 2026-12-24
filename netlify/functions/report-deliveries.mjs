@@ -34,6 +34,7 @@ import { sendEmail, emailTemplates } from './send-email.mjs';
 import { sendSlackToOrg } from './send-slack.mjs';
 import { withHeartbeat } from './_heartbeat.mjs';
 import { writeAudit } from './_lib.mjs';
+import { faultOf } from './_faults.mjs';
 import { runReport, listsReadBy } from '../../src/utils/reportQuery.js';
 import { roleGateOf, reportDataIn } from '../../src/utils/reportScope.js';
 import { crmReadScope, dealVisibleTo } from '../../src/utils/roles.js';
@@ -214,7 +215,7 @@ const run = async () => {
         due++;
         try {
             const r = await deliverReport(row, { now, trigger: 'schedule' });
-            if (r.ok) sent++; else if (r.taken) taken++; else { failed++; console.warn(`report-deliveries: ${row.id} (${row.orgId}) — ${r.errors.join(' | ')}`); }
+            if (r.ok) sent++; else if (r.taken) taken++; else { failed++; console.warn(`report-deliveries: ${row.id} (${row.orgId}) — ${r.errors.length} problem(s), on the report's last error`); }
         } catch (e) {
             // A report whose org could not be read (its owner, recipients, data) or whose stamp could not be written
             // never stops the next; the run then answers 500 (state §0.309). A schedule refused by its own setup
@@ -222,7 +223,7 @@ const run = async () => {
             // (state §0.101): a report that reached its sends holds its slot, so a retry sends it no second time, its
             // stamp written or not (state §0.364); one whose reads failed holds none and is tried again.
             failed++; threw++;
-            console.error(`report-deliveries: ${row.id} (${row.orgId}) threw:`, e.message);
+            console.error(`report-deliveries: ${row.id} (${row.orgId}) threw:`, faultOf(e));
         }
     }
     console.log(`report-deliveries: ${rows.length} reports read, ${due} due, ${sent} sent, ${failed} failed at ${now.toISOString()}`);

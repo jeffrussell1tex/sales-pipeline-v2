@@ -14,8 +14,8 @@
 // host of Netlify's URL — because dev and prod share one database and a row
 // keyed by job alone said the job ran SOMEWHERE (item 34). Stamping never
 // breaks the job: a failed stamp is logged and the run continues; the wrapper
-// returns exactly what the handler returned, and rethrows exactly what it
-// threw. Site-scoped, never org-scoped, by design — see the schema note.
+// returns exactly what the handler returned, and throws where it threw: its
+// kind, code and place alone (faultOf, state §0.449). Site-scoped, never org-scoped, by design — see the schema note.
 // Since §0.103 (item 36) the wrapper is also the one gate on WHETHER a site
 // runs its jobs: JOBS_ENABLED must be "true" in that site's env, else the
 // handler is not called at all (both sites share the database — two runners
@@ -24,6 +24,7 @@ import { db } from '../../db/index.js';
 import { siteJobHeartbeats } from '../../db/schema.js';
 import { and, eq, sql, or, lt, lte, ne, isNull } from 'drizzle-orm';
 import { SCHEDULED_JOBS, finishValues, jobsEnabled, siteKey } from '../../src/utils/jobHealth.js';
+import { faultOf } from './_faults.mjs';
 
 const cronOf = (job) => SCHEDULED_JOBS.find(j => j.job === job)?.cron || null;
 
@@ -116,12 +117,12 @@ export function withHeartbeat(job, run) {
             return { statusCode: 200, body: JSON.stringify({ skipped: true, reason: 'JOBS_ENABLED is not "true" on this site' }) };
         }
         const startedAt = new Date();
-        try { await stampStart(site, job, startedAt); } catch (e) { console.error(`heartbeat(${job}@${site}): start stamp failed:`, e.message); }
+        try { await stampStart(site, job, startedAt); } catch (e) { console.error(`heartbeat(${job}@${site}): start stamp failed:`, faultOf(e)); }
         let res, thrown = null;
         try { res = await run(event, context, { startedAt }); }   // a job may count its time from here (backup-runs)
-        catch (err) { thrown = err; }
+        catch (err) { thrown = new Error(faultOf(err)); }   // stamped on the row and logged by the platform as it leaves: never a record's values (state §0.449)
         const fin = finishValues(res, thrown);
-        try { await stampFinish(site, job, new Date(), fin); } catch (e) { console.error(`heartbeat(${job}@${site}): finish stamp failed:`, e.message); }
+        try { await stampFinish(site, job, new Date(), fin); } catch (e) { console.error(`heartbeat(${job}@${site}): finish stamp failed:`, faultOf(e)); }
         if (thrown) throw thrown;
         return res;
     };

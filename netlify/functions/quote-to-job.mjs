@@ -252,7 +252,6 @@ export const handler = async (event) => {
         await streamAudit(orgId, stored.audits);
         return reply(201, { job: { ...normaliseJob(stored.written), invoice: null }, customerCreated });
     } catch (err) {
-        console.error('quote-to-job error:', err.message);
         return { statusCode: 500, headers, body: serverErrorBody(err, 'quote-to-job') };
     }
 };

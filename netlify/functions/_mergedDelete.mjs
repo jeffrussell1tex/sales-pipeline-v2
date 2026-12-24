@@ -11,6 +11,7 @@ import { db } from '../../db/index.js';
 import { contacts, accounts, mergeLog } from '../../db/schema.js';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { getCallerId } from './_lib.mjs';
+import { faultOf } from './_faults.mjs';
 import { crmReadScope } from '../../src/utils/roles.js';
 import { mergedDeleteWords, mergedPutWords } from '../../src/utils/mergedDelete.js';
 
@@ -75,7 +76,7 @@ export async function mergedApart(kind, result, merged, orgId, may) {
         const now = await db.select({ id: table.id, ownerId: table.ownerId, mergeArchived: table.mergeArchived, mergedIntoId: table.mergedIntoId })
             .from(table).where(and(eq(table.orgId, orgId), inArray(table.id, result.forbidden)));
         late = await mergedAwayIds(kind, now.filter(may), orgId);
-    } catch (err) { console.error('merged-away rows of an import not read again:', err.message); }
+    } catch (err) { console.error('merged-away rows of an import not read again:', faultOf(err)); }
     return { ...result, forbidden: result.forbidden.filter((id) => !late.includes(id)), merged: [...merged, ...late] };
 }
 

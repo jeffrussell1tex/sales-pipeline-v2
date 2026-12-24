@@ -18,6 +18,7 @@ import { eq, and } from 'drizzle-orm';
 import { verifyAuth } from './auth.mjs';
 import { decrypt } from './crypto.mjs';
 import { serverErrorBody } from './_lib.mjs';
+import { codeIn } from './_faults.mjs';
 
 const headers = {
     'Access-Control-Allow-Origin': '*',
@@ -35,7 +36,7 @@ async function getGoogleAccessToken(refreshToken) {
             grant_type:    'refresh_token',
         }),
     });
-    if (!res.ok) throw new Error('Google token refresh failed');
+    if (!res.ok) throw Object.assign(new Error('Google token refresh failed'), { status: res.status, code: codeIn(await res.text()) });
     const data = await res.json();
     return data.access_token;
 }
@@ -130,8 +131,7 @@ export const handler = async (event) => {
         });
 
         if (!res.ok) {
-            const err = await res.text();
-            throw new Error(`Google Calendar API error: ${err}`);
+            throw Object.assign(new Error('Google Calendar API error'), { status: res.status, code: codeIn(await res.text()) });
         }
 
         const created = await res.json();
@@ -142,7 +142,6 @@ export const handler = async (event) => {
         };
 
     } catch (err) {
-        console.error('calendar-add-event error:', err.message);
         return { statusCode: 500, headers, body: serverErrorBody(err, 'calendar-add-event') };
     }
 };

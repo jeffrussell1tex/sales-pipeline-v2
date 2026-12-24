@@ -1,5 +1,6 @@
 // Every link into the app a text carries (state §0.237): appLink, read by App.jsx's one reader.
 import { appLink } from '../../src/utils/appLinks.js';
+import { codeIn } from './_faults.mjs';
 /**
  * send-sms.mjs
  * Shared SMS utility — all text message sending flows through this function.
@@ -53,7 +54,7 @@ export async function sendSms({ to, body, signal = undefined }) {
     // Normalize phone: ensure E.164 — add +1 if it's a 10-digit US number without prefix
     const normalized = normalizePhone(to);
     if (!normalized) {
-        console.warn(`send-sms: skipping invalid phone number "${to}"`);
+        console.warn('send-sms: skipping an invalid phone number');
         return { success: false, reason: 'invalid_phone' };
     }
 
@@ -81,14 +82,14 @@ export async function sendSms({ to, body, signal = undefined }) {
 
     if (!res.ok) {
         const errBody = await res.text();
-        console.error('send-sms: Twilio API error', res.status, errBody);
+        console.error('send-sms: Twilio API error', res.status, codeIn(errBody));   // its words quote the number (state §0.449)
         // The status the service answered (state §0.348, as sendEmail's since §0.342): a 4xx is a refusal — known not
         // sent; anything else, or no answer at all, may have gone (sendOutcome.js outcomeOfSend).
         throw Object.assign(new Error(`Twilio API returned ${res.status}: ${errBody}`), { status: res.status });
     }
 
     const result = await res.json();
-    console.log('send-sms: sent successfully', result.sid, '→', normalized);
+    console.log('send-sms: sent successfully', result.sid);
     return { success: true, sid: result.sid };
 }
 

@@ -16,6 +16,7 @@ import { cleanApprovalRouting, cleanApprovalTiers, canApproveQuotes, approverRef
 import { randomBytes } from 'crypto';
 import { encrypt, decrypt } from './crypto.mjs';
 import { serverErrorBody, writeAudit, getCallerName, getCallerId, batchLost } from './_lib.mjs';
+import { faultOf } from './_faults.mjs';
 import { DEFAULT_LEAD_SCORING } from './score-lead.mjs';
 // A key a workspace has never saved is the shared default (state §0.170) — the
 // app's own copy, so a read, a save and the app's first paint agree.
@@ -545,7 +546,7 @@ const handle = async (event, retry) => {
                 }
             } catch (err) {
                 // Never echo err.message — it can name the missing env var.
-                console.error('[settings] BYOK encrypt failed:', err?.message);
+                console.error('[settings] BYOK encrypt failed:', faultOf(err));
                 return { statusCode: 503, headers, body: JSON.stringify({ error: 'Key encryption is not available. Contact your administrator.' }) };
             }
 
@@ -775,7 +776,7 @@ const handle = async (event, retry) => {
             let dealsRescored = 0;
             if (rescore) {
                 try { dealsRescored = (await scoreOrgDeals(orgId, { train: false })).dealsUpdated; }
-                catch (e) { console.warn('deal scores not kept after a save of the stages:', e.message); }
+                catch (e) { console.warn('deal scores not kept after a save of the stages:', faultOf(e)); }
             }
 
             // The new tokens of the keys the save SENT — the screen holds their values. A key the server derived is not
@@ -793,7 +794,7 @@ const handle = async (event, retry) => {
 
         return { statusCode: 405, headers, body: JSON.stringify({ error: 'Method not allowed' }) };
     } catch (err) {
-        // serverErrorBody logs the real error + stack server-side with a
+        // serverErrorBody logs what failed (faultOf, never a value) with a
         // correlation id and returns only a generic message to the client.
         return { statusCode: 500, headers, body: serverErrorBody(err, 'settings') };
     }

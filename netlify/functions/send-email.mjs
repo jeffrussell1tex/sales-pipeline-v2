@@ -8,6 +8,7 @@ import { mailFromAs, oneAddress } from '../../src/utils/orgIdentity.js';
 import { appLink } from '../../src/utils/appLinks.js';
 // A link a template is handed is a web address or the app's own front page (state §0.428): an escape makes a value text, not a safe link.
 import { webHref } from '../../src/utils/linkHrefs.js';
+import { codeIn } from './_faults.mjs';
 /**
  * send-email.mjs
  * Shared mailer utility — all email sending flows through this function.
@@ -82,13 +83,13 @@ export async function sendEmail({ to, subject, html, text, fromName = '', replyT
 
     if (!res.ok) {
         const body = await res.text().catch(() => '');   // the status says it was refused, whether or not its words arrive
-        console.error('send-email: Resend API error', res.status, body);
+        console.error('send-email: Resend API error', res.status, codeIn(body));   // its words quote the address (state §0.449)
         // The status the service answered (state §0.342): a 4xx is a refusal — known not sent; anything else may have gone.
         throw Object.assign(new Error(`Resend API returned ${res.status}: ${body}`), { status: res.status });
     }
 
     const result = (await res.json().catch(() => null)) || {};   // accepted: an answer that cannot be read is no failed send (state §0.441)
-    console.log('send-email: sent successfully', result.id, '→', payload.to.join(', '));
+    console.log('send-email: sent successfully', result.id);
     return { success: true, id: result.id };
 }
 

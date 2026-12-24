@@ -25,6 +25,7 @@ import { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand, Head
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { randomBytes, createHash } from 'crypto';
 import { CRM_TABLES, DISPATCH_TABLES, SNAPSHOT_SCHEMA, snapshotRows, erasedEmailsOf, erasedPlan, activeAddressesOf } from '../../src/utils/backupRestore.js';
+import { faultOf } from './_faults.mjs';
 
 // The schema's tables by their export name: CRM_TABLES and DISPATCH_TABLES name them (tests/backup-tables.test.mjs walks it).
 const TABLES = {
@@ -330,14 +331,14 @@ export async function takeSnapshot(orgId, { id = newBackupId(), type = 'manual',
                 .where(and(eq(backups.id, id), eq(backups.orgId, orgId), eq(backups.status, 'running')))   // never over a settle that landed
                 .returning(ROW_ANSWER);
             if (failed) e.failedRow = failed;
-        } catch (f) { console.warn('backup: the failed snapshot\'s row could not be marked failed:', f?.message); }
+        } catch (f) { console.warn('backup: the failed snapshot\'s row could not be marked failed:', faultOf(f)); }
         if (stored && settleUnknown) {
             console.warn('backup: the snapshot\'s ready write failed and may have landed — its file is left; retention removes it with its row');
         } else if (stored && cleanupBy - clock() < 2 * STORE_TIMEOUT_MS) {
             console.warn('backup: the failed snapshot\'s file is left for retention — no time left to remove it');
         } else if (stored) {
             try { await storeRemove(orgId, id, objectKey); }
-            catch (f) { console.warn('backup: the failed snapshot\'s file could not be removed:', f?.message); }
+            catch (f) { console.warn('backup: the failed snapshot\'s file could not be removed:', faultOf(f)); }
         }
         throw e;
     }

@@ -298,8 +298,7 @@ test('WB6: the GET hands each row\'s count as stored — a row no post has recor
 test('WB6 (review fix): a statement that fails logs fixed words and its code — never its parameters (a signing secret, an address)', () => {
     const fn = code(read('netlify/functions/webhooks.mjs'));
     assert.ok(!/console\.\w+\([^)]*err(or)?\??\.message/.test(fn), 'REGRESSION: a statement\'s message — its parameters — logged');
-    assert.ok(fn.includes("serverErrorBody({ message: `a webhooks statement failed (${err?.cause?.code ?? err?.code ?? 'no code'})` }, 'webhooks')"));
-    assert.ok(!fn.includes('serverErrorBody(err'), 'REGRESSION: the error handed whole to the logger');
+    assert.ok(fn.includes("serverErrorBody(err, 'webhooks')"));   // it logs faultOf alone (state §0.449)
 });
 
 test('WB6: a create stores the address as checked and starts its count; a resume decides in SQL; a new address clears the record; the PUT answers the row', async () => {

@@ -92,7 +92,6 @@ export const handler = async (event) => {
             isBase64Encoded: true,
         };
     } catch (err) {
-        console.error('quote-pdf error:', err.message);
         return {
             statusCode: 500,
             headers: { ...headers, 'Content-Type': 'application/json' },

@@ -218,7 +218,7 @@ export function mayMutate({ ownerId, callerId, canSeeAll = false }) {
 
     if (!isAppUserId(owner)) {
         console.warn(
-            `_ownership: refusing — record owner '${owner}' is not an app user id ` +
+            `_ownership: refusing — the record's owner is not an app user id ` +
             `(expected ${APP_USER_ID_PREFIX}<uuid>). A Clerk id here compares unequal to everything.`
         );
         return false;
@@ -226,7 +226,7 @@ export function mayMutate({ ownerId, callerId, canSeeAll = false }) {
     if (!callerId) return false;                                              // caller unknown
     if (!isAppUserId(callerId)) {
         console.warn(
-            `_ownership: refusing — caller id '${callerId}' is not an app user id ` +
+            '_ownership: refusing — the caller id is not an app user id ' +
             `(expected ${APP_USER_ID_PREFIX}<uuid>). Pass users.id, not the Clerk userId.`
         );
         return false;

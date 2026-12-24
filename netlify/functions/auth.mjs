@@ -4,6 +4,7 @@ import {
 } from '../../src/utils/roles.js';
 import { requireWrite, requireRole } from './_roleGate.mjs';
 import { unsavableRequest } from './_inputs.mjs';
+import { faultOf } from './_faults.mjs';
 
 // ── THE ROLE VOCABULARY ──────────────────────────────────────────────────────
 //
@@ -53,7 +54,7 @@ export const pendingSessionRefusal = (payload) =>
 // key service did not answer, or this site's own key is wrong. Only the first is
 // the member's to fix by signing in again. Any reason not named here is the
 // second: a 503, and nobody is told their sign-in is no longer valid. The
-// library's own words (its key ids, its URLs) go to the log, never the answer.
+// library's own words (its key ids, its URLs) go nowhere: its kind and reason to the log.
 const TOKEN_REFUSED = new Set([
     'token-expired', 'token-invalid', 'token-invalid-algorithm', 'token-invalid-authorized-parties', 'token-invalid-signature',
     'token-not-active-yet', 'token-iat-in-the-future', 'token-verification-failed', 'jwk-kid-mismatch',
@@ -152,7 +153,7 @@ async function signedInAs(event) {
             row = await rosterRoleOf(userId, orgId);
         } catch (e) {
             // No role is assumed when the roster cannot be read — fail closed.
-            console.error('verifyAuth: role lookup failed:', e.message);
+            console.error('verifyAuth: role lookup failed:', faultOf(e));
             return { error: 'The service is unavailable — try again shortly.', status: 503 };
         }
 
@@ -190,7 +191,7 @@ async function signedInAs(event) {
         return result;
 
     } catch (err) {
-        console.error('Auth verification error:', err.reason || '', err.message);
+        console.error('Auth verification error:', faultOf(err));
         return signInRefusal(err, token);
     }
 }

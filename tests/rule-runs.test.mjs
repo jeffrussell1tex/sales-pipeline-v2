@@ -99,12 +99,12 @@ test('RR3 OWNER: the owner\'s name now in a message, a condition and a webhook �
 
 test('RR4 OWNER: no owner, one of no member here, one that cannot be read — the record\'s own name, and the rule still runs', async () => {
     const hook = [{ type: 'webhook', params: { url: 'https://hooks.example.com/r' } }];
-    const down = (op) => { if (op.table === 'users' && op.fields?.timezone) throw new Error('Failed query: select "email" from "users"', { cause: new Error('connection reset') }); };
+    const down = (op) => { if (op.table === 'users' && op.fields?.timezone) throw new Error('Failed query: select "email" from "users"', { cause: Object.assign(new Error('connection reset'), { code: 'ECONNRESET' }) }); };
     for (const [label, over] of [['no owner', { data: { ...DEAL, owner_id: null } }], ['no member', { rows: byTurn([]) }], ['a nameless one', { rows: byTurn([{ ...OLGA, name: null }]) }], ['unread', { rows: down }]]) {
         const r = await fire({ actions: hook, ...over });
         assert.equal(r.hooks[0]?.data.sales_rep, 'Olga Before', label);
         assert.equal(r.run.status, 'success', label);
-        if (label === 'unread') assert.ok(r.logged.some((l) => l.includes('connection reset')) && !r.logged.some((l) => l.includes('Failed query')), 'the cause logged, not the statement');
+        if (label === 'unread') assert.ok(r.logged.some((l) => l.includes('ECONNRESET')) && !r.logged.some((l) => l.includes('Failed query')), 'the cause logged, not the statement');
         if (label === 'no owner') assert.equal(r.ops.filter((o) => o.table === 'users').length, 0, 'nobody to read');
     }
 });
@@ -121,9 +121,9 @@ test('RR5 MAIL: to the To typed and to a lead, from the org and answered to it; 
         assert.equal(r.mails[0].reply_to, 'help@acme.test');
     }
     // Who the org is could not be read: the mail still goes, in the app's name; the log has why, not the statement.
-    const down = await fire({ actions: [S('ops@co.test')], rows: (op) => { if (op.table === 'settings') throw new Error('Failed query: select "extra"', { cause: new Error('connection reset') }); } });
+    const down = await fire({ actions: [S('ops@co.test')], rows: (op) => { if (op.table === 'settings') throw new Error('Failed query: select "extra"', { cause: Object.assign(new Error('connection reset'), { code: 'ECONNRESET' }) }); } });
     assert.deepEqual([down.mails[0].from, down.mails[0].reply_to, down.run.status], [app.from, undefined, 'success']);
-    assert.ok(down.logged.some((l) => l.includes('connection reset')) && !down.logged.some((l) => l.includes('Failed query')), String(down.logged));
+    assert.ok(down.logged.some((l) => l.includes('ECONNRESET')) && !down.logged.some((l) => l.includes('Failed query')), String(down.logged));
     // No support email, or none that is an address: no reply address, still the org's name.
     for (const companySupportEmail of ['call us', 'help@acme.test;', 'help@acme.test.', 'mailto:help@acme.test', '']) {
         const plain = await fire({ actions: [S('ops@co.test')], settings: [{ orgId: 'org_r', extra: { companyDisplayName: 'Acme Field Co', companySupportEmail } }] });
@@ -165,30 +165,30 @@ test('RR7 MAIL: a subject and a title are one line, whatever a name holds', asyn
 // ── WORDS ────────────────────────────────────────────────────────────────────
 const SQL = 'Failed query: insert into "tasks" values ($1) — params: secret@lead.test · 42';
 test('RR8 WORDS: an action or a rule that failed on our side is said in fixed words; the log has the cause, not the statement', async () => {
-    const fail = (table, kind) => (op) => { if (op.table === table && op.kind === kind) throw new Error(SQL, { cause: new Error('value too long') }); };
+    const fail = (table, kind) => (op) => { if (op.table === table && op.kind === kind) throw new Error(SQL, { cause: Object.assign(new Error('value too long: secret'), { code: '22001' }) }); };
     const cases = [
         [TASK({}), fail('tasks', 'insert'), 'create_task: the task could not be saved'],
         [{ type: 'update_field', params: { field: 'nextSteps', value: 'X' } }, fail('opportunities', 'update'), 'update_field: the deal could not be changed'],
-        [{ type: 'send_email', params: {} }, (op) => { if (op.table === 'users') throw new Error(SQL, { cause: new Error('value too long') }); }, 'send_email: not sent — the recipient could not be read'],
+        [{ type: 'send_email', params: {} }, (op) => { if (op.table === 'users') throw new Error(SQL, { cause: Object.assign(new Error('value too long: secret'), { code: '22001' }) }); }, 'send_email: not sent — the recipient could not be read'],
     ];
     for (const [action, rows, words] of cases) {
         const r = await fire({ actions: [action], rows });
         assert.deepEqual([r.run.error, r.run.status], [words, 'error']);
-        assert.ok(r.logged.some((l) => l.includes('value too long')), `${words}: the cause logged`);
+        assert.ok(r.logged.some((l) => l.includes('22001')), `${words}: the cause logged`);
         assert.ok(!r.logged.some((l) => l.includes('secret@lead.test') || l.includes('insert into')), `${words}: ${r.logged}`);
     }
-    // One with no cause: a statement by its kind, any other by its own words.
+    // One with no cause: by its kind and place alone, its own words never.
     const bare = await fire({ actions: [TASK({})], rows: (op) => { if (op.table === 'tasks') throw new Error(SQL); } });
-    assert.ok(bare.logged.some((l) => l.includes('a statement failed')) && !bare.logged.some((l) => l.includes('secret')));
+    assert.ok(bare.logged.some((l) => /failed: Error at /.test(l)) && !bare.logged.some((l) => l.includes('secret')));
     const own = await fire({ actions: [TASK({})], rows: (op) => { if (op.table === 'tasks') throw new Error('plain fault'); } });
-    assert.ok(own.logged.some((l) => l.includes('plain fault')));
+    assert.ok(own.logged.length > 0 && !own.logged.some((l) => l.includes('plain fault')), String(own.logged));
     assert.equal(own.run.error, 'create_task: the task could not be saved');
     // The rule's own fault, and the rules that could not be read — the second try fails too: the cause, never the statement.
     let tries = 0;
-    const missed = await fire({ conditions: [{ field: 'stage', operator: 'eq', value: 'Nope' }], actions: [TASK({})], rows: (op) => { if (op.table === 'automation_runs' && tries++ === 0) throw new Error(SQL, { cause: new Error('value too long') }); } });
-    const unread = await fire({ actions: [TASK({})], rows: (op) => { if (op.table === 'automations') throw new Error(SQL, { cause: new Error('value too long') }); } });
+    const missed = await fire({ conditions: [{ field: 'stage', operator: 'eq', value: 'Nope' }], actions: [TASK({})], rows: (op) => { if (op.table === 'automation_runs' && tries++ === 0) throw new Error(SQL, { cause: Object.assign(new Error('value too long: secret'), { code: '22001' }) }); } });
+    const unread = await fire({ actions: [TASK({})], rows: (op) => { if (op.table === 'automations') throw new Error(SQL, { cause: Object.assign(new Error('value too long: secret'), { code: '22001' }) }); } });
     assert.deepEqual([unread.run, unread.logged.length], [undefined, 2]);
-    for (const r of [missed, unread]) assert.ok(r.logged.every((l) => l.includes('value too long') && !l.includes('insert into') && !l.includes('secret')), String(r.logged));
+    for (const r of [missed, unread]) assert.ok(r.logged.every((l) => l.includes('22001') && !l.includes('insert into') && !l.includes('secret')), String(r.logged));
     assert.ok(missed.logged.length > 0);
     // The rule itself: a condition that cannot be read.
     const rule = await fire({ conditions: [null], actions: [TASK({})] });

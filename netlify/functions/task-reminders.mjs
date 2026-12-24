@@ -30,6 +30,7 @@ import { withHeartbeat } from './_heartbeat.mjs';
 // A member's own tasks, inside their org (state §0.159).
 import { ownedBy } from './_jobRoster.mjs';
 import { dayInZone } from '../../src/utils/dateLocal.js';
+import { faultOf } from './_faults.mjs';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -132,7 +133,7 @@ async function logReminderSent(orgId, repName, task) {
             dismissedAt:   new Date(),
         });
     } catch (err) {
-        console.error('task-reminders: logReminderSent failed:', err.message);
+        console.error('task-reminders: logReminderSent failed:', faultOf(err));
     }
 }
 
@@ -195,7 +196,7 @@ export const runTaskReminders = async ({ now = new Date() } = {}) => {
 
                 const normalizedPhone = normalizePhone(smsPhone);
                 if (!normalizedPhone) {
-                    console.warn(`task-reminders: invalid phone for ${user.name}: "${smsPhone}"`);
+                    console.warn(`task-reminders: invalid phone for ${user.id}`);
                     continue;
                 }
 
@@ -210,9 +211,9 @@ export const runTaskReminders = async ({ now = new Date() } = {}) => {
                     await sendSms({ to: normalizedPhone, body });
                     await logReminderSent(task.orgId || user.orgId, user.name, task);
                     sent++;
-                    console.log(`task-reminders: sent → ${normalizedPhone} (${user.name} / "${task.title}" due ${task.dueTime})`);
+                    console.log(`task-reminders: sent → ${user.id} (${task.id})`);
                 } catch (err) {
-                    console.error(`task-reminders: send failed for "${task.title}":`, err.message);
+                    console.error(`task-reminders: send failed for ${task.id}:`, faultOf(err));
                 }
             }
         }
@@ -221,8 +222,8 @@ export const runTaskReminders = async ({ now = new Date() } = {}) => {
         return { statusCode: 200, body: JSON.stringify({ sent, skipped }) };
 
     } catch (err) {
-        console.error('task-reminders: fatal error:', err.message);
-        return { statusCode: 500, body: err.message };
+        console.error('task-reminders: fatal error:', faultOf(err));
+        return { statusCode: 500, body: faultOf(err) };
     }
 };
 

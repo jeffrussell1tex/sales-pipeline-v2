@@ -187,7 +187,6 @@ export const handler = async (event) => {
         // No DELETE (state §0.442): a product is set inactive by the PUT, { id, active: false }.
         return { statusCode: 405, headers, body: JSON.stringify({ error: 'Method not allowed' }) };
     } catch (err) {
-        console.error('products error:', err.message);
         return { statusCode: 500, headers, body: serverErrorBody(err, 'products') };
     }
 };

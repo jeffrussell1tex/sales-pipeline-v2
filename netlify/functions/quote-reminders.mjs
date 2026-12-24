@@ -16,6 +16,7 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { sendEmail, emailTemplates } from './send-email.mjs';
 import { withHeartbeat } from './_heartbeat.mjs';
 import { recordAudit } from './_lib.mjs';
+import { faultOf } from './_faults.mjs';
 import { appUrl } from './_approvalMail.mjs';
 import { approvalTierFor, quoteDiscountPct, discountShown, DEFAULT_QUOTE_APPROVAL_TIERS, slaHours } from '../../src/utils/quoteRules.js';
 import { APPROVAL_NOTICE_KEYS, wantsNotice, reminderRecipients, reminderDue, quoteLink } from '../../src/utils/approvalNotices.js';
@@ -67,13 +68,13 @@ export async function runQuoteReminders({ orgId = null, now = Date.now() } = {})
                     discountPct: discountShown(quoteDiscountPct(q.lineItems, q.dealDiscount)), value: q.totalValue, tierLabel: tier?.label || '',
                     url: quoteLink(appUrl(), q.id, org), reminder: true, waitedHours, orgId: org,
                 }) })));
-                results.forEach((r, i) => { if (r.status === 'rejected') console.error(`quote-reminders: to ${to[i].id} failed:`, r.reason?.message); });
+                results.forEach((r, i) => { if (r.status === 'rejected') console.error(`quote-reminders: to ${to[i].id} failed:`, faultOf(r.reason)); });
                 emails += results.filter(r => r.status === 'fulfilled').length;
                 reminded++;
             }
         } catch (err) {
             orgsFailed++;
-            console.error(`quote-reminders: org ${org} failed —`, err.message);
+            console.error(`quote-reminders: org ${org} failed —`, faultOf(err));
         }
     }
     const counts = { orgs: byOrg.size, waiting: waiting.length, reminded, emails, notDue, orgsFailed };

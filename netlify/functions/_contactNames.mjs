@@ -8,6 +8,7 @@ import { contacts, opportunities } from '../../db/schema.js';
 import { and, eq, inArray, isNull, notInArray, or, sql } from 'drizzle-orm';
 import { contactLabel } from '../../src/utils/taskLinks.js';
 import { dealMerged } from '../../src/utils/mergeLinks.js';
+import { faultOf } from './_faults.mjs';
 
 const shown = (c) => JSON.stringify([contactLabel(c), c?.title || '']);
 const asRead = (col, v) => (v == null ? isNull(col) : eq(col, v));
@@ -56,7 +57,7 @@ export async function renameOnDeals(orgId, changes, { except = [] } = {}) {
         }
         console.error('renameOnDeals: a deal whose contacts kept changing keeps the old name');
     } catch (err) {
-        console.error('renameOnDeals: a contact\'s deals keep the old name', err);
+        console.error('renameOnDeals: a contact\'s deals keep the old name', faultOf(err));
     }
     return true;
 }
@@ -68,7 +69,7 @@ export async function renameFromFile(orgId, before) {
     try {
         rows = await db.select().from(contacts).where(and(eq(contacts.orgId, orgId), inArray(contacts.id, before.map((c) => c.id))));
     } catch (err) {
-        console.error('renameFromFile: the contacts were saved; their deals keep the old names', err);
+        console.error('renameFromFile: the contacts were saved; their deals keep the old names', faultOf(err));
         return true;
     }
     const was = new Map(before.map((c) => [c.id, c]));

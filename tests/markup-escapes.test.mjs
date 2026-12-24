@@ -658,7 +658,7 @@ const SLACK_NAMED = {
         '{ webhookUrl, text, blocks }': [1, "sendSlackToOrg handing on what its own caller built — each caller held here (read again §0.344: only its ending told to a caller's place; §0.428: only its log line)", 'ad912b1f9f'],
         // The Admin's test, to the Slack URL typed or the saved one: the test template alone, spread beside the URL (state §0.336 —
         // the body's own text and blocks are refused; one post for both since §0.428).
-        '{ webhookUrl, ...slackTemplates.test({ orgName }) }': [1, "the Admin's test post: slackTemplates.test alone, the org's name read by the caller's org (state §0.336, §0.428)", '367c50001e'],
+        '{ webhookUrl, ...slackTemplates.test({ orgName }) }': [1, "the Admin's test post: slackTemplates.test alone, the org's name read by the caller's org (state §0.336, §0.428; §0.449: only its log line)", 'a0b31a3c4c'],
     },
 };
 // A mail: an emailTemplates.* call (by its name or its key), a const set to one, or an object whose html is a piece SCAN
@@ -762,7 +762,7 @@ const strayRefs = (A) => {
 };
 const MAIL_NAMED = {
     'netlify/functions/_approvalMail.mjs': {
-        '{ to: u.email, ...mail }': [1, "each `mail` an emailTemplates.quoteWaiting or quoteDecided call, built into `sends` above (read by hand: the two pushes; §0.442: the percent to two places)", '73ee228a39'],
+        '{ to: u.email, ...mail }': [1, "each `mail` an emailTemplates.quoteWaiting or quoteDecided call, built into `sends` above (read by hand: the two pushes; §0.442: the percent to two places; §0.449: only its log line)", '07dc391578'],
     },
 };
 test('WIRING: every Slack post and every mail the server sends is built where the tests render or SCAN holds it, or named with why', () => {

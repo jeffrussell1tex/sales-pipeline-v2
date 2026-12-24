@@ -5,6 +5,7 @@ import { verifyAuth, requireRole, isAppRole, APP_ROLES } from './auth.mjs';
 import { isRecordId, fitRefusal } from './_inputs.mjs';   // an id that is an id, values their columns hold (state §0.419)
 import { auditLog } from '../../db/schema.js';
 import { serverErrorBody, resolveCaller, invalidateRoster, getCallerName, ensureRosterRow, isOpenInvitationRow, memberNamesOf, membersAt, clerkAddressesOf, keepQuotaPlans, profileWith } from './_lib.mjs';
+import { faultOf } from './_faults.mjs';
 import { EMAIL_TAKEN, EMAIL_IS_SIGN_IN, EMAIL_IS_THEIRS, namesNewEmail, erasedAddresses, addressRefusal, NOT_AN_ADDRESS } from './_memberAddress.mjs';   // the address a member may hold (state §0.406)
 import { erasedMemberWords, ERASED_SIGN_IN_WORDS } from '../../src/utils/dsrRules.js';
 import { pickSelfEditable } from './_selfProfile.mjs';
@@ -131,7 +132,7 @@ const writeAudit = async (orgId, action, entityId, entityName, actorId, actorNam
             timestamp:  new Date(),
         }).returning();
         if (later) later.push(row); else await streamAudit(orgId, row);   // state §0.87
-    } catch (e) { console.warn('writeAudit error:', e.message); }
+    } catch (e) { console.warn('writeAudit error:', faultOf(e)); }
 };
 
 
@@ -464,13 +465,13 @@ export const handler = async (event) => {
                         // a 30s 'no roster row' answer for this identity until §0.295, which fails
                         // CLOSED — the user owned nothing for half a minute after their first load.)
                         invalidateRoster(orgId);
-                        console.log(`users.mjs: linked roster row ${row.id} → clerk ${userId} (${clerkEmail})`);
+                        console.log(`users.mjs: linked roster row ${row.id} → clerk ${userId}`);
                     } catch (linkErr) {
                         // Linked meanwhile — the roster sync, or another first load, made this
                         // identity's row — theirs is that one. Else the link did not land, and
                         // it is said (state §0.292): the row answered unlinked gave the screen a
                         // profile the server saw none of, and what they made was nobody's.
-                        console.warn('users.mjs: link update failed:', linkErr.message);
+                        console.warn('users.mjs: link update failed:', faultOf(linkErr));
                         const [theirs] = await db.select().from(users)
                             .where(and(eq(users.clerkUserId, userId), eq(users.orgId, orgId)));
                         if (!theirs) throw linkErr;
@@ -491,7 +492,6 @@ export const handler = async (event) => {
 
             return { statusCode: 200, headers, body: JSON.stringify({ user: row ? flatten(row) : null, ...(joined && row ? { joined: true } : {}) }) };
         } catch (err) {
-            console.error('Users /me GET error:', err.message);
             return { statusCode: 500, headers, body: serverErrorBody(err, 'users') };
         }
     }
@@ -559,7 +559,6 @@ export const handler = async (event) => {
         } catch (err) {
             // An address another member holds, said as every save says it (state §0.202).
             if (err.code === 'EMAIL_DUPLICATE') return { statusCode: 409, headers, body: JSON.stringify({ error: err.message, field: 'email' }) };
-            console.error('Users /me PUT error:', err.message);
             return { statusCode: 500, headers, body: serverErrorBody(err, 'users') };
         }
     }
@@ -637,7 +636,7 @@ export const handler = async (event) => {
             try {
                 pending = await pendingInvitationsOf(await clerkClient(), orgId);
             } catch (e) {
-                console.warn('users.mjs: could not list pending org invitations:', e.message);
+                console.warn('users.mjs: could not list pending org invitations:', faultOf(e));
                 return { statusCode: 502, headers, body: JSON.stringify({ error: 'Could not read the invitations from Clerk.' }) };
             }
             return {
@@ -668,7 +667,7 @@ export const handler = async (event) => {
                     body: JSON.stringify({ limit: count(org?.maxAllowedMemberships), members: count(org?.membersCount), pendingInvitations: pending.length }),
                 };
             } catch (e) {
-                console.warn('users.mjs: could not read the org membership limit:', e.message);
+                console.warn('users.mjs: could not read the org membership limit:', faultOf(e));
                 return { statusCode: 502, headers, body: JSON.stringify({ error: 'Could not read the membership limit from Clerk.' }) };
             }
         }
@@ -813,7 +812,7 @@ export const handler = async (event) => {
                 try {
                     pendingInvitations = await pendingInvitationsOf(clerk, orgId);
                 } catch (e) {
-                    console.warn('users.mjs: could not list pending org invitations:', e.message);
+                    console.warn('users.mjs: could not list pending org invitations:', faultOf(e));
                     return { statusCode: 424, headers, body: JSON.stringify({ error: 'Clerk could not be reached, so no invitation was sent. Try again in a moment.' }) };
                 }
 
@@ -899,7 +898,7 @@ export const handler = async (event) => {
                         const existingInv = pendingInvitations.find((inv) => inviteEmail(inv) === email);
                         if (existingInv) {
                             try { await clerk.organizations.revokeOrganizationInvitation({ organizationId: orgId, invitationId: existingInv.id, requestingUserId: userId }); withdrawn = true; }
-                            catch (revErr) { console.warn(`users.mjs: revoke failed for ${email}:`, revErr.message); }
+                            catch (revErr) { console.warn(`users.mjs: revoke failed for invitation ${existingInv.id}:`, faultOf(revErr)); }
                         }
 
                         // 2. Create an ORGANIZATION invitation — Clerk emails a magic link,
@@ -988,7 +987,7 @@ export const handler = async (event) => {
                         let said = typeof clerkMsg === 'string' && clerkMsg.trim() ? clerkMsg : '';
                         if (!said) {
                             const ref = randomUUID();
-                            console.error(`[users invite] error ${ref}:`, err?.message, err?.stack);
+                            console.error(`[users invite] error ${ref}:`, faultOf(err));
                             said = `The server could not finish this invitation (ref ${ref}).`;
                         }
                         if (withdrawn) said = `${said.trim().replace(/\.$/, '')}. Their earlier link no longer works.`;
@@ -1184,7 +1183,7 @@ export const handler = async (event) => {
                         timestamp:  at,
                     }))).returning();
                     await streamAudit(orgId, auditRows);   // state §0.87; together, within its time (§0.406)
-                } catch (e) { console.warn('quota audit error:', e.message); }
+                } catch (e) { console.warn('quota audit error:', faultOf(e)); }
             }
             const answer = quotaRows.filter((r) => !removed.includes(r.id)).map((r) => flatten(writtenById.get(r.id) || r));
             return { statusCode: 200, headers, body: JSON.stringify({ users: answer, removed }) };
@@ -1446,7 +1445,6 @@ export const handler = async (event) => {
         return { statusCode: 405, headers, body: JSON.stringify({ error: 'Method not allowed' }) };
 
     } catch (err) {
-        console.error('Users function error:', err.message);
         return { statusCode: 500, headers, body: serverErrorBody(err, 'users') };
     }
 };

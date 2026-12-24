@@ -4,6 +4,7 @@ import { activities, contacts, opportunities, users } from '../../db/schema.js';
 import { eq, and, sql } from 'drizzle-orm';
 import { verifyAuth } from './auth.mjs';
 import { serverErrorBody, resolveCaller } from './_lib.mjs';
+import { faultOf } from './_faults.mjs';
 import { normaliseBodyText, htmlToText, attachmentNamesOf, notesOf, envelopeOf } from './_inboundText.mjs';
 import { dayInZone } from '../../src/utils/dateLocal.js';
 import { canEditCrm } from '../../src/utils/roles.js';
@@ -202,7 +203,7 @@ async function rawRecipients(full) {
         }
         return addrs;
     } catch (e) {
-        console.warn('email-inbound: raw download failed:', e.message);
+        console.warn('email-inbound: raw download failed:', faultOf(e));
         return null;
     }
 }
@@ -222,24 +223,24 @@ async function rawRecipients(full) {
 async function fetchReceivedEmail(emailId) {
     const key = process.env.RESEND_API_KEY;
     if (!key || !emailId) return null;
-    const get = async (url) => {
+    const get = async (endpoint, url) => {
         const res = await fetch(url, { headers: { Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(READ_MS) });
         if (!res.ok) {
-            console.log(`email-inbound: GET ${url} -> ${res.status}`);
+            console.log(`email-inbound: received email ${emailId} (${endpoint}) -> ${res.status}`);
             if (isUnread(res.status)) throw new ProviderUnread(`the provider answered ${res.status}`);
             return null;
         }
         return res.json();
     };
     try {
-        const fromReceiving = await get(`https://api.resend.com/emails/receiving/${emailId}`);
+        const fromReceiving = await get('receiving', `https://api.resend.com/emails/receiving/${emailId}`);
         if (fromReceiving) return { data: fromReceiving, endpoint: 'receiving' };
-        const fromEmails = await get(`https://api.resend.com/emails/${emailId}`);
+        const fromEmails = await get('emails', `https://api.resend.com/emails/${emailId}`);
         if (fromEmails) return { data: fromEmails, endpoint: 'emails' };
         return null;
     } catch (e) {
-        console.warn('email-inbound: fetch of received email failed:', e.message);
-        throw new ProviderUnread(e.message);
+        console.warn('email-inbound: fetch of received email failed:', faultOf(e));
+        throw new ProviderUnread('the received email could not be fetched', { cause: e });
     }
 }
 
@@ -269,7 +270,7 @@ export const handler = async (event) => {
             try {
                 const caller = await resolveCaller(auth.userId, auth.orgId);
                 myAddress = caller?.id ? userAddress(caller.id) : null;
-            } catch (e) { console.warn('email-inbound: the caller could not be read:', e.message); myAddressUnread = true; }
+            } catch (e) { console.warn('email-inbound: the caller could not be read:', faultOf(e)); myAddressUnread = true; }
             return { statusCode: 200, headers, body: JSON.stringify({ address: orgAddress(auth.orgId), myAddress, ...(myAddressUnread && { myAddressUnread }), configured: true }) };
         }
 
@@ -361,21 +362,21 @@ export const handler = async (event) => {
         const owner = viaUser ? { id: viaUser.id, name: viaUser.name, timezone: viaUser.timezone } : await ownerFromSender(orgId, fromEmail);
         const matched = inboundContactOf(candidates, orgContacts, owner?.id);
         if (!matched) {
-            // Surface what we tried so the webhook delivery log is self-diagnosing:
-            // whether the full-email fetch worked, and which addresses we matched on.
+            // Surface what we tried so the webhook delivery log is self-diagnosing: whether the
+            // full-email fetch worked and how many addresses were tried — never the addresses (state §0.449).
             const shape = full ? {
                 endpoint: fetched.endpoint,
                 keys: Object.keys(full),
                 headerKeys: (full.headers && typeof full.headers === 'object' && !Array.isArray(full.headers))
                     ? Object.keys(full.headers)
                     : (Array.isArray(full.headers) ? 'array' : null),
-                to: full.to ?? null, cc: full.cc ?? null, bcc: full.bcc ?? null,
                 rawAvailable: !!(full.raw && full.raw.download_url), usedRaw,
             } : null;
-            console.log('email-inbound: no match', JSON.stringify({ fetchedFullEmail: !!full, candidates, orgContactCount: orgContacts.length, shape }));
+            const tried = { fetchedFullEmail: !!full, candidates: candidates.length, orgContactCount: orgContacts.length, shape };
+            console.log('email-inbound: no match', JSON.stringify(tried));
             return { statusCode: 200, headers, body: JSON.stringify({
                 ok: true, matched: false, reason: 'no contact matched participants',
-                debug: { fetchedFullEmail: !!full, candidates, shape },
+                debug: tried,
             }) };
         }
 
@@ -439,10 +440,9 @@ export const handler = async (event) => {
         return { statusCode: 200, headers, body: JSON.stringify({ ok: true, matched: true, activityId: inserted.id, ownerId: owner?.id || null }) };
     } catch (error) {
         if (error instanceof ProviderUnread) {
-            console.error('email-inbound: not logged, to be sent again —', error.message);
+            console.error('email-inbound: not logged, to be sent again —', faultOf(error));
             return { statusCode: 503, headers, body: JSON.stringify({ error: 'The message could not be read from the email provider. Send it again.' }) };
         }
-        console.error('email-inbound error:', error);
-        return { statusCode: 500, headers, body: serverErrorBody(error) };
+        return { statusCode: 500, headers, body: serverErrorBody(error, 'email-inbound') };
     }
 };

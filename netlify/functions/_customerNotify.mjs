@@ -21,6 +21,7 @@ import { oneAddress, contactLineOf } from '../../src/utils/orgIdentity.js';
 import {
     noticeEnding, cleanCustomerNotifications, notificationPlan, channelsFor, whenText, smsText, publicStatusPath,
 } from '../../src/utils/customerNotifications.js';
+import { faultOf } from './_faults.mjs';
 
 const siteUrl = () => (process.env.APP_URL || process.env.URL || 'https://salespipelinetracker.com').replace(/\/$/, '');
 export const smsConfigured = () => !!(process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN && process.env.TWILIO_FROM_NUMBER);
@@ -100,7 +101,7 @@ export async function notifyCustomer({ orgId, before, after, actorName = null })
                             : emailTemplates.customerAppointmentConfirmed(detail);
                         await sendEmail({ to, ...tpl, fromName: identity.name, replyTo, signal: AbortSignal.timeout(MAIL_TIMEOUT_MS) });
                         entry(type, 'email', to, true);
-                    } catch (e) { console.error('customer-notify email:', e.message); entry(type, 'email', to, false, noticeEnding(e, 'email')); }
+                    } catch (e) { console.error('customer-notify email:', faultOf(e)); entry(type, 'email', to, false, noticeEnding(e, 'email')); }
                 }
             }
             if (ch.sms) {
@@ -112,7 +113,7 @@ export async function notifyCustomer({ orgId, before, after, actorName = null })
                         const r = await sendSms({ to, body: smsText(type, detail), signal: AbortSignal.timeout(SMS_TIMEOUT_MS) });
                         if (r && r.success === false) entry(type, 'sms', to, false, { error: 'the customer phone on file is not a phone number' });
                         else entry(type, 'sms', to, true);
-                    } catch (e) { console.error('customer-notify sms:', e.message); entry(type, 'sms', to, false, noticeEnding(e, 'sms')); }
+                    } catch (e) { console.error('customer-notify sms:', faultOf(e)); entry(type, 'sms', to, false, noticeEnding(e, 'sms')); }
                 }
             }
         }
@@ -129,7 +130,7 @@ export async function notifyCustomer({ orgId, before, after, actorName = null })
         }
         return { sent: added, token };
     } catch (err) {
-        console.error('customer-notify:', err.message);
-        return { sent: [], token: after?.publicToken || null, error: err.message };
+        console.error('customer-notify:', faultOf(err));
+        return { sent: [], token: after?.publicToken || null, error: faultOf(err) };
     }
 }

@@ -14,6 +14,7 @@ import { eq, and, inArray } from 'drizzle-orm';
 import { crmReadScope, canSeeAll, dealVisibleTo } from '../../src/utils/roles.js';
 import { mayMutate, ownerColumnOf } from './_ownership.mjs';
 import { getCallerId, missedWrite } from './_lib.mjs';
+import { faultOf } from './_faults.mjs';
 import { ownerOnlyWrite } from './_bulk.mjs';
 
 // Whether unassigned deals reach a rep — an Admin's switch (Settings → Lead & deal
@@ -93,7 +94,7 @@ export async function scoresSeen(auth, scores) {
         const seen = await readableDealIds(auth, ids);
         return Object.fromEntries(ids.filter((id) => seen.has(id)).map((id) => [id, scores[id]]));
     } catch (e) {
-        console.warn('deal scores not handed back:', e.message);
+        console.warn('deal scores not handed back:', faultOf(e));
         return {};
     }
 }

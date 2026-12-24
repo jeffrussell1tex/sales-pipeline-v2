@@ -41,6 +41,7 @@ import { eq, and, inArray, desc } from 'drizzle-orm';
 import { verifyAuth, requireWrite } from './auth.mjs';
 import { isRecordId, fitRefusal } from './_inputs.mjs';   // an id that is an id, values their columns hold (state §0.419)
 import { serverErrorBody, allowOrigin, auditAs, getCallerName, getCallerId } from './_lib.mjs';
+import { faultOf } from './_faults.mjs';
 import { ownIdTaken } from './_lib.mjs';   // a create's taken id, this org's (state §0.261)
 import { fitColumn } from '../../src/utils/columnFit.js';   // text the app builds, cut to its column (state §0.335)
 import { isAdmin, crmReadScope, dealVisibleTo } from '../../src/utils/roles.js';
@@ -591,7 +592,7 @@ export const handler = async (event) => {
       try {
         await Promise.allSettled([...new Set(goneVersions.map((ver) => ver.storageKey).filter(Boolean))].map((key) =>
           r2().send(new DeleteObjectCommand({ Bucket: BUCKET(), Key: key }))));
-      } catch (e) { console.warn('[documents] R2 cleanup failed', e?.message); }
+      } catch (e) { console.warn('[documents] R2 cleanup failed', faultOf(e)); }
       if (doomed) await auditAs(orgId, userId, { action: 'document.deleted', entityType: 'document', entityId: id, entityName: doomed.name, detail: `${doomed.version || 1} version${(doomed.version || 1) === 1 ? '' : 's'} removed` });
       return { statusCode: 200, headers, body: JSON.stringify({ ok: true }) };
     }

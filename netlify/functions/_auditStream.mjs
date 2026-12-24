@@ -15,6 +15,7 @@ import {
 import { postOutbound } from './_outbound.mjs';
 import { hostOf } from '../../src/utils/outboundUrl.js';
 import { DELIVERY_TIMEOUT_MS, MAX_CONSECUTIVE_FAILURES, outboundDelivered, outboundSentence, outboundCounted } from '../../src/utils/outboundOutcome.js';
+import { faultOf } from './_faults.mjs';
 
 // ── per-org cache of the destinations, so an audited write adds no SELECT ────
 // 30 s per instance, like the roster cache in _lib.mjs. The endpoint's invalidate reaches only its own instance, but
@@ -56,9 +57,6 @@ async function attempt(dest, payload, type) {
     return { status: sent.outcome === 'answered' ? sent.status : 0, error: outboundDelivered(sent) ? null : outboundSentence(sent), counted: outboundCounted(sent), at };
 }
 
-// A failed statement's message lists its parameters, the address among them (it can hold a key): its code alone is logged.
-const codeOf = (e) => e?.cause?.code ?? e?.code ?? '';
-
 async function record(orgId, dest, patch, started = Date.now()) {
     // One paused already is not paused again: a failing test event of it is recorded as any other.
     const pausing = patch.paused && !dest.paused;
@@ -71,7 +69,7 @@ async function record(orgId, dest, patch, started = Date.now()) {
                 pausing ? eq(auditStreamDestinations.paused, false) : undefined))
             .returning({ id: auditStreamDestinations.id });
     } catch (e) {
-        console.warn('audit-stream: could not record delivery state:', codeOf(e));
+        console.warn('audit-stream: could not record delivery state:', faultOf(e));
     }
     invalidateAuditStream(orgId);
     if (pausing && crossed) await sayPaused(orgId, dest, patch, started);
@@ -87,7 +85,7 @@ async function sayPaused(orgId, dest, patch, started) {
         }).returning();
         if (row && Date.now() - started + DELIVERY_TIMEOUT_MS <= STREAM_MS) await streamAudit(orgId, row, { started, except: dest.id });
     } catch (e) {
-        console.warn('audit-stream: the pause was not recorded:', codeOf(e));
+        console.warn('audit-stream: the pause was not recorded:', faultOf(e));
     }
 }
 
@@ -142,7 +140,7 @@ export async function streamAudit(orgId, rows, { started = Date.now(), except = 
         const results = settled.flatMap((s) => s.value || []);
         return { attempted: results.length, delivered: results.filter((r) => isDelivered(r.status)).length };
     } catch (err) {
-        console.warn('audit-stream: streamAudit error:', err?.message);
+        console.warn('audit-stream: streamAudit error:', faultOf(err));
         return { attempted: 0, delivered: 0 };
     }
 }

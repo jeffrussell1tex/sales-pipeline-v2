@@ -15,6 +15,7 @@ import { scoreOrgDeals } from './_dealScore.mjs';
 // The recommendation log's outcomes — the alerts' and Claude's next steps' — judged each night, org by org, after the
 // scores (AI scoring batch 3 — Jeff, 17 Nov, Q5: the check was never run; nothing called its PUT).
 import { judgePending } from './recommendation-log.mjs';
+import { faultOf } from './_faults.mjs';
 
 // The run itself; `handler` (at the bottom) is this wrapped in a heartbeat stamp (state §0.98).
 const run = async () => {
@@ -30,16 +31,16 @@ const run = async () => {
                 if (r.model?.trained && r.modelWritten) modelsTrained++;
             } catch (e) {
                 orgsFailed++;
-                console.error('score-deals-batch: org', orgId, 'failed —', e.message);
+                console.error('score-deals-batch: org', orgId, 'failed —', faultOf(e));
             }
             // After the scores, so a score-drop row reads the band as it now stands.
             try { judged += (await judgePending(orgId)).length; }
-            catch (e) { judgeFailed++; console.error('score-deals-batch: org', orgId, 'outcomes not judged —', e.message); }
+            catch (e) { judgeFailed++; console.error('score-deals-batch: org', orgId, 'outcomes not judged —', faultOf(e)); }
         }
         console.log(`score-deals-batch: ${orgsProcessed} orgs, ${dealsUpdated} deals, ${modelsTrained} models trained, ${judged} outcomes judged, ${orgsFailed + judgeFailed} failed in ${Date.now() - started}ms`);
         return { statusCode: orgsFailed || judgeFailed ? 500 : 200, body: JSON.stringify({ ok: !orgsFailed && !judgeFailed, orgsProcessed, dealsUpdated, modelsTrained, judged, orgsFailed, judgeFailed }) };
     } catch (err) {
-        console.error('score-deals-batch error:', err.message);
+        console.error('score-deals-batch error:', faultOf(err));
         return { statusCode: 500, body: JSON.stringify({ error: 'batch failed' }) };
     }
 };

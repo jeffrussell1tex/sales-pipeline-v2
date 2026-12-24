@@ -12,6 +12,7 @@ import { and, eq, desc } from 'drizzle-orm';
 import { sendEmail, emailTemplates } from './send-email.mjs';
 import { quoteDiscountPct, discountShown } from '../../src/utils/quoteRules.js';
 import { APPROVAL_NOTICE_KEYS, wantsNotice, waitingRecipients, reachable, quoteLink } from '../../src/utils/approvalNotices.js';
+import { faultOf } from './_faults.mjs';
 
 export const appUrl = () => process.env.APP_URL || 'https://salespipelinetracker.com';
 
@@ -44,6 +45,6 @@ export async function sendApprovalNotices({ orgId, kind, quote, tier, actorId, a
     }
 
     const results = await Promise.allSettled(sends.map(({ u, mail }) => sendEmail({ to: u.email, ...mail })));
-    results.forEach((r, i) => { if (r.status === 'rejected') console.error(`approval notice (${kind}) to ${sends[i].u.id} failed:`, r.reason?.message); });
+    results.forEach((r, i) => { if (r.status === 'rejected') console.error(`approval notice (${kind}) to ${sends[i].u.id} failed:`, faultOf(r.reason)); });
     return { sent: results.filter(r => r.status === 'fulfilled').length, to: sends.map(s => s.u.id) };
 }

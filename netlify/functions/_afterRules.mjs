@@ -10,13 +10,14 @@
 // (a deal: dealVisibleTo; a task: the tasks GET's), asked of the row as it stands.
 import { db } from '../../db/index.js';
 import { and, eq } from 'drizzle-orm';
+import { faultOf } from './_faults.mjs';
 
 export async function asItStands(table, row, orgId, mayRead) {
     try {
         const [now] = await db.select().from(table).where(and(eq(table.id, row.id), eq(table.orgId, orgId)));
         return now && await mayRead(now) ? now : row;
     } catch (err) {
-        console.error('the saved row could not be read after its rules:', err.message);
+        console.error('the saved row could not be read after its rules:', faultOf(err));
         return row;
     }
 }

@@ -8,6 +8,7 @@
 // Ciphertext format stored in DB: "<iv_hex>:<tag_hex>:<ciphertext_hex>"
 
 import { createCipheriv, createDecipheriv, randomBytes, createHash } from 'crypto';
+import { faultOf } from './_faults.mjs';
 
 export function getEncryptionKey() {
     const raw = process.env.SETTINGS_ENCRYPTION_KEY || '';
@@ -39,7 +40,7 @@ export function decrypt(stored) {
         decipher.setAuthTag(tag);
         return decipher.update(encrypted) + decipher.final('utf8');
     } catch (err) {
-        console.error('Decryption failed:', err.message);
+        console.error('Decryption failed:', faultOf(err));
         return null;
     }
 }

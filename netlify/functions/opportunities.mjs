@@ -18,6 +18,7 @@ import {
     resolveCaller, memberNamesOf,
     ownIdTaken, ownerWriteFilter, claimRefused,
 } from './_lib.mjs';
+import { faultOf } from './_faults.mjs';
 import { amongRows } from './_bulk.mjs';
 import { ownerColumnOf, mayMutate } from './_ownership.mjs';
 import { rowsWithOwners } from '../../src/utils/ownerDecide.js';
@@ -68,7 +69,7 @@ async function leadMarkedConverted(event, leadId) {
         const res = await leadsHandler({ ...event, httpMethod: 'PUT', queryStringParameters: { id: leadId }, body: JSON.stringify({ id: leadId, status: 'Converted' }) });
         return res.statusCode === 200 ? JSON.parse(res.body).lead || null : null;
     } catch (err) {
-        console.error('the deal was stored; its lead was not marked Converted:', err.message);
+        console.error('the deal was stored; its lead was not marked Converted:', faultOf(err));
         return null;
     }
 }
@@ -154,7 +155,7 @@ async function dealOwnerRow(ownerId, orgId) {
 async function repLabelOf(deal, orgId) {
     if (!deal?.ownerId) return ownerLabel(deal, null, orgId);
     try { return ownerLabel(deal, await dealOwnerRow(deal.ownerId, orgId), orgId); }
-    catch (err) { console.error('slack rep: the deal\'s owner could not be read:', err.message); return '—'; }
+    catch (err) { console.error('slack rep: the deal\'s owner could not be read:', faultOf(err)); return '—'; }
 }
 
 // Check if a notification should fire instantly for this user
@@ -186,7 +187,7 @@ async function maybeEmail(deal, actorId, alertType, templateArgs, orgId) {
         });
         console.log(`${alertType} email sent to owner`, owner.id);
     } catch (err) {
-        console.error(`${alertType} email error:`, err.message);
+        console.error(`${alertType} email error:`, faultOf(err));
     }
 }
 
@@ -519,7 +520,7 @@ export const handler = async (event) => {
                 try {
                     const [held] = await db.select().from(opportunities).where(and(eq(opportunities.id, newRow.id), eq(opportunities.orgId, orgId)));
                     if (held && await mayReadDeal(ownerAsWritten(held))) seen = held;
-                } catch (e) { console.warn('the deal an earlier press made was not read:', e.message); }
+                } catch (e) { console.warn('the deal an earlier press made was not read:', faultOf(e)); }
                 return { statusCode: 409, headers, body: JSON.stringify({ error: 'That deal id is already in use.', code: 'idInUse', ...(seen ? { opportunity: seen } : {}) }) };
             }
             if (!inserted) return { statusCode: 409, headers, body: JSON.stringify({ error: 'That deal id is already in use.' }) };
@@ -1170,7 +1171,6 @@ export const handler = async (event) => {
         if (claimRefused(err)) return event.stagesAgain ? { statusCode: 409, headers, body: JSON.stringify({ error: STAGES_MOVED, field: 'stage' }) } : handler({ ...event, stagesAgain: true });
         const amb = ambiguousOwnerResponse(err, headers);
         if (amb) return amb;
-        console.error('Opportunities function error:', err.message);
         return { statusCode: 500, headers, body: serverErrorBody(err, 'opportunities') };
     }
 };

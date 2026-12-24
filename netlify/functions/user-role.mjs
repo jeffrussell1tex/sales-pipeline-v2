@@ -4,6 +4,7 @@ import { eq, and } from 'drizzle-orm';
 import { verifyAuth, requireRole, isAppRole, APP_ROLES } from './auth.mjs';
 import { isAppUserId } from './_ownership.mjs';
 import { serverErrorBody, writeAudit, getCallerName, profileWith } from './_lib.mjs';
+import { faultOf } from './_faults.mjs';
 
 // Change a user's role IN THIS ORG.
 //
@@ -63,7 +64,7 @@ export const handler = async (event) => {
         // reporting "user not found", which is what a Clerk id would produce here
         // and which reads exactly like a legitimate 404.
         if (!isAppUserId(targetUserId)) {
-            console.warn('user-role: targetUserId is not an app user id:', JSON.stringify(targetUserId));
+            console.warn('user-role: targetUserId is not an app user id');
             return { statusCode: 400, headers, body: JSON.stringify({ error: 'targetUserId must be the Accelerep user id (usr_...), not the Clerk id.' }) };
         }
 
@@ -102,7 +103,7 @@ export const handler = async (event) => {
             } catch (e) {
                 if (e?.status === 404) return { statusCode: 404, headers, body: JSON.stringify({ error: 'Clerk has no such user any more.' }) };
                 // Clerk could not be asked: nothing was written, and said so — a 4xx, as the screens read a refusal (state §0.421).
-                console.warn('user-role: the memberships could not be read from Clerk:', e.message);
+                console.warn('user-role: the memberships could not be read from Clerk:', faultOf(e));
                 return { statusCode: 424, headers, body: JSON.stringify({ error: 'Clerk could not be reached, so the role was not changed. Try again in a moment.' }) };
             }
             if (!isMember) {
@@ -151,7 +152,6 @@ export const handler = async (event) => {
         };
 
     } catch (err) {
-        console.error('user-role error:', err.message);
         return { statusCode: 500, headers, body: serverErrorBody(err, 'user-role') };
     }
 };

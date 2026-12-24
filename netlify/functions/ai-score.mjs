@@ -36,6 +36,7 @@ import { opportunities, activities, settings, contacts } from '../../db/schema.j
 import { eq, and, inArray } from 'drizzle-orm';
 import { verifyAuth, requireWrite } from './auth.mjs';
 import { serverErrorBody, auditAs, assertOwnership } from './_lib.mjs';
+import { faultOf } from './_faults.mjs';
 // The deals list's read rule (state §0.365): a deal the caller cannot read is not found here either.
 import { dealVisibleTo } from '../../src/utils/roles.js';
 import { dealReadContext, ownerAsWritten } from './_dealAccess.mjs';
@@ -259,7 +260,7 @@ Provide 3-5 signals, each tied to a factor above. Be specific — reference actu
             // The deal still left the app, so the log says so — every attempt, its model and why it failed
             // (guide §18b42; OPEN_ITEMS §4.2: the cause reached only the console). Never the key.
             const tried = attempts.map((a) => `${a.model}: ${a.outcome.detail}`).join(' · ');
-            console.error('ai-score: no score —', tried);
+            console.error('ai-score: no score —', attempts.map((a) => `${a.model}: ${a.outcome.cause}`).join(' · '));   // the service's own words: the audit row's
             await auditAs(orgId, auth.userId, {
                 action: 'ai.deal_score_failed', entityType: 'opportunity', entityId: opportunityId, entityName,
                 detail: `${keyWords} · ${tried}`,
@@ -294,7 +295,7 @@ Provide 3-5 signals, each tied to a factor above. Be specific — reference actu
                 .set({ aiScore: stored, updatedAt: new Date() })
                 .where(and(eq(opportunities.id, opportunityId), eq(opportunities.orgId, orgId)));
         } catch (cacheErr) {
-            console.error('Failed to cache AI score:', cacheErr.message);
+            console.error('Failed to cache AI score:', faultOf(cacheErr));
             // Non-fatal — still return the score
         }
 
@@ -318,14 +319,13 @@ Provide 3-5 signals, each tied to a factor above. Be specific — reference actu
                     arrAtRisk: opp.arr ?? null, stage: opp.stage, signal: `${scoreData.recommendation} (win chance ${scoreData.explains.score}%)`,
                     outcome: 'pending', dismissedAt: new Date(),
                 });
-            } catch (e) { console.warn('ai-score: next step not logged —', e.message); }
+            } catch (e) { console.warn('ai-score: next step not logged —', faultOf(e)); }
         }
 
         // The win chance it explained rides along (a transport field, never kept in aiScore): the deal on screen takes it.
         return { statusCode: 200, headers, body: JSON.stringify({ ...stored, winChance: win }) };
 
     } catch (err) {
-        console.error('ai-score error:', err.message);
         return { statusCode: 500, headers, body: serverErrorBody(err, 'ai-score') };
     }
 };

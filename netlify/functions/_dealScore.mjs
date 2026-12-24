@@ -18,6 +18,7 @@ import { DEFAULT_SETTINGS } from '../../src/utils/settingsDefaults.js';
 import { CLOSED_STAGES } from '../../src/utils/stageOrder.js';
 import { dayInZone } from '../../src/utils/dateLocal.js';
 import { extraPatched } from './_settingsRevs.mjs';
+import { faultOf } from './_faults.mjs';
 
 // The org's funnel as the settings GET reads it (settings.mjs — `funnelStages:` in the GET's answer): a saved list
 // (else the row's old column), else the old column, else the seeded default; an empty one reads as the app's default
@@ -110,7 +111,7 @@ export async function rescoreDeals(orgId, dealIds, { now = new Date(), orThrow =
         const acts = await db.select().from(activities).where(and(eq(activities.orgId, orgId), inArray(activities.opportunityId, deals.map((d) => d.id))));
         return await keepScores(orgId, deals, byDeal(acts), { funnelStages: scoredStagesOf(srow), model: srow?.extra?.dealModel || null, now });
     } catch (e) {
-        console.warn('deal score not kept for org', orgId, '—', e.message);
+        console.warn('deal score not kept for org', orgId, '—', faultOf(e));
         if (orThrow) throw e;
         return {};
     }

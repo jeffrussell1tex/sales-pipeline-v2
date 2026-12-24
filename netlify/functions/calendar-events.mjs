@@ -21,6 +21,7 @@ import { eq, and } from 'drizzle-orm';
 import { verifyAuth } from './auth.mjs';
 import { decrypt } from './crypto.mjs';
 import { serverErrorBody } from './_lib.mjs';
+import { faultOf, codeIn } from './_faults.mjs';
 
 const headers = {
     'Access-Control-Allow-Origin': '*',
@@ -33,10 +34,11 @@ const headers = {
 const READ_MS = 8_000;
 // The provider no longer takes this connection — its access withdrawn, or expired: only connecting again helps.
 class ConnectionRefused extends Error {}
-// The words each provider uses for it: the token's, then the calendar's own (a member who left its permission unticked).
-const refreshRefused = (name, body) => new (/invalid_grant|interaction_required|consent_required/.test(body) ? ConnectionRefused : Error)(`${name} token refresh failed: ${body}`);
+// The words each provider uses for it: the token's, then the calendar's own (a member who left its permission unticked). The
+// log has the answer's status and code (faultOf, state §0.449).
+const refreshRefused = (name, status, body) => Object.assign(new (/invalid_grant|interaction_required|consent_required/.test(body) ? ConnectionRefused : Error)(`${name} token refresh failed`), { status, code: codeIn(body) });
 const NO_PERMISSION = /insufficientPermissions|insufficient authentication scopes|ACCESS_TOKEN_SCOPE_INSUFFICIENT|ErrorAccessDenied/i;
-const eventsRefused = (name, status, body) => new (status === 401 || (status === 403 && NO_PERMISSION.test(body)) ? ConnectionRefused : Error)(`${name} Calendar API error: ${body}`);
+const eventsRefused = (name, status, body) => Object.assign(new (status === 401 || (status === 403 && NO_PERMISSION.test(body)) ? ConnectionRefused : Error)(`${name} Calendar API error`), { status, code: codeIn(body) });
 
 async function getGoogleAccessToken(refreshToken) {
     const res = await fetch('https://oauth2.googleapis.com/token', {
@@ -52,7 +54,7 @@ async function getGoogleAccessToken(refreshToken) {
     });
     if (!res.ok) {
         const body = await res.text();
-        throw refreshRefused('Google', body);
+        throw refreshRefused('Google', res.status, body);
     }
     const data = await res.json();
     return data.access_token;
@@ -73,7 +75,7 @@ async function getOutlookAccessToken(refreshToken) {
     });
     if (!res.ok) {
         const body = await res.text();
-        throw refreshRefused('Outlook', body);
+        throw refreshRefused('Outlook', res.status, body);
     }
     const data = await res.json();
     return data.access_token;
@@ -162,7 +164,7 @@ async function readConnection(row, source, timeMin, timeMax) {
     if (!refreshToken) { console.error(`The stored ${row.provider} ${source} connection ${row.id} cannot be read`); return failed(true); }
     try { return { events: await read(refreshToken, timeMin, timeMax, source) }; }
     catch (err) {
-        console.error(`Failed to fetch ${row.provider} ${source} events for connection ${row.id}:`, err.message);
+        console.error(`Failed to fetch ${row.provider} ${source} events for connection ${row.id}:`, faultOf(err));
         return failed(err instanceof ConnectionRefused);
     }
 }
@@ -266,7 +268,6 @@ export const handler = async (event) => {
         };
 
     } catch (err) {
-        console.error('calendar-events error:', err.message);
         return { statusCode: 500, headers, body: serverErrorBody(err, 'calendar-events') };
     }
 };

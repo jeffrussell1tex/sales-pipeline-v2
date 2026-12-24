@@ -29,6 +29,7 @@ import {
 import { and, or, eq, sql, asc, desc, inArray, getTableColumns } from 'drizzle-orm';
 import { createHash, randomUUID } from 'node:crypto';
 import { auditValues, recordAudit } from './_lib.mjs';
+import { faultOf } from './_faults.mjs';
 import { streamAudit } from './_auditStream.mjs';
 import { sendEmail, emailTemplates } from './send-email.mjs';
 import { orgNameWithin } from './_orgIdentity.mjs';
@@ -217,7 +218,7 @@ export async function schedulesOut(orgId, ids = null) {
         try {
             roster = await db.select({ id: users.id, clerkUserId: users.clerkUserId, name: users.name, role: users.role, active: users.active })
                 .from(users).where(eq(users.orgId, orgId));
-        } catch (e) { console.warn('export-schedules: the makers could not be read:', e?.message); }
+        } catch (e) { console.warn('export-schedules: the makers could not be read:', faultOf(e)); }
     }
     return rows.map((r) => scheduleOut(r, roster));
 }
@@ -469,7 +470,7 @@ export async function runScheduleExport(orgId, scheduleId, opts) {
             });
             return { id: m.id, name: m.name, outcome: 'sent' };
         } catch (e) {
-            console.warn(`export: org ${orgId}: run ${run.id}: a mail did not go —`, e?.message);
+            console.warn(`export: org ${orgId}: run ${run.id}: a mail did not go —`, faultOf(e));
             return { id: m.id, name: m.name, outcome: outcomeOfSend(e) };
         }
     }));
@@ -592,7 +593,7 @@ async function markRun(ctx, file) {
 async function removeBounded({ orgId, run, left }) {
     if (left() < 2 * STORE_TIMEOUT_MS) return;
     try { await exportRemove(orgId, run.id, String(run.format).toUpperCase(), run.objectKey); }
-    catch (e) { console.warn(`export: org ${orgId}: run ${run.id}: its file was not removed — retention removes it —`, e?.message); }
+    catch (e) { console.warn(`export: org ${orgId}: run ${run.id}: its file was not removed — retention removes it —`, faultOf(e)); }
 }
 
 /**
@@ -602,7 +603,7 @@ async function removeBounded({ orgId, run, left }) {
  */
 async function settleFailed(ctx, key, err) {
     const { orgId, s, run, final, left, clock } = ctx;
-    if (err) console.error(`export: org ${orgId}: run ${run.id} failed (${key}) —`, err?.message);
+    console.error(`export: org ${orgId}: run ${run.id} failed (${key})`, err ? faultOf(err) : '');   // no error of its own: the key says why (time, the record)
     const toNames = listed(ctx.runners.to.map((m) => m.name));
     const words = FAILURE_WHY[key];
     const rows = await writeWithAudit(orgId, sql`update export_runs set status = 'failed', error_msg = ${words}, duration_ms = ${clock() - ctx.started},
@@ -662,7 +663,7 @@ export async function sendRunNotices(orgId, { left = left0, ids = null } = {}) {
         });
         await Promise.all(to.map(async (m) => {
             try { await sendEmail({ to: String(m.email).trim(), ...mail, signal: AbortSignal.timeout(MAIL_TIMEOUT_MS) }); }
-            catch (e) { console.warn(`export: org ${orgId}: run ${r.id}: a failure notice did not go —`, e?.message); }
+            catch (e) { console.warn(`export: org ${orgId}: run ${r.id}: a failure notice did not go —`, faultOf(e)); }
         }));
     }
     return marked;
@@ -768,7 +769,7 @@ export async function sweepExportFiles(orgId, { left = left0, today = dayInZone(
     for (const r of old) {
         if (left() < RETENTION_ROW_MS + RECORD_MS) break;
         try { await exportRemove(orgId, r.id, String(r.format).toUpperCase(), r.objectKey); gone.push(r); }
-        catch (e) { kept++; console.warn(`export: org ${orgId}: run ${r.id}'s file was not removed —`, e?.message); }
+        catch (e) { kept++; console.warn(`export: org ${orgId}: run ${r.id}'s file was not removed —`, faultOf(e)); }
     }
     if (gone.length) {
         const goneIds = sql.join(gone.map((r) => sql`${r.id}`), sql`, `);

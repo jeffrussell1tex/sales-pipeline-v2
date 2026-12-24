@@ -42,6 +42,7 @@ import { dayInZone } from '../../src/utils/dateLocal.js';
 import { revsMinted, revsOf } from '../../src/utils/settingsRevs.js';
 import { mintRev, extraPatched, revUnchanged } from './_settingsRevs.mjs';
 import { profileWith, memberNamesOf } from './_lib.mjs';
+import { faultOf } from './_faults.mjs';
 import { numberedHere } from '../../src/utils/memberName.js';
 import { OWNER_NAME_KEYS } from '../../src/utils/recordOwner.js';
 import { linksFollowed, parentsFollowed } from '../../src/utils/restoredLinks.js';
@@ -403,7 +404,7 @@ export async function clearStrayLinks(orgId, restored, waiting = new Map()) {
             cleared += carried;
             carried = 0;
             failed.push(`${getTableName(table)}.${key}`);
-            console.warn('clearStrayLinks:', getTableName(table), key, e?.cause?.message || e?.message);
+            console.warn('clearStrayLinks:', getTableName(table), key, faultOf(e));
         }
     }
     if (unheld.size) {
@@ -413,7 +414,7 @@ export async function clearStrayLinks(orgId, restored, waiting = new Map()) {
                     sql`coalesce(${dispatchEquipment.checkedOutToId}, '') = ''`, sql`coalesce(${dispatchEquipment.checkedOutJobId}, '') = ''`));
         } catch (e) {
             shelfFailed = true;
-            console.warn('clearStrayLinks: dispatch_equipment status', e?.cause?.message || e?.message);
+            console.warn('clearStrayLinks: dispatch_equipment status', faultOf(e));
         }
     }
     // An activity's or a task's one contact is its list's: the primary, else the first left in it, once both are cleared (§0.435).
@@ -425,7 +426,7 @@ export async function clearStrayLinks(orgId, restored, waiting = new Map()) {
                 .where(and(eq(table.orgId, orgId), inArray(table.id, ids), sql`jsonb_typeof(${list}) = 'array'`));
         } catch (e) {
             failed.push(`${getTableName(table)}.${key}`);
-            console.warn('clearStrayLinks:', getTableName(table), key, 'from its list', e?.cause?.message || e?.message);
+            console.warn('clearStrayLinks:', getTableName(table), key, 'from its list', faultOf(e));
         }
     }
     // A quote line's product and a member's team, manager and pins (state §0.205; the manager since §0.212): links inside a
@@ -463,7 +464,7 @@ export async function clearOwners(orgId, restored, waiting = []) {
             .returning({ id: table.id })).length;
         } catch (e) {
             failed.push(getTableName(table));
-            console.warn('clearOwners:', getTableName(table), e?.cause?.message || e?.message);
+            console.warn('clearOwners:', getTableName(table), faultOf(e));
         }
     }
     return { cleared, failed };
@@ -487,7 +488,7 @@ export async function ownersRenamed(orgId, restored, filed) {
             moved += done.reduce((n, rows) => n + rows.length, 0);
         } catch (e) {
             failed.push(getTableName(table));
-            console.warn('ownersRenamed:', getTableName(table), e?.cause?.code || e?.message);
+            console.warn('ownersRenamed:', getTableName(table), faultOf(e));
         }
     }
     return { moved, failed };
@@ -522,7 +523,7 @@ export async function followMerged(orgId, restored, hadAccount) {
     }
     const write = (table, { id, old, new: now }) => db.update(table).set(now).where(and(eq(table.orgId, orgId), eq(table.id, id), ...heldAs(table, old))).returning({ id: table.id });
     let followed = 0, atTop = 0, failed = false, tree = orgAccounts;
-    const missed = (e) => { failed = true; console.warn('followMerged:', e?.cause?.message || e?.message); };
+    const missed = (e) => { failed = true; console.warn('followMerged:', faultOf(e)); };
     const parents = parentsFollowed(orgAccounts, landedIds(accounts));
     if (parents.writes.length) {
         const rests = parents.writes.map((w) => placeRests(orgAccounts, { selfId: w.id, parentIds: [w.new.parentAccountId] }));
@@ -603,7 +604,7 @@ async function countRequired(orgId, restored, table, key, parentTable, failed, w
         return stray.length;
     } catch (e) {
         failed.push(`${getTableName(table)}.${key}`);
-        console.warn('clearStrayLinks:', getTableName(table), key, e?.cause?.message || e?.message);
+        console.warn('clearStrayLinks:', getTableName(table), key, faultOf(e));
         return 0;
     }
 }
@@ -632,7 +633,7 @@ async function clearLineProducts(orgId, restored, failed, waiting) {
         return cleared;
     } catch (e) {
         failed.push('quotes.lineItems');
-        console.warn('clearStrayLinks:', 'quotes', 'lineItems', e?.cause?.message || e?.message);
+        console.warn('clearStrayLinks:', 'quotes', 'lineItems', faultOf(e));
         return 0;
     }
 }
@@ -677,7 +678,7 @@ async function clearMemberLinks(orgId, restored, failed, waiting) {
         return cleared;
     } catch (e) {
         failed.push('users.profile');
-        console.warn('clearStrayLinks:', 'users', 'profile', e?.cause?.message || e?.message);
+        console.warn('clearStrayLinks:', 'users', 'profile', faultOf(e));
         return 0;
     }
 }
@@ -707,7 +708,7 @@ async function clearPlanLinks(orgId, restored, failed, waiting) {
         return cleared;
     } catch (e) {
         failed.push('dispatch_service_plans.visit_template_id, covered_job_types');
-        console.warn('clearStrayLinks:', 'dispatch_service_plans', e?.cause?.code || e?.message);
+        console.warn('clearStrayLinks:', 'dispatch_service_plans', faultOf(e));
         return 0;
     }
 }
@@ -724,7 +725,7 @@ async function countTypesOff(orgId, restored, failed, waiting) {
         return rows.filter((r) => r.blockType && !own.has(r.blockType)).length;
     } catch (e) {
         failed.push('dispatch_schedule_blocks.block_type');
-        console.warn('clearStrayLinks:', 'dispatch_schedule_blocks', e?.cause?.code || e?.message);
+        console.warn('clearStrayLinks:', 'dispatch_schedule_blocks', faultOf(e));
         return 0;
     }
 }
@@ -764,7 +765,7 @@ async function clearSettingsLinks(orgId, restored, failed, waiting) {
         return cleared;
     } catch (e) {
         failed.push('settings.extra');
-        console.warn('clearStrayLinks:', 'settings', 'extra', e?.cause?.message || e?.message);
+        console.warn('clearStrayLinks:', 'settings', 'extra', faultOf(e));
         return 0;
     }
 }

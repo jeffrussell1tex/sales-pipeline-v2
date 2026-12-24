@@ -27,6 +27,7 @@ import { defaultPipelineOf, pipelineReader } from '../../src/utils/pipelines.js'
 import { categoryGiven, countedCategoryReader } from '../../src/utils/stages.js';
 import { countedProbability } from '../../src/utils/dealProbability.js';
 import { logContactIds } from '../../src/utils/accountRecords.js';
+import { faultOf } from './_faults.mjs';
 
 // ── In-memory rate limiter (resets on cold start — good enough for now) ───────
 const rateLimitMap = new Map(); // keyId → { count, windowStart }
@@ -111,7 +112,7 @@ export const handler = async (event) => {
             .from(apiKeys)
             .where(eq(apiKeys.keyHash, keyHash));
     } catch (err) {
-        console.error('public-api: the key could not be looked up:', err.message);
+        console.error('public-api: the key could not be looked up:', faultOf(err));
         return { statusCode: 500, headers, body: JSON.stringify({ error: 'Internal server error.' }) };
     }
 
@@ -144,7 +145,7 @@ export const handler = async (event) => {
     await db.update(apiKeys)
       .set({ lastUsedAt: new Date(), updatedAt: new Date() })
       .where(and(eq(apiKeys.id, keyRow.id), eq(apiKeys.orgId, keyRow.orgId)))
-      .catch(err => console.error('lastUsedAt update failed:', err.message));
+      .catch(err => console.error('lastUsedAt update failed:', faultOf(err)));
 
     // ── 4. Route by resource ──────────────────────────────────────────────────
     const params   = event.queryStringParameters || {};
@@ -503,7 +504,7 @@ export const handler = async (event) => {
         };
 
     } catch (err) {
-        console.error('public-api error:', err.message);
+        console.error('public-api error:', faultOf(err));
         return { statusCode: 500, headers: rlHeaders, body: JSON.stringify({ error: 'Internal server error.' }) };
     }
 };

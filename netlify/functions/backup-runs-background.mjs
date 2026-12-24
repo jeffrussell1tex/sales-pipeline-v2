@@ -14,6 +14,7 @@ import { withHeartbeat, takeLease, releaseLease } from './_heartbeat.mjs';
 import { verifyTrigger } from './_jobTrigger.mjs';
 import { runBackups, BACKGROUND_BUDGET_MS, STORE_PUT_TIMEOUT_MS } from './backup-runs.mjs';
 import { jobsEnabled, siteKey } from '../../src/utils/jobHealth.js';
+import { faultOf } from './_faults.mjs';
 
 const JOB = 'backup-runs';
 const json = (statusCode, body) => ({ statusCode, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -32,6 +33,6 @@ export const handler = async (event, context) => {
     } finally {
         try {
             if (!(await releaseLease(site, JOB, tick.atDate))) console.warn(`${JOB}@${site}: the lease was no longer this tick's at release`);
-        } catch (e) { console.error(`${JOB}@${site}: the lease was not released — the next run waits until it is 17 minutes old —`, e?.message); }
+        } catch (e) { console.error(`${JOB}@${site}: the lease was not released — the next run waits until it is 17 minutes old —`, faultOf(e)); }
     }
 };

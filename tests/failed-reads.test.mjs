@@ -677,7 +677,7 @@ test('a recommendation whose outcome cannot be read stays pending; read and not 
     const now = new Date('2026-11-23T12:00:00Z');
     const LOG = { id: 'r1', orgId: 'org_a', repName: 'Me Rep', actionType: 'stuck', opportunityId: 'd1', dismissedAt: new Date('2026-11-18T12:00:00Z') };
     const judge = async (deal) => { G.ops = []; G.rows = (op) => (op.table === 'recommendation_log' && op.kind === 'select' ? [LOG] : op.table === 'opportunities' ? deal() : []); return [await judgePending('org_a', null, now), written()]; };
-    await assert.rejects(judge(down), /1 of 1 recommendations could not be judged: TEST lookup down/);
+    await assert.rejects(judge(down), (e) => e.message === '1 of 1 recommendations could not be judged' && e.cause?.message === 'TEST lookup down');
     assert.equal(written(), '', 'nothing written');
     assert.deepEqual(await judge(() => [{ stageChangedDate: '2026-11-01' }]), [[{ id: 'r1', outcome: 'ignored' }], 'update recommendation_log']);
     assert.deepEqual(await judge(() => [{ stageChangedDate: '2026-11-22' }]), [[{ id: 'r1', outcome: 'resolved' }], 'update recommendation_log']);

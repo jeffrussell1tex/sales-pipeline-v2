@@ -322,7 +322,6 @@ export const handler = async (event) => {
             }),
         };
     } catch (err) {
-        console.error('Duplicates error:', err.message);
         return { statusCode: 500, headers, body: serverErrorBody(err, 'duplicates') };
     }
 };

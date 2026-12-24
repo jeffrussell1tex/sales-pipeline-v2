@@ -110,7 +110,7 @@ export const handler = async (event) => {
         // sentence left the app, and the log says as whom, on which key, how it went and why (§0.143, §0.422) — never the key.
         let outcome = 'read', reply;
         if (failed) {
-            console.error('report-prompt: no reading —', failed.detail);
+            console.error('report-prompt: no reading —', failed.cause);   // the service's own words: the audit row's
             outcome = `error · ${failed.detail}`;
             reply = { unavailable: true, reason: 'error', ...(response && !response.ok && { status: response.status }) };
         } else {
@@ -120,10 +120,10 @@ export const handler = async (event) => {
             else if (result?.stop_reason === 'max_tokens') { outcome = 'unreadable · stopped at max_tokens'; reply = { unavailable: true, reason: 'unreadable' }; }
             else if (!call || !call.input || typeof call.input !== 'object') { outcome = 'unreadable'; reply = { unavailable: true, reason: 'unreadable' }; }
             else {
-                // One line per reading in the function log: what the model said BEFORE
-                // the allowlists — the only way to tell a model that omitted a filter
-                // from a validator that dropped one (observed on dev, 15 Sep).
-                console.log(`report-prompt: model input ${JSON.stringify(call.input).slice(0, 1500)}`);
+                // One line per reading in the function log: how many filters the model gave BEFORE
+                // the allowlists — tells a model that omitted one from a validator that dropped one
+                // (observed on dev, 15 Sep). Never what they hold: a filter's value is a person or a company.
+                console.log(`report-prompt: the model gave ${Array.isArray(call.input.where) ? call.input.where.length : 0} filter(s)`);
                 const { definition, name, notes } = validateReading(call.input, prompt);
                 reply = { readBy: 'claude', model: REPORT_PROMPT_MODEL, definition, name, notes };
             }
@@ -134,7 +134,6 @@ export const handler = async (event) => {
         });
         return answer(200, reply);
     } catch (err) {
-        console.error('report-prompt error:', err.message);
         return { statusCode: 500, headers, body: serverErrorBody(err, 'report-prompt') };
     }
 };

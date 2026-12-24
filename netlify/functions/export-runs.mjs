@@ -4,6 +4,7 @@ import { eq, and, sql }                                              from 'drizz
 import { verifyAuth, requireRole }                                    from './auth.mjs';
 import { isRecordId } from './_inputs.mjs';   // an id that is an id, values their columns hold (state §0.419)
 import { serverErrorBody, recordAuditAs } from './_lib.mjs';
+import { faultOf } from './_faults.mjs';
 import { ownIdTaken } from './_lib.mjs';   // a create's taken id, this org's (state §0.261)
 import { moveDayOf } from './_stage.mjs';   // a day the screen sends, within one of the server's (state §0.337)
 // The one file rule and the answers' shapes are _exportRun.mjs's (state §0.342): an ad-hoc Download, a schedule's Run
@@ -91,7 +92,7 @@ export const handler = async (event) => {
             // a roster read that fails answers the runs as read, unnamed — the screen says "Not known" — never a 500 over
             // the page's schedules, runs and requests (§0.337's review).
             let shown = rows;
-            try { shown = await runsNamed(rows, orgId); } catch (e) { console.warn('export-runs: the makers could not be named:', e.message); }
+            try { shown = await runsNamed(rows, orgId); } catch (e) { console.warn('export-runs: the makers could not be named:', faultOf(e)); }
             return { statusCode: 200, headers: HEADERS, body: JSON.stringify({ runs: shown }) };
         }
 
@@ -172,7 +173,7 @@ export const handler = async (event) => {
             try {
                 await recordAuditAs(orgId, userId, { action: 'export.run', entityType: 'export', entityId: run.id, entityName: name, detail: [`${data.scope} · ${format} · ${plural(file.rowCount, 'row', 'rows')} · ${fmtSize(sizeBytes)}`, ...file.notes].join(' · ') });
             } catch (e) {
-                console.error('export-runs: the run\'s record was not written:', e.message);
+                console.error('export-runs: the run\'s record was not written:', faultOf(e));
                 await db.update(exportRuns).set({ status: 'failed', errorMsg: NOT_RECORDED })
                     .where(and(eq(exportRuns.id, run.id), eq(exportRuns.orgId, orgId)));
                 return answer(500, { error: NOT_RECORDED });
@@ -184,8 +185,8 @@ export const handler = async (event) => {
             let shown = null;
             try {
                 [shown] = await runsOut(orgId, { ids: [run.id], limit: 1 });
-                if (shown) { try { [shown] = await runsNamed([shown], orgId); } catch (e) { console.warn('export-runs: the maker could not be named:', e.message); } }
-            } catch (e) { console.warn('export-runs: the run could not be read back:', e.message); }
+                if (shown) { try { [shown] = await runsNamed([shown], orgId); } catch (e) { console.warn('export-runs: the maker could not be named:', faultOf(e)); } }
+            } catch (e) { console.warn('export-runs: the run could not be read back:', faultOf(e)); }
 
             // Return the CSV/JSON as a base64-encoded download payload
             // The client will decode and trigger a browser download.
@@ -209,7 +210,6 @@ export const handler = async (event) => {
         return { statusCode: 405, headers: HEADERS, body: JSON.stringify({ error: 'Method not allowed' }) };
 
     } catch (err) {
-        console.error('export-runs error:', err.message);
         return { statusCode: 500, headers: HEADERS, body: serverErrorBody(err, 'export-runs') };
     }
 };
